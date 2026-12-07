@@ -1,0 +1,140 @@
+import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell } from 'electron';
+import { open, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runModel } from '../ai-service.mjs';
+import { lineFor, lines, packyModelConfig } from '../routes.js';
+import { openStore } from './store.mjs';
+import { browserMigration } from './migrate.mjs';
+import { maxBackup } from '../workspace-import.js';
+
+const home = 'zhijian://workspace/';
+const assets = new Map([
+  ['/', ['index.html', 'text/html']], ['/styles.css', ['styles.css', 'text/css']],
+  ...['app', 'model', 'seed', 'icons', 'ai-client', 'routes', 'workspace-import', 'assistant-tools', 'continuity'].map((name) => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
+]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'zhijian', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+app.setName('纸间');
+app.setAppUserModelId('app.zhijian.writing');
+const requests = new Map();
+let store;
+let win;
+let migration;
+
+function credential() {
+  if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) return null;
+  const encrypted = store.getCredential();
+  return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
+}
+
+function abortAll() {
+  for (const request of requests.values()) request.abort();
+  requests.clear();
+}
+
+function handle(channel, handler) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!win || event.sender !== win.webContents || !event.senderFrame || event.sender.mainFrame !== event.senderFrame || event.senderFrame.url !== home) return { ok: false, error: '无权限执行此操作。' };
+    try { return { ok: true, value: await handler(...args) }; }
+    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。' }; }
+  });
+}
+
+function fail(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
+
+function registerHandlers() {
+  handle('workspace:load', () => store.getSnapshot());
+  handle('workspace:save', (snapshot) => { store.putSnapshot(snapshot); return true; });
+  handle('workspace:import', async () => {
+    const choice = await dialog.showOpenDialog(win, { title: '选择纸间 JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+    if (choice.canceled) return null;
+    const file = await open(choice.filePaths[0], 'r');
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.size > maxBackup) fail('请选择不超过 32 MB 的纸间 JSON 文件。');
+      const bytes = Buffer.alloc(info.size + 1);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== info.size) fail('读取时备份文件发生变化，请重试。');
+      return bytes.subarray(0, bytesRead).toString('utf8');
+    } finally { await file.close(); }
+  });
+  handle('workspace:migrate', async (host, port) => {
+    if (migration) fail('已有一项浏览器迁移正在进行。');
+    const controller = new AbortController();
+    migration = controller;
+    try { return await browserMigration(shell.openExternal, { host, port, signal: controller.signal }); }
+    catch (error) { fail(error.message); }
+    finally { migration = null; }
+  });
+  handle('workspace:cancel-migration', () => migration?.abort());
+  handle('workspace:export', async (format, title, text) => {
+    if (!['json', 'txt'].includes(format) || typeof text !== 'string' || Buffer.byteLength(text) > 64 * 1024 * 1024 || typeof title !== 'string') fail('导出内容格式不适用或过长。');
+    const name = title.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').replace(/[. ]+$/u, '').slice(0, 100) || '作品';
+    const result = await dialog.showSaveDialog(win, { title: '导出作品', defaultPath: `${name}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    if (result.canceled) return false;
+    await writeFile(result.filePath, text, 'utf8');
+    return true;
+  });
+  handle('model:status', () => {
+    try { return { mode: credential() ? 'live' : store.getCredential() ? 'invalid' : 'demo', lines }; }
+    catch { return { mode: 'invalid', lines }; }
+  });
+  handle('model:configure', (action, key) => {
+    if (action === 'clear') { abortAll(); store.removeCredential(); return true; }
+    if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
+    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
+    store.putCredential(safeStorage.encryptString(key));
+    return true;
+  });
+  handle('model:generate', async (requestId, task, input) => {
+    const line = lineFor(task);
+    if (!line || typeof requestId !== 'string' || !/^[a-f\d-]{36}$/u.test(requestId) || requests.has(requestId) || requests.size >= 3) fail('模型任务无法启动。');
+    const key = credential();
+    if (!key) fail('请先在「模型线路」中保存 API 密钥。');
+    const controller = new AbortController();
+    requests.set(requestId, controller);
+    try { return await runModel(packyModelConfig(line, key), task, input, controller.signal); }
+    catch (error) { fail(`${lines[line].name}：${error.message}`); }
+    finally { requests.delete(requestId); }
+  });
+  handle('model:cancel', (requestId) => requests.get(requestId)?.abort());
+}
+
+function createWindow() {
+  win = new BrowserWindow({ title: '纸间', width: 1440, height: 960, minWidth: 490, minHeight: 480, show: false, autoHideMenuBar: true, backgroundColor: '#eeecec',
+    webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+  });
+  const current = win;
+  current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  current.webContents.on('will-navigate', (event, url) => { if (url !== home) event.preventDefault(); });
+  current.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  current.on('closed', () => { abortAll(); migration?.abort(); win = null; });
+  current.once('ready-to-show', () => current.show());
+  void current.loadURL(home).catch(() => { dialog.showErrorBox('纸间', '无法加载写作工作台。'); app.quit(); });
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+  app.whenReady().then(() => {
+    store = openStore(join(app.getPath('userData'), 'writing.sqlite'));
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    protocol.handle('zhijian', async (request) => {
+      const url = new URL(request.url);
+      const asset = url.hostname === 'workspace' && request.method === 'GET' ? assets.get(url.pathname) : null;
+      if (!asset) return new Response(null, { status: 404 });
+      const bytes = await readFile(new URL(`../${asset[0]}`, import.meta.url));
+      return new Response(bytes, { headers: {
+        'Content-Type': `${asset[1]}; charset=utf-8`,
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+      } });
+    });
+    registerHandlers();
+    createWindow();
+    app.on('activate', () => { if (!win) createWindow(); });
+  }).catch(() => { dialog.showErrorBox('纸间', '无法打开本地工作区数据库。'); app.quit(); });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  app.on('will-quit', () => { abortAll(); store?.close(); });
+}

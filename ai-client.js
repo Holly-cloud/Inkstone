@@ -1,0 +1,63 @@
+export async function modelStatus() {
+  try {
+    if (globalThis.zhijianDesktop) {
+      const status = await globalThis.zhijianDesktop.modelStatus();
+      return status.ok ? status.value : { mode: 'unavailable' };
+    }
+    const response = await fetch('/api/ai/status');
+    if (!response.ok) return { mode: 'unavailable' };
+    const status = await response.json();
+    if (['demo', 'invalid', 'live'].includes(status.mode)) return status;
+  } catch {}
+  return { mode: 'unavailable' };
+}
+
+export async function generate(task, input, signal) {
+  if (globalThis.zhijianDesktop) {
+    signal?.throwIfAborted();
+    const requestId = crypto.randomUUID();
+    const cancel = () => { void globalThis.zhijianDesktop.cancel(requestId).catch(() => {}); };
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      const result = await globalThis.zhijianDesktop.generate(requestId, task, input);
+      signal?.throwIfAborted();
+      if (!result.ok) throw new Error(result.error);
+      return result.value;
+    } finally { signal?.removeEventListener('abort', cancel); }
+  }
+  const response = await fetch('/api/ai/generate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, input }), signal,
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(result?.error || '工作台无法调用模型服务。');
+  if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('模型没有返回可用文本。');
+  return result.text;
+}
+
+export function parsePlan(text) {
+  try {
+    const unfenced = text.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, '$1').trim();
+    const result = JSON.parse(unfenced);
+    if (result && typeof result === 'object' && !Array.isArray(result)) return result;
+  } catch {}
+  throw new Error('模型返回的方案格式不正确。未应用任何修改。');
+}
+
+export function projectInput(project) {
+  return { title: project.title, genre: project.genre, intro: project.intro.slice(0, 4000), guide: project.guide.slice(0, 3000), ...(project.premise ? { premise: project.premise.slice(0, 2000) } : {}) };
+}
+
+export function assistantInput(book, current, view, request, projects = []) {
+  const index = book.chapters.findIndex((item) => item.id === current?.id);
+  const start = book.chapters.length <= 100 ? 0 : Math.max(0, index - 50);
+  const visible = book.chapters.slice(start, start + 100);
+  return {
+    request, view, project: projectInput(book), currentChapter: current?.id, totalChapters: book.chapters.length,
+    workspaceProjects: projects.slice(0, 100).map(({ id, title }) => ({ id, title })),
+    entries: book.entries.slice(0, 80).map(({ id, name, group }) => ({ id, name, group })),
+    relations: book.relations.slice(0, 80).map(({ id, from, to, label }) => ({ id, from, to, label })),
+    history: current?.history?.slice(0, 20).map(({ id, label, at }) => ({ id, label, at })),
+    chapters: visible.map(({ id, title, beat }, offset) => ({ id, title, number: start + offset + 1, ...(Math.abs(start + offset - index) <= 4 ? { beat: beat.slice(0, 800) } : {}) })),
+    threads: book.threads.slice(0, 100).map(({ id, title, setupId, payoffId, status }) => ({ id, title, setupId, payoffId, status })),
+  };
+}

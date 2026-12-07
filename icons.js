@@ -1,0 +1,26 @@
+const paths = {
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+  brand: '<path d="M5 5h10a2 2 0 0 1 2 2v12H7a2 2 0 0 1-2-2V5Z"/><path d="M5 16h12m-9-7h6m-6 3h4"/><path d="m15 5 4-2v13h-2"/>',
+  book: '<path d="M12 7a5 5 0 0 0-5-3H3v15h5a4 4 0 0 1 4 2 4 4 0 0 1 4-2h5V4h-4a5 5 0 0 0-5 3Zm0 0v14"/>',
+  outline: '<rect x="3" y="4" width="5" height="5" rx="1"/><path d="M11 6h9M5 9v9h5m2-5h8m-8 5h8"/>',
+  files: '<path d="M6 3h8l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M8 12h6m-6 4h6"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 5a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3 4v2"/>',
+  flag: '<path d="M5 21V4m0 1c6-5 8 5 14 0v10c-6 5-8-5-14 0"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  panel: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/>',
+  focus: '<path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/>',
+  sparkle: '<path d="M10 3c.7 5 2 6.3 7 7-5 .7-6.3 2-7 7-.7-5-2-6.3-7-7 5-.7 6.3-2 7-7Zm8 11v7m-3.5-3.5h7"/>',
+  pen: '<path d="m14 5 5 5m-2-7 4 4-12 12-5 1 1-5L17 3Z"/>',
+  history: '<path d="M4 9a8 8 0 1 1 .6 7M4 4v5h5m3-1v5l3 2"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  export: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  link: '<path d="m10 14 4-4m-6 5-1 1a3 3 0 0 0 4 4l3-3a3 3 0 0 0 0-4m2-4 1-1a3 3 0 0 0-4-4l-3 3a3 3 0 0 0 0 4"/>',
+};
+
+export const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;

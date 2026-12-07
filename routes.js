@@ -1,0 +1,22 @@
+export const gateway = 'https://cf.api.fan';
+
+export const lines = Object.freeze({
+  gpt: { name: 'GPT', model: 'gpt-6.2-sol', purpose: '整理大纲、提取小说信息点' },
+  gemini: { name: 'Gemini', model: 'gemini-4-neon', purpose: '发散构思、撰写台词' },
+  deepseek: { name: 'DeepSeek', model: 'deepseek-flash', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
+});
+
+const taskRouting = new Map([
+  ['bootstrap', 'gpt'], ['outline', 'gpt'], ['extract', 'gpt'], ['facts', 'gpt'],
+  ['brainstorm', 'gemini'], ['dialogue', 'gemini'],
+  ['draft', 'deepseek'], ['intro', 'deepseek'], ['review', 'deepseek'], ['assistant', 'deepseek'],
+]);
+
+export const lineFor = (task) => taskRouting.get(task);
+
+export function packyModelConfig(line, key) {
+  const model = lines[line].model;
+  return line === 'gemini'
+    ? { mode: 'live', protocol: 'gemini', model, key, endpoint: `${gateway}/v1beta/models/${encodeURIComponent(model)}:generateContent` }
+    : { mode: 'live', protocol: 'chat-completions', model, key, endpoint: `${gateway}/v1/chat/completions` };
+}

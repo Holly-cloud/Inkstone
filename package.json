@@ -1,0 +1,29 @@
+{
+  "name": "ink-desk-prototype",
+  "version": "0.3.2",
+  "description": "纸间 · AI 小说写作工作台",
+  "author": "Zhijian",
+  "main": "desktop/main.mjs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "desktop": "electron .",
+    "benchmark": "node --env-file-if-exists=.env.benchmark benchmark.mjs",
+    "dist:win": "install-electron && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "app.zhijian.writing",
+    "productName": "纸间",
+    "artifactName": "Zhijian-Setup-${version}-${arch}.${ext}",
+    "asar": true,
+    "files": ["desktop/**/*", "index.html", "styles.css", "app.js", "model.js", "seed.js", "icons.js", "ai-client.js", "ai-service.mjs", "routes.js", "workspace-import.js", "assistant-tools.js", "continuity.js", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "target": "nsis", "forceCodeSigning": false },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "runAfterFinish": true }
+  }
+}
