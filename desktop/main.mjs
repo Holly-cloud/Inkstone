@@ -7,12 +7,9 @@ import { lineFor, lines, packyModelConfig } from '../routes.js';
 import { openStore } from './store.mjs';
 import { browserMigration } from './migrate.mjs';
 import { maxBackup } from '../workspace-import.js';
+import { assetFor } from '../render-assets.mjs';
 
 const home = 'zhijian://workspace/';
-const assets = new Map([
-  ['/', ['index.html', 'text/html']], ['/styles.css', ['styles.css', 'text/css']],
-  ...['app', 'model', 'seed', 'icons', 'ai-client', 'routes', 'workspace-import', 'assistant-tools', 'continuity'].map((name) => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
-]);
 protocol.registerSchemesAsPrivileged([{ scheme: 'zhijian', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName('纸间');
 app.setAppUserModelId('app.zhijian.writing');
@@ -122,7 +119,7 @@ else {
     session.defaultSession.setPermissionCheckHandler(() => false);
     protocol.handle('zhijian', async (request) => {
       const url = new URL(request.url);
-      const asset = url.hostname === 'workspace' && request.method === 'GET' ? assets.get(url.pathname) : null;
+      const asset = url.hostname === 'workspace' && request.method === 'GET' ? assetFor(url.pathname) : null;
       if (!asset) return new Response(null, { status: 404 });
       const bytes = await readFile(new URL(`../${asset[0]}`, import.meta.url));
       return new Response(bytes, { headers: {

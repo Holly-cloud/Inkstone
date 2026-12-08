@@ -1,20 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { aiConfig, handleAi } from './ai-service.mjs';
-
-const assets = new Map([
-  ['/', ['index.html', 'text/html']],
-  ['/styles.css', ['styles.css', 'text/css']],
-  ['/app.js', ['app.js', 'text/javascript']],
-  ['/model.js', ['model.js', 'text/javascript']],
-  ['/ai-client.js', ['ai-client.js', 'text/javascript']],
-  ['/routes.js', ['routes.js', 'text/javascript']],
-  ['/workspace-import.js', ['workspace-import.js', 'text/javascript']],
-  ['/assistant-tools.js', ['assistant-tools.js', 'text/javascript']],
-  ['/continuity.js', ['continuity.js', 'text/javascript']],
-  ['/seed.js', ['seed.js', 'text/javascript']],
-  ['/icons.js', ['icons.js', 'text/javascript']],
-]);
+import { assetFor } from './render-assets.mjs';
 const port = Number(process.env.PORT || 4173);
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const origins = new Set([...hosts].map((host) => `http://${host}`));
@@ -24,7 +11,7 @@ createServer(async (request, response) => {
   if (!hosts.has(request.headers.host)) { response.writeHead(403).end(); return; }
   const route = request.url?.split('?')[0];
   if (route?.startsWith('/api/ai/')) { await handleAi(request, response, route, config, origins); return; }
-  const asset = assets.get(route);
+  const asset = assetFor(route);
   if (!asset || !['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(404).end();
     return;

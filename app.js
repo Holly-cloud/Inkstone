@@ -12,6 +12,10 @@ import { gateway, lines } from './routes.js';
 import { legacyStorageKey, maxBackup, mergeBackup, parseBackup } from './workspace-import.js';
 import { localTool, toolMap, validateTool } from './assistant-tools.js';
 import { confirmFact, factCandidates, factKinds, factScopes, factStatus } from './continuity.js';
+import { escape, fmt, pad, badge, button } from './ui/dom.js';
+import { openReview, runReviewOp, pendingProposals } from './review/bridge.mjs';
+import { createReviewUi, resetReviewUi, orderedSelection, selectedRange } from './review/review-ui.js';
+import { reviewPaper, reviewProposals, reviewDock } from './review/review-view.js';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
@@ -36,6 +40,9 @@ let modalSubmit;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
 let modelConsent = false;
+let reviewMode = false;        // 写作台是否处在「审阅」视图
+let reviewUi = createReviewUi();
+let reviewState = null;        // 审阅引擎的视图状态（进入审阅或每次操作后刷新）
 const sessions = new Map();
 const nav = [
   ['write', 'pen', '写作台'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
@@ -47,10 +54,7 @@ const session = () => {
   if (!sessions.has(db.projectId)) sessions.set(db.projectId, { messages: [], proposal: null, draft: '', job: null, chapterFeedback: new Map() });
   return sessions.get(db.projectId);
 };
-const escape = (value) => String(value ?? '').replace(/[&<>"']/gu, (mark) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[mark]);
-const fmt = (number) => number.toLocaleString('zh-CN');
-const pad = (number) => String(number).padStart(2, '0');
-const badge = (text, type = '') => `<span class="badge ${type}">${escape(text)}</span>`;
+// 转义、格式化、徽标与按钮统一从 ui/dom.js 引入，审阅视图共用同一套。
 
 async function load() {
   if (desktop) {
@@ -107,10 +111,6 @@ function saveAndRender(message) {
   if (message || !ok) notice(ok ? message : '本地存储不可用，这次修改尚未保存。请导出备份。');
 }
 
-function button(label, action, { graphic = '', style = '', value, title, pressed, disabled = false, type = 'button' } = {}) {
-  return `<button class="button ${style}" type="${type}"${action ? ` data-action="${action}"` : ''}${value === undefined ? '' : ` data-value="${escape(value)}"`}${title ? ` title="${escape(title)}" aria-label="${escape(title)}"` : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}${disabled ? ' disabled' : ''}>${graphic ? icon(graphic) : ''}${label ? `<span>${escape(label)}</span>` : ''}</button>`;
-}
-
 function header() {
   const book = project();
   return `<header class="topbar">
@@ -134,16 +134,16 @@ function editor() {
     <div class="editor-pane" data-chapter="${escape(current.id)}">
     <div class="project-masthead"><div><p class="eyebrow"><span class="signal"></span>${escape(book.title)}<span class="masthead-divider"></span>写作工作台</p><h2>${pending ? '人工审阅' : 'AI 写作'}</h2></div>${button('作品信息', 'navigate', { value: 'project', graphic: 'book', style: 'toolbar' })}</div>
     ${writingWorkflow(book, current)}
-    <article class="paper" aria-labelledby="chapter-heading">
-      <div class="paper-toolbar"><div class="paper-label">${icon(pending ? 'files' : 'pen')}<span>${pending ? '待审稿' : '当前手稿'}</span></div>
-        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
+    <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
+      <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : pending ? 'files' : 'pen')}<span>${reviewMode ? '审阅' : pending ? '待审稿' : '当前手稿'}</span></div>
+        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
       </div>
       <div class="paper-content">
         <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(chapterStatus(current), 'chapter-state')}</div>
         <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
-        <div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>
+        <div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>
         <div class="paper-rule"></div>
-        ${pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p><p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="还没有正文。先生成 AI 初稿，或选择手动微调。" spellcheck="false"${isEditing ? '' : ' readonly'}>
+        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p><p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="还没有正文。先生成 AI 初稿，或选择手动微调。" spellcheck="false"${isEditing ? '' : ' readonly'}>
 ${escape(current.body)}</textarea>`}
       </div>
       <div class="paper-foot"><button class="context-link" data-action="dock" data-value="context">${icon('link')}<span>引用 ${context.references.length} 条资料、${context.threads.length} 条伏笔</span></button></div>
@@ -178,9 +178,9 @@ function writingWorkflow(book, current) {
     ${pending ? `<div class="workflow-heading"><div><h3>请审阅本章稿件</h3><p>AI 起草的内容尚未写入正式正文。你可以直接通过，也可以微调或退回。</p></div></div>${stale ? '<p class="workflow-feedback" role="status">原稿或创作资料已有更新。这份待审稿不可通过，请退回后重新生成。</p>' : ''}` : `<div class="workflow-heading"><div><h3>${current.state === '已完成' ? '本章已通过审阅' : current.body.trim() ? '让 AI 继续写这一章' : '让 AI 起草这一章'}</h3><p>${current.beat ? `章纲：${escape(current.beat)}` : '可以先补一条章纲，也可以直接给 AI 本次写作要求。'}</p></div></div>
     <label class="draft-brief" for="draft-brief"><span>给 AI 的写作要求</span><textarea id="draft-brief" rows="2" maxlength="1600" placeholder="例如：保持林岚的视角，先铺悬念，不揭晓来信的真相。">\n${escape(current.writingBrief ?? '')}</textarea></label>`}
     <div class="workflow-actions">${pending ? `${button('退回重写', 'return-draft', { style: 'toolbar', disabled: Boolean(job) })}${button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job || stale) })}${button('通过审阅', 'approve-chapter', { graphic: 'check', style: 'primary', disabled: Boolean(job || stale) })}` : `${current.body.trim() && current.state !== '已完成' ? `${button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job) })}${button('确认现稿通过', 'approve-chapter', { style: 'toolbar', disabled: Boolean(job) })}` : ''}${button(current.body.trim() ? 'AI 生成续写' : 'AI 生成初稿', 'continue', { graphic: 'sparkle', style: 'primary', disabled: Boolean(job) })}`}</div>
-    ${desktop ? `<details class="specialist-tools"><summary>专项模型工具</summary><div class="row-actions">${button('GPT 整理章纲', 'specialist', { value: 'outline', style: 'toolbar', disabled: !!job })}${button('GPT 提取信息点', 'specialist', { value: 'extract', style: 'toolbar', disabled: !!job })}${button('Gemini 发散构思', 'specialist', { value: 'brainstorm', style: 'toolbar', disabled: !!job })}${button('Gemini 撰写台词', 'specialist', { value: 'dialogue', style: 'toolbar', disabled: !!(job || pending) })}</div></details>` : ''}
+    ${/* 专项模型工具入口暂时隐藏（用户决定），实现保留在 runSpecialist。 */ ''}
     ${job ? `<div class="job-row chapter-job" role="status"><span>正在${escape(job.label)}…</span>${button('取消请求', 'cancel-ai', { style: 'ghost' })}</div>` : ''}${feedback ? `<p class="workflow-feedback" role="status">${escape(feedback)}</p>` : ''}
-    ${review ? `<details class="review-feedback" open><summary>AI 审阅建议 · 仅供参考</summary><p>${escape(review.text)}</p></details>` : ''}</section>`;
+    ${review ? `<details class="review-feedback" open><summary>AI 审阅建议 · 仅供参考</summary><p>${escape(review.text)}</p></details>` : ''}${reviewProposals(pendingProposals(db, current.id), reviewUi)}</section>`;
 }
 
 function page(kicker, title, description, actions = '', content = '') {
@@ -284,12 +284,14 @@ function assistantDock() {
 
 function dockPanel(entering) {
   if (!dock) return '';
-  return `<aside class="dock ${entering ? 'dock-entering' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${dock === 'assistant' ? 'AI 助手' : '章节资料'}"><header class="dock-bar"><h2>${dock === 'assistant' ? `${icon('sparkle')} AI 助手` : `${icon('book')} 章节资料`}</h2>${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${dock === 'context' ? `<div class="dock-scroll">${contextDock()}</div>` : assistantDock()}</aside>`;
+  const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
+  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock()}</div>` : dock === 'review' ? reviewDock(reviewState, reviewUi, project()) : assistantDock();
+  return `<aside class="dock ${entering ? 'dock-entering' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} ${meta[0]}</h2>${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
 }
 
 function statusBar() {
   const current = chapter();
-  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}</div><div class="tool-launcher">${button('AI 助手', 'dock', { value: 'assistant', graphic: 'sparkle', style: 'ai-button', pressed: dock === 'assistant' })}</div></footer>`;
+  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}</div>${/* 全局助手入口暂时隐藏（用户决定），assistantDock 与工具表保留。 */ ''}</footer>`;
 }
 
 function rememberEditor() {
@@ -304,7 +306,12 @@ function resizeEditor(area) {
 }
 
 function render({ restoreFocus = false } = {}) {
+  refreshReview();
   const pages = { write: editor, project: projectPage, outline: () => chapterPage(true), chapters: () => chapterPage(false), library: libraryPage, threads: threadsPage };
+  // 审阅表单里的输入框在重绘后要保住焦点与光标。
+  const active = document.activeElement;
+  const keepId = active?.id && active.id !== 'manuscript' && active.closest?.('.review-dock, .review-proposals') ? active.id : '';
+  const keepRange = keepId && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
   const previous = document.querySelector('.main-scroll');
   const railOffset = document.querySelector('.chapter-nav')?.scrollTop ?? 0;
   const oldPane = document.querySelector('.editor-pane');
@@ -313,7 +320,7 @@ function render({ restoreFocus = false } = {}) {
   const scrollTop = previous?.dataset.viewKey === key ? previous.scrollTop : 0;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}${reviewMode && dock === 'review' ? ' has-review-dock' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
   const rail = document.querySelector('.chapter-nav');
   if (rail) {
     rail.scrollTop = railOffset;
@@ -337,6 +344,13 @@ function render({ restoreFocus = false } = {}) {
   document.querySelector('.main-scroll').scrollTop = scrollTop;
   const contextScroller = document.querySelector('.dock-scroll');
   if (contextScroller) contextScroller.scrollTop = contextOffset;
+  if (keepId) {
+    const kept = document.getElementById(keepId);
+    if (kept) {
+      kept.focus({ preventScroll: true });
+      if (keepRange && typeof kept.setSelectionRange === 'function') kept.setSelectionRange(keepRange[0], keepRange[1]);
+    }
+  }
 }
 
 const field = (label, name, value = '', extra = '') => `<label>${label}<input name="${name}" value="${escape(value)}" ${extra}></label>`;
@@ -479,11 +493,14 @@ function selectProject(key) {
   filter = '全部';
   group = '人物';
   focused = false;
+  reviewMode = false;
+  reviewState = null;
+  resetReviewUi(reviewUi);
 }
 
 function openChapter(key) {
   if (!chapterNumber(project(), key)) return;
-  if (key !== db.chapterId) { editorMemory = null; editingChapter = ''; }
+  if (key !== db.chapterId) { editorMemory = null; editingChapter = ''; resetReviewUi(reviewUi); }
   db.chapterId = key;
   directoryOpen = false;
   view = 'write';
@@ -1152,13 +1169,223 @@ const actions = {
   },
 };
 
+// ───────── 审阅：纸间界面与审阅引擎之间的接线 ─────────
+
+function refreshReview() {
+  if (!reviewMode) return;
+  try {
+    reviewState = openReview(db, db.chapterId);
+  } catch {
+    reviewMode = false;
+    reviewState = null;
+  }
+}
+
+async function reviewOp(op, payload, message) {
+  try {
+    const result = await runReviewOp(db, db.chapterId, op, payload);
+    reviewState = result.view;
+    saveAndRender(message);
+    return result;
+  } catch (error) {
+    refreshReview();
+    saveAndRender();
+    notice(error.message);
+    return null;
+  }
+}
+
+function ensureModelConsent(next) {
+  showDialog('允许发送创作资料？', '<p>继续后，本次页面会话中的 AI 操作会把所需的作品资料和手稿片段发送给你在本地配置的模型服务。手动写作不会发送资料，模型也不能直接改稿。</p>', () => {
+    modelConsent = true;
+    queueMicrotask(next);
+  }, '允许并继续');
+}
+
+function syncAnnotationForm() {
+  const form = reviewUi.annForm;
+  if (!form || !document.getElementById('review-ann-form')) return;
+  const read = (id) => document.getElementById(id)?.value;
+  form.type = read('review-type') ?? form.type;
+  form.severity = read('review-severity') ?? form.severity;
+  form.note = read('review-note') ?? form.note;
+  form.characterId = read('review-character') ?? form.characterId;
+  form.settingText = read('review-setting') ?? form.settingText;
+  form.refChapterId = read('review-ref-chapter') ?? form.refChapterId;
+  form.refParaId = read('review-ref-para') ?? form.refParaId;
+}
+
+function openAnnotationForm(paraId) {
+  const paragraphs = reviewState?.chapter?.paragraphs ?? [];
+  const current = selectedRange(paragraphs, reviewUi.selection);
+  const range = current.some((para) => para.id === paraId) ? current : selectedRange(paragraphs, { startId: paraId, endId: paraId });
+  if (!range.length) return;
+  const others = reviewState?.otherChapters ?? [];
+  const characters = project().entries.filter((item) => item.group === '人物');
+  reviewUi.annForm = {
+    startId: range[0].id,
+    endId: range.at(-1).id,
+    anchorLabel: range.length === 1 ? `¶${range[0].id}` : `¶${range[0].id} – ¶${range.at(-1).id}`,
+    anchorCount: range.length,
+    focus: reviewUi.focus && range.some((para) => para.id === reviewUi.focus.paraId) ? reviewUi.focus : null,
+    type: 'emotion',
+    severity: 'major',
+    note: '',
+    characterId: characters[0]?.id ?? '',
+    refChapterId: others[0]?.id ?? '',
+    refParaId: '',
+    settingText: '',
+    errors: []
+  };
+  reviewUi.selection = { startId: reviewUi.annForm.startId, endId: reviewUi.annForm.endId };
+  dock = 'review';
+  render();
+}
+
+async function submitAnnotation() {
+  const form = reviewUi.annForm;
+  if (!form) return;
+  const payload = { type: form.type, severity: form.severity, note: form.note, startParaId: form.startId, endParaId: form.endId, focus: form.focus ? { text: form.focus.text } : null };
+  if (form.type === 'character') payload.characterId = form.characterId;
+  if (form.type === 'continuity') payload.reference = { chapterId: form.refChapterId, paraId: form.refParaId };
+  if (form.type === 'fact') payload.settingRef = { text: form.settingText };
+  try {
+    const result = await runReviewOp(db, db.chapterId, 'createAnnotation', payload);
+    reviewState = result.view;
+    reviewUi.annForm = null;
+    reviewUi.focus = null;
+    reviewUi.selection = null;
+    saveAndRender('批注已保存：' + result.data.annotationId);
+  } catch (error) {
+    form.errors = [error.message];
+    render();
+    notice(error.message);
+  }
+}
+
+function scrollToAnnotation(paraId) {
+  const target = reviewState?.annotations.find((ann) => ann.fingerprints && ann.fingerprints[paraId] !== undefined);
+  if (target) document.querySelector(`[data-annotation-id="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+const reviewActions = {
+  'review-toggle': () => {
+    reviewMode = !reviewMode;
+    if (!reviewMode) {
+      if (dock === 'review') dock = '';
+      resetReviewUi(reviewUi);
+    }
+    saveAndRender(reviewMode ? '已进入审阅。点一段选中，再点「批注」。' : '');
+  },
+  'review-open-annotations': (paraId) => {
+    reviewMode = true;
+    dock = 'review';
+    saveAndRender();
+    scrollToAnnotation(paraId);
+  },
+  'review-jump-proposal': (proposalId) => {
+    document.querySelector(`[data-proposal-id="${CSS.escape(proposalId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  },
+  'review-jump-para': (paraId) => {
+    document.querySelector(`[data-para-id="${CSS.escape(paraId)}"]`)?.scrollIntoView({ block: 'center' });
+  },
+  'review-annotate': (paraId) => openAnnotationForm(paraId),
+  'review-cancel-annotation': () => { reviewUi.annForm = null; render(); },
+  'review-clear-focus': () => { reviewUi.focus = null; if (reviewUi.annForm) reviewUi.annForm.focus = null; render(); },
+  'review-clear-selection': () => { reviewUi.selection = null; reviewUi.focus = null; render(); },
+  'review-generate': (annotationId) => {
+    if (reviewState?.settings?.provider === 'zhijian') {
+      if (!modelAvailable()) return;
+      if (!modelConsent) { ensureModelConsent(() => actions['review-generate'](annotationId)); return; }
+    }
+    reviewUi.busy = annotationId;
+    render();
+    void reviewOp('generateProposal', { annotationId }, '修订提案已生成（正文未改动）').then((result) => {
+      reviewUi.busy = null;
+      if (result?.data.blocked) {
+        const proposal = reviewState?.proposals.find((item) => item.id === result.data.proposalId);
+        notice('未给出改动：' + (proposal?.cannotSatisfy ?? ''));
+      }
+      render();
+    });
+  },
+  'review-wontfix': (annotationId) => { void reviewOp('setAnnotationStatus', { annotationId, status: 'wontfix' }, '已标为不修'); },
+  'review-reopen': (annotationId) => { void reviewOp('setAnnotationStatus', { annotationId, status: 'open' }, '已恢复为待处理'); },
+  'review-relocate': (annotationId) => { reviewUi.relocating = annotationId; reviewUi.selection = null; reviewUi.annForm = null; dock = 'review'; render(); },
+  'review-relocate-confirm': () => {
+    const selection = reviewUi.selection;
+    const annotationId = reviewUi.relocating;
+    if (!selection || !annotationId) return;
+    reviewUi.relocating = null;
+    void reviewOp('relocateAnnotation', { annotationId, startParaId: selection.startId, endParaId: selection.endId }, '已重新定位').then((result) => {
+      if (result) { reviewUi.selection = null; render(); }
+    });
+  },
+  'review-relocate-cancel': () => { reviewUi.relocating = null; render(); },
+  'review-toggle-history': (annotationId) => { reviewUi.showHistory[annotationId] = !reviewUi.showHistory[annotationId]; render(); },
+  'review-toggle-input': (proposalId) => { reviewUi.showInput[proposalId] = !reviewUi.showInput[proposalId]; render(); },
+  'review-diff-mode': (mode) => { reviewUi.diffMode = mode; render(); },
+  'review-accept': (_value, data) => { void reviewOp('acceptChange', { proposalId: data.proposal, changeId: data.change }, '已接受并写入正文'); },
+  'review-reject-open': (_value, data) => { reviewUi.rejectDraft = { proposalId: data.proposal, changeId: data.change, reason: '' }; render(); },
+  'review-reject-cancel': () => { reviewUi.rejectDraft = null; render(); },
+  'review-reject-confirm': (_value, data) => {
+    const reason = document.getElementById('review-reject-reason')?.value ?? '';
+    reviewUi.rejectDraft = null;
+    void reviewOp('rejectChange', { proposalId: data.proposal, changeId: data.change, reason }, '已拒绝（正文未改动）');
+  },
+  'review-accept-all-open': (proposalId) => { reviewUi.confirmAll = proposalId; render(); },
+  'review-accept-all-cancel': () => { reviewUi.confirmAll = null; render(); },
+  'review-accept-all-confirm': (proposalId) => { reviewUi.confirmAll = null; void reviewOp('acceptAll', { proposalId, confirmed: true }, '已全部接受并写入正文'); },
+  'review-undo': (revisionId) => { void reviewOp('undoRevision', { revisionId }, '已撤销'); }
+};
+Object.assign(actions, reviewActions);
+
+// 段落选择与焦点句：点选、Shift+点击框选多段、框选一句作为焦点提示。
+app.addEventListener('mouseup', (event) => {
+  if (!reviewMode || event.target.closest('button, input, textarea, select, form, a, summary, details, .review-bar')) return;
+  const row = event.target.closest('[data-review="para"]');
+  if (!row) return;
+  const paragraphs = reviewState?.chapter?.paragraphs ?? [];
+  const paraId = row.dataset.paraId;
+  const selection = window.getSelection();
+  const text = selection ? selection.toString().trim() : '';
+  const textElement = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[data-review="text"]') ?? null;
+  if (text) {
+    const anchorEl = textElement(selection.anchorNode);
+    const focusEl = textElement(selection.focusNode);
+    if (anchorEl && anchorEl === focusEl) {
+      reviewUi.focus = { paraId, text };
+      reviewUi.selection = { startId: paraId, endId: paraId };
+      selection.removeAllRanges();
+      render();
+      return;
+    }
+    if (event.shiftKey && reviewUi.selection) {
+      // Shift+点击跨段：浏览器会把它变成跨段文字选区，这里按段落组处理。
+      reviewUi.selection = orderedSelection(paragraphs, reviewUi.selection.startId, paraId) ?? { startId: paraId, endId: paraId };
+      reviewUi.focus = null;
+      selection.removeAllRanges();
+      render();
+      return;
+    }
+    notice('焦点句只能框选在同一段内；跨段请先点一段，再 Shift+点击另一段。');
+    render();
+    return;
+  }
+  reviewUi.selection = event.shiftKey && reviewUi.selection
+    ? orderedSelection(paragraphs, reviewUi.selection.startId, paraId) ?? { startId: paraId, endId: paraId }
+    : { startId: paraId, endId: paraId };
+  reviewUi.focus = null;
+  render();
+});
+
 document.addEventListener('pointerdown', (event) => {
   if (event.target.closest('.topbar, .bottom-bar, .paper') && event.target.closest('[data-action]') && !dock) rememberEditor();
 });
 
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
-  if (target && Object.hasOwn(actions, target.dataset.action)) actions[target.dataset.action](target.dataset.value);
+  if (target && Object.hasOwn(actions, target.dataset.action)) actions[target.dataset.action](target.dataset.value, target.dataset);
 });
 
 document.addEventListener('keydown', (event) => {
@@ -1183,6 +1410,16 @@ dialog.addEventListener('change', async (event) => {
 });
 
 app.addEventListener('change', (event) => {
+  if (event.target.id === 'review-provider') { void reviewOp('setProvider', { providerId: event.target.value }, '已切换修订模型'); return; }
+  if (event.target.closest('#review-ann-form')) {
+    syncAnnotationForm();
+    if (event.target.id === 'review-type' || event.target.id === 'review-ref-chapter') {
+      reviewUi.annForm.errors = [];
+      if (event.target.id === 'review-ref-chapter') reviewUi.annForm.refParaId = '';
+      render();
+    }
+    return;
+  }
   if (event.target.name === 'fact-source' && view === 'library' && group === '事实账本') {
     factChapterId = event.target.value;
     render();
@@ -1207,6 +1444,7 @@ dialog.addEventListener('submit', async (event) => {
 });
 
 app.addEventListener('submit', (event) => {
+  if (event.target.id === 'review-ann-form') { event.preventDefault(); void submitAnnotation(); return; }
   if (event.target.id !== 'composer') return;
   event.preventDefault();
   const text = new FormData(event.target).get('prompt').trim();
@@ -1215,6 +1453,8 @@ app.addEventListener('submit', (event) => {
 
 app.addEventListener('input', (event) => {
   const element = event.target;
+  if (element.id === 'review-reject-reason') { if (reviewUi.rejectDraft) reviewUi.rejectDraft.reason = element.value; return; }
+  if (element.closest('#review-ann-form')) { syncAnnotationForm(); return; }
   if (element.id === 'assistant-input') { session().draft = element.value; return; }
   if (element.id === 'directory-search') {
     directoryQuery = element.value;

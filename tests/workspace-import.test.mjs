@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { seed } from '../seed.js';
+import { stageDraft, queueDraft, writeBody } from '../model.js';
+import { confirmFact } from '../continuity.js';
+import { maxBackup, legacyStorageKey, parseBackup, mergeBackup } from '../workspace-import.js';
+import { openReview, runReviewOp } from '../review/bridge.mjs';
+
+function project() {
+  return structuredClone(seed.projects[0]);
+}
+
+function withPendingDraft(book) {
+  const chapter = book.chapters[0];
+  chapter.state = '已完成';
+  queueDraft(book, chapter, stageDraft(book, chapter, '石阶上有一道还没干的水痕。'));
+  chapter.aiReview = { key: 'k', text: '仅供参考的审阅建议' };
+  chapter.writingBrief = '保持林岚的视角';
+  chapter.povId = 'lin';
+  book.facts = [confirmFact(book, { chapterId: chapter.id, revision: chapter.version, kind: '事件因果', claim: '林岚回到雾港', quote: '林岚站在轮渡的甲板上', scope: '指定视角', knownBy: ['lin'], subjectIds: ['lin'], threadId: '' })];
+  return book;
+}
+
+test('常量', () => {
+  assert.equal(maxBackup, 32 * 1024 * 1024);
+  assert.equal(legacyStorageKey, 'zhijian-workbench-v1');
+});
+
+test('往返：导出再导入，作品逐字段一致（含待审稿、审阅建议、事实账本）', () => {
+  const book = withPendingDraft(project());
+  const raw = JSON.stringify({ projects: [book], projectId: book.id, chapterId: book.chapters[0].id });
+  const parsed = parseBackup(raw);
+  assert.equal(parsed.projects.length, 1);
+  assert.equal(parsed.projectId, book.id);
+  assert.equal(parsed.chapterId, book.chapters[0].id);
+  assert.deepStrictEqual(parsed.projects[0], book);
+});
+
+test('往返：单部作品备份与带 BOM 的文件', () => {
+  const book = project();
+  const parsed = parseBackup('\uFEFF' + JSON.stringify(book));
+  assert.deepStrictEqual(parsed.projects[0], book);
+  assert.equal(parsed.projectId, book.id);
+});
+
+test('往返：审阅数据（段落、批注、提案、修订记录）保留', async () => {
+  const book = project();
+  const db = { projects: [book], projectId: book.id, chapterId: book.chapters[0].id };
+  await runReviewOp(db, db.chapterId, 'setProvider', { providerId: 'fake' });
+  const view = openReview(db, db.chapterId);
+  const target = view.chapter.paragraphs[1].id;
+  const created = await runReviewOp(db, db.chapterId, 'createAnnotation', { type: 'style', startParaId: target, endParaId: target, note: '太像 AI 写的', focus: { text: '汽笛响了两声' } });
+  const generated = await runReviewOp(db, db.chapterId, 'generateProposal', { annotationId: created.data.annotationId });
+  const proposal = book.review.proposals.find((item) => item.id === generated.data.proposalId);
+  await runReviewOp(db, db.chapterId, 'rejectChange', { proposalId: proposal.id, changeId: proposal.changes[0].id, reason: '太夸张' });
+
+  const parsed = parseBackup(JSON.stringify({ projects: [book], projectId: book.id, chapterId: db.chapterId }));
+  assert.deepStrictEqual(parsed.projects[0], book);
+  assert.equal(parsed.projects[0].review.annotations.length, 1);
+  assert.equal(parsed.projects[0].review.proposals.length, 1);
+  assert.equal(parsed.projects[0].review.revisions.length, 1);
+  assert.equal(parsed.projects[0].chapters[0].paragraphs.length, view.chapter.paragraphs.length);
+});
+
+test('拒绝：不是 JSON、过大、重复标识、非法状态、悬空引用、待审稿对不上', () => {
+  assert.throws(() => parseBackup('not json'), /不是有效的 JSON/);
+  assert.throws(() => parseBackup('x'.repeat(maxBackup + 1)), /备份过大/);
+  const book = project();
+  book.chapters.push({ ...book.chapters[0] });
+  assert.throws(() => parseBackup(JSON.stringify(book)), /重复标识/);
+  const badState = project();
+  badState.chapters[0].state = '已删除';
+  assert.throws(() => parseBackup(JSON.stringify(badState)), /章节状态/);
+  const dangling = project();
+  dangling.chapters[0].referenceIds = ['nope'];
+  assert.throws(() => parseBackup(JSON.stringify(dangling)), /资料引用/);
+  const badDraft = project();
+  badDraft.chapters[0].pendingDraft = { kind: 'draft', projectId: badDraft.id, chapterId: badDraft.chapters[0].id, revision: 0, context: '{}', after: '新增', body: '对不上的正文' };
+  assert.throws(() => parseBackup(JSON.stringify(badDraft)), /待审稿正文/);
+  const badReview = project();
+  badReview.review = { version: 1, counters: {}, annotations: [{ id: 'a', chapterId: 'x', startParaId: 'p', endParaId: 'p', fingerprints: {}, type: 'style', severity: 'major', author: 'human', note: '', status: 'open', createdAt: 'now', updatedAt: 'now' }], proposals: [], revisions: [], snapshots: [], settings: {} };
+  assert.throws(() => parseBackup(JSON.stringify(badReview)), /批注指纹/);
+});
+
+test('mergeBackup：相同作品跳过、标识冲突保留副本、新作品追加', () => {
+  const current = { projects: [project()], projectId: 'fog', chapterId: 'arrive' };
+  const same = parseBackup(JSON.stringify(current.projects[0]));
+  assert.deepEqual(mergeBackup(current, same).added, 0);
+  assert.equal(mergeBackup(current, same).skipped, 1);
+
+  const changed = project();
+  writeBody(changed.chapters[0], changed.chapters[0].body + '她又看了一眼。');
+  const conflict = parseBackup(JSON.stringify(changed));
+  const merged = mergeBackup(current, conflict);
+  assert.equal(merged.added, 1);
+  assert.equal(merged.copied, 1);
+  assert.equal(merged.db.projects.length, 2);
+  assert.notEqual(merged.db.projects[1].id, 'fog');
+
+  const fresh = project();
+  fresh.id = 'other';
+  fresh.title = '另一部';
+  const added = mergeBackup(current, parseBackup(JSON.stringify(fresh)));
+  assert.equal(added.added, 1);
+  assert.equal(added.copied, 0);
+  assert.equal(added.db.projectId, 'other');
+});

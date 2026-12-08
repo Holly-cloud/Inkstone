@@ -1,0 +1,16 @@
+// 渲染层共用的最小 DOM 工具：转义、按钮、徽标、格式化。
+// 从 app.js 抽出来，供 app.js 与审阅视图（review/review-view.js）共用，避免两套实现。
+import { icon } from '../icons.js';
+
+export const escape = (value) => String(value ?? '').replace(/[&<>"']/gu, (mark) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[mark]);
+export const fmt = (number) => number.toLocaleString('zh-CN');
+export const pad = (number) => String(number).padStart(2, '0');
+export const badge = (text, type = '') => `<span class="badge ${type}">${escape(text)}</span>`;
+
+/**
+ * 统一的按钮标记。data 用来带多个参数（例如提案 id + 改动 id），会写成 data-xxx 属性。
+ */
+export function button(label, action, { graphic = '', style = '', value, title, pressed, disabled = false, type = 'button', data = null } = {}) {
+  const attrs = data ? Object.entries(data).map(([key, item]) => ` data-${key}="${escape(item)}"`).join('') : '';
+  return `<button class="button ${style}" type="${type}"${action ? ` data-action="${action}"` : ''}${value === undefined ? '' : ` data-value="${escape(value)}"`}${attrs}${title ? ` title="${escape(title)}" aria-label="${escape(title)}"` : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}${disabled ? ' disabled' : ''}>${graphic ? icon(graphic) : ''}${label ? `<span>${escape(label)}</span>` : ''}</button>`;
+}

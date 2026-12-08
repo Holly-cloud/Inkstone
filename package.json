@@ -9,21 +9,54 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "desktop": "electron .",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:e2e": "node tests/review-e2e.mjs",
+    "smoke": "node tests/desktop-smoke.mjs",
+    "measure:save": "node tests/save-latency.mjs",
     "benchmark": "node --env-file-if-exists=.env.benchmark benchmark.mjs",
     "dist:win": "install-electron && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist"
   },
   "devDependencies": {
     "electron": "45.6.1",
-    "electron-builder": "26.18.1"
+    "electron-builder": "26.18.1",
+    "playwright-core": "^1.65.2"
   },
   "build": {
     "appId": "app.zhijian.writing",
     "productName": "纸间",
     "artifactName": "Zhijian-Setup-${version}-${arch}.${ext}",
     "asar": true,
-    "files": ["desktop/**/*", "index.html", "styles.css", "app.js", "model.js", "seed.js", "icons.js", "ai-client.js", "ai-service.mjs", "routes.js", "workspace-import.js", "assistant-tools.js", "continuity.js", "package.json"],
-    "directories": { "output": "dist" },
-    "win": { "target": "nsis", "forceCodeSigning": false },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "runAfterFinish": true }
+    "files": [
+      "desktop/**/*",
+      "index.html",
+      "styles.css",
+      "app.js",
+      "model.js",
+      "seed.js",
+      "icons.js",
+      "ai-client.js",
+      "ai-service.mjs",
+      "routes.js",
+      "workspace-import.js",
+      "assistant-tools.js",
+      "continuity.js",
+      "render-assets.mjs",
+      "review/**/*",
+      "ui/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "forceCodeSigning": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": true
+    }
   }
 }

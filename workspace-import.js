@@ -1,5 +1,6 @@
 import { stages, entryGroups, threadStages, id } from './model.js';
 import { factKinds, factScopes } from './continuity.js';
+import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from './review/core/annotation.mjs';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -78,6 +79,10 @@ function normalizeProject(raw) {
       const review = object(row.aiReview, '审阅建议');
       chapter.aiReview = { key: text(review.key, '审阅依据', 550000), text: text(review.text, '审阅建议', 10000) };
     }
+    if (row.paragraphs !== undefined) {
+      chapter.paragraphs = records(row.paragraphs, '审阅段落', (item) => ({ text: text(item.text, '段落文本', 4000000, true), finalized: item.finalized === true }), 50000);
+    }
+    if (row.paragraphsBodyHash !== undefined) chapter.paragraphsBodyHash = text(row.paragraphsBodyHash, '段落指纹', 80, true);
     return chapter;
   });
   const chapterKeys = new Set(['', ...book.chapters.map((item) => item.id)]);
@@ -97,7 +102,103 @@ function normalizeProject(raw) {
         chapterId: chapterRef(row.chapterId, '事实出处'), revision: integer(row.revision, '事实版本'), subjectIds, scope, knownBy, threadId };
     });
   }
+  if (value.review !== undefined) book.review = normalizeReview(value.review);
   return book;
+}
+
+const revisionKinds = ['accept', 'reject', 'undo-accept', 'undo-reject', 'hand-edit', 'rollback'];
+const revisionDecisions = ['accepted', 'rejected', 'undone', 'hand-edit', 'rollback'];
+const changeKinds = ['primary', 'collateral'];
+const changeDecisions = ['pending', 'accepted', 'rejected'];
+
+function nullableText(value, path, limit) {
+  return value === null ? null : text(value, path, limit);
+}
+
+function normalizeReview(raw) {
+  const value = object(raw, '审阅数据');
+  const review = { version: integer(value.version ?? 1, '审阅数据版本', 1, 1000) };
+  review.counters = Object.fromEntries(Object.entries(object(value.counters ?? {}, '审阅计数器'))
+    .map(([key, count]) => [text(key, '计数器名', 40, true), integer(count, '计数', 0)]));
+  review.annotations = records(value.annotations ?? [], '批注', (row) => {
+    const fingerprints = Object.fromEntries(Object.entries(object(row.fingerprints, '批注指纹'))
+      .map(([key, hash]) => [identifier(key), text(hash, '批注指纹', 80, true)]));
+    if (!Object.keys(fingerprints).length) invalid('批注指纹');
+    const annotation = {
+      chapterId: identifier(row.chapterId),
+      startParaId: identifier(row.startParaId),
+      endParaId: identifier(row.endParaId),
+      fingerprints,
+      type: pick(row.type, ANNOTATION_TYPES, '批注类型'),
+      severity: pick(row.severity, SEVERITIES, '批注严重度'),
+      author: pick(row.author ?? 'human', ['human', 'auto'], '批注作者'),
+      note: text(row.note ?? '', '批注说明', 8000),
+      status: pick(row.status, STATUSES, '批注状态'),
+      createdAt: text(row.createdAt, '批注时间', 80, true),
+      updatedAt: text(row.updatedAt, '批注时间', 80, true)
+    };
+    if (Object.hasOwn(row, 'focus')) annotation.focus = row.focus === null ? null : { paraId: identifier(row.focus.paraId), text: text(row.focus.text, '焦点句', 8000, true) };
+    if (Object.hasOwn(row, 'characterId')) annotation.characterId = nullableText(row.characterId, '关联角色', 200);
+    if (Object.hasOwn(row, 'reference')) annotation.reference = row.reference === null ? null : { chapterId: identifier(row.reference.chapterId), paraId: identifier(row.reference.paraId) };
+    if (Object.hasOwn(row, 'settingRef')) annotation.settingRef = row.settingRef === null ? null : { text: text(row.settingRef.text, '设定原文', 8000, true) };
+    if (Object.hasOwn(row, 'staleReason')) annotation.staleReason = nullableText(row.staleReason, '失效原因', 400);
+    if (Object.hasOwn(row, 'stalePrevStatus')) annotation.stalePrevStatus = row.stalePrevStatus === null ? null : pick(row.stalePrevStatus, STATUSES, '失效前状态');
+    return annotation;
+  }, 20000);
+  review.proposals = records(value.proposals ?? [], '修订提案', (row) => {
+    const proposal = {
+      annotationId: identifier(row.annotationId),
+      chapterId: identifier(row.chapterId),
+      createdAt: text(row.createdAt, '提案时间', 80, true),
+      providerId: text(row.providerId, '模型接口', 80, true),
+      input: object(row.input, '提案输入'),
+      changes: records(row.changes ?? [], '提案改动', (item) => {
+        const change = {
+          paraId: identifier(item.paraId),
+          kind: pick(item.kind, changeKinds, '改动类型'),
+          before: text(item.before, '改动前文本', 4000000),
+          after: text(item.after, '改动后文本', 4000000),
+          reason: text(item.reason, '改动理由', 8000),
+          decision: pick(item.decision, changeDecisions, '改动决策')
+        };
+        if (Object.hasOwn(item, 'decidedAt')) change.decidedAt = nullableText(item.decidedAt, '决策时间', 80);
+        if (Object.hasOwn(item, 'rejectReason')) change.rejectReason = nullableText(item.rejectReason, '拒绝理由', 2000);
+        return change;
+      }, 200),
+      impact: object(row.impact, '影响面'),
+      cannotSatisfy: nullableText(row.cannotSatisfy ?? null, '无法满足的说明', 4000),
+      needsWiderScope: row.needsWiderScope === true,
+      invalidated: row.invalidated === true
+    };
+    if (Object.hasOwn(row, 'invalidatedBy')) proposal.invalidatedBy = nullableText(row.invalidatedBy, '失效来源', 40);
+    if (Object.hasOwn(row, 'invalidatedReason')) proposal.invalidatedReason = nullableText(row.invalidatedReason, '失效原因', 400);
+    return proposal;
+  }, 20000);
+  review.revisions = records(value.revisions ?? [], '修订记录', (row) => {
+    const revision = {
+      at: text(row.at, '记录时间', 80, true),
+      kind: pick(row.kind, revisionKinds, '记录类型'),
+      decision: pick(row.decision, revisionDecisions, '记录决策'),
+      chapterId: identifier(row.chapterId),
+      reason: text(row.reason ?? '', '记录理由', 8000),
+      undone: row.undone === true
+    };
+    for (const [key, limit] of [['annotationId', 128], ['proposalId', 128], ['changeId', 128], ['paraId', 128], ['snapshotId', 128], ['undoOf', 128], ['providerId', 80]]) {
+      if (Object.hasOwn(row, key)) revision[key] = nullableText(row[key], '记录字段', limit);
+    }
+    if (Object.hasOwn(row, 'before')) revision.before = nullableText(row.before, '替换前文本', 4000000);
+    if (Object.hasOwn(row, 'after')) revision.after = nullableText(row.after, '替换后文本', 4000000);
+    if (Object.hasOwn(row, 'undoneAt')) revision.undoneAt = nullableText(row.undoneAt, '撤销时间', 80);
+    return revision;
+  }, 50000);
+  review.snapshots = records(value.snapshots ?? [], '章节快照', (row) => ({
+    chapterId: identifier(row.chapterId),
+    label: text(row.label, '快照说明', 400),
+    createdAt: text(row.createdAt, '快照时间', 80, true),
+    paragraphs: records(row.paragraphs ?? [], '快照段落', (item) => ({ text: text(item.text, '段落文本', 4000000, true), finalized: item.finalized === true }), 50000)
+  }), 1000);
+  review.settings = { provider: text(object(value.settings ?? {}, '审阅设置').provider ?? 'zhijian', '模型接口', 80, true) };
+  return review;
 }
 
 export function parseBackup(raw) {

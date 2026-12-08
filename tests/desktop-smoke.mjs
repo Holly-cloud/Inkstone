@@ -1,0 +1,128 @@
+// 桌面冒烟：隔离 --user-data-dir 启动合并后的纸间，检查渲染、隐藏入口、审阅视图、导入导出往返与重启持久化。
+// 不读写真实数据目录，不调用真实模型（隔离目录里没有密钥，模型状态是演示模式）。
+import { _electron as electron } from 'playwright-core';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
+const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-smoke-'));
+const ARTIFACTS = path.join(ROOT, 'tests', 'artifacts');
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-smoke-files-'));
+
+fs.mkdirSync(ARTIFACTS, { recursive: true });
+
+const results = [];
+const consoleErrors = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: Boolean(ok), detail: detail == null ? '' : String(detail) });
+  console.log((ok ? '  ✓ ' : '  ✗ ') + name + (!ok && detail != null ? ' — ' + detail : ''));
+}
+
+async function launch() {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [ROOT, '--user-data-dir=' + USER_DATA],
+    cwd: ROOT,
+    timeout: 90000
+  });
+  const page = await app.firstWindow();
+  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  page.on('pageerror', (error) => consoleErrors.push(String(error)));
+  await page.waitForSelector('.topbar', { timeout: 30000 });
+  return { app, page };
+}
+
+let first = await launch();
+let page = first.page;
+
+try {
+  check('启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
+  check('载入的是示例工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+  check('全局助手入口已隐藏', (await page.locator('.tool-launcher').count()) === 0);
+  check('专项模型工具入口已隐藏', (await page.locator('.specialist-tools').count()) === 0);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-01-writing.png') });
+
+  await page.click('[data-action="review-toggle"]');
+  await page.waitForSelector('.review-paragraphs .review-para');
+  check('进入审阅后正文按段落显示', (await page.locator('.review-paragraphs .review-para').count()) === 8);
+  check('批注面板默认收起', (await page.locator('#tool-dock').count()) === 0);
+  check('未选中段落时没有操作条', (await page.locator('.review-bar').count()) === 0);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-02-review.png') });
+
+  await page.click('.review-para >> nth=1');
+  await page.waitForSelector('.review-bar');
+  check('点选段落后出现操作条', (await page.locator('.review-bar').count()) === 1);
+  await page.click('[data-action="review-annotate"]');
+  await page.waitForSelector('#review-ann-form');
+  check('批注表单在浮层里（不弹窗）', (await page.locator('#tool-dock[data-dock="review"]').count()) === 1 && (await page.locator('dialog[open]').count()) === 0);
+  await page.selectOption('#review-type', 'style');
+  await page.fill('#review-note', '这一段收尾太像 AI 写的');
+  await page.click('#review-ann-form button[type="submit"]');
+  await page.waitForSelector('.review-card');
+  check('批注已创建', (await page.locator('.review-card').count()) === 1);
+  check('段落左侧出现色条与计数', (await page.locator('.review-para >> nth=1 >> .review-mark').count()) === 1 && (await page.locator('.review-para >> nth=1 >> .review-count').count()) === 1);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-03-annotation.png') });
+
+  // 导入导出往返：把系统对话框换成固定路径（只在测试进程里生效）。
+  const exported = path.join(WORK, 'export.json');
+  const imported = path.join(WORK, 'import.json');
+  await first.app.evaluate(({ dialog }, paths) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: paths.exported });
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.imported] });
+  }, { exported, imported });
+
+  await page.click('.export-button');
+  await page.waitForSelector('dialog[open] [data-action="download"][data-value="json"]');
+  await page.click('dialog[open] [data-action="download"][data-value="json"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('导出已完成'));
+  const backup = JSON.parse(fs.readFileSync(exported, 'utf8'));
+  check('导出 JSON 含审阅数据', Array.isArray(backup.review?.annotations) && backup.review.annotations.length === 1 && Array.isArray(backup.chapters[0].paragraphs));
+  backup.title = '雾港来信（导入副本）';
+  fs.writeFileSync(imported, JSON.stringify(backup), 'utf8');
+
+  await page.click('[data-action="switcher"]');
+  await page.waitForSelector('dialog[open] [data-action="import"]');
+  await page.click('dialog[open] [data-action="import"]');
+  await page.waitForSelector('dialog[open] [data-action="import-file"]');
+  await page.click('dialog[open] [data-action="import-file"]');
+  await page.waitForSelector('dialog[open] button[type="submit"]');
+  const previewText = await page.textContent('dialog[open]');
+  check('导入前有预览，冲突保留副本', previewText.includes('新增 1 部') && previewText.includes('冲突保留副本 1 部'), previewText.slice(0, 120));
+  await page.click('dialog[open] button[type="submit"]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('已导入 1 部作品'));
+  await page.click('[data-action="switcher"]');
+  await page.waitForSelector('dialog[open] .switch-list');
+  check('导入后有 2 部作品', (await page.locator('dialog[open] .switch-list .button').count()) === 2);
+  check('导入的副本带着批注', (await page.textContent('dialog[open] .switch-list')).includes('雾港来信（导入副本）'));
+  await page.click('dialog[open] [data-action="close-dialog"]');
+  await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-04-imported.png') });
+
+  await first.app.close();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  first = await launch();
+  page = first.page;
+  await page.click('[data-action="switcher"]');
+  await page.waitForSelector('dialog[open] .switch-list');
+  check('重启后 2 部作品仍在', (await page.locator('dialog[open] .switch-list .button').count()) === 2);
+  await page.click('dialog[open] [data-action="close-dialog"]');
+  await page.click('[data-action="review-toggle"]');
+  await page.waitForSelector('.review-paragraphs .review-para');
+  check('重启后批注仍在', (await page.locator('.review-para >> nth=1 >> .review-mark').count()) === 1);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-05-restart.png') });
+} catch (error) {
+  check('冒烟步骤执行完成', false, String(error && error.message ? error.message : error).split('\n')[0]);
+  try {
+    await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-fail.png') });
+    fs.writeFileSync(path.join(ARTIFACTS, 'smoke-fail.html'), await page.content(), 'utf8');
+  } catch {}
+} finally {
+  try { await first.app.close(); } catch {}
+}
+
+check('运行期间没有控制台报错', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
+const failed = results.filter((item) => !item.ok);
+console.log('\n==== ' + (results.length - failed.length) + '/' + results.length + ' 通过 ====');
+process.exit(failed.length ? 1 : 0);
