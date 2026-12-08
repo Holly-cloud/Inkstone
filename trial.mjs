@@ -55,10 +55,11 @@ if (!existsSync(binary)) {
   process.exit(1);
 }
 
+console.log(plan.live ? '纸间：真实模型模式（使用软件内的模型线路设置）' : '纸间：离线试用模式');
 console.log(`纸间试用：数据目录 ${plan.profile}${plan.defaulted ? '（默认）' : ''}`);
 console.log(`纸间试用：兜底目录 ${plan.fallback}（Chromium 启动即用）`);
 
-const child = launchTrial({ binary, root, profile: plan.profile, fallback: plan.fallback });
+const child = launchTrial({ binary, root, profile: plan.profile, fallback: plan.fallback, live: plan.live });
 console.log(`纸间试用：已启动（pid=${child.pid ?? '未知'}），关掉应用窗口即退出。`);
 child.on('error', (error) => {
   console.error(`纸间试用：无法启动 Electron：${error.message}`);

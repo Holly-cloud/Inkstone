@@ -20,20 +20,20 @@
 
 Electron 渲染层通过白名单 IPC 访问主进程，桌面不启动 HTTP 服务。保留 `npm start` 作为浏览器单模型调试预览，入口为 `http://127.0.0.1:4173`。
 
-### Windows 桌面离线试用
+### Windows 桌面真实使用
 
-在 Windows x64 开发机上，使用已安装的 Node.js 24 和工作树内的 Electron 依赖：
+在 Windows x64 开发机上，使用 Node.js 24 和工作树内的 Electron 依赖：
 
 ```powershell
 Set-Location -LiteralPath 'C:\Users\Holly\Documents\Writing\.worktrees\writing-rules'
-node trial.mjs ('--zhijian-trial-profile=' + (Join-Path $PWD.Path '.trial-desktop-local'))
+node trial.mjs --live
 ```
 
-打开写作台的「写作规则」，把「规则模型」切到「离线假实现」，在新作品上体验手写保存、停笔补全和整条润色。段落审阅的「修订模型」也可选择「离线假实现」。试用模式不读取或保存模型密钥，也不调用真实模型。
+右上角「模型线路」沿用原有设置：若本工作区尚未配置，由你在软件内保存同一网关的 API 密钥；以后复用该工作区的配置。保存不会调用模型，不需要环境文件。真实使用有独立的 `.trial-live` 目录，不自动读取或迁移其他工作区的密钥或数据。
 
-SQLite 放在工作树内的独立试用目录，`.trial-fallback` 只用于 Chromium 启动兜底。启动器和应用会检查路径与链接；不要在运行期间替换路径。这是应用内隔离，不是进程外沙盒。
+写作规则和段落修订默认选「纸间模型线路」。首次发送前须在软件里确认；可先点「润色」，确认后停笔补全会按自动建议开关发起请求。补全、润色、续写、定点修订都沿用已有 DeepSeek 线路。真实调用会使用模型额度。
 
-本机 Electron 验收：写作规则 43/43，段落审阅 90/90。见 [验收记录](tests/trial-rules-verification.md)。
+独立目录不是进程外沙盒；不要在运行期间替换目录。自动化仍在独立测试目录使用桩，不验证真实网关或模型效果。
 
 ## 体验流程
 

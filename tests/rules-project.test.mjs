@@ -17,12 +17,13 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
   assert.equal(addRule(second, 'B 原规则').id, 'rule-1');
   const pending = [];
   let snapshot;
+  let saves = 0;
   const node = { addEventListener() {}, close() {} };
   globalThis.document = { getElementById: (id) => ['app', 'dialog', 'toast'].includes(id) ? node : null, querySelector: (selector) => selector === '.main-scroll' ? { dataset: {} } : null, addEventListener() {} };
   globalThis.window = { addEventListener() {} };
   globalThis.zhijianDesktop = {
     load: async () => ({ ok: true, value: JSON.stringify(state) }),
-    save: async (value) => { snapshot = JSON.parse(value); return { ok: true }; },
+    save: async (value) => { saves++; snapshot = JSON.parse(value); return { ok: true }; },
     modelStatus: async () => ({ ok: true, value: { mode: 'demo' } }),
     generate: (_id, task, input) => new Promise((resolve) => pending.push({ task, input, resolve }))
   };
@@ -49,9 +50,13 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
     await oldCompletion;
     assert.equal(app.editorState().candidate, null);
     assert.equal(app.editorState().pending, 'polish');
-    pending[1].resolve({ ok: true, value: 'B 的新润色' });
+    pending[1].resolve({ ok: true, value: JSON.stringify({ kind: 'suggestion', explanation: '只供参考', rule: 'B 的新润色' }) });
     await newPolish;
+    const previousSaves = saves;
     app.actions['rule-polish-adopt']();
+    assert.equal(app.editorState().draft, 'B 的新润色');
+    assert.equal(saves, previousSaves);
+    assert.equal(snapshot.projects[1].rules.items[0].text, 'B 原规则');
     app.actions['rule-save']();
     assert.deepEqual(snapshot.projects.map((book) => book.rules.items.map(({id, text}) => [id,text])), [[['rule-1','A 原规则']], [['rule-1','B 的新润色']]]);
 
@@ -61,7 +66,7 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
     edit('相同草稿');
     app.actions['pick-project']('other');
     edit('相同草稿');
-    pending[2].resolve({ ok: true, value: '切回 B 后才到的旧润色' });
+    pending[2].resolve({ ok: true, value: JSON.stringify({ kind: 'suggestion', explanation: '旧解释', rule: '切回 B 后才到的旧润色' }) });
     await oldPolish;
     assert.equal(app.editorState().polish, null);
     app.actions['rule-polish-adopt']();

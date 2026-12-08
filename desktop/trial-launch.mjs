@@ -9,6 +9,6 @@ export function trialBinary(root, platform = process.platform) {
   return join(root, 'node_modules', 'electron', 'dist', platform === 'win32' ? 'electron.exe' : 'electron');
 }
 
-export function launchTrial({ binary, root, profile, fallback, env = process.env, stdio = 'inherit', cwd = root }) {
-  return spawn(binary, trialArgs({ root, profile, fallback }), { cwd, stdio, env: trialEnv(env, fallback), shell: false });
+export function launchTrial({ binary, root, profile, fallback, live = false, env = process.env, stdio = 'inherit', cwd = root }) {
+  return spawn(binary, trialArgs({ root, profile, fallback, live }), { cwd, stdio, env: trialEnv(env, fallback), shell: false });
 }

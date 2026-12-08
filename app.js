@@ -1430,17 +1430,18 @@ async function requestRulePolish() {
   const owner = rulesUi;
   const draft = owner.draft;
   const text = draft.trim();
-  const isCurrent = () => owner === rulesUi && owner.draft === draft;
-  if (dock !== 'rules' || !text || owner.pending) return;
+  const isCurrent = () => owner === rulesUi && owner.draft === draft && !owner.composing && dock === 'rules';
+  if (!isCurrent() || !text || owner.pending) return;
   if (rulesNeedConsent(provider) && !modelConsent) { ensureModelConsent(() => { if (isCurrent()) void requestRulePolish(); }); return; }
-  rulesUi.pending = 'polish';
+  owner.polish = null;
+  document.querySelector('.rules-polish')?.remove();
+  setRuleHint('');
+  owner.pending = 'polish';
   syncRuleButtons();
   try {
     const result = await provider.polish({ text });
     if (!isCurrent()) return;
-    const suggestion = typeof result?.text === 'string' ? result.text.trim() : '';
-    if (!suggestion || suggestion === text) { setRuleHint('润色没有给出不同的写法，原文未改动。'); return; }
-    rulesUi.polish = { original: text, suggestion, forDraft: draft };
+    rulesUi.polish = { ...result, original: text, forDraft: draft };
     setRuleHint('');
     rulesUi.pending = null;
     render();
@@ -1480,6 +1481,8 @@ const rulesActions = {
   'rule-insert': () => {
     if (!isFreshCandidate(rulesUi.candidate, rulesUi.draft)) { rulesUi.candidate = null; hideRuleCandidate(); return; }
     rulesUi.draft = applyCandidate(rulesUi.draft, rulesUi.candidate);
+    rulesUi.polish = null;
+    document.querySelector('.rules-polish')?.remove();
     rulesUi.candidate = null;
     hideRuleCandidate();
     const area = document.getElementById('rule-draft');
@@ -1489,8 +1492,8 @@ const rulesActions = {
   'rule-dismiss': () => { rulesUi.candidate = null; hideRuleCandidate(); },
   'rule-polish': () => { void requestRulePolish(); },
   'rule-polish-adopt': () => {
-    if (!rulesUi.polish || rulesUi.polish.forDraft !== rulesUi.draft) return;
-    rulesUi.draft = rulesUi.polish.suggestion;
+    if (rulesUi.composing || rulesUi.polish?.kind !== 'suggestion' || rulesUi.polish.forDraft !== rulesUi.draft || rulesUi.polish.rule === rulesUi.polish.original) return;
+    rulesUi.draft = rulesUi.polish.rule;
     rulesUi.polish = null;
     rulesUi.candidate = null;
     setRuleHint('');

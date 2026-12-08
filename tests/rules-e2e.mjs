@@ -66,6 +66,17 @@ async function launch() {
     ipcMain.removeHandler('model:generate');
     ipcMain.handle('model:generate', async (_event, _requestId, task, input) => {
       globalThis.__rulesRequests.push({ task, input });
+      if (task === 'rule-complete') return { ok: true, value: '，只写动作。' };
+      if (task === 'rule-polish') {
+        const replies = {
+          '对白不要解释情绪': { kind: 'suggestion', explanation: '把对白里的情绪解释改成可观察的表达。', rule: '对白不解释情绪。' },
+          '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写': { kind: 'suggestion', explanation: '前句交代雾的来处，没有建立街灯消失先后的预期；后句借转折突换焦点。', rule: '转折只用于反转已有铺垫的预期；仅切换叙述焦点时，补足承接或分句顺写。' },
+          '保留自然转折：街灯本该撑到天亮，但海雾一上岸，光就灭了。': { kind: 'suggestion', explanation: '前句建立街灯会亮到天亮的预期，后句明确推翻，转折有铺垫。', rule: '保留有铺垫的转折；后句确实推翻前句建立的预期时，可以使用「但」。' },
+          '这种调子别写': { kind: 'clarification', question: '你想避开的是叙述突然换焦点，还是语气太冷？' },
+        };
+        const reply = globalThis.__invalidPolish ? { kind: 'suggestion', explanation: '缺少规则' } : replies[input.text];
+        return { ok: true, value: JSON.stringify(reply ?? {}) };
+      }
       if (task === 'revise') {
         const para = input?.target?.[0];
         const ann = input?.annotation ?? {};
@@ -175,14 +186,14 @@ await run('自动补全：停笔后给一条候选，可插入；过期候选作
   await page.fill('#rule-draft', '');
 });
 
-await run('整条润色：原文与建议对照，可采纳或忽略，确认保存后才生效', async () => {
+await run('整条润色：解释与规则分开，可采纳或忽略，确认保存后才生效', async () => {
   await page.fill('#rule-draft', '对白里不要写心理活动');
   await waitFor(page, '#rules-candidate');
   await page.click('[data-action="rule-dismiss"]');
   await page.click('[data-action="rule-polish"]');
   await waitFor(page, '.rules-polish');
   const cols = await page.locator('.rules-polish-col').allTextContents();
-  check('润色给出原文与建议两栏', cols.length === 2 && cols[0].includes('对白里不要写心理活动') && cols[1].includes('对白里不写心理活动'), cols.join(' | '));
+  check('离线润色分开显示说明与规则', cols.length === 2 && cols[0].includes('模型的理解') && cols[0].includes('不判断反例') && cols[1].includes('可执行规则') && cols[1].includes('对白里不写心理活动'), cols.join(' | '));
   check('润色结果不自行生效', (await page.inputValue('#rule-draft')) === '对白里不要写心理活动' && (await page.locator('.rules-card').count()) === 1);
   await page.screenshot({ path: shot('03-polish') });
   await page.click('[data-action="rule-polish-ignore"]');
@@ -283,6 +294,56 @@ await run('作品之间互相隔离', async () => {
   await waitFor(page, '#tool-dock[data-dock="rules"]');
   const texts = await page.locator('.rules-card .rules-text').allTextContents();
   check('切回首部验收作品，规则原样还在、没有串到新作品', same(texts, ['对话里不要写心理活动', '对白里不写心理活动。']), texts.join(' | '));
+});
+
+await run('纸间模型线路：补全与整条润色经真实 provider 进入本地 IPC 桩', async () => {
+  await page.selectOption('#rules-provider', 'zhijian');
+  await page.fill('#rule-draft', '对白不要解释情绪');
+  await waitFor(page, '#rules-candidate');
+  const completion = (await requests(first.app)).find((entry) => entry.task === 'rule-complete');
+  check('补全发送草稿，候选显示桩返回文本', completion?.input?.draft === '对白不要解释情绪' && (await page.textContent('#rules-candidate-text')) === '，只写动作。');
+  await page.click('[data-action="rule-polish"]');
+  await waitFor(page, '.rules-polish');
+  const polish = (await requests(first.app)).find((entry) => entry.task === 'rule-polish');
+  check('润色发送整条草稿，建议显示桩返回文本', polish?.input?.text === '对白不要解释情绪' && (await page.textContent('.rules-polish-col:nth-child(2) p')) === '对白不解释情绪。');
+});
+
+await run('结构化润色：硬拐、自然转折、歧义与畸形响应（本地桩）', async () => {
+  await page.uncheck('#rules-auto');
+  const box = page.locator('#rule-draft');
+  const result = page.locator('.rules-polish');
+  const adopt = page.locator('[data-action="rule-polish-adopt"]');
+  const polish = page.locator('[data-action="rule-polish"]');
+  const ask = async (text) => {
+    await box.fill(text);
+    await polish.click();
+    await result.waitFor();
+    const sent = (await requests(first.app)).filter((item) => item.task === 'rule-polish').at(-1);
+    check('润色将草稿原样交给纸间线路', same(sent?.input, { text }));
+  };
+  const before = await page.locator('.rules-card .rules-text').allTextContents();
+  const hard = '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写';
+  await ask(hard);
+  const columns = result.locator('.rules-polish-col p');
+  check('硬拐：原因和可执行规则分别显示，原草稿不变', (await columns.nth(0).textContent()).includes('突换焦点') && (await columns.nth(1).textContent()).includes('补足承接或分句顺写') && await box.inputValue() === hard);
+  const rule = await columns.nth(1).textContent();
+  await adopt.click();
+  check('采纳仅复制规则，不复制解释或保存', await box.inputValue() === rule && same(await page.locator('.rules-card .rules-text').allTextContents(), before));
+  const snapshot = await exportBody();
+  check('采纳后的作品导出仍只有已保存规则', same(snapshot.rules.items.map(({ text }) => text), before));
+
+  await ask('保留自然转折：街灯本该撑到天亮，但海雾一上岸，光就灭了。');
+  check('正例：展示保留有铺垫的转折，不变成禁词规则', (await columns.nth(0).textContent()).includes('明确推翻') && (await columns.nth(1).textContent()).includes('可以使用「但」'));
+  await box.fill('这种调子别写');
+  check('编辑草稿立即使旧建议失效', await result.isHidden() && await adopt.count() === 0);
+  await ask('这种调子别写');
+  check('歧义：只展示一句具体追问，无采纳，草稿和已保存规则不变', await columns.count() === 1 && (await result.innerText()).includes('想确认一点') && await columns.textContent() === '你想避开的是叙述突然换焦点，还是语气太冷？' && await adopt.count() === 0 && await box.inputValue() === '这种调子别写' && same(await page.locator('.rules-card .rules-text').allTextContents(), before));
+
+  await ask(hard);
+  await first.app.evaluate(() => { globalThis.__invalidPolish = true; });
+  await polish.click();
+  await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('润色失败'));
+  check('重试收到畸形响应时，不留旧建议、不改草稿或已保存规则', await result.isHidden() && await adopt.count() === 0 && await box.inputValue() === hard && same(await page.locator('.rules-card .rules-text').allTextContents(), before));
 });
 
 await run('重启后规则与启停状态仍在', async () => {

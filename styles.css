@@ -516,7 +516,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .rules-candidate-label { color: var(--accent-strong); font-size: 11px; }
 .rules-candidate-text { color: var(--ink); overflow-wrap: anywhere; }
 .rules-polish { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 10px 16px; padding: 9px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
-.rules-polish .rules-actions { grid-column: 1 / -1; }
+.rules-polish .rules-actions, .rules-polish-question { grid-column: 1 / -1; }
 .rules-polish-col { border: 1px solid var(--rule); border-radius: var(--control-radius); padding: 6px 9px; background: #ffffffb8; }
 .rules-polish-col p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rules-actions { display: flex; flex-wrap: wrap; gap: 5px; }

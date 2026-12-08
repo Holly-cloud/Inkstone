@@ -91,6 +91,30 @@ test('runModel：带写作规则的续写与修订请求追加规则约束，没
   }
 });
 
+test('runModel：润色将草稿与结构化写法指令分开', async (context) => {
+  const seen = [];
+  const reply = { kind: 'clarification', question: '你想避开哪类转折？' };
+  context.mock.method(globalThis, 'fetch', async (endpoint, request) => {
+    seen.push({ endpoint, payload: JSON.parse(request.body) });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: 'stop' }] });
+  });
+  const task = 'rule-polish';
+  const config = packyModelConfig(lineFor(task), 'test-key');
+  const input = { text: '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写' };
+  assert.deepEqual(JSON.parse(await runModel(config, task, input)), reply);
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].endpoint.endsWith('/v1/chat/completions'));
+  const [system, author] = seen[0].payload.messages;
+  assert.equal(system.role, 'system');
+  assert.match(system.content, /句间逻辑/);
+  assert.match(system.content, /有铺垫或真实对照的转折应保留/);
+  assert.match(system.content, /补足承接或拆句顺叙/);
+  assert.match(system.content, /kind.*suggestion.*explanation.*rule/);
+  assert.match(system.content, /kind.*clarification.*question/);
+  assert.ok(!system.content.includes('最先消失的是街灯'));
+  assert.deepEqual(author, { role: 'user', content: JSON.stringify(input) });
+});
+
 test('runModel：未配置、未知任务、模型空回复都被拒绝', async () => {
   await assert.rejects(() => runModel({ mode: 'demo' }, 'revise', {}), /未配置可用的模型服务/);
   await assert.rejects(() => runModel({ mode: 'live', model: 'm', endpoint: 'http://127.0.0.1:1/v1/chat/completions' }, 'nope', {}), /任务或创作资料格式不正确/);

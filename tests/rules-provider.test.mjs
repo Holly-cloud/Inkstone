@@ -12,23 +12,52 @@ test('规则 provider：离线假实现不联网，补全接在草稿后面、�
   assert.ok(!completion.text.includes('对话里不写心理活动'), '补全不重复草稿已有内容');
   assert.equal((await provider.complete({ draft: '' })).text, '');
   const polished = await provider.polish({ text: '对话里不要写心理活动' });
-  assert.equal(polished.text, '对话里不写心理活动。');
-  assert.equal((await provider.polish({ text: '   ' })).text, '');
+  assert.equal(polished.kind, 'suggestion');
+  assert.equal(polished.rule, '对话里不写心理活动。');
+  assert.match(polished.explanation, /不判断反例/);
+  assert.equal((await provider.polish({ text: '   ' })).kind, 'clarification');
   assert.ok(SUGGEST_DELAY >= 300 && SUGGEST_DELAY <= 1500, '停笔片刻后再说');
 });
 
 test('规则 provider：纸间线路把补全与润色交给既有任务名', async () => {
   const calls = [];
   globalThis.zhijianDesktop = {
-    generate: async (requestId, task, input) => { calls.push({ task, input }); return { ok: true, value: '  ，只写动作。  ' }; },
+    generate: async (requestId, task, input) => { calls.push({ task, input }); return { ok: true, value: task === RULE_COMPLETE_TASK ? '  ，只写动作。  ' : JSON.stringify({ kind: 'suggestion', explanation: '  将约束具体化。  ', rule: '  对话中只写动作。  ' }) }; },
     cancel: async () => {}
   };
   try {
     const provider = new ZhijianRulesProvider();
     assert.equal((await provider.complete({ draft: '对话' })).text, '，只写动作。');
-    assert.equal((await provider.polish({ text: '对话' })).text, '，只写动作。');
+    assert.deepEqual(await provider.polish({ text: '对话' }), { kind: 'suggestion', explanation: '将约束具体化。', rule: '对话中只写动作。' });
     assert.deepEqual(calls.map((call) => call.task), [RULE_COMPLETE_TASK, RULE_POLISH_TASK]);
-    assert.deepEqual(calls[0].input, { draft: '对话' });
+    assert.deepEqual(calls.map(({ input }) => input), [{ draft: '对话' }, { text: '对话' }]);
+  } finally {
+    delete globalThis.zhijianDesktop;
+  }
+});
+
+test('规则 provider：接受单句追问，拒绝旧协议、混合协议和畸形内容', async () => {
+  let value;
+  globalThis.zhijianDesktop = { generate: async () => ({ ok: true, value }) };
+  try {
+    const provider = new ZhijianRulesProvider();
+    const input = { text: '这种调子不要' };
+    const clarification = { kind: 'clarification', question: '你是想避开意象跳跃，还是避开冷淡的叙述语气？' };
+    const suggestion = { kind: 'suggestion', explanation: '焦点切换缺乏承接', rule: '先补足承接，再切换焦点。' };
+    value = JSON.stringify(clarification);
+    assert.deepEqual(await provider.polish(input), clarification);
+    for (const invalid of [
+      '纯文本', '[]', '{', JSON.stringify({ text: '旧协议' }),
+      ...[
+        { ...suggestion, explanation: ' ' }, { ...suggestion, rule: 1 }, { ...suggestion, rule: '长'.repeat(601) },
+        { ...suggestion, question: clarification.question }, { ...clarification, rule: suggestion.rule },
+        { ...clarification, explanation: suggestion.explanation }, { ...clarification, question: '先解释。再追问？' },
+        { ...clarification, question: '第一问？第二问？' }, { ...clarification, question: '还需确认' },
+      ].map((item) => JSON.stringify(item)),
+    ]) {
+      value = invalid;
+      await assert.rejects(() => provider.polish(input), /格式不正确|未返回完整/);
+    }
   } finally {
     delete globalThis.zhijianDesktop;
   }
@@ -37,7 +66,7 @@ test('规则 provider：纸间线路把补全与润色交给既有任务名', as
 test('规则 provider：注册表沿用审阅的写法，未知接口回落到假实现', () => {
   assert.ok(hasRulesProvider('fake'));
   assert.equal(getRulesProvider('nope').id, 'fake');
-  const stub = { id: 'stub', name: '测试桩', available: true, note: '', complete: async () => ({ text: 'x' }), polish: async () => ({ text: 'y' }) };
+  const stub = { id: 'stub', name: '测试桩', available: true, note: '', complete: async () => ({ text: 'x' }), polish: async () => ({ kind: 'suggestion', explanation: 'x', rule: 'y' }) };
   registerRulesProvider('stub', stub);
   assert.equal(getRulesProvider('stub'), stub);
   assert.ok(listRulesProviders().some((item) => item.id === 'stub'));

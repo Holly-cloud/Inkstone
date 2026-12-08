@@ -5,10 +5,24 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { inspectTrialPath } from '../desktop/trial-fs.mjs';
+import { LIVE_TRIAL_FLAG, resolveTrialLaunch, trialArgs } from '../desktop/trial-paths.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const base = () => mkdtempSync(join(ROOT, '.trial-launch-check-'));
 const linkKind = process.platform === 'win32' ? 'junction' : 'dir';
+
+test('真实模式有专用目录，且不能和离线 profile 参数混用', () => {
+  const live = resolveTrialLaunch(['--live'], { root: ROOT });
+  const offline = resolveTrialLaunch([], { root: ROOT });
+  assert.equal(live.profile, join(ROOT, '.trial-live'));
+  assert.equal(offline.profile, join(ROOT, '.trial-profile'));
+  assert.equal(live.fallback, offline.fallback);
+  assert.ok(trialArgs({ root: ROOT, ...live }).includes(LIVE_TRIAL_FLAG));
+  assert.ok(!trialArgs({ root: ROOT, ...offline }).includes(LIVE_TRIAL_FLAG));
+  for (const argv of [['--live=1'], ['--live', '--live'], ['--live', '--zhijian-trial-profile=' + offline.profile]]) {
+    assert.equal(resolveTrialLaunch(argv, { root: ROOT }).error.code, 'live-flag-invalid');
+  }
+});
 
 test('工作树根或其祖先是联接时拒绝，不穿过联接探测目标', () => {
   const folder = base();

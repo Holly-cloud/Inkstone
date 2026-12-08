@@ -11,6 +11,9 @@
 import { isAbsolute, join, resolve } from 'node:path';
 
 export const TRIAL_FLAG = '--zhijian-trial';
+export const LIVE_LAUNCH_FLAG = '--live';
+export const LIVE_TRIAL_FLAG = '--zhijian-trial-live';
+const LIVE_PROFILE_DIR = '.trial-live';
 export const TRIAL_PROFILE_FLAG = '--zhijian-trial-profile';
 export const TRIAL_FALLBACK_ENV = 'ZHIJIAN_TRIAL_FALLBACK';
 export const OFFICIAL_APP_NAME = '纸间';
@@ -130,18 +133,23 @@ export function resolveTrialLaunch(argv, { root, officialDir = null, platform = 
   if (typeof root !== 'string' || !root) return { error: { code: 'launcher-root', message: '启动器找不到工作区根目录。' } };
   const base = resolve(root);
   const fallback = resolve(base, FALLBACK_DIR);
-  const parsed = parseTrialProfile(argv, { fallbackValue: resolve(base, DEFAULT_PROFILE_DIR) });
+  const liveFlags = argv.filter((arg) => arg === LIVE_LAUNCH_FLAG || arg.startsWith(LIVE_LAUNCH_FLAG + '='));
+  if (liveFlags.length && (argv.length !== 1 || liveFlags[0] !== LIVE_LAUNCH_FLAG)) {
+    return { error: { code: 'live-flag-invalid', message: '--live 必须单独使用，真实模式固定使用 .trial-live。' } };
+  }
+  const live = liveFlags.length === 1;
+  const parsed = parseTrialProfile(argv, { fallbackValue: resolve(base, live ? LIVE_PROFILE_DIR : DEFAULT_PROFILE_DIR) });
   if (parsed.error) return { error: parsed.error };
   const checked = checkTrialProfile(parsed.value, { root: base, officialDir, fallbackDir: fallback, platform });
   if (checked.error) return { error: checked.error };
   const fallbackChecked = checkTrialPath(fallback, { kind: 'fallback', root: base, officialDir, platform });
   if (fallbackChecked.error) return { error: fallbackChecked.error };
-  return { profile: checked.profile, fallback: fallbackChecked.dir, defaulted: parsed.defaulted };
+  return { profile: checked.profile, fallback: fallbackChecked.dir, defaulted: parsed.defaulted, ...(live ? { live } : {}) };
 }
 
 // 启动参数：兜底目录由启动器自己拼，参数与目录在同一个参数里，不会被拆开。
-export function trialArgs({ root, profile, fallback }) {
-  return [root, `--user-data-dir=${fallback}`, TRIAL_FLAG, `${TRIAL_PROFILE_FLAG}=${profile}`];
+export function trialArgs({ root, profile, fallback, live = false }) {
+  return [root, `--user-data-dir=${fallback}`, TRIAL_FLAG, `${TRIAL_PROFILE_FLAG}=${profile}`, ...(live ? [LIVE_TRIAL_FLAG] : [])];
 }
 
 export function trialEnv(env, fallback) {

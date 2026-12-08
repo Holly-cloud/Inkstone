@@ -1,7 +1,8 @@
 // 纸间真实线路的规则 provider。
-// 职责：把草稿补全与整条润色交给纸间现有的模型调用（任务 rule-complete / rule-polish），再把返回文本整理成 { text }。
+// 补全返回文本；润色解析为解释与规则，或一句追问。
 // 线路、提示词、密钥、超时与取消都由纸间既有代码负责（routes.js / ai-service.mjs / desktop/main.mjs），这里不碰。
-import { generate } from '../ai-client.js';
+import { generate, parsePlan } from '../ai-client.js';
+import { MAX_RULE_TEXT } from './rules-model.mjs';
 
 export const RULE_COMPLETE_TASK = 'rule-complete';
 export const RULE_POLISH_TASK = 'rule-polish';
@@ -21,6 +22,19 @@ export class ZhijianRulesProvider {
   }
 
   async polish(input) {
-    return { text: clean(await generate(RULE_POLISH_TASK, input)) };
+    const result = parsePlan(await generate(RULE_POLISH_TASK, input));
+    if (result.kind === 'suggestion') {
+      const explanation = clean(result.explanation);
+      const rule = clean(result.rule);
+      if (explanation && explanation.length <= MAX_RULE_TEXT && rule && rule.length <= MAX_RULE_TEXT && !Object.hasOwn(result, 'question')) {
+        return { kind: 'suggestion', explanation, rule };
+      }
+    } else if (result.kind === 'clarification') {
+      const question = clean(result.question);
+      if (question.length <= 200 && /^[^？?。！!\r\n]+[？?]$/u.test(question) && !Object.hasOwn(result, 'rule') && !Object.hasOwn(result, 'explanation')) {
+        return { kind: 'clarification', question };
+      }
+    }
+    throw new Error('模型未返回完整的规则建议或单句追问。');
   }
 }

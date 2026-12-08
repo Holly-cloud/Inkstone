@@ -9,9 +9,11 @@ import { browserMigration } from './migrate.mjs';
 import { maxBackup } from '../workspace-import.js';
 import { assetFor } from '../render-assets.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial.mjs';
+import { LIVE_TRIAL_FLAG } from './trial-paths.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
+const offlineTrial = trial && !process.argv.includes(LIVE_TRIAL_FLAG);
 
 const home = 'zhijian://workspace/';
 protocol.registerSchemesAsPrivileged([{ scheme: 'zhijian', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -77,12 +79,12 @@ function registerHandlers() {
     return true;
   });
   handle('model:status', () => {
-    if (trial) return { mode: 'demo', lines };
+    if (offlineTrial) return { mode: 'demo', lines };
     try { return { mode: credential() ? 'live' : store.getCredential() ? 'invalid' : 'demo', lines }; }
     catch { return { mode: 'invalid', lines }; }
   });
   handle('model:configure', (action, key) => {
-    if (trial) fail('试用模式不读取或保存模型密钥。');
+    if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 node trial.mjs --live。');
     if (action === 'clear') { abortAll(); store.removeCredential(); return true; }
     if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
@@ -90,7 +92,7 @@ function registerHandlers() {
     return true;
   });
   handle('model:generate', async (requestId, task, input) => {
-    if (trial) fail('试用模式不调用真实模型，请使用离线假实现。');
+    if (offlineTrial) fail('离线试用不调用真实模型；如需真实使用，请运行 node trial.mjs --live。');
     const line = lineFor(task);
     if (!line || typeof requestId !== 'string' || !/^[a-f\d-]{36}$/u.test(requestId) || requests.has(requestId) || requests.size >= 3) fail('模型任务无法启动。');
     const key = credential();

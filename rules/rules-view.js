@@ -37,11 +37,14 @@ export function rulesDock(rules, ui, providers) {
     </div>
     <p class="review-hint" id="rules-hint" role="status">${escape(ui.hint)}</p>
   </div>`;
-  if (ui.polish) {
-    html += `<div class="rules-polish" role="group" aria-label="润色对照">
-      <div class="rules-polish-col"><span class="review-split-head">原文</span><p>${escape(ui.polish.original)}</p></div>
-      <div class="rules-polish-col"><span class="review-split-head">建议</span><p>${escape(ui.polish.suggestion)}</p></div>
-      <div class="rules-actions">${button('采纳', 'rule-polish-adopt', { style: 'primary' })}${button('忽略', 'rule-polish-ignore', { style: 'ghost' })}</div>
+  if (ui.polish?.forDraft === ui.draft) {
+    const result = ui.polish;
+    const suggestion = result.kind === 'suggestion';
+    html += `<div class="rules-polish" role="group" aria-label="${suggestion ? '润色对照' : '润色追问'}">
+      ${suggestion ? `<div class="rules-polish-col"><span class="review-split-head">模型的理解</span><p>${escape(result.explanation)}</p></div>
+      <div class="rules-polish-col"><span class="review-split-head">可执行规则</span><p>${escape(result.rule)}</p></div>`
+      : `<div class="rules-polish-col rules-polish-question"><span class="review-split-head">想确认一点</span><p>${escape(result.question)}</p></div>`}
+      <div class="rules-actions">${suggestion && result.rule !== result.original ? button('采纳规则', 'rule-polish-adopt', { style: 'primary' }) : ''}${button('忽略', 'rule-polish-ignore', { style: 'ghost' })}</div>
     </div>`;
   }
   html += `<div class="rules-list">${rules.items.length ? rules.items.map(ruleCard).join('') : '<p class="empty">这部作品还没有规则。</p>'}</div>`;

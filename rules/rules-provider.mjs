@@ -3,10 +3,10 @@
 // 接口约定：
 //   provider.id / name / available / note
 //   provider.complete({ draft, existingRules }) -> Promise<{ text }>   只补全草稿末尾，不重复草稿已有内容
-//   provider.polish({ text }) -> Promise<{ text }>                     整条润色，保留原意，不加新约束
+//   provider.polish({ text }) -> Promise<{ kind: 'suggestion', explanation, rule } | { kind: 'clarification', question }>
 //
 // 首版只有离线假实现；纸间真实线路由 rules/zhijian-provider.mjs 注册，密钥与线路仍由纸间既有代码负责。
-export const RULES_INTERFACE_VERSION = 1;
+export const RULES_INTERFACE_VERSION = 2;
 
 const COMPLETIONS = ['，只写动作和停顿。', '；每段只推进一个动作。', '，对白不超过三句。', '；先写看得见的，再写想到的。'];
 
@@ -33,11 +33,11 @@ export class FakeRulesProvider {
 
   async polish({ text } = {}) {
     const source = typeof text === 'string' ? text.trim().replace(/\s+/gu, ' ') : '';
-    if (!source) return { text: '' };
+    if (!source) return { kind: 'clarification', question: '你希望约束哪一类写法？' };
     // 假实现的「润色」：把「不要」收紧成「不」，句末统一成句号，其余原样保留。
     let result = source.replace(/不要/gu, '不').replace(/[；;，,]+$/u, '。');
     if (!/[。！？]$/u.test(result)) result += '。';
-    return { text: result };
+    return { kind: 'suggestion', explanation: '离线演示只调整措辞和标点，不判断反例的写法。', rule: result };
   }
 }
 

@@ -8,7 +8,7 @@ export function createRulesUi() {
     candidate: null,    // { text, forDraft }：自动补全候选，只对 forDraft 这一版草稿有效
     composing: false,   // 中文输入法组合中：期间不请求、不提示
     pending: null,      // 'complete' | 'polish'：正在进行的请求
-    polish: null,       // { original, suggestion }：整条润色的对照
+    polish: null,       // 润色建议或追问，仅对 forDraft 有效
     hint: ''            // 最近一次提示（不打断手写）
   };
 }
