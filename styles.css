@@ -360,7 +360,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ── 审阅：段落视图、批注面板、修订提案（按纸间现有设计变量） ── */
 /*
- * 侧边面板（批注 / 写作规则）不压正文：
+ * 侧边批注面板不压正文：
  *   宽屏（≥1200px）：正文区让出面板的宽度，面板仍在右侧；
  *   窄屏（<1200px）：面板改成正文下方的上下布局，自己滚动，可用「关闭面板」关掉。
  * 两种布局下面板都不覆盖正文，正文区也不会出现横向滚动。
@@ -374,7 +374,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (max-width: 1199px) {
   .workspace.has-side-dock { grid-template-rows: auto minmax(0, 1fr) auto auto; }
   .workspace.has-side-dock .writing-stage { width: calc(100% - 30px); margin: 0 auto; }
-  .workspace.has-side-dock .dock[data-dock="review"], .workspace.has-side-dock .dock[data-dock="rules"] {
+  .workspace.has-side-dock .dock[data-dock="review"] {
     position: static; grid-row: 3;
     width: auto; height: min(38vh, 340px); min-height: 180px;
     margin: 0 15px 10px; right: auto; bottom: auto;
@@ -382,7 +382,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .workspace.has-side-dock .bottom-bar { grid-row: 4; }
 }
 /* 侧边面板不透明：下层正文不透视。 */
-.dock[data-dock="review"], .dock[data-dock="rules"] { background: #f8f6fc; }
+.dock[data-dock="review"] { background: #f8f6fc; }
 .review-dock .review-card, .review-dock .review-form, .review-dock .review-rev { background: #fff; }
 /* 审阅时（面板打开或收起）以及待审区里有修订提案时，提示条落到状态栏右侧的空位，不盖正文、面板和提案里的按钮。 */
 body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 14px; }
@@ -505,28 +505,47 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
   .review-split { grid-template-columns: minmax(0, 1fr); }
   .review-input dl { grid-template-columns: minmax(0, 1fr); }
 }
-/* ── 写作规则：草稿、补全候选、润色对照、规则列表（沿用纸间现有设计变量） ── */
-.rules-dock { padding-bottom: 18px; }
-.rules-switch { display: flex; align-items: center; gap: 7px; margin: 8px 16px 0; font-size: var(--size-small); color: var(--muted); }
+/* ── 写作规则册 ── */
+#rules-dialog { width: min(880px, calc(100% - 32px)); height: min(720px, calc(100dvh - 48px)); max-height: calc(100dvh - 32px); overflow: hidden; }
+#rules-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#rules-dialog::backdrop { background: #312c4642; }
+.rules-head, .rules-scroll, .rules-footer { padding-inline: clamp(16px, 4vw, 36px); }
+.rules-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding-block: 19px 14px; border-bottom: 1px solid var(--rule); }
+.rules-head h2 { font: 700 clamp(1.6rem, 4vw, 2.15rem)/1.25 var(--serif); }
+.rules-head .eyebrow { margin-bottom: 4px; }
+.rules-scroll { overflow: auto; overscroll-behavior: contain; padding-block: 18px 26px; }
+.rules-intro { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.rules-intro h3 { font-size: var(--size-medium); font-weight: 700; }
+.rules-intro h3 span, .rules-intro p { color: var(--muted); font-size: var(--size-small); font-weight: 400; }
+.rules-intro h3 span { margin-left: 8px; }
+.rules-list { display: grid; gap: 9px; }
+.rules-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 16px; align-items: start; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; }
+.rules-card-index { color: var(--accent); font: 1rem/1.7 var(--serif); }
+.rules-text { overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.7; }
+.rules-card .rules-actions { justify-content: end; }
+.rules-editor { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; }
+.rules-label { font-weight: 700; }
+.rules-editor textarea { width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 9px 11px; background: #fff; color: var(--ink); resize: vertical; }
+.rules-options { color: var(--muted); font-size: var(--size-small); }
+.rules-options summary { cursor: pointer; width: fit-content; }
+.rules-options .rules-actions { margin-top: 8px; gap: 8px 16px; }
+.rules-switch { display: inline-flex; align-items: center; gap: 6px; }
 .rules-switch input { accent-color: var(--accent); }
-.rules-editor { display: grid; gap: 7px; margin: 10px 16px; padding: 11px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
-.rules-label { color: var(--muted); font-weight: 700; }
-.rules-editor textarea { width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 7px; background: #fff; color: var(--ink); resize: vertical; }
-.rules-candidate { display: grid; gap: 5px; padding: 7px 9px; border: 1px dashed var(--accent); border-radius: var(--control-radius); background: var(--accent-fill); }
-.rules-candidate-label { color: var(--accent-strong); font-size: 11px; }
-.rules-candidate-text { color: var(--ink); overflow-wrap: anywhere; }
-.rules-polish { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 10px 16px; padding: 9px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
-.rules-polish .rules-actions, .rules-polish-question { grid-column: 1 / -1; }
-.rules-polish-col { border: 1px solid var(--rule); border-radius: var(--control-radius); padding: 6px 9px; background: #ffffffb8; }
-.rules-polish-col p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rules-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-.rules-list { display: grid; gap: 8px; margin: 10px 16px 0; }
-.rules-card { padding: 9px 10px; border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
-.rules-card.is-off { border-left-color: var(--rule); background: #ffffffb8; }
-.rules-card.is-off .rules-text { color: var(--quiet); }
-.rules-text { margin: 0 0 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.rules-candidate { display: grid; gap: 5px; padding: 8px 10px; background: var(--accent-fill); border-radius: var(--control-radius); overflow-wrap: anywhere; }
+.rules-candidate[hidden] { display: none; }
+.rules-candidate-label { color: var(--accent-strong); font-size: var(--size-small); }
+.rules-polish { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.rules-polish-col { padding: 10px 13px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; }
+.rules-polish-col p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules-polish > .rules-actions, .rules-polish-question { grid-column: 1 / -1; }
+.rules-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rules-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 12px; border-top: 1px solid var(--rule); }
+.rules-footer .rules-actions { margin-left: auto; }
+#rules-hint { margin: 0; flex: 1 1 15ch; }
 #rules-hint:empty { display: none; }
 @media (max-width: 620px) {
   .rules-polish { grid-template-columns: minmax(0, 1fr); }
+  .rules-card { grid-template-columns: auto minmax(0, 1fr); }
+  .rules-card .rules-actions { grid-column: 2; }
 }
-
+@media (prefers-reduced-motion: reduce) { #rules-dialog[open] { animation: none; } }

@@ -16,13 +16,15 @@ import { escape, fmt, pad, badge, button } from './ui/dom.js';
 import { openReview, runReviewOp, pendingProposals } from './review/bridge.mjs';
 import { createReviewUi, resetReviewUi, orderedSelection, selectedRange } from './review/review-ui.js';
 import { reviewPaper, reviewProposals, reviewDock } from './review/review-view.js';
-import { rulesOf, addRule, updateRule, setRuleEnabled, setAutoSuggest, enabledRuleTexts, MAX_RULES } from './rules/rules-model.mjs';
-import { createRulesUi, canSuggest, isFreshCandidate, applyCandidate, dropStaleCandidate, SUGGEST_DELAY } from './rules/rules-ui.js';
-import { rulesDock } from './rules/rules-view.js';
-import { rulesProviders, rulesProviderFor, setRulesProvider, rulesPromptInput } from './rules/bridge.mjs';
+import { rulesOf, addRule, updateRule, setRuleEnabled, setAutoSuggest, enabledRuleTexts, MAX_RULES, MAX_RULE_TEXT, ruleTextTooLong, validRuleText } from './rules/rules-model.mjs';
+import { createRulesUi, canSuggest, isFreshCandidate, applyCandidate, dropStaleCandidate, canSaveRule, canUnderstandRule, SUGGEST_DELAY } from './rules/rules-ui.js';
+import { rulesWorkspace } from './rules/rules-view.js';
+import { rulesProviders, rulesProviderFor, rulesUnderstandingProvider, setRulesProvider, rulesPromptInput } from './rules/bridge.mjs';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
+const rulesDialog = document.getElementById('rules-dialog');
+let rulesOpen = false;
 const toast = document.getElementById('toast');
 const storageKey = legacyStorageKey;
 const desktop = globalThis.zhijianDesktop;
@@ -48,6 +50,7 @@ let reviewMode = false;        // 写作台是否处在「审阅」视图
 let reviewUi = createReviewUi();
 let reviewState = null;        // 审阅引擎的视图状态（进入审阅或每次操作后刷新）
 let rulesUi = createRulesUi();  // 「写作规则」面板的会话状态（草稿、补全候选、润色对照）
+let rulesCompletion;
 let rulesTimer;               // 自动补全的停笔计时
 const sessions = new Map();
 const nav = [
@@ -142,7 +145,7 @@ function editor() {
     ${writingWorkflow(book, current)}
     <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
       <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : pending ? 'files' : 'pen')}<span>${reviewMode ? '审阅' : pending ? '待审稿' : '当前手稿'}</span></div>
-        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('写作规则', 'dock', { value: 'rules', graphic: 'outline', style: 'ghost labeled-tool rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: dock === 'rules' })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
+        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('写作规则', 'dock', { value: 'rules', graphic: 'outline', style: 'ghost labeled-tool rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: rulesOpen })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
       </div>
       <div class="paper-content">
         <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(chapterStatus(current), 'chapter-state')}</div>
@@ -290,8 +293,8 @@ function assistantDock() {
 
 function dockPanel(entering) {
   if (!dock) return '';
-  const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'], rules: ['写作规则', 'outline'] }[dock] ?? ['章节资料', 'book'];
-  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock()}</div>` : dock === 'review' ? reviewDock(reviewState, reviewUi, project()) : dock === 'rules' ? rulesDock(rulesOf(project()), rulesUi, rulesProviders()) : assistantDock();
+  const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
+  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock()}</div>` : dock === 'review' ? reviewDock(reviewState, reviewUi, project()) : assistantDock();
   return `<aside class="dock ${entering ? 'dock-entering' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} ${meta[0]}</h2>${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
 }
 
@@ -326,7 +329,7 @@ function render({ restoreFocus = false } = {}) {
   const scrollTop = previous?.dataset.viewKey === key ? previous.scrollTop : 0;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}${dock === 'review' || dock === 'rules' ? ' has-side-dock' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}${dock === 'review' ? ' has-side-dock' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
   const rail = document.querySelector('.chapter-nav');
   if (rail) {
     rail.scrollTop = railOffset;
@@ -350,7 +353,8 @@ function render({ restoreFocus = false } = {}) {
   document.querySelector('.main-scroll').scrollTop = scrollTop;
   const contextScroller = document.querySelector('.dock-scroll');
   if (contextScroller) contextScroller.scrollTop = contextOffset;
-  if (keepId) {
+  if (rulesOpen) renderRules();
+  if (keepId && !rulesOpen) {
     const kept = document.getElementById(keepId);
     if (kept) {
       kept.focus({ preventScroll: true });
@@ -1070,12 +1074,13 @@ const actions = {
   specialist: runSpecialist,
   focus: () => { focused = !focused; dock = ''; render({ restoreFocus: true }); },
   dock: (key) => {
+    if (key === 'rules') { openRules(); return; }
     dock = dock === key ? '' : key;
     render({ restoreFocus: !dock });
     if (dock) document.querySelector('.dock-bar button')?.focus({ preventScroll: true });
   },
   'close-dock': () => {
-    const trigger = dock === 'context' ? '.context-button' : dock === 'rules' ? '.rules-button' : '.ai-button';
+    const trigger = dock === 'context' ? '.context-button' : '.ai-button';
     dock = '';
     render({ restoreFocus: true });
     if (!editorMemory?.active || view !== 'write') document.querySelector(trigger)?.focus({ preventScroll: true });
@@ -1351,15 +1356,16 @@ Object.assign(actions, reviewActions);
 // ───────── 写作规则：手写、保存、启停、自动补全与整条润色 ─────────
 
 function syncRuleButtons() {
-  const empty = !rulesUi.draft.trim();
-  document.querySelector('[data-action="rule-save"]')?.toggleAttribute('disabled', empty);
-  document.querySelector('[data-action="rule-polish"]')?.toggleAttribute('disabled', empty || Boolean(rulesUi.pending));
+  const saveButton = document.querySelector('[data-action="rule-save"]');
+  saveButton?.toggleAttribute('disabled', !canSaveRule(rulesUi, currentSavedRule()));
+  if (saveButton && !rulesUi.polish) saveButton.textContent = rulesUi.editingId ? '保存修改' : '保存规则';
+  document.querySelector('[data-action="rule-polish"]')?.toggleAttribute('disabled', !canUnderstandRule(rulesUi));
 }
 
 function setRuleHint(text) {
   rulesUi.hint = text;
   const line = document.getElementById('rules-hint');
-  if (line) line.textContent = text;
+  if (line) line.textContent = ruleTextTooLong(rulesUi.draft) ? '规则超过 ' + MAX_RULE_TEXT + ' 字上限，请缩短后再发送。' : text;
 }
 
 function showRuleCandidate(text) {
@@ -1382,12 +1388,75 @@ function rulesNeedConsent(provider) {
 
 function resetRuleEditor() {
   clearTimeout(rulesTimer);
+  rulesCompletion = null;
   rulesUi = createRulesUi();
+}
+
+function currentSavedRule() {
+  return rulesOf(project()).items.find((item) => item.id === rulesUi.editingId);
+}
+
+function renderRules(focusSelector) {
+  if (!rulesDialog) return;
+  const active = document.activeElement;
+  const areaWasActive = active?.id === 'rule-draft';
+  const selection = areaWasActive ? [active.selectionStart, active.selectionEnd] : null;
+  const oldScroll = rulesDialog.querySelector('.rules-scroll');
+  const previousMode = oldScroll?.dataset.mode;
+  const offset = oldScroll?.scrollTop ?? 0;
+  const optionsOpen = rulesDialog.querySelector('.rules-options')?.open;
+  const book = project();
+  rulesDialog.innerHTML = rulesWorkspace(book, rulesOf(book), rulesUi, rulesProviders());
+  const newScroll = rulesDialog.querySelector('.rules-scroll');
+  if (previousMode === newScroll.dataset.mode) {
+    newScroll.scrollTop = offset;
+    if (optionsOpen) rulesDialog.querySelector('.rules-options').open = true;
+  }
+  if (areaWasActive) {
+    const area = document.getElementById('rule-draft');
+    area?.focus({ preventScroll: true });
+    if (selection) area?.setSelectionRange(...selection);
+  } else if (focusSelector || (active && active !== document.body && !active.isConnected && rulesDialog.open)) {
+    rulesDialog.querySelector(focusSelector || '[data-action="rules-close"]')?.focus({ preventScroll: true });
+  }
+}
+
+function openRules() {
+  if (rulesOpen) return;
+  rulesOpen = true;
+  renderRules();
+  rulesDialog?.showModal();
+  document.querySelector('.rules-button')?.setAttribute('aria-pressed', 'true');
+  rulesDialog?.querySelector('[data-action="rules-close"]')?.focus();
+}
+
+function closeRules() {
+  if (!rulesOpen) return;
+  rulesOpen = false;
+  resetRuleEditor();
+  rulesDialog?.close();
+  const trigger = document.querySelector('.rules-button');
+  trigger?.setAttribute('aria-pressed', 'false');
+  trigger?.focus({ preventScroll: true });
+}
+
+rulesDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeRules(); });
+
+function changeRuleDraft(text) {
+  if (text === rulesUi.draft) return;
+  rulesUi.draft = text;
+  rulesUi.revision++;
+  rulesUi.polish = null;
+  document.querySelector('.rules-polish')?.remove();
+  dropStaleCandidate(rulesUi);
+  hideRuleCandidate();
+  if (rulesUi.pending !== 'polish') setRuleHint('');
+  syncRuleButtons();
 }
 
 function scheduleRuleSuggest() {
   clearTimeout(rulesTimer);
-  if (dock !== 'rules' || !canSuggest(rulesUi, rulesOf(project()).settings)) return;
+  if (!rulesOpen || !rulesUi.editing || !canSuggest(rulesUi, rulesOf(project()).settings)) return;
   const owner = rulesUi;
   rulesTimer = setTimeout(() => { if (owner === rulesUi) void requestRuleCompletion(); }, SUGGEST_DELAY);
 }
@@ -1397,81 +1466,107 @@ async function requestRuleCompletion() {
   const provider = rulesProviderFor(book);
   const owner = rulesUi;
   const draft = owner.draft;
-  if (dock !== 'rules' || !canSuggest(rulesUi, rulesOf(book).settings)) return;
+  if (!rulesOpen || !rulesUi.editing || !canSuggest(rulesUi, rulesOf(book).settings)) return;
   if (rulesNeedConsent(provider) && !modelConsent) {
-    setRuleHint('自动建议要先允许发送创作资料：点一次「润色」，或在写作台发起一次 AI 操作。');
+    setRuleHint('自动建议要先允许发送创作资料：点一次「发送给助手理解」，或在写作台发起一次 AI 操作。');
     return;
   }
+  const ticket = {};
+  rulesCompletion = ticket;
   rulesUi.pending = 'complete';
   syncRuleButtons();
   try {
     const result = await provider.complete({ draft, existingRules: enabledRuleTexts(book) });
-    if (owner !== rulesUi || !rulesOf(book).settings.autoSuggest || owner.composing) return;
+    if (owner !== rulesUi || rulesCompletion !== ticket || !rulesOf(book).settings.autoSuggest || owner.composing) return;
     const text = typeof result?.text === 'string' ? result.text.trim() : '';
-    if (text && isFreshCandidate({ text, forDraft: draft }, owner.draft)) {
-      rulesUi.candidate = { text, forDraft: draft };
-      setRuleHint('');
+    const candidate = { text, forDraft: draft };
+    if (isFreshCandidate(candidate, owner.draft)) {
+      if (applyCandidate(draft, candidate) === draft) {
+        rulesUi.candidate = null;
+        hideRuleCandidate();
+        setRuleHint('这条补全会超过 ' + MAX_RULE_TEXT + ' 字上限，未插入草稿。');
+        return;
+      }
+      rulesUi.candidate = candidate;
       showRuleCandidate(text);
     }
   } catch {
-    if (owner !== rulesUi || owner.draft !== draft) return;
+    if (owner !== rulesUi || rulesCompletion !== ticket || owner.draft !== draft) return;
     // 自动建议失败不影响手写：安静收起，不弹窗、不抢焦点。
     rulesUi.candidate = null;
     hideRuleCandidate();
     setRuleHint('自动建议这次没成功，手写不受影响。');
   } finally {
-    if (owner === rulesUi) { owner.pending = null; syncRuleButtons(); }
+    if (owner === rulesUi && rulesCompletion === ticket) { owner.pending = null; syncRuleButtons(); }
   }
 }
 
 async function requestRulePolish() {
   const book = project();
-  const provider = rulesProviderFor(book);
   const owner = rulesUi;
   const draft = owner.draft;
+  const revision = owner.revision;
   const text = draft.trim();
-  const isCurrent = () => owner === rulesUi && owner.draft === draft && !owner.composing && dock === 'rules';
-  if (!isCurrent() || !text || owner.pending) return;
-  if (rulesNeedConsent(provider) && !modelConsent) { ensureModelConsent(() => { if (isCurrent()) void requestRulePolish(); }); return; }
+  const isCurrent = () => rulesOpen && project() === book && owner === rulesUi && owner.revision === revision && owner.draft === draft && !owner.composing;
+  if (!isCurrent() || !canUnderstandRule(owner)) return;
+  if (!modelConsent) { ensureModelConsent(() => { if (isCurrent()) void requestRulePolish(); }); return; }
+  clearTimeout(rulesTimer);
+  owner.candidate = null;
+  hideRuleCandidate();
   owner.polish = null;
   document.querySelector('.rules-polish')?.remove();
-  setRuleHint('');
+  setRuleHint('正在等待助手理解…');
+  rulesCompletion = null;
   owner.pending = 'polish';
   syncRuleButtons();
   try {
-    const result = await provider.polish({ text });
+    const result = await rulesUnderstandingProvider.polish({ text });
     if (!isCurrent()) return;
-    rulesUi.polish = { ...result, original: text, forDraft: draft };
-    setRuleHint('');
-    rulesUi.pending = null;
-    render();
+    owner.polish = { ...result, original: text, forDraft: draft, revision };
+    setRuleHint(result.kind === 'suggestion' ? '助手已理解，你可以确认保存。' : '补充说明后再发送。');
+    owner.pending = null;
+    renderRules('[data-action="rule-polish"]');
   } catch (error) {
     if (!isCurrent()) return;
-    setRuleHint(error instanceof Error ? `润色失败：${error.message}。手写内容未改动。` : '润色失败，手写内容未改动。');
+    setRuleHint(error instanceof Error ? `助手未能理解：${error.message} 草稿未改动。` : '助手未能理解，草稿未改动。');
   } finally {
-    if (owner === rulesUi) { owner.pending = null; syncRuleButtons(); }
+    if (owner === rulesUi && owner.pending === 'polish') {
+      owner.pending = null;
+      if (!isCurrent()) setRuleHint('草稿已变化，请重新发送给助手理解。');
+      syncRuleButtons();
+    }
   }
 }
 
 const rulesActions = {
+  'rules-close': closeRules,
+  'rule-new': () => {
+    if (!rulesOpen || rulesUi.editing || rulesOf(project()).items.length >= MAX_RULES) return;
+    resetRuleEditor();
+    rulesUi.editing = true;
+    renderRules('#rule-draft');
+  },
   'rule-save': () => {
+    if (!rulesOpen || !canSaveRule(rulesUi, currentSavedRule())) return;
     const book = project();
     const editing = rulesUi.editingId;
-    const saved = editing ? updateRule(book, editing, rulesUi.draft) : addRule(book, rulesUi.draft);
+    const text = rulesUi.polish.adopted ? rulesUi.polish.rule : rulesUi.polish.original;
+    const saved = editing ? updateRule(book, editing, text) : addRule(book, text);
     if (!saved) { notice(rulesOf(book).items.length >= MAX_RULES ? `规则最多 ${MAX_RULES} 条。` : '规则内容不能为空。'); return; }
     resetRuleEditor();
     saveAndRender(editing ? '规则已更新。' : '规则已保存并启用。');
   },
   'rule-edit': (id) => {
+    if (!rulesOpen || rulesUi.editing) return;
     const rule = rulesOf(project()).items.find((item) => item.id === id);
     if (!rule) return;
     resetRuleEditor();
-    Object.assign(rulesUi, { draft: rule.text, editingId: id });
-    render();
+    Object.assign(rulesUi, { editing: true, draft: rule.text, editingId: id });
+    renderRules('#rule-draft');
     const area = document.getElementById('rule-draft');
     if (area) { area.focus({ preventScroll: true }); area.setSelectionRange(area.value.length, area.value.length); }
   },
-  'rule-cancel': () => { resetRuleEditor(); render(); },
+  'rule-cancel': () => { resetRuleEditor(); renderRules('[data-action="rule-new"]'); },
   'rule-toggle': (id) => {
     const rule = rulesOf(project()).items.find((item) => item.id === id);
     if (!rule) return;
@@ -1480,9 +1575,13 @@ const rulesActions = {
   },
   'rule-insert': () => {
     if (!isFreshCandidate(rulesUi.candidate, rulesUi.draft)) { rulesUi.candidate = null; hideRuleCandidate(); return; }
-    rulesUi.draft = applyCandidate(rulesUi.draft, rulesUi.candidate);
-    rulesUi.polish = null;
-    document.querySelector('.rules-polish')?.remove();
+    if (!rulesOpen || rulesUi.composing || rulesUi.pending === 'polish') return;
+    const next = applyCandidate(rulesUi.draft, rulesUi.candidate);
+    if (next === rulesUi.draft) {
+      setRuleHint('这条补全会超过 ' + MAX_RULE_TEXT + ' 字上限，未插入草稿。');
+      return;
+    }
+    changeRuleDraft(next);
     rulesUi.candidate = null;
     hideRuleCandidate();
     const area = document.getElementById('rule-draft');
@@ -1492,14 +1591,18 @@ const rulesActions = {
   'rule-dismiss': () => { rulesUi.candidate = null; hideRuleCandidate(); },
   'rule-polish': () => { void requestRulePolish(); },
   'rule-polish-adopt': () => {
-    if (rulesUi.composing || rulesUi.polish?.kind !== 'suggestion' || rulesUi.polish.forDraft !== rulesUi.draft || rulesUi.polish.rule === rulesUi.polish.original) return;
-    rulesUi.draft = rulesUi.polish.rule;
-    rulesUi.polish = null;
-    rulesUi.candidate = null;
-    setRuleHint('');
-    render();
-  },
-  'rule-polish-ignore': () => { rulesUi.polish = null; setRuleHint(''); render(); }
+    const result = rulesUi.polish;
+    if (!rulesOpen || rulesUi.composing || rulesUi.pending === 'polish' || result?.kind !== 'suggestion'
+      || result.revision !== rulesUi.revision || result.forDraft !== rulesUi.draft || result.adopted || result.rule === result.original) return;
+    if (!validRuleText(result.rule)) {
+      setRuleHint('助手建议无效，请重新发送。');
+      return;
+    }
+    changeRuleDraft(result.rule);
+    rulesUi.polish = { ...result, adopted: true, forDraft: rulesUi.draft, revision: rulesUi.revision };
+    setRuleHint('已采用建议，尚未保存。');
+    renderRules('[data-action="rule-save"]');
+  }
 };
 Object.assign(actions, rulesActions);
 
@@ -1552,7 +1655,7 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !dialog.open) {
+  if (event.key === 'Escape' && !dialog.open && !rulesOpen) {
     if (dock) actions['close-dock']();
     else if (focused) actions.focus();
     else if (directoryOpen) actions.directory();
@@ -1572,8 +1675,7 @@ dialog.addEventListener('change', async (event) => {
   } catch (error) { notice(error.message); }
 });
 
-app.addEventListener('change', (event) => {
-  if (event.target.id === 'review-provider') { void reviewOp('setProvider', { providerId: event.target.value }, '已切换修订模型'); return; }
+rulesDialog?.addEventListener('change', (event) => {
   if (event.target.id === 'rules-provider') { if (setRulesProvider(project(), event.target.value)) saveAndRender('已切换规则模型'); return; }
   if (event.target.id === 'rules-auto') {
     const on = setAutoSuggest(project(), event.target.checked);
@@ -1582,6 +1684,10 @@ app.addEventListener('change', (event) => {
     if (!on) { clearTimeout(rulesTimer); rulesUi.candidate = null; hideRuleCandidate(); }
     return;
   }
+});
+
+app.addEventListener('change', (event) => {
+  if (event.target.id === 'review-provider') { void reviewOp('setProvider', { providerId: event.target.value }, '已切换修订模型'); return; }
   if (event.target.closest('#review-ann-form')) {
     syncAnnotationForm();
     if (event.target.id === 'review-type' || event.target.id === 'review-ref-chapter') {
@@ -1625,17 +1731,6 @@ app.addEventListener('submit', (event) => {
 app.addEventListener('input', (event) => {
   const element = event.target;
   if (element.id === 'review-reject-reason') { if (reviewUi.rejectDraft) reviewUi.rejectDraft.reason = element.value; return; }
-  if (element.id === 'rule-draft') {
-    rulesUi.draft = element.value;
-    rulesUi.polish = null;
-    document.querySelector('.rules-polish')?.remove();
-    dropStaleCandidate(rulesUi);
-    hideRuleCandidate();
-    setRuleHint('');
-    syncRuleButtons();
-    if (!event.isComposing) scheduleRuleSuggest();
-    return;
-  }
   if (element.closest('#review-ann-form')) { syncAnnotationForm(); return; }
   if (element.id === 'assistant-input') { session().draft = element.value; return; }
   if (element.id === 'directory-search') {
@@ -1683,19 +1778,28 @@ function updateSaveIndicator() {
   if (indicator) indicator.innerHTML = `<span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}`;
 }
 
-app.addEventListener('compositionstart', (event) => {
+rulesDialog?.addEventListener('input', (event) => {
+  if (event.target.id !== 'rule-draft') return;
+  changeRuleDraft(event.target.value);
+  if (!event.isComposing) scheduleRuleSuggest();
+});
+
+rulesDialog?.addEventListener('compositionstart', (event) => {
   if (event.target.id !== 'rule-draft') return;
   // 输入法组合期间不请求补全：避免把拼音当成草稿去问模型。
   rulesUi.composing = true;
+  syncRuleButtons();
   clearTimeout(rulesTimer);
 });
 
 app.addEventListener('compositionend', (event) => {
   if (event.target.id === 'manuscript') saveManuscript(event.target);
+});
+
+rulesDialog?.addEventListener('compositionend', (event) => {
   if (event.target.id !== 'rule-draft') return;
   rulesUi.composing = false;
-  rulesUi.draft = event.target.value;
-  dropStaleCandidate(rulesUi);
+  changeRuleDraft(event.target.value);
   syncRuleButtons();
   scheduleRuleSuggest();
 });

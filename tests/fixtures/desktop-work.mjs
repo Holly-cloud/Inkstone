@@ -5,10 +5,11 @@ import { seed } from '../../seed.js';
 export const desktopFixtureId = 'desktop-e2e-novel';
 
 // 导入全新作品；使用熟悉的合成段落保留焦点句、伏笔等现有断言。
-export async function importDesktopFixture(app, page, work) {
+export async function importDesktopFixture(app, page, work, prepare = () => {}) {
   const book = structuredClone(seed.projects[0]);
   book.id = desktopFixtureId;
   book.title = '桌面验收 · 潮汐档案';
+  prepare(book);
   const file = path.join(work, 'synthetic-work.json');
   fs.writeFileSync(file, JSON.stringify(book), { encoding: 'utf8', flag: 'wx' });
   await app.evaluate(({ dialog }, filePath) => {

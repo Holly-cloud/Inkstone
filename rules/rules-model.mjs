@@ -16,7 +16,9 @@ export const RULES_VERSION = 1;
 export const MAX_RULES = 60;
 export const MAX_RULE_TEXT = 600;
 
-const cleanText = (value) => (typeof value === 'string' ? value.trim().slice(0, MAX_RULE_TEXT) : '');
+export const ruleTextTooLong = (value) => typeof value === 'string' && value.length > MAX_RULE_TEXT;
+export const validRuleText = (value) => typeof value === 'string' && !ruleTextTooLong(value) && Boolean(value.trim());
+const cleanText = (value) => validRuleText(value) ? value.trim() : '';
 
 /** 取出并补齐作品上的规则容器（写法与 reviewOf 一致：访问时顺手规范化）。 */
 export function rulesOf(project) {

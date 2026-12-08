@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { trialBinary } from '../desktop/trial-launch.mjs';
+import { importDesktopFixture } from './fixtures/desktop-work.mjs';
 import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../desktop/trial-paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -139,13 +140,19 @@ async function normalTrial() {
     check('标记记录了兜底目录与隔离目录', samePath(marker.fallback, fallback) && samePath(marker.profile, profile) && samePath(marker.userDataAfter, profile), JSON.stringify(marker));
     check('数据库在隔离目录里', fs.existsSync(path.join(profile, 'writing.sqlite')));
     check('兜底目录里没有数据库', !fs.existsSync(path.join(fallback, 'writing.sqlite')));
+    await importDesktopFixture(app, page, base, (book) => {
+      book.rules = { version: 1, counters: { rule: 1 }, settings: { autoSuggest: false, provider: 'fake' }, items: [{ id: 'rule-1', text: '备份中的旧规则', enabled: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }] };
+    });
     await rulesButton(page).click();
-    await page.waitForSelector('#tool-dock[data-dock="rules"]', { state: 'visible', timeout: 8000 });
-    check('试用里能打开写作规则面板', (await page.textContent('#tool-dock .dock-bar h2')).includes('写作规则'));
-    await page.fill('#rule-draft', '试用里保存的规则');
-    await page.click('[data-action="rule-save"]');
-    await page.waitForSelector('.rules-card', { timeout: 8000 });
-    check('试用里能保存写作规则', (await page.textContent('.rules-card .rules-text')) === '试用里保存的规则');
+    await page.waitForSelector('#rules-dialog[open]');
+    check('备份恢复的已存规则无需理解即可显示', (await page.textContent('.rules-card .rules-text')) === '备份中的旧规则');
+    await page.click('[data-action="rule-new"]');
+    await page.fill('#rule-draft', '不能从离线模式直接保存');
+    await page.click('[data-action="rule-polish"]');
+    await page.click('#dialog[open] button[type="submit"]');
+    await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('助手未能理解'));
+    check('离线模式不能解锁保存', await page.locator('[data-action="rule-save"]').isDisabled());
+    await page.click('[data-action="rule-cancel"]');
     await page.screenshot({ path: path.join(ARTIFACTS, 'trial-01-normal.png') });
     await app.close();
     app = null;
@@ -156,9 +163,9 @@ async function normalTrial() {
     page.on('pageerror', (error) => consoleErrors.push(String(error)));
     await page.waitForSelector('.topbar', { timeout: 30000 });
     await rulesButton(page).click();
-    await page.waitForSelector('#tool-dock[data-dock="rules"]', { state: 'visible', timeout: 8000 });
+    await page.waitForSelector('#rules-dialog[open]', { state: 'visible', timeout: 8000 });
     const texts = await page.locator('.rules-card .rules-text').allTextContents();
-    check('重启后规则仍在（数据确实落在隔离目录）', texts.join('|') === '试用里保存的规则', texts.join(' | '));
+    check('重启后规则仍在（数据确实落在隔离目录）', texts.join('|') === '备份中的旧规则', texts.join(' | '));
   } finally {
     if (app) await app.close();
   }

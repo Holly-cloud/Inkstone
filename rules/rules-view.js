@@ -1,52 +1,57 @@
-// 「写作规则」面板的渲染：只产出 HTML，不改状态。视觉沿用纸间现有的类与设计变量。
 import { escape, button } from '../ui/dom.js';
+import { MAX_RULES, MAX_RULE_TEXT, ruleTextTooLong } from './rules-model.mjs';
+import { canSaveRule, canUnderstandRule } from './rules-ui.js';
 
-function ruleCard(rule) {
-  return `<article class="rules-card${rule.enabled ? '' : ' is-off'}" data-rule-id="${escape(rule.id)}">
+function ruleCard(rule, index) {
+  return `<article class="rules-card"><span class="rules-card-index" aria-hidden="true">${String(index + 1).padStart(2, '0')}.</span>
     <p class="rules-text">${escape(rule.text)}</p>
     <div class="rules-actions">
-      ${button(rule.enabled ? '已启用' : '已停用', 'rule-toggle', { style: rule.enabled ? 'toolbar' : 'ghost', value: rule.id, pressed: rule.enabled, title: rule.enabled ? '停用这条规则（不再进入模型输入）' : '启用这条规则' })}
+      ${button(rule.enabled ? '已启用' : '已停用', 'rule-toggle', { style: rule.enabled ? 'toolbar' : 'ghost', value: rule.id, pressed: rule.enabled, title: rule.enabled ? '停用这条规则' : '启用这条规则' })}
       ${button('编辑', 'rule-edit', { style: 'ghost', value: rule.id })}
     </div>
   </article>`;
 }
 
-/** 写作规则面板：模型与自动建议开关、草稿与补全候选、润色对照、已保存规则列表。 */
-export function rulesDock(rules, ui, providers) {
-  const settings = rules.settings;
-  const provider = providers.find((item) => item.id === settings.provider);
-  const editing = ui.editingId ? rules.items.find((item) => item.id === ui.editingId) : null;
-  const empty = !ui.draft.trim();
-  let html = '<div class="dock-scroll rules-dock">';
-  html += '<p class="review-hint">这里写的是本部作品的写作规则。保存并启用的规则会随续写与段落修订一起发给模型；草稿不会。</p>';
-  html += `<label class="review-provider" for="rules-provider">规则模型<select id="rules-provider" name="rules-provider">${providers.map((item) => `<option value="${escape(item.id)}"${item.id === settings.provider ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>`;
-  if (provider) html += `<p class="review-hint">${escape(provider.note)}</p>`;
-  html += `<label class="rules-switch"><input type="checkbox" id="rules-auto" name="rules-auto"${settings.autoSuggest ? ' checked' : ''}><span>自动建议：停笔片刻后给一条补全</span></label>`;
-  html += `<div class="rules-editor">
-    <label class="rules-label" for="rule-draft">${editing ? `编辑 ${escape(editing.id)}` : '新规则'}</label>
-    <textarea id="rule-draft" name="rule-draft" rows="3" maxlength="600" placeholder="例如：对话里不写心理活动，只写动作和停顿。">${escape(ui.draft)}</textarea>
-    <div class="rules-candidate" id="rules-candidate"${ui.candidate ? '' : ' hidden'}>
-      <span class="rules-candidate-label">补全候选</span>
-      <span class="rules-candidate-text" id="rules-candidate-text">${escape(ui.candidate?.text ?? '')}</span>
-      <div class="rules-actions">${button('插入草稿', 'rule-insert', { style: 'primary' })}${button('忽略', 'rule-dismiss', { style: 'ghost' })}</div>
-    </div>
-    <div class="rules-actions">
-      ${button(editing ? '保存修改' : '保存规则', 'rule-save', { style: 'primary', disabled: empty })}
-      ${button(ui.pending === 'polish' ? '润色中…' : '润色', 'rule-polish', { style: 'toolbar', disabled: empty || Boolean(ui.pending) })}
-      ${editing ? button('取消编辑', 'rule-cancel', { style: 'ghost' }) : ''}
-    </div>
-    <p class="review-hint" id="rules-hint" role="status">${escape(ui.hint)}</p>
+export function rulesWorkspace(book, rules, ui, providers) {
+  const editing = rules.items.find((item) => item.id === ui.editingId);
+  const title = ui.editing ? (editing ? '编辑规则' : '新建规则') : '写作规则';
+  const head = `<header class="rules-head">
+    <div><p class="eyebrow">${escape(book.title)} · 作品规则</p><h2 id="rules-title">${title}</h2></div>
+    ${button('', 'rules-close', { graphic: 'close', title: '关闭写作规则', style: 'icon-button' })}
+  </header>`;
+  if (!ui.editing) return `${head}<div class="rules-scroll" data-mode="browse">
+    <div class="rules-intro"><div><h3>已存规则 <span>${rules.items.length} 条</span></h3><p>本作品保存且启用的规则，会用于续写与段落修订。</p></div>
+      ${button('新建规则', 'rule-new', { graphic: 'plus', style: 'primary', disabled: rules.items.length >= MAX_RULES })}</div>
+    <div class="rules-list">${rules.items.length ? rules.items.map(ruleCard).join('') : '<p class="empty">还没有规则。可新建一条，告诉助手本作品该怎么写。</p>'}</div>
   </div>`;
-  if (ui.polish?.forDraft === ui.draft) {
-    const result = ui.polish;
-    const suggestion = result.kind === 'suggestion';
-    html += `<div class="rules-polish" role="group" aria-label="${suggestion ? '润色对照' : '润色追问'}">
-      ${suggestion ? `<div class="rules-polish-col"><span class="review-split-head">模型的理解</span><p>${escape(result.explanation)}</p></div>
-      <div class="rules-polish-col"><span class="review-split-head">可执行规则</span><p>${escape(result.rule)}</p></div>`
-      : `<div class="rules-polish-col rules-polish-question"><span class="review-split-head">想确认一点</span><p>${escape(result.question)}</p></div>`}
-      <div class="rules-actions">${suggestion && result.rule !== result.original ? button('采纳规则', 'rule-polish-adopt', { style: 'primary' }) : ''}${button('忽略', 'rule-polish-ignore', { style: 'ghost' })}</div>
-    </div>`;
-  }
-  html += `<div class="rules-list">${rules.items.length ? rules.items.map(ruleCard).join('') : '<p class="empty">这部作品还没有规则。</p>'}</div>`;
-  return html + '</div>';
+
+  const result = ui.polish?.forDraft === ui.draft ? ui.polish : null;
+  const suggestion = result?.kind === 'suggestion';
+  const settings = rules.settings;
+  return `${head}<div class="rules-scroll" data-mode="edit">
+    <div class="rules-intro"><p>先请助手理解当前文字，再选择保留原文或采用建议。保存由你决定。</p>
+      ${button('返回清单', 'rule-cancel', { style: 'ghost' })}</div>
+    <div class="rules-editor">
+      <label class="rules-label" for="rule-draft">规则草稿</label>
+      <textarea id="rule-draft" name="rule-draft" rows="5" placeholder="例如：对白里的情绪只用动作和停顿表现。">${escape(ui.draft)}</textarea>
+      <div class="rules-candidate" id="rules-candidate"${ui.candidate ? '' : ' hidden'}>
+        <span class="rules-candidate-label">补全候选</span><span id="rules-candidate-text">${escape(ui.candidate?.text ?? '')}</span>
+        <div class="rules-actions">${button('插入草稿', 'rule-insert', { style: 'toolbar' })}${button('忽略', 'rule-dismiss', { style: 'ghost' })}</div>
+      </div>
+      <details class="rules-options"><summary>停笔补全设置</summary><div class="rules-actions">
+        <label class="rules-switch"><input type="checkbox" id="rules-auto"${settings.autoSuggest ? ' checked' : ''}>停笔后给出补全</label>
+        <label>补全模型 <select id="rules-provider">${providers.map((item) => `<option value="${escape(item.id)}"${item.id === settings.provider ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>
+      </div></details>
+    </div>
+    ${result ? `<div class="rules-polish" role="group" aria-label="${suggestion ? '理解结果' : '助手追问'}">
+      ${suggestion ? `<div class="rules-polish-col"><span class="review-split-head">助手的理解</span><p>${escape(result.explanation)}</p></div>
+      <div class="rules-polish-col"><span class="review-split-head">建议规则</span><p>${escape(result.rule)}</p></div>`
+      : `<div class="rules-polish-col rules-polish-question"><span class="review-split-head">想确认一点</span><p>${escape(result.question)}</p><p class="review-hint">请在草稿里补充你的意思，再发送给助手理解。</p></div>`}
+      ${suggestion && result.rule !== result.original ? `<div class="rules-actions">${button(result.adopted ? '已采用建议' : '采用建议', 'rule-polish-adopt', { style: 'toolbar', disabled: result.adopted })}</div>` : ''}
+    </div>` : ''}
+  </div><footer class="rules-footer"><p class="review-hint" id="rules-hint" role="status">${escape(ruleTextTooLong(ui.draft) ? '规则超过 ' + MAX_RULE_TEXT + ' 字上限，请缩短后再发送。' : ui.hint)}</p>
+    <div class="rules-actions">
+      ${button('发送给助手理解', 'rule-polish', { graphic: 'send', style: 'toolbar', disabled: !canUnderstandRule(ui) })}
+      ${button(suggestion && !result.adopted && result.rule !== result.original ? '保留原文并保存' : editing ? '保存修改' : '保存规则', 'rule-save', { style: 'primary', disabled: !canSaveRule(ui, editing) })}
+    </div></footer>`;
 }

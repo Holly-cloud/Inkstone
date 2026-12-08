@@ -54,8 +54,14 @@ test('写作规则：空内容、超长与数量上限', () => {
   const book = db.projects[0];
   assert.equal(addRule(book, '   '), null);
   assert.equal(addRule(book, ''), null);
-  const long = addRule(book, 'x'.repeat(MAX_RULE_TEXT + 50));
-  assert.equal(long.text.length, MAX_RULE_TEXT);
+  assert.equal(addRule(book, 'x'.repeat(MAX_RULE_TEXT + 50)), null);
+  const boundary = 'x'.repeat(MAX_RULE_TEXT - 1) + '尾';
+  const long = addRule(book, boundary);
+  assert.equal(long.text, boundary);
+  const before = structuredClone(long);
+  assert.equal(updateRule(book, long.id, boundary + '外'), null);
+  assert.deepEqual(long, before);
+  assert.equal(updateRule(book, long.id, '头' + boundary.slice(1)).text, '头' + boundary.slice(1));
   for (let index = ruleItems(book).length; index < MAX_RULES; index++) addRule(book, `规则 ${index}`);
   assert.equal(ruleItems(book).length, MAX_RULES);
   assert.equal(addRule(book, '超出上限'), null);

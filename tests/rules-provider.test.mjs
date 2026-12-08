@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeRulesProvider, RULES_PROVIDERS, getRulesProvider, hasRulesProvider, listRulesProviders, registerRulesProvider } from '../rules/rules-provider.mjs';
 import { ZhijianRulesProvider, RULE_COMPLETE_TASK, RULE_POLISH_TASK } from '../rules/zhijian-provider.mjs';
-import { createRulesUi, resetRulesUi, canSuggest, isFreshCandidate, applyCandidate, dropStaleCandidate, SUGGEST_DELAY } from '../rules/rules-ui.js';
+import { createRulesUi, resetRulesUi, canSuggest, canUnderstandRule, canSaveRule, isFreshCandidate, applyCandidate, dropStaleCandidate, SUGGEST_DELAY } from '../rules/rules-ui.js';
 
 test('规则 provider：离线假实现不联网，补全接在草稿后面、润色保留原意', async () => {
   const provider = new FakeRulesProvider();
@@ -56,7 +56,7 @@ test('规则 provider：接受单句追问，拒绝旧协议、混合协议和�
       ].map((item) => JSON.stringify(item)),
     ]) {
       value = invalid;
-      await assert.rejects(() => provider.polish(input), /格式不正确|未返回完整/);
+      await assert.rejects(() => provider.polish(input), /格式不正确|未返回完整|建议超过 600 字上限/);
     }
   } finally {
     delete globalThis.zhijianDesktop;
@@ -72,6 +72,24 @@ test('规则 provider：注册表沿用审阅的写法，未知接口回落到�
   assert.ok(listRulesProviders().some((item) => item.id === 'stub'));
   delete RULES_PROVIDERS.stub;
   assert.throws(() => registerRulesProvider('bad', { id: 'bad' }), /注册参数无效/);
+});
+
+test('理解与保存：补全不能超限，保存只接受当前响应覆盖的合法文本', () => {
+  const ui = createRulesUi();
+  const near = '字'.repeat(599);
+  const candidate = { text: '补'.repeat(9), forDraft: near };
+  assert.equal(applyCandidate(near, candidate), near);
+  assert.equal(applyCandidate(near, { ...candidate, text: '尾' }), near + '尾');
+  Object.assign(ui, { editing: true, draft: near, polish: { kind: 'suggestion', forDraft: near, original: near, revision: 0, rule: near + '尾' } });
+  assert.equal(canUnderstandRule(ui), true);
+  assert.equal(canSaveRule(ui), true);
+  ui.polish.rule = near + '超限';
+  assert.equal(canSaveRule(ui), false);
+  ui.draft += '超限';
+  ui.polish.forDraft = ui.polish.original = ui.draft;
+  ui.polish.rule = near;
+  assert.equal(canUnderstandRule(ui), false);
+  assert.equal(canSaveRule(ui), false);
 });
 
 test('自动补全：输入法组合期间不请求，过期候选不显示也不能采纳', () => {

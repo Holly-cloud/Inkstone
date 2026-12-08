@@ -61,20 +61,24 @@ async function launch() {
   // 本地桩：让应用认为模型已配置，并把每次模型请求（任务 + 输入）记在主进程里；不联网、不读凭据。
   await app.evaluate(({ ipcMain }) => {
     globalThis.__rulesRequests = [];
+    globalThis.__polishDelay = 0;
     ipcMain.removeHandler('model:status');
     ipcMain.handle('model:status', () => ({ ok: true, value: { mode: 'live', lines: {} } }));
     ipcMain.removeHandler('model:generate');
     ipcMain.handle('model:generate', async (_event, _requestId, task, input) => {
       globalThis.__rulesRequests.push({ task, input });
-      if (task === 'rule-complete') return { ok: true, value: '，只写动作。' };
+      if (task === 'rule-complete') return { ok: true, value: input.draft.length === 599 ? '然后只描写一个动作' : '，只写动作。' };
       if (task === 'rule-polish') {
+        if (globalThis.__polishDelay) await new Promise((resolve) => setTimeout(resolve, globalThis.__polishDelay));
         const replies = {
           '对白不要解释情绪': { kind: 'suggestion', explanation: '把对白里的情绪解释改成可观察的表达。', rule: '对白不解释情绪。' },
           '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写': { kind: 'suggestion', explanation: '前句交代雾的来处，没有建立街灯消失先后的预期；后句借转折突换焦点。', rule: '转折只用于反转已有铺垫的预期；仅切换叙述焦点时，补足承接或分句顺写。' },
           '保留自然转折：街灯本该撑到天亮，但海雾一上岸，光就灭了。': { kind: 'suggestion', explanation: '前句建立街灯会亮到天亮的预期，后句明确推翻，转折有铺垫。', rule: '保留有铺垫的转折；后句确实推翻前句建立的预期时，可以使用「但」。' },
           '这种调子别写': { kind: 'clarification', question: '你想避开的是叙述突然换焦点，还是语气太冷？' },
         };
-        const reply = globalThis.__invalidPolish ? { kind: 'suggestion', explanation: '缺少规则' } : replies[input.text];
+        if (input.text === '请选择合法建议') return { ok: true, value: JSON.stringify({ kind: 'suggestion', explanation: '合法上限。', rule: '字'.repeat(598) + '建议' }) };
+        if (globalThis.__allowExactRule && input.text.length === 600) return { ok: true, value: JSON.stringify({ kind: 'suggestion', explanation: '可以保留本版。', rule: '简洁建议。' }) };
+        const reply = globalThis.__invalidPolish ? { kind: 'suggestion', explanation: '缺少规则' } : replies[input.text] ?? { kind: 'suggestion', explanation: '保留作者明确写出的约束。', rule: input.text + '。' };
         return { ok: true, value: JSON.stringify(reply ?? {}) };
       }
       if (task === 'revise') {
@@ -106,8 +110,8 @@ async function exportBody() {
   const target = path.join(WORK, 'snapshot-' + results.length + '.json');
   await first.app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, target);
   await page.click('.export-button');
-  await waitFor(page, 'dialog[open] [data-action="download"][data-value="json"]');
-  await page.click('dialog[open] [data-action="download"][data-value="json"]');
+  await waitFor(page, '#dialog[open] [data-action="download"][data-value="json"]');
+  await page.click('#dialog[open] [data-action="download"][data-value="json"]');
   await waitToast(page, '导出已完成');
   return JSON.parse(fs.readFileSync(target, 'utf8'));
 }
@@ -117,247 +121,179 @@ page = first.page;
 let original = [];
 await importDesktopFixture(first.app, page, WORK);
 
-await run('打开写作规则（默认收起）并手写保存第一条', async () => {
-  check('启动后看到章节正文', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
-  check('写作规则面板默认收起', (await page.locator('#tool-dock').count()) === 0);
-  check('写作台工具条里有「写作规则」入口', (await rulesButton(page).count()) === 1);
-  await rulesButton(page).click();
-  await waitFor(page, '#tool-dock[data-dock="rules"]');
-  check('面板标题是写作规则', (await page.textContent('#tool-dock .dock-bar h2')).includes('写作规则'));
-  const geo = await page.evaluate(() => {
-    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-    const dock = document.querySelector('#tool-dock[data-dock="rules"]');
-    const main = document.querySelector('.main-scroll');
-    const clip = (a, b) => ({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
-    const paperVisible = clip(clip(rect(document.querySelector('.paper')), rect(document.querySelector('.editor-pane'))), rect(main));
-    const hit = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
-    return { covered: hit(rect(dock), paperVisible), overflow: main.scrollWidth - main.clientWidth, background: getComputedStyle(dock).backgroundColor };
-  });
-  check('规则面板不压正文区', geo.covered === false);
-  check('正文区没有横向滚动', geo.overflow <= 1);
-  check('规则面板不透明', !/rgba\(/.test(geo.background), geo.background);
-  check('这部作品还没有规则', (await page.textContent('.rules-dock')).includes('这部作品还没有规则'));
-  await page.fill('#rule-draft', '对话里不要写心理活动');
-  await page.click('[data-action="rule-save"]');
-  await waitFor(page, '.rules-card');
-  check('规则保存成卡片并默认启用', (await page.locator('.rules-card').count()) === 1 && (await page.textContent('.rules-card .rules-text')) === '对话里不要写心理活动' && (await page.getAttribute('.rules-card [data-action="rule-toggle"]', 'aria-pressed')) === 'true');
-  check('保存后草稿清空', (await page.inputValue('#rule-draft')) === '');
-  await page.screenshot({ path: shot('01-open-saved') });
-});
+const action = (name) => page.locator('[data-action="' + name + '"]');
+const box = () => page.locator('#rule-draft');
+const rules = () => page.locator('#rules-dialog');
+const cards = () => rules().locator('.rules-card');
+const savedTexts = () => cards().locator('.rules-text').allTextContents();
+const hard = '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写';
+const natural = '保留自然转折：街灯本该撑到天亮，但海雾一上岸，光就灭了。';
+const originalRule = '对白不解释情绪，并通过动作、停顿和没有说出口的那半句话让读者感到变化。'.repeat(5);
+const asideRule = '每一小段只推进一个动作';
+const exactRule = '字'.repeat(599) + '尾';
+const exactSuggestion = '字'.repeat(598) + '建议';
+const reopen = async () => { await rulesButton(page).click(); await rules().waitFor(); };
+const close = async () => { await action('rules-close').click(); await rules().waitFor({ state: 'hidden' }); };
+const begin = async (text) => { await action('rule-new').click(); await box().fill(text); };
+const options = () => page.locator('.rules-options summary');
+const saveButton = () => action('rule-save');
+const sent = async () => (await requests(first.app)).filter((entry) => entry.task === 'rule-polish');
+const send = async (text) => {
+  await box().fill(text);
+  await action('rule-polish').click();
+  await waitFor(page, '.rules-polish');
+  check('既有纸间线路收到这版草稿', same((await sent()).at(-1)?.input, { text }));
+};
+const bypassClick = () => page.evaluate(() => document.querySelector('[data-action="rule-save"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+const dimensions = () => page.evaluate(() => ['.paper', '.editor-pane', '.chapter-nav', '.main-scroll'].map((selector) => {
+  const element = document.querySelector(selector);
+  const rect = element.getBoundingClientRect();
+  return [rect.x, rect.y, rect.width, rect.height, element.scrollTop];
+}));
 
-await run('自动补全：停笔后给一条候选，可插入；过期候选作废；输入法组合期间不触发；可关闭', async () => {
+await run('规则册布局与新建保存门槛', async () => {
+  await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
+  await page.waitForFunction(() => window.innerWidth === 1440);
+  check('启动显示章节正文', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+  check('规则册默认关闭', await rules().isHidden());
+  const before = await dimensions();
+  await reopen();
+  check('宽屏打开不挤压正文、目录或滚动位置', same(before, await dimensions()));
+  check('先浏览，未打开编辑器', await box().count() === 0);
+  check('规则册明显宽于旧窄栏', (await rules().boundingBox()).width > 800);
+  await page.keyboard.press('Escape');
+  await rules().waitFor({ state: 'hidden' });
+  check('Escape 关闭并复原焦点与布局', same(before, await dimensions()) && await rulesButton(page).evaluate((el) => el === document.activeElement));
+  await reopen();
+  await begin(originalRule);
+  check('新草稿未发送时保存禁用', await saveButton().isDisabled());
+  await bypassClick();
+  check('直接触发保存动作也不能绕过新建门槛', await box().inputValue() === originalRule && await saveButton().isDisabled());
+  await options().click();
   await page.selectOption('#rules-provider', 'fake');
-  await waitToast(page, '已切换规则模型');
-  await page.fill('#rule-draft', '对话里不写心理活动');
-  await waitFor(page, '#rules-candidate');
-  const candidate = await page.textContent('#rules-candidate-text');
-  check('停笔后给出一条补全候选', candidate.length > 0 && !candidate.includes('对话里不写心理活动'), candidate);
-  check('候选不抢焦点', await page.evaluate(() => document.activeElement?.id === 'rule-draft'));
-  check('候选没有改动草稿', (await page.inputValue('#rule-draft')) === '对话里不写心理活动');
-  await page.screenshot({ path: shot('02-candidate') });
-  await page.type('#rule-draft', '，只写动作');
-  check('草稿一变，旧候选立刻作废', await page.locator('#rules-candidate').isHidden());
-  await waitFor(page, '#rules-candidate');
-  await page.click('[data-action="rule-insert"]');
-  const after = await page.inputValue('#rule-draft');
-  check('插入只追加，不覆盖已输入内容', after.startsWith('对话里不写心理活动，只写动作') && after.length > '对话里不写心理活动，只写动作'.length, after);
-  check('插入后候选收起、焦点仍在草稿', (await page.locator('#rules-candidate').isHidden()) && (await page.evaluate(() => document.activeElement?.id === 'rule-draft')));
-  await page.fill('#rule-draft', '');
-  await page.evaluate(() => {
-    const area = document.getElementById('rule-draft');
-    area.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
-    area.value = 'ni hao';
-    area.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
-  });
-  await page.waitForTimeout(SUGGEST_WAIT);
-  check('输入法组合期间不给候选', await page.locator('#rules-candidate').isHidden());
-  await page.evaluate(() => {
-    const area = document.getElementById('rule-draft');
-    area.value = '你好';
-    area.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '你好' }));
-  });
-  await waitFor(page, '#rules-candidate');
-  check('组合结束后才给候选', (await page.textContent('#rules-candidate-text')).length > 0);
   await page.uncheck('#rules-auto');
-  await page.fill('#rule-draft', '对白不超过三句');
-  await page.waitForTimeout(SUGGEST_WAIT);
-  check('关掉自动建议后不再给候选', await page.locator('#rules-candidate').isHidden());
-  await page.check('#rules-auto');
-  await page.fill('#rule-draft', '');
-});
-
-await run('整条润色：解释与规则分开，可采纳或忽略，确认保存后才生效', async () => {
-  await page.fill('#rule-draft', '对白里不要写心理活动');
-  await waitFor(page, '#rules-candidate');
-  await page.click('[data-action="rule-dismiss"]');
-  await page.click('[data-action="rule-polish"]');
+  await action('rule-polish').click();
+  const consent = page.locator('#dialog[open]');
+  await consent.waitFor();
+  check('首次理解先明确征求发送同意', (await consent.innerText()).includes('允许发送创作资料') && (await sent()).length === 0);
+  await consent.locator('button[type="submit"]').click();
   await waitFor(page, '.rules-polish');
-  const cols = await page.locator('.rules-polish-col').allTextContents();
-  check('离线润色分开显示说明与规则', cols.length === 2 && cols[0].includes('模型的理解') && cols[0].includes('不判断反例') && cols[1].includes('可执行规则') && cols[1].includes('对白里不写心理活动'), cols.join(' | '));
-  check('润色结果不自行生效', (await page.inputValue('#rule-draft')) === '对白里不要写心理活动' && (await page.locator('.rules-card').count()) === 1);
-  await page.screenshot({ path: shot('03-polish') });
-  await page.click('[data-action="rule-polish-ignore"]');
-  check('忽略后对照收起、草稿不变', (await page.locator('.rules-polish').count()) === 0 && (await page.inputValue('#rule-draft')) === '对白里不要写心理活动');
-  await page.click('[data-action="rule-polish"]');
-  await waitFor(page, '.rules-polish');
-  await page.click('[data-action="rule-polish-adopt"]');
-  check('采纳后只写进草稿，仍未保存', (await page.inputValue('#rule-draft')) === '对白里不写心理活动。' && (await page.locator('.rules-card').count()) === 1);
-  await page.click('[data-action="rule-save"]');
-  await waitFor(page, '.rules-card >> nth=1');
-  check('确认保存后才成为规则', (await page.locator('.rules-card').count()) === 2 && (await page.textContent('.rules-card >> nth=1 >> .rules-text')) === '对白里不写心理活动。');
+  check('即使补全选离线，理解也经真实 provider 接到 IPC 桩', same((await sent()).at(-1).input, { text: originalRule }));
+  check('有建议但不自动保存；可以明确保留原文', await box().inputValue() === originalRule && (await saveButton().innerText()) === '保留原文并保存');
+  await saveButton().click();
+  check('保存原文，回到浏览模式并完整呈现', same(await savedTexts(), [originalRule]) && await box().count() === 0);
+  await begin(asideRule);
+  await send(asideRule);
+  await action('rule-polish-adopt').click();
+  check('同一响应建议采用后只进草稿，仍须保存', await box().inputValue() === asideRule + '。' && await saveButton().isEnabled());
+  await saveButton().click();
+  check('两条规则完整可浏览', same(await savedTexts(), [originalRule, asideRule + '。']));
+  const saved = await cards().locator('.rules-text').first().evaluate((el) => ({ scroll: el.scrollHeight, height: el.clientHeight, whiteSpace: getComputedStyle(el).whiteSpace, overflow: getComputedStyle(el).overflow }));
+  check('长规则换行，无折叠和裁切', saved.scroll === saved.height && saved.whiteSpace === 'pre-wrap' && saved.overflow === 'visible');
+  await page.screenshot({ path: shot('01-browse') });
+  await close();
 });
 
-await run('未保存的草稿不进提示；保存并启用的规则进入续写请求', async () => {
-  await page.click('.rules-card >> nth=1 >> [data-action="rule-toggle"]');
-  await waitToast(page, '规则已停用');
-  await page.fill('#rule-draft', '这句草稿没有保存，不应出现在任何提示里');
-  const body = await page.locator('#manuscript').inputValue();
-  await page.click('[data-action="continue"]');
-  await waitFor(page, 'dialog[open]');
-  check('首次 AI 操作先征求同意', (await page.textContent('dialog[open]')).includes('允许发送创作资料'));
-  await page.click('dialog[open] button[type="submit"]');
-  const list = await waitRequests(first.app, 1);
-  const draft = list.find((item) => item.task === 'draft');
-  check('续写请求已发出并被本地桩记录', Boolean(draft));
-  check('续写请求带着已保存且启用的规则', same(draft.input.writingRules, ['对话里不要写心理活动']), JSON.stringify(draft.input.writingRules));
-  check('未保存的草稿没有进提示', !JSON.stringify(draft.input).includes('这句草稿没有保存'));
-  check('已停用的规则没有进提示', !JSON.stringify(draft.input).includes('对白里不写心理活动'));
-  await waitFor(page, '.candidate-preview');
-  const snapshot = await exportBody();
-  check('续写只进暂存区，正文未变', snapshot.chapters[0].body === body);
-  check('导出的作品带着规则', Array.isArray(snapshot.rules?.items) && snapshot.rules.items.length === 2 && snapshot.rules.items[0].text === '对话里不要写心理活动');
-  await page.screenshot({ path: shot('04-continuation') });
-  await page.click('[data-action="return-draft"]');
-  await waitFor(page, 'dialog[open]');
-  await page.click('dialog[open] button[type="submit"]');
-  await waitToast(page, '待审稿已退回');
-});
-
-await run('保存并启用的规则进入段落修订请求', async () => {
-  await page.click('[data-action="review-toggle"]');
-  await waitFor(page, '.review-paragraphs .review-para');
-  original = await paraTexts(page);
-  await page.click('.review-para >> nth=1');
-  await waitFor(page, '.review-bar');
-  await page.click('[data-action="review-annotate"]');
-  await waitFor(page, '#review-ann-form');
-  await page.selectOption('#review-type', 'style');
-  await page.fill('#review-note', '这里的心理活动太直白');
-  await page.click('#review-ann-form button[type="submit"]');
-  await waitToast(page, '批注已保存');
-  const annotationId = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
-  await rulesButton(page).click();
-  await waitFor(page, '#tool-dock[data-dock="rules"]');
-  await page.fill('#rule-draft', '另一句没保存的草稿');
-  await page.click('.review-para >> nth=1 >> .review-count');
-  await waitFor(page, '#tool-dock[data-dock="review"]');
-  await cardOf(page, annotationId).locator('[data-action="review-generate"]').click();
-  await waitFor(page, '.review-proposals .review-proposal');
-  const list = await waitRequests(first.app, 2);
-  const revise = list.find((item) => item.task === 'revise');
-  check('修订请求已发出并被本地桩记录', Boolean(revise));
-  check('修订请求带着已保存且启用的规则', same(revise.input.writingRules, ['对话里不要写心理活动']), JSON.stringify(revise.input.writingRules));
-  check('未保存的草稿没有进修订提示', !JSON.stringify(revise.input).includes('另一句没保存的草稿'));
-  check('提案进入待审区，正文未变', same(await paraTexts(page), original));
-  await page.screenshot({ path: shot('05-revision') });
-  await page.click('[data-action="review-toggle"]');
-  await waitFor(page, '#manuscript');
-});
-
-await run('作品之间互相隔离', async () => {
-  await page.click('[data-action="switcher"]');
-  await waitFor(page, 'dialog[open]');
-  await page.click('dialog[open] [data-action="new-project"]');
-  await waitFor(page, 'dialog[open] input[name="title"]');
-  await page.fill('dialog[open] input[name="title"]', '第二部作品');
-  await page.click('dialog[open] button[type="submit"]');
-  await waitToast(page, '作品已创建');
-  await page.click('.nav [data-action="navigate"][data-value="write"]');
-  await page.click('[data-action="add-chapter"]');
-  await waitFor(page, 'dialog[open] input[name="title"]');
-  await page.fill('dialog[open] input[name="title"]', '第一章');
-  await page.click('dialog[open] button[type="submit"]');
-  await waitToast(page, '章节已创建');
-  await rulesButton(page).click();
-  await waitFor(page, '#tool-dock[data-dock="rules"]');
-  check('新作品里没有首部验收作品的规则', (await page.locator('.rules-card').count()) === 0 && (await page.textContent('.rules-dock')).includes('这部作品还没有规则'));
-  await page.fill('#rule-draft', '第二部：每段只推进一个动作');
-  await page.click('[data-action="rule-save"]');
-  await waitFor(page, '.rules-card');
-  check('新作品可以写自己的规则', (await page.textContent('.rules-card .rules-text')) === '第二部：每段只推进一个动作');
-  await page.screenshot({ path: shot('06-isolated') });
-  await page.click('[data-action="switcher"]');
-  await waitFor(page, 'dialog[open]');
-  await page.click('dialog[open] [data-action="pick-project"][data-value="' + desktopFixtureId + '"]');
-  await waitFor(page, '.chapter-nav');
-  await rulesButton(page).click();
-  await waitFor(page, '#tool-dock[data-dock="rules"]');
-  const texts = await page.locator('.rules-card .rules-text').allTextContents();
-  check('切回首部验收作品，规则原样还在、没有串到新作品', same(texts, ['对话里不要写心理活动', '对白里不写心理活动。']), texts.join(' | '));
-});
-
-await run('纸间模型线路：补全与整条润色经真实 provider 进入本地 IPC 桩', async () => {
-  await page.selectOption('#rules-provider', 'zhijian');
-  await page.fill('#rule-draft', '对白不要解释情绪');
-  await waitFor(page, '#rules-candidate');
-  const completion = (await requests(first.app)).find((entry) => entry.task === 'rule-complete');
-  check('补全发送草稿，候选显示桩返回文本', completion?.input?.draft === '对白不要解释情绪' && (await page.textContent('#rules-candidate-text')) === '，只写动作。');
-  await page.click('[data-action="rule-polish"]');
-  await waitFor(page, '.rules-polish');
-  const polish = (await requests(first.app)).find((entry) => entry.task === 'rule-polish');
-  check('润色发送整条草稿，建议显示桩返回文本', polish?.input?.text === '对白不要解释情绪' && (await page.textContent('.rules-polish-col:nth-child(2) p')) === '对白不解释情绪。');
-});
-
-await run('结构化润色：硬拐、自然转折、歧义与畸形响应（本地桩）', async () => {
-  await page.uncheck('#rules-auto');
-  const box = page.locator('#rule-draft');
-  const result = page.locator('.rules-polish');
-  const adopt = page.locator('[data-action="rule-polish-adopt"]');
-  const polish = page.locator('[data-action="rule-polish"]');
-  const ask = async (text) => {
-    await box.fill(text);
-    await polish.click();
-    await result.waitFor();
-    const sent = (await requests(first.app)).filter((item) => item.task === 'rule-polish').at(-1);
-    check('润色将草稿原样交给纸间线路', same(sent?.input, { text }));
-  };
-  const before = await page.locator('.rules-card .rules-text').allTextContents();
-  const hard = '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写';
-  await ask(hard);
-  const columns = result.locator('.rules-polish-col p');
-  check('硬拐：原因和可执行规则分别显示，原草稿不变', (await columns.nth(0).textContent()).includes('突换焦点') && (await columns.nth(1).textContent()).includes('补足承接或分句顺写') && await box.inputValue() === hard);
-  const rule = await columns.nth(1).textContent();
-  await adopt.click();
-  check('采纳仅复制规则，不复制解释或保存', await box.inputValue() === rule && same(await page.locator('.rules-card .rules-text').allTextContents(), before));
-  const snapshot = await exportBody();
-  check('采纳后的作品导出仍只有已保存规则', same(snapshot.rules.items.map(({ text }) => text), before));
-
-  await ask('保留自然转折：街灯本该撑到天亮，但海雾一上岸，光就灭了。');
-  check('正例：展示保留有铺垫的转折，不变成禁词规则', (await columns.nth(0).textContent()).includes('明确推翻') && (await columns.nth(1).textContent()).includes('可以使用「但」'));
-  await box.fill('这种调子别写');
-  check('编辑草稿立即使旧建议失效', await result.isHidden() && await adopt.count() === 0);
-  await ask('这种调子别写');
-  check('歧义：只展示一句具体追问，无采纳，草稿和已保存规则不变', await columns.count() === 1 && (await result.innerText()).includes('想确认一点') && await columns.textContent() === '你想避开的是叙述突然换焦点，还是语气太冷？' && await adopt.count() === 0 && await box.inputValue() === '这种调子别写' && same(await page.locator('.rules-card .rules-text').allTextContents(), before));
-
-  await ask(hard);
+await run('编辑：等待、歧义、失败、改回同文与采用后变更', async () => {
+  await reopen();
+  await cards().first().locator('[data-action="rule-edit"]').click();
+  check('已有规则能手动编辑；未修改也不会被重新写入', await box().inputValue() === originalRule && await saveButton().isDisabled());
+  await box().fill(hard);
+  await bypassClick();
+  check('编辑保存同样不会绕过理解门槛', await saveButton().isDisabled() && await box().inputValue() === hard);
+  await first.app.evaluate(() => { globalThis.__polishDelay = 800; });
+  await action('rule-polish').click();
+  check('等待助手时保存不可用', await saveButton().isDisabled());
+  await box().fill(hard + '（补充）');
+  await box().fill(hard);
+  await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('草稿已变化'));
+  check('改回同文也不能接受晚到的旧响应', await saveButton().isDisabled() && await page.locator('.rules-polish').count() === 0);
+  await first.app.evaluate(() => { globalThis.__polishDelay = 0; });
+  await send(hard);
+  check('反例解释与建议分开显示', (await page.locator('.rules-polish-col').first().innerText()).includes('突换焦点') && (await page.locator('.rules-polish-col').last().innerText()).includes('分句顺写'));
+  await page.screenshot({ path: shot('02-understood') });
+  await action('rule-polish-adopt').click();
+  const adopted = await box().inputValue();
+  check('只能沿用该次响应的建议解锁保存', adopted.includes('分句顺写') && await saveButton().isEnabled());
+  await box().fill(adopted + '再改一处');
+  await box().fill(adopted);
+  check('采纳后手改再改回也必须重新理解', await saveButton().isDisabled());
+  await send(natural);
+  check('自然转折没有被禁用', (await page.locator('.rules-polish').innerText()).includes('可以使用「但」'));
+  await send('这种调子别写');
+  check('助手追问时只有问题，无采用和保存', (await page.locator('.rules-polish').innerText()).includes('想确认一点') && await action('rule-polish-adopt').count() === 0 && await saveButton().isDisabled());
+  await page.screenshot({ path: shot('03-clarification') });
+  await send('编辑后的明确规则');
   await first.app.evaluate(() => { globalThis.__invalidPolish = true; });
-  await polish.click();
-  await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('润色失败'));
-  check('重试收到畸形响应时，不留旧建议、不改草稿或已保存规则', await result.isHidden() && await adopt.count() === 0 && await box.inputValue() === hard && same(await page.locator('.rules-card .rules-text').allTextContents(), before));
+  await action('rule-polish').click();
+  await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('助手未能理解'));
+  check('畸形响应立即收回上次许可，保留当前草稿', await saveButton().isDisabled() && await box().inputValue() === '编辑后的明确规则');
+  await first.app.evaluate(() => { globalThis.__invalidPolish = false; });
+  await send('编辑后的明确规则');
+  await saveButton().click();
+  check('显式保存才更新原有规则，没有多建一条', same(await savedTexts(), ['编辑后的明确规则', asideRule + '。']));
+  await cards().last().locator('[data-action="rule-toggle"]').click();
+  check('停用无需重新理解', (await cards().last().locator('[data-action="rule-toggle"]').getAttribute('aria-pressed')) === 'false');
+  await close();
 });
 
-await run('重启后规则与启停状态仍在', async () => {
+await run('长度边界：补全 599 + 9、超长编辑与建议、原文与建议等长落盘', async () => {
+  await reopen();
+  await begin('字'.repeat(599));
+  await options().click();
+  await page.selectOption('#rules-provider', 'zhijian');
+  await page.check('#rules-auto');
+  await box().fill('甲'.repeat(599));
+  await page.waitForFunction(() => document.querySelector('#rules-hint').textContent.includes('补全会超过 600 字'));
+  const completed = (await requests(first.app)).filter((item) => item.task === 'rule-complete').at(-1);
+  check('599 + 9 的补全被拦截，原稿未被截断或追加', completed?.input.draft.length === 599 && (await box().inputValue()) === '甲'.repeat(599) && await page.locator('#rules-candidate').isHidden());
+  await page.uncheck('#rules-auto');
+  await action('rule-cancel').click();
+  await cards().first().locator('[data-action="rule-edit"]').click();
+  const count = (await sent()).length;
+  await box().fill('字'.repeat(608));
+  await page.evaluate(() => document.querySelector('[data-action="rule-polish"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await bypassClick();
+  check('608 字编辑完整留在草稿，有明确提示且未发送、未解锁', (await box().inputValue()).length === 608 && (await page.locator('#rules-hint').innerText()).includes('超过 600 字') && await action('rule-polish').isDisabled() && await saveButton().isDisabled() && (await sent()).length === count);
+  await box().fill(exactRule);
+  await action('rule-polish').click();
+  await page.waitForFunction(() => document.querySelector('#rules-hint').textContent.includes('助手建议超过 600 字'));
+  check('601 字建议被拒，合法原稿也不会被解锁', await box().inputValue() === exactRule && await saveButton().isDisabled() && await action('rule-polish-adopt').count() === 0);
+  await first.app.evaluate(() => { globalThis.__allowExactRule = true; });
+  await send(exactRule);
+  await saveButton().click();
+  check('保留原文：恰好 600 字与 IPC 发送内容逐字相同', (await savedTexts())[0] === (await sent()).at(-1).input.text);
+  await cards().last().locator('[data-action="rule-edit"]').click();
+  await send('请选择合法建议');
+  await action('rule-polish-adopt').click();
+  await saveButton().click();
+  check('采用建议：恰好 600 字全部保存且仍停用', (await savedTexts())[1] === exactSuggestion && await cards().last().locator('[data-action="rule-toggle"]').getAttribute('aria-pressed') === 'false');
+  await close();
+});
+
+await run('窄窗口、已保存规则接线与重启持久化', async () => {
+  await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1040, 720));
+  await page.waitForFunction(() => window.innerWidth === 1040 && window.innerHeight === 720);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const before = await dimensions();
+  await reopen();
+  const opened = await dimensions();
+  check('窄窗口打开不改变正文与目录布局', same(before, opened), JSON.stringify({ before, opened }));
+  check('窄窗口规则册完整处于窗口内，无横向滚动', await rules().evaluate((el) => { const rect = el.getBoundingClientRect(); const scroll = el.querySelector('.rules-scroll'); return rect.left >= 0 && rect.right <= innerWidth && scroll.scrollWidth === scroll.clientWidth; }));
+  await close();
+  check('窄窗口关闭不改变正文与目录布局', same(before, await dimensions()));
+  const body = await page.locator('#manuscript').inputValue();
+  await action('continue').click();
+  await waitFor(page, '.candidate-preview');
+  const draft = (await requests(first.app)).find((entry) => entry.task === 'draft');
+  check('续写只收到已保存且启用的规则', same(draft?.input?.writingRules, [exactRule]));
+  const snapshot = await exportBody();
+  check('模型产出进暂存，正文不变；作品导出含已保存规则', snapshot.chapters[0].body === body && same(snapshot.rules.items.map(({ text, enabled }) => [text, enabled]), [[exactRule, true], [exactSuggestion, false]]));
   await first.app.close();
-  await new Promise((resolve) => setTimeout(resolve, 1500));
   first = await launch();
   page = first.page;
-  await rulesButton(page).click();
-  await waitFor(page, '#tool-dock[data-dock="rules"]');
-  const texts = await page.locator('.rules-card .rules-text').allTextContents();
-  const states = await page.locator('.rules-card [data-action="rule-toggle"]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-pressed')));
-  check('重启后规则仍在', same(texts, ['对话里不要写心理活动', '对白里不写心理活动。']), texts.join(' | '));
-  check('重启后启停状态仍在', same(states, ['true', 'false']), states.join(' | '));
-  await page.screenshot({ path: shot('07-restart') });
+  await reopen();
+  check('重启后文本与启停状态仍在', same(await savedTexts(), [exactRule, exactSuggestion]) && await cards().last().locator('[data-action="rule-toggle"]').getAttribute('aria-pressed') === 'false');
   await first.app.close();
 });
 
@@ -366,5 +302,6 @@ check('运行期间没有控制台报错', consoleErrors.length === 0, consoleEr
 
 const failed = results.filter((item) => !item.ok);
 fs.writeFileSync(path.join(ARTIFACTS, 'rules-e2e-report.json'), JSON.stringify({ finishedAt: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, consoleErrors, results }, null, 2), 'utf8');
+console.log('Evidence: ' + ARTIFACTS);
 console.log('\n==== ' + (results.length - failed.length) + '/' + results.length + ' 通过，失败 ' + failed.length + ' ====');
 process.exit(failed.length ? 1 : 0);

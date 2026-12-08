@@ -2,7 +2,7 @@
 // 补全返回文本；润色解析为解释与规则，或一句追问。
 // 线路、提示词、密钥、超时与取消都由纸间既有代码负责（routes.js / ai-service.mjs / desktop/main.mjs），这里不碰。
 import { generate, parsePlan } from '../ai-client.js';
-import { MAX_RULE_TEXT } from './rules-model.mjs';
+import { MAX_RULE_TEXT, ruleTextTooLong, validRuleText } from './rules-model.mjs';
 
 export const RULE_COMPLETE_TASK = 'rule-complete';
 export const RULE_POLISH_TASK = 'rule-polish';
@@ -25,8 +25,9 @@ export class ZhijianRulesProvider {
     const result = parsePlan(await generate(RULE_POLISH_TASK, input));
     if (result.kind === 'suggestion') {
       const explanation = clean(result.explanation);
-      const rule = clean(result.rule);
-      if (explanation && explanation.length <= MAX_RULE_TEXT && rule && rule.length <= MAX_RULE_TEXT && !Object.hasOwn(result, 'question')) {
+      if (ruleTextTooLong(result.rule)) throw new Error('助手建议超过 ' + MAX_RULE_TEXT + ' 字上限，请重新发送。');
+      const rule = clean(result.rule).replace(/\r\n?/gu, '\n');
+      if (explanation && explanation.length <= MAX_RULE_TEXT && validRuleText(rule) && !Object.hasOwn(result, 'question')) {
         return { kind: 'suggestion', explanation, rule };
       }
     } else if (result.kind === 'clarification') {

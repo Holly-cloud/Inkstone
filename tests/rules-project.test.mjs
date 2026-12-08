@@ -30,15 +30,15 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
   try {
     const extra = `export { actions, requestRuleCompletion as complete, requestRulePolish as polish };
       export const editorState = () => rulesUi;
-      export function openRules() { dock = 'rules'; modelConsent = true; }`;
+      export function showRulesForTest() { rulesOpen = true; modelConsent = true; }`;
     const runtime = 'const setTimeout = () => 1; const clearTimeout = () => {};\n';
     const app = await import('data:text/javascript;base64,' + Buffer.from(runtime + source + '\n' + extra).toString('base64'));
-    const edit = (text) => { app.openRules(); app.actions['rule-edit']('rule-1'); app.editorState().draft = text; };
+    const edit = (text) => { app.showRulesForTest(); app.actions['rule-cancel'](); app.actions['rule-edit']('rule-1'); app.editorState().draft = text; };
     edit('相同草稿');
     const oldCompletion = app.complete();
     assert.equal(pending[0].task, 'rule-complete');
     app.actions['pick-project']('other');
-    app.openRules();
+    app.showRulesForTest();
     assert.equal(app.editorState().draft, '');
     assert.equal(app.editorState().editingId, null);
     app.actions['rule-save']();

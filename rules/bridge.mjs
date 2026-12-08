@@ -9,7 +9,7 @@ import { registerRulesProvider, getRulesProvider, listRulesProviders } from './r
 import { ZhijianRulesProvider } from './zhijian-provider.mjs';
 import { rulesOf, enabledRuleTexts } from './rules-model.mjs';
 
-registerRulesProvider('zhijian', new ZhijianRulesProvider());
+export const rulesUnderstandingProvider = registerRulesProvider('zhijian', new ZhijianRulesProvider());
 
 export { rulesOf, enabledRuleTexts };
 
