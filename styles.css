@@ -360,29 +360,29 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ── 审阅：段落视图、批注面板、修订提案（按纸间现有设计变量） ── */
 /*
- * 审阅时批注面板不压正文：
+ * 侧边面板（批注 / 写作规则）不压正文：
  *   宽屏（≥1200px）：正文区让出面板的宽度，面板仍在右侧；
- *   窄屏（<1200px）：面板改成正文下方的上下布局，自己滚动，可用「收起」关掉。
+ *   窄屏（<1200px）：面板改成正文下方的上下布局，自己滚动，可用「关闭面板」关掉。
  * 两种布局下面板都不覆盖正文，正文区也不会出现横向滚动。
  */
-.workspace.has-review-dock { --side: max(30px, calc((100% - 1328px) / 2)); }
-.workspace.has-review-dock .writing-stage {
+.workspace.has-side-dock { --side: max(30px, calc((100% - 1328px) / 2)); }
+.workspace.has-side-dock .writing-stage {
   width: min(calc(100% - 2 * var(--side) - 428px), 1256px);
   margin-left: var(--side);
   margin-right: auto;
 }
 @media (max-width: 1199px) {
-  .workspace.has-review-dock { grid-template-rows: auto minmax(0, 1fr) auto auto; }
-  .workspace.has-review-dock .writing-stage { width: calc(100% - 30px); margin: 0 auto; }
-  .workspace.has-review-dock .dock[data-dock="review"] {
+  .workspace.has-side-dock { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .workspace.has-side-dock .writing-stage { width: calc(100% - 30px); margin: 0 auto; }
+  .workspace.has-side-dock .dock[data-dock="review"], .workspace.has-side-dock .dock[data-dock="rules"] {
     position: static; grid-row: 3;
     width: auto; height: min(38vh, 340px); min-height: 180px;
     margin: 0 15px 10px; right: auto; bottom: auto;
   }
-  .workspace.has-review-dock .bottom-bar { grid-row: 4; }
+  .workspace.has-side-dock .bottom-bar { grid-row: 4; }
 }
-/* 批注面板不透明：下层正文不透视。 */
-.dock[data-dock="review"] { background: #f8f6fc; }
+/* 侧边面板不透明：下层正文不透视。 */
+.dock[data-dock="review"], .dock[data-dock="rules"] { background: #f8f6fc; }
 .review-dock .review-card, .review-dock .review-form, .review-dock .review-rev { background: #fff; }
 /* 审阅时（面板打开或收起）以及待审区里有修订提案时，提示条落到状态栏右侧的空位，不盖正文、面板和提案里的按钮。 */
 body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 14px; }
@@ -504,5 +504,29 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
   .review-para { grid-template-columns: 34px minmax(0, 1fr); gap: 7px; }
   .review-split { grid-template-columns: minmax(0, 1fr); }
   .review-input dl { grid-template-columns: minmax(0, 1fr); }
+}
+/* ── 写作规则：草稿、补全候选、润色对照、规则列表（沿用纸间现有设计变量） ── */
+.rules-dock { padding-bottom: 18px; }
+.rules-switch { display: flex; align-items: center; gap: 7px; margin: 8px 16px 0; font-size: var(--size-small); color: var(--muted); }
+.rules-switch input { accent-color: var(--accent); }
+.rules-editor { display: grid; gap: 7px; margin: 10px 16px; padding: 11px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
+.rules-label { color: var(--muted); font-weight: 700; }
+.rules-editor textarea { width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 7px; background: #fff; color: var(--ink); resize: vertical; }
+.rules-candidate { display: grid; gap: 5px; padding: 7px 9px; border: 1px dashed var(--accent); border-radius: var(--control-radius); background: var(--accent-fill); }
+.rules-candidate-label { color: var(--accent-strong); font-size: 11px; }
+.rules-candidate-text { color: var(--ink); overflow-wrap: anywhere; }
+.rules-polish { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 10px 16px; padding: 9px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
+.rules-polish .rules-actions { grid-column: 1 / -1; }
+.rules-polish-col { border: 1px solid var(--rule); border-radius: var(--control-radius); padding: 6px 9px; background: #ffffffb8; }
+.rules-polish-col p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.rules-list { display: grid; gap: 8px; margin: 10px 16px 0; }
+.rules-card { padding: 9px 10px; border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
+.rules-card.is-off { border-left-color: var(--rule); background: #ffffffb8; }
+.rules-card.is-off .rules-text { color: var(--quiet); }
+.rules-text { margin: 0 0 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+#rules-hint:empty { display: none; }
+@media (max-width: 620px) {
+  .rules-polish { grid-template-columns: minmax(0, 1fr); }
 }
 

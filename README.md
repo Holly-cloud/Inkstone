@@ -16,15 +16,24 @@
 
 ## 本地开发
 
-建议使用 Node.js 24 LTS 的 Windows x64 环境。运行：
-
-```powershell
-npm ci
-npm run desktop
-npm run dist:win
-```
+建议使用 Node.js 24 LTS 的 Windows x64 环境。`npm ci` 安装依赖；`npm run dist:win` 构建安装包。`npm run desktop` 是普通开发启动，不提供正式数据隔离，不用于本工作树的桌面验收。
 
 Electron 渲染层通过白名单 IPC 访问主进程，桌面不启动 HTTP 服务。保留 `npm start` 作为浏览器单模型调试预览，入口为 `http://127.0.0.1:4173`。
+
+### Windows 桌面离线试用
+
+在 Windows x64 开发机上，使用已安装的 Node.js 24 和工作树内的 Electron 依赖：
+
+```powershell
+Set-Location -LiteralPath 'C:\Users\Holly\Documents\Writing\.worktrees\writing-rules'
+node trial.mjs ('--zhijian-trial-profile=' + (Join-Path $PWD.Path '.trial-desktop-local'))
+```
+
+打开写作台的「写作规则」，把「规则模型」切到「离线假实现」，在新作品上体验手写保存、停笔补全和整条润色。段落审阅的「修订模型」也可选择「离线假实现」。试用模式不读取或保存模型密钥，也不调用真实模型。
+
+SQLite 放在工作树内的独立试用目录，`.trial-fallback` 只用于 Chromium 启动兜底。启动器和应用会检查路径与链接；不要在运行期间替换路径。这是应用内隔离，不是进程外沙盒。
+
+本机 Electron 验收：写作规则 43/43，段落审阅 90/90。见 [验收记录](tests/trial-rules-verification.md)。
 
 ## 体验流程
 

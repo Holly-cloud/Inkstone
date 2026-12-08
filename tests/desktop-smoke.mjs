@@ -1,16 +1,19 @@
-// 桌面冒烟：隔离 --user-data-dir 启动合并后的纸间，检查渲染、隐藏入口、审阅视图、导入导出往返与重启持久化。
+// 桌面冒烟：用试用入口的双重隔离（工作区内假 profile + 试用标记）启动纸间，检查渲染、隐藏入口、审阅视图、导入导出往返与重启持久化。
 // 不读写真实数据目录，不调用真实模型（隔离目录里没有密钥，模型状态是演示模式）。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
-import os from 'node:os';
+import { MARKER_FILE, trialArgs, trialEnv } from '../desktop/trial-paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
-const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-smoke-'));
+// 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
+const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-smoke-'));
+const PROFILE = path.join(BASE, 'profile');
+const FALLBACK = path.join(BASE, 'fallback');
 const ARTIFACTS = path.join(ROOT, 'tests', 'artifacts');
-const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-smoke-files-'));
+const WORK = fs.mkdtempSync(path.join(ROOT, '.trial-smoke-files-'));
 
 fs.mkdirSync(ARTIFACTS, { recursive: true });
 
@@ -24,14 +27,16 @@ function check(name, ok, detail) {
 async function launch() {
   const app = await electron.launch({
     executablePath: ELECTRON,
-    args: [ROOT, '--user-data-dir=' + USER_DATA],
+    args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }),
     cwd: ROOT,
+    env: trialEnv(process.env, FALLBACK),
     timeout: 90000
   });
   const page = await app.firstWindow();
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.topbar', { timeout: 30000 });
+  check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   return { app, page };
 }
 

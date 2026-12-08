@@ -4,10 +4,10 @@ import { createServer } from 'node:http';
 import { gateway, lines, lineFor, packyModelConfig } from '../routes.js';
 import { aiConfig, runModel } from '../ai-service.mjs';
 
-test('任务路由：十个原有任务加定点修订，未知任务不路由', () => {
+test('任务路由：十个原有任务加定点修订与写作规则，未知任务不路由', () => {
   assert.deepEqual(
-    ['bootstrap', 'outline', 'extract', 'facts', 'brainstorm', 'dialogue', 'draft', 'intro', 'review', 'revise', 'assistant'].map((task) => lineFor(task)),
-    ['gpt', 'gpt', 'gpt', 'gpt', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
+    ['bootstrap', 'outline', 'extract', 'facts', 'brainstorm', 'dialogue', 'draft', 'intro', 'review', 'revise', 'assistant', 'rule-complete', 'rule-polish'].map((task) => lineFor(task)),
+    ['gpt', 'gpt', 'gpt', 'gpt', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
   );
   assert.equal(lineFor('nope'), undefined);
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');
@@ -61,6 +61,31 @@ test('runModel：定点修订任务带着提示词发到模拟网关，并取回
     assert.match(seen[0].body.messages[0].content, /修订助手/);
     assert.match(seen[0].body.messages[0].content, /已确认事实优先于未发生的章纲计划/, '带场景简报时追加连续性约束');
     assert.equal(seen[0].body.messages[1].content, JSON.stringify({ target: [{ id: 'p-1', text: '原文' }], sceneBrief: { pov: '林岚' } }));
+  } finally {
+    server.close();
+  }
+});
+
+test('runModel：带写作规则的续写与修订请求追加规则约束，没有规则时不追加', async () => {
+  const seen = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; });
+    request.on('end', () => {
+      seen.push(JSON.parse(body));
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: '续写段落' }, finish_reason: 'stop' }] }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const config = { mode: 'live', model: 'mock-model', endpoint: 'http://127.0.0.1:' + server.address().port + '/v1/chat/completions', key: 'test-key' };
+  try {
+    await runModel(config, 'draft', { bodyEnding: '原文', writingRules: ['对话里不写心理活动'] });
+    await runModel(config, 'revise', { target: [{ id: 'p-1', text: '原文' }], writingRules: ['对话里不写心理活动'] });
+    await runModel(config, 'draft', { bodyEnding: '原文' });
+    assert.match(seen[0].messages[0].content, /writingRules 是作者为本部作品设定的写作规则/);
+    assert.match(seen[1].messages[0].content, /writingRules 是作者为本部作品设定的写作规则/);
+    assert.doesNotMatch(seen[2].messages[0].content, /writingRules/);
+    assert.equal(seen[0].messages[1].content, JSON.stringify({ bodyEnding: '原文', writingRules: ['对话里不写心理活动'] }));
   } finally {
     server.close();
   }

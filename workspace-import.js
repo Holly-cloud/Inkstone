@@ -103,6 +103,7 @@ function normalizeProject(raw) {
     });
   }
   if (value.review !== undefined) book.review = normalizeReview(value.review);
+  if (value.rules !== undefined) book.rules = normalizeRules(value.rules);
   return book;
 }
 
@@ -199,6 +200,22 @@ function normalizeReview(raw) {
   }), 1000);
   review.settings = { provider: text(object(value.settings ?? {}, '审阅设置').provider ?? 'zhijian', '模型接口', 80, true) };
   return review;
+}
+
+function normalizeRules(raw) {
+  const value = object(raw, '写作规则');
+  const rules = { version: integer(value.version ?? 1, '写作规则版本', 1, 1000) };
+  rules.counters = Object.fromEntries(Object.entries(object(value.counters ?? {}, '规则计数器'))
+    .map(([key, count]) => [text(key, '计数器名', 40, true), integer(count, '计数', 0)]));
+  rules.items = records(value.items ?? [], '写作规则', (row) => ({
+    text: text(row.text, '规则内容', 600, true),
+    enabled: row.enabled !== false,
+    createdAt: text(row.createdAt, '规则创建时间', 80, true),
+    updatedAt: text(row.updatedAt, '规则更新时间', 80, true)
+  }), 60);
+  const settings = object(value.settings ?? {}, '规则设置');
+  rules.settings = { autoSuggest: settings.autoSuggest !== false, provider: text(settings.provider ?? 'zhijian', '规则模型接口', 80, true) };
+  return rules;
 }
 
 export function parseBackup(raw) {

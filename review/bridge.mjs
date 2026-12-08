@@ -11,6 +11,7 @@ import { registerProvider } from './core/provider.mjs';
 import { sceneBrief } from '../continuity.js';
 import { protectedSecrets, writeBody } from '../model.js';
 import { ZhijianRevisionProvider } from './zhijian-provider.mjs';
+import { rulesPromptInput } from '../rules/bridge.mjs';
 
 registerProvider('zhijian', new ZhijianRevisionProvider());
 
@@ -205,7 +206,8 @@ function inputExtra(project, chapter, annotation) {
           profile: character.description ?? ''
         }]
       : [],
-    sceneBrief: brief
+    sceneBrief: brief,
+    ...rulesPromptInput(project)
   };
 }
 

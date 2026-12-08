@@ -1,18 +1,22 @@
-// 核心链路端到端：在真实运行的合并应用里（隔离 --user-data-dir）走一遍
+// 核心链路端到端：在真实运行的应用里走一遍（双重隔离：工作区内假 profile + 试用标记）
 // 载入一章 → 建批注 → 生成修订提案 → 行内与双栏对比 → 接受即写入 → 撤销 → 拒绝并填理由 → 再生成 → 修订记录可查，
 // 并核对「未经接受，正文不变」与「原文改动后批注 stale、旧提案作废」。
 // 修订用离线假实现；真实线路只验证「没有密钥时会打开模型线路对话框、不发请求」。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
-import os from 'node:os';
+import { MARKER_FILE, trialArgs, trialEnv } from '../desktop/trial-paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { importDesktopFixture } from './fixtures/desktop-work.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
-const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-e2e-'));
-const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-e2e-files-'));
-const ARTIFACTS = path.join(ROOT, 'tests', 'artifacts');
+// 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
+const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-review-e2e-'));
+const PROFILE = path.join(BASE, 'profile');
+const FALLBACK = path.join(BASE, 'fallback');
+const WORK = fs.mkdtempSync(path.join(ROOT, '.trial-review-e2e-files-'));
+const ARTIFACTS = path.join(BASE, 'artifacts');
 fs.mkdirSync(ARTIFACTS, { recursive: true });
 
 // 窗口内容尺寸：默认 1440×900；用 E2E_WIDTH / E2E_HEIGHT 换成别的宽度再跑一遍。
@@ -51,11 +55,12 @@ async function run(name, fn) {
 }
 
 async function launch() {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [ROOT, '--user-data-dir=' + USER_DATA], cwd: ROOT, timeout: 90000 });
+  const app = await electron.launch({ executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
   const page = await app.firstWindow();
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.topbar', { timeout: 30000 });
+  check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   // 按 E2E_WIDTH × E2E_HEIGHT 设定窗口内容尺寸，并确认渲染层真的按这个尺寸布局。
   await app.evaluate(({ BrowserWindow }, size) => { BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height); }, { width: WIDTH, height: HEIGHT });
   await page.waitForFunction((size) => window.innerWidth === size.width && window.innerHeight === size.height, { width: WIDTH, height: HEIGHT }, { timeout: 15000 });
@@ -193,6 +198,7 @@ async function createAnnotation(page, type, note, { focusText = '', index = 1 } 
 let first = await launch();
 let page = first.page;
 let original = [];
+await importDesktopFixture(first.app, page, WORK);
 
 async function exportBody() {
   const target = path.join(WORK, 'snapshot-' + results.length + '.json');

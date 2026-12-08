@@ -33,12 +33,15 @@
 | `model.js`、`continuity.js` | 人工通过、待审稿版本/上下文校验、伏笔条件、事实确认与场景简报 |
 | `assistant-tools.js`、`ai-client.js` | 助手命令目录与参数校验、渲染层请求入口 |
 | `desktop/main.mjs`、`desktop/preload.cjs` | IPC 白名单、窗口和系统对话框、密钥存储、模型路由、导入导出 |
+| `desktop/trial-paths.mjs`、`desktop/trial.mjs`、`desktop/trial-launch.mjs`、`trial.mjs` | 试用入口：启动器拼兜底目录、应用启动前隔离保护、统一的启动方式 |
+| `tests/trial-probe.mjs`、`tests/trial-e2e.mjs`、`tests/trial-guard.test.mjs` | 隔离参数预检（不证明进程外兜底）、试用端到端、保护分支单测 |
 | `desktop/store.mjs`、`workspace-import.js`、`desktop/migrate.mjs` | SQLite 工作区快照、备份校验与合并、本地一次性浏览器迁移 |
 | `routes.js`、`ai-service.mjs`、`server.mjs` | 任务到模型的映射、双协议请求、浏览器调试服务器 |
 | `continuity-benchmark.md`、`benchmark*.mjs` | 已保留的盲评工具与规则；旧台词用例过于容易，不作为效果证据 |
 
-- 开发环境建议使用 Windows x64 / Node.js 24，运行 `npm ci`、`npm run desktop`；无密钥时可以离线检查界面、存储和导入导出。`npm start` 是独立的浏览器调试入口，不与桌面共享数据。
-- 发布用 `npm run dist:win`，安装包在 `dist/`。新包验收优先用隔离的 Electron `--user-data-dir`，不要清空真实 `writing.sqlite`。浏览器工作区按来源隔离；迁移先核对旧预览地址。
+- 建议使用 Windows x64 / Node.js 24。`npm run desktop` 是普通启动，不用于隔离验收；`npm start` 是独立的浏览器调试入口，不与桌面共享数据。
+- `npm run dist:win` 构建安装包，产物在 `dist/`。本机开发试用走 README 中的 `trial.mjs` 命令，已验证真实桌面窗口和独立 SQLite 落点。
+- 写作规则和段落审阅已在独立试用目录实测通过；试用模式禁用真实模型与密钥操作。详见 [验收记录](tests/trial-rules-verification.md)。
 - `.env`、`.env.benchmark`、`node_modules/`、`dist/` 和 `benchmark-output/` 不进入 Git。只提交空密钥的 `.env.example`。评测稿件和解盲映射也不提交。未经明确安排，不跑真实评测或消耗模型额度。
 
 ## 完善建议与交付顺序

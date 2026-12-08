@@ -10,6 +10,7 @@ const taskRouting = new Map([
   ['bootstrap', 'gpt'], ['outline', 'gpt'], ['extract', 'gpt'], ['facts', 'gpt'],
   ['brainstorm', 'gemini'], ['dialogue', 'gemini'],
   ['draft', 'deepseek'], ['intro', 'deepseek'], ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'],
+  ['rule-complete', 'deepseek'], ['rule-polish', 'deepseek'],
 ]);
 
 export const lineFor = (task) => taskRouting.get(task);
