@@ -23,11 +23,11 @@
 
 - 正常开发与人工验收：`npm run desktop`。不要用试用工作区替代人工正常验收。`src/desktop/main.mjs` 启动应用，`src/desktop/preload.cjs` 暴露白名单接口，`src/workspace/index.html` 和 `workbench.js` 组装界面。
 - 正文与章节资料看 `src/manuscript/`；大纲、章节和目录看 `src/chapters/`；作品、资料、伏笔、段落审阅、写作规则和作品迁移找 `src/` 下对应功能目录。公共 UI 在 `src/shared/ui/`，模型线路与传输在 `src/model-access/`。
-- `tools/` 是浏览器调试、试用和评测入口；`tests/` 是验证与夹具；`docs/` 保留长篇交接说明。移动文件时一起检查渲染资源、桌面打包、测试及文档。
+- `tools/` 是浏览器调试、试用、诊断和评测入口；`tests/` 是回归与夹具；`docs/history/` 存放历史验收记录。移动文件时一起检查渲染资源、桌面打包、测试及文档。
 
 ## 数据与验证
 
 - 自动化只用隔离数据目录、合成数据或新测试作品和模型桩。不读 `.env`、`.env.benchmark`、真实密钥或默认 `writing.sqlite`，不调用真实模型、不覆盖已有样稿。凭据不进源码、安装包、日志或备份。
 - 默认库、旁路文件与升级快照只按单独授权处置；不要因缺库、损坏或版本不兼容创建空库覆盖。旧浏览器作品须预览并明确确认后导入，不删除原数据。
-- `npm test` 跑单元回归；`npm run smoke`、`npm run test:e2e`、`npm run test:e2e:rules` 验证桌面操作；`node tests/desktop-data-e2e.mjs` 用夹具核对正常入口的数据兼容，可传未安装的打包程序路径。`npm run dist:win` 生成 Windows 安装包。按改动选择验证，记录未跑项。
+- `npm test` 跑单元回归；`npm run smoke`、`npm run test:e2e`、`npm run test:e2e:rules` 验证桌面操作；`npm run test:e2e:data` 用夹具核对正常入口的数据兼容，可用 `--` 传入未安装的打包程序路径。`npm run dist:win` 生成 Windows 安装包。按改动选择验证，记录未跑项。
 

@@ -1,7 +1,8 @@
 import { escape, badge, button } from '../shared/ui/dom.js';
 import { page, tabs } from '../shared/ui/pages.js';
 import { field, memo, select, choices, requireText } from '../shared/ui/fields.js';
-import { chapterLabel, entryGroups, id } from '../project/project-model.js';
+import { chapterLabel, id } from '../chapters/chapter-model.js';
+import { entryGroups } from '../project/project-model.js';
 import { factStatus, confirmFact, factKinds, factScopes } from './continuity.js';
 
 export function libraryPage(book, group, factChapterId, currentChapterId, state) {

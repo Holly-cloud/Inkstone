@@ -1,5 +1,5 @@
 import { confirmFact } from '../../src/story-library/continuity.js';
-import { draftContext } from '../../src/project/project-model.js';
+import { draftContext } from '../../src/manuscript/draft-workflow.js';
 
 const people = ['lin', 'zhou', 'xu'];
 const proof = {

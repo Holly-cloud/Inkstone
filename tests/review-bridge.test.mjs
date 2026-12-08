@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
-import { writeBody } from '../src/project/project-model.js';
+import { writeBody } from '../src/chapters/chapter-model.js';
 import { splitParagraphs } from '../src/review/core/text.mjs';
 import { fingerprint } from '../src/review/core/ids.mjs';
 import { PROVIDERS, listProviders } from '../src/review/core/provider.mjs';

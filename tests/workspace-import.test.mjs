@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
-import { stageDraft, queueDraft, writeBody } from '../src/project/project-model.js';
+import { stageDraft, queueDraft } from '../src/manuscript/draft-workflow.js';
+import { writeBody } from '../src/chapters/chapter-model.js';
 import { confirmFact } from '../src/story-library/continuity.js';
 import { maxBackup, legacyStorageKey, parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
 import { openReview, runReviewOp } from '../src/review/bridge.mjs';

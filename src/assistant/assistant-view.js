@@ -1,6 +1,6 @@
 import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
-import { chapterLabel } from '../project/project-model.js';
+import { chapterLabel } from '../chapters/chapter-model.js';
 
 function proposalCard(book, proposal) {
   if (!proposal) return '';

@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/desktop/storage/store.mjs';
-import { openReview } from '../src/review/bridge.mjs';
-import { fingerprint } from '../src/review/core/ids.mjs';
+import { openStore } from '../../src/desktop/storage/store.mjs';
+import { openReview } from '../../src/review/bridge.mjs';
+import { fingerprint } from '../../src/review/core/ids.mjs';
 
 const CHAPTERS = 80;
 const PARAGRAPHS = 40;

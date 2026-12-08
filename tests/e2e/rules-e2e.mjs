@@ -6,12 +6,12 @@
 // 在主进程里把 model:status / model:generate 换成只记录、不联网的本地桩（不读凭据、不发网络、不碰真实数据目录）。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
-import { MARKER_FILE, trialArgs, trialEnv } from '../src/desktop/trial/paths.mjs';
+import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desktopFixtureId, importDesktopFixture } from './fixtures/desktop-work.mjs';
+import { desktopFixtureId, importDesktopFixture } from '../fixtures/desktop-work.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
 // 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
 const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-rules-e2e-'));

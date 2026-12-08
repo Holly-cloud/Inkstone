@@ -8,11 +8,11 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchTrial, trialBinary } from '../tools/trial-launch.mjs';
-import { MARKER_FILE, TRIAL_FLAG, TRIAL_FALLBACK_ENV, TRIAL_PROFILE_FLAG, appDataDir, samePath } from '../src/desktop/trial/paths.mjs';
+import { launchTrial, trialBinary } from '../../trial-launch.mjs';
+import { MARKER_FILE, TRIAL_FLAG, TRIAL_FALLBACK_ENV, TRIAL_PROFILE_FLAG, appDataDir, samePath } from '../../../src/desktop/trial/paths.mjs';
 
-const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const APP = join(ROOT, 'tests', 'trial-probe-app');
+const ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+const APP = fileURLToPath(new URL('./app', import.meta.url));
 const BINARY = trialBinary(ROOT);
 const ARTIFACTS = join(ROOT, 'tests', 'artifacts');
 const PROBE_DEFAULT = join(appDataDir(), 'zhijian-trial-probe');

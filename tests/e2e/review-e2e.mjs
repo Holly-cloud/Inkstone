@@ -4,12 +4,12 @@
 // 修订用离线假实现；真实线路只验证「没有密钥时会打开模型线路对话框、不发请求」。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
-import { MARKER_FILE, trialArgs, trialEnv } from '../src/desktop/trial/paths.mjs';
+import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importDesktopFixture } from './fixtures/desktop-work.mjs';
+import { importDesktopFixture } from '../fixtures/desktop-work.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
 // 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
 const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-review-e2e-'));

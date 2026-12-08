@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
-import {
-  stages, workflowStages, threadStages, entryGroups,
-  chapterNumber, chapterLabel, chapterStatus, chapterMatches, makeChapter, writeBody, saveVersion,
-  stageDraft, draftIsCurrent, queueDraft, approveChapter, protectedSecrets, draftContext,
-  stageMove, stageBatch, stageBootstrap, canBootstrap, applyProposal, payoffConflict, activePosition, assistantSnapshot
-} from '../src/project/project-model.js';
+import { stages, workflowStages, chapterNumber, chapterLabel, chapterStatus, chapterMatches, makeChapter, writeBody, saveVersion } from '../src/chapters/chapter-model.js';
+import { threadStages, entryGroups, stageMove, stageBatch, stageBootstrap, canBootstrap, applyPlanProposal, payoffConflict, assistantSnapshot } from '../src/project/project-model.js';
+import { stageDraft, draftIsCurrent, queueDraft, approveChapter, draftContext, applyDraft } from '../src/manuscript/draft-workflow.js';
+import { protectedSecrets, activePosition } from '../src/foreshadowing/thread-context.js';
 
 function book() {
   return structuredClone(seed.projects[0]);
@@ -81,7 +79,7 @@ test('待审稿：依据未变且没有泄漏真相时才有效', () => {
 
   writeBody(chapter, chapter.body + '她又看了一眼。');
   assert.equal(draftIsCurrent(project, chapter, proposal), false, '正文变了之后旧稿失效');
-  assert.equal(applyProposal(project, proposal), false, '失效的稿件不会被应用');
+  assert.equal(applyDraft(project, proposal), false, '失效的稿件不会被应用');
 });
 
 test('通过审阅：写入待审稿并把章节标为已完成', () => {
@@ -142,9 +140,9 @@ test('stageBatch：简介、指导、章纲、伏笔回收；快照不一致时�
   assert.equal(stageBatch(project, [{ action: 'outline', chapterId: 'nope', text: 'a' }]), null);
 
   project.guide = '期间被改掉的指导';
-  assert.equal(applyProposal(project, batch), false, '运行期间设定变了，旧方案不应用');
+  assert.equal(applyPlanProposal(project, batch), false, '运行期间设定变了，旧方案不应用');
   const fresh = stageBatch(project, [{ action: 'intro', text: '新的简介' }]);
-  assert.equal(applyProposal(project, fresh), true);
+  assert.equal(applyPlanProposal(project, fresh), true);
   assert.equal(project.intro, '新的简介');
 });
 
@@ -157,7 +155,7 @@ test('起步方案只给空白作品', () => {
   const staged = stageBootstrap(blank, plan);
   assert.equal(staged.kind, 'bootstrap');
   assert.equal(stageBootstrap(blank, { ...plan, chapters: [] }), null);
-  assert.equal(applyProposal(blank, staged), true);
+  assert.equal(applyPlanProposal(blank, staged), true);
   assert.equal(blank.chapters.length, 1);
   assert.equal(blank.entries.length, 1);
   assert.equal(canBootstrap(blank), false);

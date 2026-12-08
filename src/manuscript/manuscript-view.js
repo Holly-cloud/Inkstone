@@ -1,7 +1,9 @@
 import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
 import { page } from '../shared/ui/pages.js';
-import { chapterContext, chapterNumber, chapterStatus, countWords, draftIsCurrent } from '../project/project-model.js';
+import { chapterContext } from './chapter-context.js';
+import { chapterNumber, chapterStatus, countWords } from '../chapters/chapter-model.js';
+import { draftIsCurrent } from './draft-workflow.js';
 import { chapterDirectory } from '../chapters/chapter-views.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
 

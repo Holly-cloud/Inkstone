@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { gateway, lines, lineFor, packyModelConfig } from '../src/model-access/routes.js';
-import { aiConfig, runModel } from '../src/model-access/service.mjs';
+import { runModel } from '../src/model-access/service.mjs';
+import { aiConfig } from '../tools/preview/model-http.mjs';
 
 test('任务路由：十个原有任务加定点修订与写作规则，未知任务不路由', () => {
   assert.deepEqual(

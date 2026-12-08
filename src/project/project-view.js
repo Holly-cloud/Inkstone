@@ -1,7 +1,8 @@
 import { escape, fmt, button } from '../shared/ui/dom.js';
 import { field, memo, requireText } from '../shared/ui/fields.js';
 import { page } from '../shared/ui/pages.js';
-import { canBootstrap, countWords, id } from './project-model.js';
+import { canBootstrap } from './project-model.js';
+import { countWords, id } from '../chapters/chapter-model.js';
 
 export function projectPage(book) {
   return page('作品', book.title, escape(book.genre || '未设置题材'), button('编辑作品', 'edit-project', { graphic: 'pen', style: 'primary' }),

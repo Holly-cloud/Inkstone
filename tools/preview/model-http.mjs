@@ -1,0 +1,68 @@
+import { gateway, lines, packyModelConfig } from '../../src/model-access/routes.js';
+import { maxInput, RequestError, runModel } from '../../src/model-access/service.mjs';
+
+export function aiConfig(env = process.env) {
+  if (![env.WRITING_AI_BASE_URL, env.WRITING_AI_MODEL, env.WRITING_AI_API_KEY].some(Boolean)) return { mode: 'demo' };
+  try {
+    const model = env.WRITING_AI_MODEL?.trim();
+    const base = new URL(env.WRITING_AI_BASE_URL);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+    if (!model || base.username || base.password || base.search || base.hash || !(base.protocol === 'https:' || (base.protocol === 'http:' && local))) throw new Error();
+    if (base.origin === gateway && model === lines.gemini.model) return packyModelConfig('gemini', env.WRITING_AI_API_KEY?.trim() ?? '');
+    base.pathname = base.pathname.replace(/\/+$/u, '');
+    if (!base.pathname.endsWith('/chat/completions')) base.pathname += '/chat/completions';
+    return { mode: 'live', model, endpoint: base.href, key: env.WRITING_AI_API_KEY?.trim() ?? '' };
+  } catch {
+    return { mode: 'invalid' };
+  }
+}
+
+function jsonResponse(response, status, data) {
+  if (response.destroyed) return;
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  response.end(JSON.stringify(data));
+}
+
+async function requestJson(request) {
+  if (!request.headers['content-type']?.toLowerCase().startsWith('application/json')) throw new RequestError(415, '请求必须是 JSON。');
+  if (Number(request.headers['content-length']) > maxInput) throw new RequestError(413, '发送给模型的内容过长。');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > maxInput) throw new RequestError(413, '发送给模型的内容过长。');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks, size).toString('utf8')); }
+  catch { throw new RequestError(400, '无法读取请求。'); }
+}
+
+export async function handleAi(request, response, route, config, origins) {
+  if (route === '/api/ai/status' && request.method === 'GET') {
+    jsonResponse(response, 200, { mode: config.mode, ...(config.mode === 'live' ? { model: config.model } : {}) });
+    return;
+  }
+  if (route !== '/api/ai/generate' || request.method !== 'POST') {
+    jsonResponse(response, 404, { error: '没有这个模型操作。' });
+    return;
+  }
+  if (!origins.has(request.headers.origin)) {
+    jsonResponse(response, 403, { error: '仅允许本地工作台发起模型请求。' });
+    return;
+  }
+  if (config.mode !== 'live') {
+    jsonResponse(response, 503, { error: '未配置可用的模型服务。请检查 .env 后重启。' });
+    return;
+  }
+  const controller = new AbortController();
+  response.on('close', () => { if (!response.writableEnded) controller.abort(); });
+  try {
+    const body = await requestJson(request);
+    const text = await runModel(config, body?.task, body?.input, controller.signal);
+    jsonResponse(response, 200, { text });
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (error instanceof RequestError) jsonResponse(response, error.status, { error: error.message });
+    else jsonResponse(response, 502, { error: '无法读取模型服务响应。请检查网络和服务配置。' });
+  }
+}

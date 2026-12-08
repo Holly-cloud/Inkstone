@@ -35,8 +35,8 @@ test('桌面入口和静态资源表覆盖工作台完整导入链，不对外�
     }
   };
   inspect('/');
-  for (const path of ['/workspace/workbench.js', '/workspace/styles.css', '/manuscript/manuscript-view.js', '/project-transfer/transfer-ui.js', '/writing-rules/rules-view.js']) assert.ok(visited.has(path), path);
-  for (const path of ['/app.js', '/desktop/main.mjs', '/model-access/service.mjs', '/project-transfer/migrate.mjs', '/tools/preview/server.mjs', '/package.json']) assert.equal(assetFor(path), null, path);
+  for (const path of ['/workspace/workbench.js', '/workspace/styles.css', '/manuscript/manuscript-view.js', '/project-transfer/transfer-ui.js', '/writing-rules/rules-view.js', '/writing-rules/rules-editor.js']) assert.ok(visited.has(path), path);
+  for (const path of ['/app.js', '/desktop/main.mjs', '/model-access/service.mjs', '/project-transfer/migrate.mjs', '/tools/preview/server.mjs', '/tools/preview/model-http.mjs', '/package.json']) assert.equal(assetFor(path), null, path);
 });
 
 test('用示例作品渲染功能页面，原操作入口保留且既有隐藏入口不显示', () => {

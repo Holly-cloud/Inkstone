@@ -2,7 +2,7 @@ import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { page, tabs } from '../shared/ui/pages.js';
-import { chapterMatches, chapterStatus, chapterNumber, countWords, workflowStages, makeChapter } from '../project/project-model.js';
+import { chapterMatches, chapterStatus, chapterNumber, countWords, workflowStages, makeChapter } from './chapter-model.js';
 
 export function chapterPage(book, isOutline, filter) {
   const visible = book.chapters.filter((item) => isOutline || filter === '全部' || chapterStatus(item) === filter);

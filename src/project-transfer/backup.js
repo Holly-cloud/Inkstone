@@ -1,4 +1,5 @@
-import { stages, entryGroups, threadStages, id } from '../project/project-model.js';
+import { stages, id } from '../chapters/chapter-model.js';
+import { entryGroups, threadStages } from '../project/project-model.js';
 import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
 

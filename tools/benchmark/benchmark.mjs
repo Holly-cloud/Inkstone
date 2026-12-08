@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { runModel } from '../../src/model-access/service.mjs';
 import { benchmarkInput, casesFromMarkdown, reviewerContext } from './benchmark-fixtures.mjs';
-import { countWords } from '../../src/project/project-model.js';
+import { countWords } from '../../src/chapters/chapter-model.js';
 import { lineFor, packyModelConfig } from '../../src/model-access/routes.js';
 
 function shuffled(items) {

@@ -1,4 +1,5 @@
-import { chapterLabel, chapterNumber, payoffConflict, threadStages, id } from '../project/project-model.js';
+import { chapterLabel, chapterNumber, id } from '../chapters/chapter-model.js';
+import { payoffConflict, threadStages } from '../project/project-model.js';
 import { escape, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, choices, requireText } from '../shared/ui/fields.js';
 import { page } from '../shared/ui/pages.js';

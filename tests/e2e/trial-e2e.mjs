@@ -10,11 +10,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { trialBinary } from '../tools/trial-launch.mjs';
-import { importDesktopFixture } from './fixtures/desktop-work.mjs';
-import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../src/desktop/trial/paths.mjs';
+import { trialBinary } from '../../tools/trial-launch.mjs';
+import { importDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = trialBinary(ROOT);
 const ARTIFACTS = path.join(ROOT, 'tests', 'artifacts');
 const OFFICIAL = officialDataDir(appDataDir());

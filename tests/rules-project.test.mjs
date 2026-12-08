@@ -28,11 +28,17 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
     generate: (_id, task, input) => new Promise((resolve) => pending.push({ task, input, resolve }))
   };
   try {
-    const extra = `export { actions, requestRuleCompletion as complete, requestRulePolish as polish };
-      export const editorState = () => rulesUi;
-      export function showRulesForTest() { rulesOpen = true; modelConsent = true; }`;
+    const editorUrl = new URL('../src/writing-rules/rules-editor.js', import.meta.url);
+    const editor = readFileSync(editorUrl, 'utf8')
+      .replace(/from '([^']+)'/g, (_, path) => 'from ' + JSON.stringify(new URL(path, editorUrl).href))
+      .replace('return { get open()', 'return { complete: requestRuleCompletion, polish: requestRulePolish, state: () => rulesUi, get open()');
+    const editorModule = 'data:text/javascript;base64,' + Buffer.from('const setTimeout = () => 1; const clearTimeout = () => {};\n' + editor).toString('base64');
+    const extra = `export { actions };
+      export const complete = rulesEditor.complete, polish = rulesEditor.polish;
+      export const editorState = () => rulesEditor.state();
+      export function showRulesForTest() { rulesEditor.show(); modelConsent = true; }`;
     const runtime = 'const setTimeout = () => 1; const clearTimeout = () => {};\n';
-    const app = await import('data:text/javascript;base64,' + Buffer.from(runtime + source + '\n' + extra).toString('base64'));
+    const app = await import('data:text/javascript;base64,' + Buffer.from(runtime + source.replace(editorUrl.href, editorModule) + '\n' + extra).toString('base64'));
     const edit = (text) => { app.showRulesForTest(); app.actions['rule-cancel'](); app.actions['rule-edit']('rule-1'); app.editorState().draft = text; };
     edit('相同草稿');
     const oldCompletion = app.complete();

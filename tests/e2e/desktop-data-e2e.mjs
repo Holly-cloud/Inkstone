@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { seed } from '../src/project/example-project.js';
-import { legacyStore } from './fixtures/legacy-store.mjs';
+import { seed } from '../../src/project/example-project.js';
+import { legacyStore } from '../fixtures/legacy-store.mjs';
 
-const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
+const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts');
 mkdirSync(artifacts, { recursive: true });
 const profile = mkdtempSync(join(artifacts, 'normal-data-'));
@@ -57,7 +57,7 @@ try {
 assert.equal(existsSync(database + '.initialized'), true);
 console.log('✓ 退出重启恢复作品，不重复升级（' + (packaged ? '打包程序' : '开发入口') + '）');
 
-const fixture = fileURLToPath(new URL('./fixtures/interrupt-store.mjs', import.meta.url));
+const fixture = fileURLToPath(new URL('../fixtures/interrupt-store.mjs', import.meta.url));
 for (const [point, status] of [['allocated', 71], ['published', 72]]) {
   const dataDir = mkdtempSync(join(artifacts, 'normal-interrupted-'));
   const path = join(dataDir, 'writing.sqlite');

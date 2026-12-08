@@ -1,5 +1,7 @@
 import { escape, pad, badge, button } from '../shared/ui/dom.js';
-import { chapterContext, draftContext, chapterNumber } from '../project/project-model.js';
+import { chapterContext } from './chapter-context.js';
+import { draftContext } from './draft-workflow.js';
+import { chapterNumber } from '../chapters/chapter-model.js';
 
 export function contextDock(book, current) {
   if (!current) return '<p class="empty">尚未选择章节。</p>';

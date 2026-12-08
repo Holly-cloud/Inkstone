@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { aiConfig, handleAi } from '../../src/model-access/service.mjs';
+import { aiConfig, handleAi } from './model-http.mjs';
 import { assetFor } from '../../src/workspace/assets.mjs';
 const port = Number(process.env.PORT || 4173);
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);

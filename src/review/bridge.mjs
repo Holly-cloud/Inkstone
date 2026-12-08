@@ -9,7 +9,8 @@ import { fingerprint, nextId } from './core/ids.mjs';
 import { splitParagraphs } from './core/text.mjs';
 import { registerProvider } from './core/provider.mjs';
 import { sceneBrief } from '../story-library/continuity.js';
-import { protectedSecrets, writeBody } from '../project/project-model.js';
+import { protectedSecrets } from '../foreshadowing/thread-context.js';
+import { writeBody } from '../chapters/chapter-model.js';
 import { ZhijianRevisionProvider } from './zhijian-provider.mjs';
 import { rulesPromptInput } from '../writing-rules/bridge.mjs';
 
