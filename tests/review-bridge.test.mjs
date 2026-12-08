@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed } from '../seed.js';
-import { writeBody } from '../model.js';
-import { splitParagraphs } from '../review/core/text.mjs';
-import { fingerprint } from '../review/core/ids.mjs';
-import { PROVIDERS, listProviders } from '../review/core/provider.mjs';
+import { seed } from '../src/project/example-project.js';
+import { writeBody } from '../src/project/project-model.js';
+import { splitParagraphs } from '../src/review/core/text.mjs';
+import { fingerprint } from '../src/review/core/ids.mjs';
+import { PROVIDERS, listProviders } from '../src/review/core/provider.mjs';
 import {
   openReview, runReviewOp, pendingProposals, reviewOf, revisionIdFor, DEFAULT_PROVIDER, PARAGRAPH_SEPARATOR
-} from '../review/bridge.mjs';
+} from '../src/review/bridge.mjs';
 
 function workspace() {
   const project = structuredClone(seed.projects[0]);

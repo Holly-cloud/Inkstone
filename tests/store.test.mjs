@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { desktopDatabasePath } from '../desktop/data-path.mjs';
-import { openStore, storeVersion } from '../desktop/store.mjs';
+import { desktopDatabasePath } from '../src/desktop/storage/data-path.mjs';
+import { openStore, storeVersion } from '../src/desktop/storage/store.mjs';
 import { legacyStore } from './fixtures/legacy-store.mjs';
 
 const root = fileURLToPath(new URL('./artifacts/', import.meta.url));

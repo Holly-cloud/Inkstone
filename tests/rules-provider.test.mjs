@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeRulesProvider, RULES_PROVIDERS, getRulesProvider, hasRulesProvider, listRulesProviders, registerRulesProvider } from '../rules/rules-provider.mjs';
-import { ZhijianRulesProvider, RULE_COMPLETE_TASK, RULE_POLISH_TASK } from '../rules/zhijian-provider.mjs';
-import { createRulesUi, resetRulesUi, canSuggest, canUnderstandRule, canSaveRule, isFreshCandidate, applyCandidate, dropStaleCandidate, SUGGEST_DELAY } from '../rules/rules-ui.js';
+import { FakeRulesProvider, RULES_PROVIDERS, getRulesProvider, hasRulesProvider, listRulesProviders, registerRulesProvider } from '../src/writing-rules/rules-provider.mjs';
+import { ZhijianRulesProvider, RULE_COMPLETE_TASK, RULE_POLISH_TASK } from '../src/writing-rules/zhijian-provider.mjs';
+import { createRulesUi, resetRulesUi, canSuggest, canUnderstandRule, canSaveRule, isFreshCandidate, applyCandidate, dropStaleCandidate, SUGGEST_DELAY } from '../src/writing-rules/rules-ui.js';
 
 test('规则 provider：离线假实现不联网，补全接在草稿后面、润色保留原意', async () => {
   const provider = new FakeRulesProvider();

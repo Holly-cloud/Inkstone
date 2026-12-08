@@ -4,8 +4,8 @@ import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSy
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { inspectTrialPath } from '../desktop/trial-fs.mjs';
-import { LIVE_TRIAL_FLAG, resolveTrialLaunch, trialArgs } from '../desktop/trial-paths.mjs';
+import { inspectTrialPath } from '../src/desktop/trial/files.mjs';
+import { LIVE_TRIAL_FLAG, resolveTrialLaunch, trialArgs } from '../src/desktop/trial/paths.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const base = () => mkdtempSync(join(ROOT, '.trial-launch-check-'));
@@ -41,17 +41,18 @@ test('实际启动器在拉起 Electron 之前拒绝联接、数据库及旁路�
     const folder = base();
     const source = join(folder, 'fixture');
     const target = join(folder, 'fake-target');
-    mkdirSync(join(source, 'desktop'), { recursive: true });
+    mkdirSync(join(source, 'tools'), { recursive: true });
+    mkdirSync(join(source, 'src', 'desktop', 'trial'), { recursive: true });
     mkdirSync(target);
     const input = join(target, 'sentinel');
     writeFileSync(input, 'test fixture', 'utf8');
-    for (const file of ['trial.mjs', 'desktop/trial-launch.mjs', 'desktop/trial-fs.mjs', 'desktop/trial-paths.mjs']) {
+    for (const file of ['tools/trial.mjs', 'tools/trial-launch.mjs', 'src/desktop/trial/files.mjs', 'src/desktop/trial/paths.mjs']) {
       copyFileSync(join(ROOT, file), join(source, file));
     }
     const profile = join(source, '.trial-profile');
     const fallback = join(source, '.trial-fallback');
     scenario({ profile, fallback, target, input });
-    const launched = spawnSync(process.execPath, [join(source, 'trial.mjs')], { cwd: source, encoding: 'utf8', timeout: 10000 });
+    const launched = spawnSync(process.execPath, [join(source, 'tools', 'trial.mjs')], { cwd: source, encoding: 'utf8', timeout: 10000 });
     assert.ifError(launched.error);
     assert.equal(launched.status, 1, launched.stderr);
     assert.ok(launched.stderr.includes('（' + code + '）'), launched.stderr);

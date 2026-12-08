@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { seed } from '../../seed.js';
+import { seed } from '../../src/project/example-project.js';
 
 export const desktopFixtureId = 'desktop-e2e-novel';
 

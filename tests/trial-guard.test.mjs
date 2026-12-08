@@ -6,7 +6,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, symlinkSync
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { applyTrialGuard, trialRequested, verifyTrialStorage } from '../desktop/trial.mjs';
+import { applyTrialGuard, trialRequested, verifyTrialStorage } from '../src/desktop/trial/guard.mjs';
 import {
   DEFAULT_PROFILE_DIR,
   FALLBACK_DIR,
@@ -23,7 +23,7 @@ import {
   trialArgs,
   trialEnv,
   within,
-} from '../desktop/trial-paths.mjs';
+} from '../src/desktop/trial/paths.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const UNIT = join(ROOT, '.trial-unit');

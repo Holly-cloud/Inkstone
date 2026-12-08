@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed } from '../seed.js';
+import { seed } from '../src/project/example-project.js';
 import {
   stages, workflowStages, threadStages, entryGroups,
   chapterNumber, chapterLabel, chapterStatus, chapterMatches, makeChapter, writeBody, saveVersion,
   stageDraft, draftIsCurrent, queueDraft, approveChapter, protectedSecrets, draftContext,
   stageMove, stageBatch, stageBootstrap, canBootstrap, applyProposal, payoffConflict, activePosition, assistantSnapshot
-} from '../model.js';
+} from '../src/project/project-model.js';
 
 function book() {
   return structuredClone(seed.projects[0]);

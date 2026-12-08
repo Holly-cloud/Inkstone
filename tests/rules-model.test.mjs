@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed } from '../seed.js';
-import { parseBackup } from '../workspace-import.js';
-import { rulesOf, ruleItems, enabledRuleTexts, addRule, updateRule, setRuleEnabled, setAutoSuggest, MAX_RULES, MAX_RULE_TEXT } from '../rules/rules-model.mjs';
-import { rulesPromptInput } from '../rules/bridge.mjs';
+import { seed } from '../src/project/example-project.js';
+import { parseBackup } from '../src/project-transfer/backup.js';
+import { rulesOf, ruleItems, enabledRuleTexts, addRule, updateRule, setRuleEnabled, setAutoSuggest, MAX_RULES, MAX_RULE_TEXT } from '../src/writing-rules/rules-model.mjs';
+import { rulesPromptInput } from '../src/writing-rules/bridge.mjs';
 
 const workspace = () => ({ projects: [structuredClone(seed.projects[0])], projectId: 'fog', chapterId: 'arrive' });
 

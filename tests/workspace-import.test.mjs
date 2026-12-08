@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed } from '../seed.js';
-import { stageDraft, queueDraft, writeBody } from '../model.js';
-import { confirmFact } from '../continuity.js';
-import { maxBackup, legacyStorageKey, parseBackup, mergeBackup } from '../workspace-import.js';
-import { openReview, runReviewOp } from '../review/bridge.mjs';
+import { seed } from '../src/project/example-project.js';
+import { stageDraft, queueDraft, writeBody } from '../src/project/project-model.js';
+import { confirmFact } from '../src/story-library/continuity.js';
+import { maxBackup, legacyStorageKey, parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
+import { openReview, runReviewOp } from '../src/review/bridge.mjs';
 
 function project() {
   return structuredClone(seed.projects[0]);

@@ -10,9 +10,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { trialBinary } from '../desktop/trial-launch.mjs';
+import { trialBinary } from '../tools/trial-launch.mjs';
 import { importDesktopFixture } from './fixtures/desktop-work.mjs';
-import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../desktop/trial-paths.mjs';
+import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../src/desktop/trial/paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELECTRON = trialBinary(ROOT);
@@ -182,7 +182,7 @@ async function launcherChecks() {
     ['正式数据目录', [`${TRIAL_PROFILE_FLAG}=${OFFICIAL}`], 'profile-official'],
   ];
   for (const [label, args, code] of bad) {
-    const run = spawnSync(process.execPath, [path.join(ROOT, 'trial.mjs'), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+    const run = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'trial.mjs'), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
     check(`启动器自己拒绝${label}（${code}）`, run.status === 1 && String(run.stderr).includes(`（${code}）`) && !String(run.stdout).includes('已启动'), `status=${run.status} stdout=${run.stdout} stderr=${run.stderr}`);
   }
   check('被拒绝时没有拉起 Electron', electronCount() === before, `${before} → ${electronCount()}`);
@@ -190,7 +190,7 @@ async function launcherChecks() {
   const base = fs.mkdtempSync(path.join(ROOT, '.trial-e2e-launcher-'));
   const profile = path.join(base, 'profile');
   const fallback = path.join(ROOT, '.trial-fallback');
-  const child = spawn(process.execPath, [path.join(ROOT, 'trial.mjs'), `${TRIAL_PROFILE_FLAG}=${profile}`], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'trial.mjs'), `${TRIAL_PROFILE_FLAG}=${profile}`], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => { stdout += chunk; });

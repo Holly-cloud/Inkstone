@@ -5,7 +5,7 @@ import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, symlinkSync, w
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { inspectStoreFiles, inspectTrialPath } from '../desktop/trial-fs.mjs';
+import { inspectStoreFiles, inspectTrialPath } from '../src/desktop/trial/files.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const UNIT = join(ROOT, '.trial-unit');

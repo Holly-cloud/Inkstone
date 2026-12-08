@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { seed } from '../seed.js';
-import { REVISE_TASK } from '../review/zhijian-provider.mjs';
-import { openReview, runReviewOp, reviewOf } from '../review/bridge.mjs';
+import { seed } from '../src/project/example-project.js';
+import { REVISE_TASK } from '../src/review/zhijian-provider.mjs';
+import { openReview, runReviewOp, reviewOf } from '../src/review/bridge.mjs';
 
 function workspace() {
   const project = structuredClone(seed.projects[0]);
@@ -119,7 +119,7 @@ test('空话理由被拦下', async () => {
 });
 
 test('模拟网关：真实 provider 经纸间模型调用拿到提案并进入暂存区', async () => {
-  const { runModel } = await import('../ai-service.mjs');
+  const { runModel } = await import('../src/model-access/service.mjs');
   const seen = [];
   const server = createServer((request, response) => {
     let body = '';

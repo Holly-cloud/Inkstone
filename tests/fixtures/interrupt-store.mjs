@@ -14,6 +14,6 @@ fs.linkSync = (source, target) => {
   if (point === 'published' && target === path) process.exit(72);
 };
 syncBuiltinESMExports();
-const { openStore } = await import('../../desktop/store.mjs');
+const { openStore } = await import('../../src/desktop/storage/store.mjs');
 try { openStore(path).close(); }
 catch (error) { if (point === 'collision' && error.code === 'EEXIST') process.exit(73); throw error; }

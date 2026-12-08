@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { seed } from '../seed.js';
-import { addRule } from '../rules/rules-model.mjs';
+import { seed } from '../src/project/example-project.js';
+import { addRule } from '../src/writing-rules/rules-model.mjs';
 
-const entry = new URL('../app.js', import.meta.url);
-const source = readFileSync(entry, 'utf8').replace(/from '([.]\/[^']+)'/g, (_, specifier) => 'from ' + JSON.stringify(new URL(specifier, entry).href));
+const entry = new URL('../src/workspace/workbench.js', import.meta.url);
+const source = readFileSync(entry, 'utf8').replace(/from '([.]{1,2}\/[^']+)'/g, (_, specifier) => 'from ' + JSON.stringify(new URL(specifier, entry).href));
 
 test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染当前会话', async () => {
   const state = structuredClone(seed);

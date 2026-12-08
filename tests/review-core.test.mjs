@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Engine, createEmptyState, normalizeState } from '../review/core/engine.mjs';
-import { splitParagraphs, splitSentences, detectTitle } from '../review/core/text.mjs';
-import { diffText } from '../review/core/diff.mjs';
-import { validateProposalOutput, reasonCitesConstraint } from '../review/core/proposal.mjs';
-import { buildRevisionInput } from '../review/core/revision-input.mjs';
-import { PROVIDERS, getProvider, listProviders } from '../review/core/provider.mjs';
+import { Engine, createEmptyState, normalizeState } from '../src/review/core/engine.mjs';
+import { splitParagraphs, splitSentences, detectTitle } from '../src/review/core/text.mjs';
+import { diffText } from '../src/review/core/diff.mjs';
+import { validateProposalOutput, reasonCitesConstraint } from '../src/review/core/proposal.mjs';
+import { buildRevisionInput } from '../src/review/core/revision-input.mjs';
+import { PROVIDERS, getProvider, listProviders } from '../src/review/core/provider.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const sample01 = fs.readFileSync(path.join(here, 'fixtures', '第01章-雾港来信.txt'), 'utf8');

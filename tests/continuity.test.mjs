@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { factKinds, factScopes, factStatus, confirmFact, factCandidates, sceneBrief } from '../continuity.js';
+import { factKinds, factScopes, factStatus, confirmFact, factCandidates, sceneBrief } from '../src/story-library/continuity.js';
 
 // 夹具：两章已定稿、一章写作中、一章已规划；一个计划在第 4 章回收的伏笔。
 function fixture() {

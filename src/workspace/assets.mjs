@@ -1,0 +1,29 @@
+const files = new Map([
+  ['/', ['workspace/index.html', 'text/html']],
+  ['/workspace/styles.css', ['workspace/styles.css', 'text/css']],
+  ...[
+    'workspace/workbench.js',
+    'assistant/assistant-view.js',
+    'assistant/tools.js',
+    'chapters/chapter-views.js',
+    'foreshadowing/thread-view.js',
+    'manuscript/chapter-context-view.js',
+    'manuscript/manuscript-view.js',
+    'model-access/client.js',
+    'model-access/routes.js',
+    'project/example-project.js',
+    'project/project-model.js',
+    'project/project-view.js',
+    'project-transfer/backup.js',
+    'project-transfer/transfer-ui.js',
+    'story-library/continuity.js',
+    'story-library/library-view.js',
+  ].map((path) => [`/${path}`, [path, 'text/javascript']]),
+]);
+
+export function assetFor(pathname) {
+  const asset = files.get(pathname);
+  if (asset) return [new URL(`../${asset[0]}`, import.meta.url), asset[1]];
+  if (!/^\/(review|shared\/ui|writing-rules)\/[A-Za-z0-9/_-]+\.(mjs|js)$/u.test(pathname)) return null;
+  return [new URL(`..${pathname}`, import.meta.url), 'text/javascript'];
+}

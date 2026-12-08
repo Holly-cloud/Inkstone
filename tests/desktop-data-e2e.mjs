@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { seed } from '../seed.js';
+import { seed } from '../src/project/example-project.js';
 import { legacyStore } from './fixtures/legacy-store.mjs';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
@@ -13,7 +13,7 @@ mkdirSync(artifacts, { recursive: true });
 const profile = mkdtempSync(join(artifacts, 'normal-data-'));
 const database = join(profile, 'writing.sqlite');
 const packaged = process.argv[2];
-const executablePath = packaged || join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
+const executablePath = packaged || (await import('electron')).default;
 const env = { ...process.env };
 for (const name of Object.keys(env)) {
   if (/^(?:NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/i.test(name)) delete env[name];

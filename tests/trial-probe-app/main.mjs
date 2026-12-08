@@ -6,7 +6,7 @@ import { app, BrowserWindow, session } from 'electron';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyTrialGuard } from '../../desktop/trial.mjs';
+import { applyTrialGuard } from '../../src/desktop/trial/guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const reportPath = process.env.ZHIJIAN_TRIAL_PROBE_REPORT;
