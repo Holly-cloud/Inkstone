@@ -35,12 +35,14 @@
 | `desktop/main.mjs`、`desktop/preload.cjs` | IPC 白名单、窗口和系统对话框、密钥存储、模型路由、导入导出 |
 | `desktop/trial-paths.mjs`、`desktop/trial.mjs`、`desktop/trial-launch.mjs`、`trial.mjs` | 试用入口：启动器拼兜底目录、应用启动前隔离保护、统一的启动方式 |
 | `tests/trial-probe.mjs`、`tests/trial-e2e.mjs`、`tests/trial-guard.test.mjs` | 隔离参数预检（不证明进程外兜底）、试用端到端、保护分支单测 |
-| `desktop/store.mjs`、`workspace-import.js`、`desktop/migrate.mjs` | SQLite 工作区快照、备份校验与合并、本地一次性浏览器迁移 |
+| `desktop/store.mjs`、`workspace-import.js`、`desktop/migrate.mjs` | SQLite 建库与升级、备份校验与合并、本地一次性浏览器迁移 |
+| `tests/store.test.mjs`、`tests/desktop-data-e2e.mjs` | 中断与发布冲突、旧库升级回滚、正常开发及打包入口的重启持久化 |
 | `routes.js`、`ai-service.mjs`、`server.mjs` | 任务到模型的映射、双协议请求、浏览器调试服务器 |
 | `continuity-benchmark.md`、`benchmark*.mjs` | 已保留的盲评工具与规则；旧台词用例过于容易，不作为效果证据 |
 
-- 建议使用 Windows x64 / Node.js 24。`npm run desktop` 是普通启动，不用于隔离验收；`npm start` 是独立的浏览器调试入口，不与桌面共享数据。
-- `npm run dist:win` 构建安装包，产物在 `dist/`。本机开发试用走 README 中的 `trial.mjs` 命令，已验证真实桌面窗口和独立 SQLite 落点。
+- Windows x64 / Node.js 24：开发用 `npm run desktop`，安装后从开始菜单打开纸间；都按 Electron 原有 `userData` 打开数据库。正式验收不使用 `.trial-live`。
+- `npm run dist:win` 构建安装包，产物在 `dist/`；`npm start` 只是独立浏览器调试入口，不与桌面共享数据。数据位置、凭据边界、schema 升级和恢复步骤见 [README：Windows 桌面真实使用](README.md#windows-桌面真实使用)。
+- 首次建库先初始化同目录暂存库，再无覆盖发布；正常启动可跨发布前后的中断重试。不要把既有零字节、损坏、缺失但有历史痕迹或不兼容的库当作新工作区。
 - 写作规则和段落审阅已在独立试用目录实测通过；试用模式禁用真实模型与密钥操作。详见 [验收记录](tests/trial-rules-verification.md)。
 - `.env`、`.env.benchmark`、`node_modules/`、`dist/` 和 `benchmark-output/` 不进入 Git。只提交空密钥的 `.env.example`。评测稿件和解盲映射也不提交。未经明确安排，不跑真实评测或消耗模型额度。
 

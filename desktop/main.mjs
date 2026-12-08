@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { runModel } from '../ai-service.mjs';
 import { lineFor, lines, packyModelConfig } from '../routes.js';
 import { openStore } from './store.mjs';
+import { desktopDatabasePath } from './data-path.mjs';
 import { browserMigration } from './migrate.mjs';
 import { maxBackup } from '../workspace-import.js';
 import { assetFor } from '../render-assets.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial.mjs';
-import { LIVE_TRIAL_FLAG } from './trial-paths.mjs';
+import { LIVE_TRIAL_FLAG, OFFICIAL_APP_NAME } from './trial-paths.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
@@ -17,7 +18,8 @@ const offlineTrial = trial && !process.argv.includes(LIVE_TRIAL_FLAG);
 
 const home = 'zhijian://workspace/';
 protocol.registerSchemesAsPrivileged([{ scheme: 'zhijian', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-app.setName('纸间');
+const initialAppName = app.getName();
+app.setName(OFFICIAL_APP_NAME);
 app.setAppUserModelId('app.zhijian.writing');
 const requests = new Map();
 let store;
@@ -125,7 +127,15 @@ else {
   app.whenReady().then(() => {
     // 试用启动：打开数据库之前再核对一次（数据目录没变、路径上没有链接、数据库与旁路文件不是链接或硬链接）。
     if (trial && !verifyTrialStorage(trial, { app }).ok) { app.exit(1); return; }
-    store = openStore(join(app.getPath('userData'), 'writing.sqlite'));
+    const directory = app.getPath('userData');
+    try {
+      const database = trial ? join(directory, 'writing.sqlite') : desktopDatabasePath(directory, app.getPath('appData'), initialAppName);
+      store = openStore(database);
+    } catch (error) {
+      dialog.showErrorBox('纸间 · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
+      app.exit(1);
+      return;
+    }
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     protocol.handle('zhijian', async (request) => {
