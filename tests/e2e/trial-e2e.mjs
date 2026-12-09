@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { trialBinary } from '../../tools/trial-launch.mjs';
+import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { importDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 
@@ -19,6 +20,9 @@ const ELECTRON = trialBinary(ROOT);
 const ARTIFACTS = path.join(ROOT, 'tests', 'artifacts');
 const OFFICIAL = officialDataDir(appDataDir());
 fs.mkdirSync(ARTIFACTS, { recursive: true });
+
+const { dir: BASE, cleanup } = trialTemp(ROOT, 'trial-e2e-run-');
+const trialDir = (prefix) => fs.mkdtempSync(path.join(BASE, prefix));
 
 const results = [];
 const consoleErrors = [];
@@ -54,7 +58,7 @@ function electronCount() {
 async function runNegative({ name, expectCode, extra, env, dropFallbackEnv = false, flag = TRIAL_FLAG, expectNoDir = null }) {
   step = `反例：${name}`;
   console.log(`\n[${step}]`);
-  const base = fs.mkdtempSync(path.join(ROOT, '.trial-e2e-neg-'));
+  const base = trialDir('trial-e2e-neg-');
   const fallback = path.join(base, 'fallback');
   const profile = path.join(base, 'profile');
   const context = { base, fallback, profile };
@@ -104,7 +108,7 @@ const CASES = [
 async function plainLaunch() {
   step = '对照：不带试用标记的启动';
   console.log(`\n[${step}]`);
-  const base = fs.mkdtempSync(path.join(ROOT, '.trial-e2e-plain-'));
+  const base = trialDir('trial-e2e-plain-');
   const data = path.join(base, 'data');
   const app = await electron.launch({ executablePath: ELECTRON, args: [ROOT, `--user-data-dir=${data}`], cwd: ROOT, timeout: 90000 });
   try {
@@ -123,7 +127,7 @@ async function plainLaunch() {
 async function normalTrial() {
   step = '正例：正常试用';
   console.log(`\n[${step}]`);
-  const base = fs.mkdtempSync(path.join(ROOT, '.trial-e2e-ok-'));
+  const base = trialDir('trial-e2e-ok-');
   const profile = path.join(base, 'profile');
   const fallback = path.join(base, 'fallback');
   const options = { executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile, fallback }), cwd: ROOT, env: trialEnv(process.env, fallback), timeout: 90000 };
@@ -187,10 +191,17 @@ async function launcherChecks() {
   }
   check('被拒绝时没有拉起 Electron', electronCount() === before, `${before} → ${electronCount()}`);
 
-  const base = fs.mkdtempSync(path.join(ROOT, '.trial-e2e-launcher-'));
+  const base = path.join(trialDir('trial-e2e-launcher-'), 'workspace');
+  fs.mkdirSync(base);
+  // Give the actual launcher its own workspace so its default fallback cannot touch a user's trial.
+  for (const dir of ['src', 'tools']) fs.cpSync(path.join(ROOT, dir), path.join(base, dir), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(base, 'package.json'));
+  const binaryDir = path.dirname(trialBinary(base));
+  fs.mkdirSync(path.dirname(binaryDir), { recursive: true });
+  fs.symlinkSync(path.dirname(ELECTRON), binaryDir, process.platform === 'win32' ? 'junction' : 'dir');
   const profile = path.join(base, 'profile');
-  const fallback = path.join(ROOT, '.trial-fallback');
-  const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'trial.mjs'), `${TRIAL_PROFILE_FLAG}=${profile}`], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const fallback = path.join(base, '.trial-fallback');
+  const child = spawn(process.execPath, [path.join(base, 'tools', 'trial.mjs'), `${TRIAL_PROFILE_FLAG}=${profile}`], { cwd: base, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -219,4 +230,5 @@ check('运行期间没有控制台报错', consoleErrors.length === 0, consoleEr
 const failed = results.filter((item) => !item.ok);
 fs.writeFileSync(path.join(ARTIFACTS, 'trial-e2e-report.json'), JSON.stringify({ finishedAt: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, consoleErrors, negatives: negatives.map((item) => ({ name: item.name, expectCode: item.expectCode, exit: item.exit, elapsed: item.elapsed, stderr: item.stderr.slice(0, 400) })), results }, null, 2), 'utf8');
 console.log(`\n==== ${results.length - failed.length}/${results.length} 通过，失败 ${failed.length} ====`);
+cleanup();
 process.exit(failed.length ? 1 : 0);

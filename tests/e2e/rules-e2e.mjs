@@ -6,6 +6,7 @@
 // 在主进程里把 model:status / model:generate 换成只记录、不联网的本地桩（不读凭据、不发网络、不碰真实数据目录）。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
+import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,12 +15,14 @@ import { desktopFixtureId, importDesktopFixture } from '../fixtures/desktop-work
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
 // 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
-const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-rules-e2e-'));
+const { dir: BASE, cleanup } = trialTemp(ROOT, 'trial-rules-e2e-');
+const WORK = path.join(BASE, 'files');
+fs.mkdirSync(WORK);
 const PROFILE = path.join(BASE, 'profile');
 const FALLBACK = path.join(BASE, 'fallback');
-const WORK = fs.mkdtempSync(path.join(ROOT, '.trial-rules-e2e-files-'));
-const ARTIFACTS = path.join(BASE, 'artifacts');
-fs.mkdirSync(ARTIFACTS, { recursive: true });
+const artifactsRoot = path.join(ROOT, 'tests', 'artifacts');
+fs.mkdirSync(artifactsRoot, { recursive: true });
+const ARTIFACTS = fs.mkdtempSync(path.join(artifactsRoot, 'rules-e2e-'));
 
 const SUGGEST_WAIT = 1000;
 const results = [];
@@ -294,8 +297,13 @@ await run('窄窗口、已保存规则接线与重启持久化', async () => {
   page = first.page;
   await reopen();
   check('重启后文本与启停状态仍在', same(await savedTexts(), [exactRule, exactSuggestion]) && await cards().last().locator('[data-action="rule-toggle"]').getAttribute('aria-pressed') === 'false');
-  await first.app.close();
 });
+
+try {
+  await first?.app.close();
+} finally {
+  cleanup();
+}
 
 step = '控制台';
 check('运行期间没有控制台报错', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));

@@ -53,6 +53,10 @@ export function assistantInput(book, current, view, request, projects = []) {
   const visible = book.chapters.slice(start, start + 100);
   return {
     request, view, project: projectInput(book), currentChapter: current?.id, totalChapters: book.chapters.length,
+    hasPendingDraft: Boolean(current?.pendingDraft),
+    rules: book.rules?.items?.map(({ id, enabled }) => ({ id, enabled })),
+    reviewProposals: book.review?.proposals?.filter((item) => item.chapterId === current?.id && !item.invalidated).slice(-20).map(({ id, changes }) => ({ id, changes: changes.filter((item) => item.decision === 'pending').map(({ id, paraId }) => ({ id, paraId })) })),
+    reviewRevisions: book.review?.revisions?.filter((item) => item.chapterId === current?.id && !item.undone).slice(-20).map(({ id, kind }) => ({ id, kind })),
     workspaceProjects: projects.slice(0, 100).map(({ id, title }) => ({ id, title })),
     entries: book.entries.slice(0, 80).map(({ id, name, group }) => ({ id, name, group })),
     relations: book.relations.slice(0, 80).map(({ id, from, to, label }) => ({ id, from, to, label })),

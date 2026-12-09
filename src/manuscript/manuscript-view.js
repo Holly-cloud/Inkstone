@@ -7,7 +7,7 @@ import { draftIsCurrent } from './draft-workflow.js';
 import { chapterDirectory } from '../chapters/chapter-views.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
 
-export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, rulesOpen, dock, focused, state, review, proposals }) {
+export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, rulesOpen, dock, focused, state, review, proposals, assistantPanel }) {
   if (!current) return page('写作', '从第一章开始', '创建一个章节，便可在这里写正文。', button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
   const context = chapterContext(book, current);
   const active = chapterNumber(book, current.id);
@@ -17,11 +17,9 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
     <div class="mobile-directory">${button('章节目录', 'directory', { graphic: 'files', style: 'toolbar', pressed: directoryOpen })}<span>第 ${pad(active)} 章 / ${pad(book.chapters.length)} 章</span></div>
     ${chapterDirectory(book, current, directoryQuery)}
     <div class="editor-pane" data-chapter="${escape(current.id)}">
-    <div class="project-masthead"><div><p class="eyebrow"><span class="signal"></span>${escape(book.title)}<span class="masthead-divider"></span>写作工作台</p><h2>${pending ? '人工审阅' : 'AI 写作'}</h2></div>${button('作品信息', 'navigate', { value: 'project', graphic: 'book', style: 'toolbar' })}</div>
-    ${writingWorkflow(book, current, { state, review, proposals, reviewUi })}
-    <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
+      <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
       <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : pending ? 'files' : 'pen')}<span>${reviewMode ? '审阅' : pending ? '待审稿' : '当前手稿'}</span></div>
-        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('写作规则', 'dock', { value: 'rules', graphic: 'outline', style: 'ghost labeled-tool rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: rulesOpen })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
+        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
       </div>
       <div class="paper-content">
         <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(chapterStatus(current), 'chapter-state')}</div>
@@ -32,8 +30,12 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
 ${escape(current.body)}</textarea>`}
       </div>
       <div class="paper-foot"><button class="context-link" data-action="dock" data-value="context">${icon('link')}<span>引用 ${context.references.length} 条资料、${context.threads.length} 条伏笔</span></button></div>
-    </article>
+      </article>
     </div>
+    <aside class="ai-control" aria-label="AI 控制区">
+      <div class="ai-control-head"><h2>AI 控制区</h2><div class="paper-tools"><button class="button ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化">${icon('sparkle')}<span>AI 助手</span>${badge('实验性')}</button>${button('写作规则', 'dock', { value: 'rules', graphic: 'outline', style: 'ghost labeled-tool rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: rulesOpen })}</div></div>
+      <div class="ai-control-body"><div class="ai-control-scroll"${assistantPanel ? ' inert' : ''}><div class="project-masthead"><div><p class="eyebrow"><span class="signal"></span>${escape(book.title)}<span class="masthead-divider"></span>写作工作台</p><h2>${pending ? '人工审阅' : 'AI 写作'}</h2></div>${button('作品信息', 'navigate', { value: 'project', graphic: 'book', style: 'toolbar' })}</div>${writingWorkflow(book, current, { state, review, proposals, reviewUi })}</div><div class="assistant-region" id="assistant-region"${assistantPanel ? '' : ' hidden'}>${assistantPanel ?? ''}</div></div>
+    </aside>
   </div>`;
 }
 

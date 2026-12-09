@@ -11,7 +11,6 @@ import { rulesOf, enabledRuleTexts } from './rules-model.mjs';
 
 export const rulesUnderstandingProvider = registerRulesProvider('zhijian', new ZhijianRulesProvider());
 
-export { rulesOf, enabledRuleTexts };
 
 export function rulesProviders() {
   return listRulesProviders();

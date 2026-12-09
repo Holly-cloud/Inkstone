@@ -4,6 +4,7 @@
 // 修订用离线假实现；真实线路只验证「没有密钥时会打开模型线路对话框、不发请求」。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
+import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,12 +13,14 @@ import { importDesktopFixture } from '../fixtures/desktop-work.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
 // 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
-const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-review-e2e-'));
+const { dir: BASE, cleanup } = trialTemp(ROOT, 'trial-review-e2e-');
+const WORK = path.join(BASE, 'files');
+fs.mkdirSync(WORK);
 const PROFILE = path.join(BASE, 'profile');
 const FALLBACK = path.join(BASE, 'fallback');
-const WORK = fs.mkdtempSync(path.join(ROOT, '.trial-review-e2e-files-'));
-const ARTIFACTS = path.join(BASE, 'artifacts');
-fs.mkdirSync(ARTIFACTS, { recursive: true });
+const artifactsRoot = path.join(ROOT, 'tests', 'artifacts');
+fs.mkdirSync(artifactsRoot, { recursive: true });
+const ARTIFACTS = fs.mkdtempSync(path.join(artifactsRoot, 'review-e2e-'));
 
 // 窗口内容尺寸：默认 1440×900；用 E2E_WIDTH / E2E_HEIGHT 换成别的宽度再跑一遍。
 const WIDTH = Number(process.env.E2E_WIDTH || 1440);
@@ -432,13 +435,19 @@ await run('重启后数据仍在', async () => {
   check('重启后正文一致', same(await paraTexts(page), before.paragraphs));
   check('重启后批注数一致', (await page.locator('.review-card').count()) === before.cards);
   await page.screenshot({ path: shotPath('11-restart') });
-  await first.app.close();
 });
+
+try {
+  await first?.app.close();
+} finally {
+  cleanup();
+}
 
 step = '控制台';
 check('运行期间没有控制台报错', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
 const failed = results.filter((item) => !item.ok);
 fs.writeFileSync(reportPath, JSON.stringify({ finishedAt: new Date().toISOString(), width: WIDTH, height: HEIGHT, total: results.length, passed: results.length - failed.length, failed: failed.length, consoleErrors, results }, null, 2), 'utf8');
+console.log('Evidence: ' + ARTIFACTS);
 console.log('\n==== ' + (results.length - failed.length) + '/' + results.length + ' 通过，失败 ' + failed.length + ' ====');
 process.exit(failed.length ? 1 : 0);

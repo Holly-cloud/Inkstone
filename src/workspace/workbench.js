@@ -19,7 +19,7 @@ import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool } from '../assistant/tools.js';
 import { factCandidates } from '../story-library/continuity.js';
-import { escape, fmt, button } from '../shared/ui/dom.js';
+import { escape, fmt, badge, button } from '../shared/ui/dom.js';
 import { openReview, runReviewOp, pendingProposals } from '../review/bridge.mjs';
 import { createReviewUi, resetReviewUi, orderedSelection, selectedRange } from '../review/review-ui.js';
 import { reviewDock } from '../review/review-view.js';
@@ -32,6 +32,7 @@ const rulesDialog = document.getElementById('rules-dialog');
 const toast = document.getElementById('toast');
 const storageKey = legacyStorageKey;
 const desktop = globalThis.zhijianDesktop;
+const canClearData = (await desktop?.canClearData?.())?.value === true;
 let db = await load();
 let view = 'write';
 let dock = '';
@@ -45,6 +46,7 @@ let factChapterId = '';
 let saved = true;
 let saving = false;
 let saveTicket = 0;
+let latestSave;
 let toastTimer;
 let modalSubmit;
 let editorMemory;
@@ -93,7 +95,7 @@ function persist() {
   if (desktop) {
     const ticket = ++saveTicket;
     saving = true;
-    void desktop.save(JSON.stringify(db)).then((result) => finishDesktopSave(ticket, result.ok), () => finishDesktopSave(ticket, false));
+    latestSave = desktop.save(JSON.stringify(db)).then((result) => finishDesktopSave(ticket, result.ok), () => finishDesktopSave(ticket, false));
     return true;
   }
   try { localStorage.setItem(storageKey, JSON.stringify(db)); saved = true; }
@@ -133,16 +135,16 @@ function header() {
   </header>`;
 }
 
-function dockPanel(entering) {
+function dockPanel(entering, inlineAssistant = false) {
   if (!dock) return '';
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
   const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, reviewUi, project()) : assistantDock(project(), session(), desktop, modelConnection);
-  return `<aside class="dock ${entering ? 'dock-entering' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} ${meta[0]}</h2>${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
+  return `<aside class="dock ${entering && !inlineAssistant ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2>${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
 }
 
 function statusBar() {
   const current = chapter();
-  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}</div>${/* 全局助手入口暂时隐藏（用户决定），assistantDock 与工具表保留。 */ ''}</footer>`;
+  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}</div></footer>`;
 }
 
 function rememberEditor() {
@@ -168,8 +170,9 @@ function render({ restoreFocus = false } = {}) {
   refreshReview();
   const book = project();
   const current = chapter();
+  const inlineAssistant = view === 'write' && current && dock === 'assistant';
   const pages = {
-    write: () => editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...workflowState(book, current) }),
+    write: () => editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...workflowState(book, current) }),
     project: () => projectPage(book),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
@@ -182,13 +185,14 @@ function render({ restoreFocus = false } = {}) {
   const keepRange = keepId && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
   const previous = document.querySelector('.main-scroll');
   const railOffset = document.querySelector('.chapter-nav')?.scrollTop ?? 0;
-  const oldPane = document.querySelector('.editor-pane');
-  const paneOffset = oldPane?.dataset.chapter === db.chapterId ? oldPane.scrollTop : 0;
+  const oldPane = document.querySelector('.editor-pane .paper-content');
+  const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId ? oldPane.scrollTop : 0;
   const key = `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}`;
+  const aiOffset = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll')?.scrollTop ?? 0 : 0;
   const scrollTop = previous?.dataset.viewKey === key ? previous.scrollTop : 0;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}${dock === 'review' ? ' has-side-dock' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}${dock === 'review' ? ' has-side-dock' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
   const rail = document.querySelector('.chapter-nav');
   if (rail) {
     rail.scrollTop = railOffset;
@@ -197,8 +201,7 @@ function render({ restoreFocus = false } = {}) {
     if (selected && selected.top < bounds.top) rail.scrollTop -= bounds.top - selected.top;
     if (selected && selected.bottom > bounds.bottom) rail.scrollTop += selected.bottom - bounds.bottom;
   }
-  const pane = document.querySelector('.editor-pane');
-  if (pane) pane.scrollTop = paneOffset;
+  const pane = document.querySelector('.editor-pane .paper-content');
   const area = document.getElementById('manuscript');
   if (area) {
     resizeEditor(area);
@@ -207,6 +210,9 @@ function render({ restoreFocus = false } = {}) {
       if (restoreFocus && editorMemory.active) area.focus({ preventScroll: true });
     }
   }
+  if (pane) pane.scrollTop = paneOffset;
+  const aiScroller = document.querySelector('.ai-control-scroll');
+  if (aiScroller) aiScroller.scrollTop = aiOffset;
   const feed = document.getElementById('assistant-scroll');
   if (feed) feed.scrollTop = feed.scrollHeight;
   document.querySelector('.main-scroll').scrollTop = scrollTop;
@@ -338,7 +344,7 @@ function modelAvailable() {
 function modelSettings() {
   if (!desktop) return;
   const configured = modelConnection.mode === 'live';
-  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${Object.values(lines).map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div><label>${configured ? '替换 API 密钥' : 'API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${configured ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>密钥由系统加密保存。此处不会自动发起模型请求。</p>${configured || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}`, async (values) => {
+  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${Object.values(lines).map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div><label>${configured ? '替换 API 密钥' : 'API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${configured ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>密钥由系统加密保存。此处不会自动发起模型请求。</p>${configured || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? button('清除数据', 'clear-data', { style: 'ghost' }) : ''}`, async (values) => {
     const key = requireText(values, 'key', 'API 密钥');
     dialog.querySelector('input[name="key"]').value = '';
     const result = await desktop.configure('save', key);
@@ -388,11 +394,6 @@ function startModel(book, label, text, task, targetId = '') {
     try {
       const result = await task(job.controller.signal);
       if (state.job !== job) return;
-      if (result.open && book.id === db.projectId && dock === 'assistant' && result.open.fromView === view && result.open.fromChapter === db.chapterId) {
-        if (result.open.chapterId) openChapter(result.open.chapterId);
-        else { view = result.open.view; focused = false; }
-        persist();
-      }
       if (result.proposal?.kind === 'draft') {
         const target = book.chapters.find((item) => item.id === result.proposal.chapterId);
         if (!target || !queueDraft(book, target, result.proposal)) throw new Error('该章已有待审稿，或稿件依据已变化。没有覆盖现有内容。');
@@ -406,7 +407,14 @@ function startModel(book, label, text, task, targetId = '') {
       } else if (result.factBatch) {
         state.factBatch = result.factBatch;
       } else state.proposal = result.proposal ?? null;
-      if (result.tool) state.tool = result.tool;
+      if (result.tool) {
+        if (book !== project() || result.tool.view !== view || result.tool.chapterId !== db.chapterId || dock !== 'assistant' || dialog.open || rulesEditor.open) throw new Error('工作区位置已变，请重新请求。');
+        state.job = null;
+        appendMessage(state, 'system', result.message);
+        render();
+        try { runAssistantTool(result.tool.plan); } catch (error) { appendMessage(state, 'system', error.message); refreshAi(book); }
+        return;
+      }
       appendMessage(state, 'system', result.message);
     } catch (error) {
       if (state.job !== job) return;
@@ -519,10 +527,9 @@ function assistantSend(text, mode = '') {
     state.draft = '';
     appendMessage(state, 'human', text);
     if (local.help) {
-      showDialog('助手操作清单', `<p>试试「给第三章建一个伏笔」或「整理当前章纲」。助手可以导航或打开操作、预填内容，但不能代替作者定稿，也不能读取密钥。</p><ul class="backup-preview">${Array.from(toolMap.values(), ({ label }) => `<li>${escape(label)}</li>`).join('')}</ul>`);
+      showDialog('助手操作清单', `<p>试试「给第三章建一个伏笔」或「整理当前章纲」。助手可以导航或打开操作、预填内容，但不能代替作者定稿，也不能读取密钥。</p><ul class="backup-preview">${Array.from(toolMap.values(), ([, label]) => `<li>${escape(label)}</li>`).join('')}</ul>`);
       return;
     }
-    runAssistantTool(validateTool(local, { db, book: project(), chapter: chapter() }));
     return;
   }
   if (modelConnection.mode === 'demo') { demoSend(text); return; }
@@ -545,79 +552,37 @@ function assistantSend(text, mode = '') {
     if (plan.kind === 'message' && typeof plan.text === 'string' && plan.text.trim()) return { message: plan.text.slice(0, 2500) };
     requireUnchanged(book, snapshot);
     if (plan.kind === 'tool') {
-      const tool = validateTool(plan, { db, book, chapter: current });
-      if (!tool) throw new Error('助手建议的操作、目标或预填内容无效。作品未改动。');
-      const name = book.chapters.find((item) => item.id === tool.id)?.title ?? book.entries.find((item) => item.id === tool.id)?.name ?? book.threads.find((item) => item.id === tool.id)?.title ?? db.projects.find((item) => item.id === tool.id)?.title ?? tool.id;
-      return { tool: { ...tool, chapterId: current?.id, label: `${toolMap.get(tool.tool).label}${name ? ` · ${name}` : ''}` }, message: '已准备好操作入口，点击卡片打开。' };
+      validateTool(plan, { db, book, chapter: current });
+      return { tool: { plan, view: fromView, chapterId: fromChapter }, message: '已核对助手操作。' };
     }
-    if (plan.kind === 'draft' && draft) return draft(signal, typeof plan.guidance === 'string' ? plan.guidance.slice(0, 1800) : '');
     if (plan.kind === 'changes') {
       const proposal = stageBatch(book, plan.items);
       if (proposal) return { proposal, message: '已整理待审阅的变更。尚未写入作品。' };
-    }
-    if (plan.kind === 'open' && (plan.view === 'project' || nav.some(([key]) => key === plan.view)) && (!plan.chapterId || (plan.view === 'write' && chapterNumber(book, plan.chapterId)))) {
-      return { open: { view: plan.view, chapterId: plan.chapterId, fromView, fromChapter }, message: '可在对应工作台页面查看所需内容。' };
     }
     throw new Error('模型建议使用未支持的操作，或引用了无效目标。作品没有改动。');
   });
 }
 
-function prefillTool(fields) {
-  if (!dialog.open) return;
-  for (const [key, value] of Object.entries(fields)) {
-    const controls = [...dialog.querySelectorAll('input,textarea,select')].filter((item) => item.name === key);
-    for (const control of controls) {
-      if (control.type === 'checkbox') control.checked = value.includes(control.value);
-      else if (control.tagName !== 'SELECT' || [...control.options].some((option) => option.value === value)) control.value = String(value);
-    }
-  }
-}
-
-function runAssistantTool(candidate) {
+function runAssistantTool(plan) {
   const book = project();
   const current = chapter();
-  if (candidate?.chapterId && candidate.chapterId !== current?.id && !['navigate', 'write', 'pick-project'].includes(candidate.tool)) {
-    notice('当前章节已切换，请重新提出请求。'); return;
-  }
-  const plan = candidate && validateTool(candidate, { db, book, chapter: current });
-  if (!plan) { notice('操作目标已变化，请重新请求。'); return; }
-  const { tool, id: value, fields } = plan;
-  const fromDialog = dialog.querySelector('form');
-  if (['approve-chapter', 'apply', 'discard', 'cancel-ai'].includes(tool)) {
-    const chapterAction = tool === 'approve-chapter';
-    if (chapterAction && current) { view = 'write'; dock = ''; }
-    render();
-    const target = chapterAction ? document.querySelector('.workflow-actions [data-action="approve-chapter"]') : document.querySelector(`.dock [data-action="${tool}"]`) ?? document.querySelector('.workflow-actions [data-action="cancel-ai"]');
-    target?.focus();
-    notice(target ? '请在已定位的按钮上亲自确认。' : '当前没有可确认的操作。');
-    return;
-  }
-  if (['reorder-up', 'reorder-down', 'snapshot'].includes(tool)) {
-    showDialog('确认操作', `<p>${escape(toolMap.get(tool).label)}。此操作需要作者确认。</p>`, () => { actions[tool](value); return '操作已确认。'; }, '确认');
-    return;
-  }
-  if (tool === 'chapter-context') {
-    if (!current) { notice('请先打开一个章节。'); return; }
-    view = 'write'; dock = 'context'; render(); return;
-  }
-  if (tool === 'search-chapters' || tool === 'directory') {
-    if (!current) { notice('作品尚无章节。'); return; }
-    view = 'write'; focused = false; directoryOpen = true;
-    if (tool === 'search-chapters') directoryQuery = value;
-    render(); document.getElementById('directory-search')?.focus(); return;
-  }
-  if (['focus', 'manual-edit', 'tweak-draft', 'return-draft', 'history', 'restore', 'review-ai', 'continue', 'specialist'].includes(tool)) {
-    if (!current) { notice('请先打开一个章节。'); return; }
-    view = 'write'; dock = ''; render();
-  }
-  if (tool === 'new-entry') { group = value; view = 'library'; render(); showEntryEditor(); }
-  else if (tool === 'new-thread') { view = 'threads'; render(); showThreadEditor(); }
-  else {
-    if (tool === 'filter') view = 'chapters';
-    if (tool === 'group') view = 'library';
-    actions[tool]?.(value);
-  }
-  if (dialog.querySelector('form') !== fromDialog) prefillTool(fields);
+  const { level, label } = validateTool(plan, { db, book, chapter: current });
+  const execute = () => dispatchAction(plan.tool, plan.id, plan.tool === 'restore' ? { assistantConfirmed: true } : plan.fields);
+  if (level === 'read') { execute(); return; }
+  const scope = book.chapters.find((item) => item.id === plan.id) ?? current;
+  const fingerprint = () => JSON.stringify([scope, book.rules, book.review, book.chapters.map((item) => item.id)]);
+  const before = fingerprint();
+  const oldRule = book.rules?.items.find((item) => item.id === plan.id);
+  const change = book.review?.proposals?.find((item) => item.id === plan.fields?.proposal)?.changes.find((item) => item.id === plan.fields?.change);
+  const preview = plan.fields?.text ?? plan.fields?.body ?? change?.after ?? (plan.tool === 'approve-chapter' ? current.pendingDraft.after : null);
+  const target = book.title + (plan.tool.startsWith('rule-') || !scope ? '' : ' / ' + scope.title) + (plan.id ? ' · ' + plan.id : '');
+  showDialog('将要执行的操作', '<p><strong>' + escape(label) + '</strong></p><p>影响范围：' + escape(target) + '</p>' + [oldRule?.text, preview].filter(Boolean).map((item) => '<p class="proposal-text">' + escape(item) + '</p>').join(''), async () => {
+    if (project() !== book || chapter() !== current || before !== fingerprint()) throw new Error('操作目标已变化，请重新请求。');
+    validateTool(plan, { db, book, chapter: current });
+    await execute();
+    return false;
+  }, '确认执行');
+  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
 }
 
 function refreshChapter(book) {
@@ -739,6 +704,16 @@ const { exportProject, importMenu, chooseBackup, migrationOptions, download, imp
 const actions = {
   navigate: (key) => { view = key; focused = false; if (dock === 'context' && view !== 'write') dock = ''; render(); },
   write: (key) => { openChapter(key); saveAndRender(); document.getElementById('chapter-heading')?.focus({ preventScroll: true }); },
+  'search-chapters': (query) => { if (!chapter()) return; view = 'write'; focused = false; directoryOpen = true; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
+  'chapter-context': () => { if (chapter()) { view = 'write'; dock = 'context'; render(); } },
+  'rules-open': () => rulesEditor.show(),
+  'save-manuscript': (_key, { body }) => {
+    const current = chapter();
+    if (!current || current.pendingDraft || current.body === body) return;
+    if (protectedSecrets(project(), current).some((secret) => body.includes(secret) && !current.body.includes(secret))) throw new Error('正文包含尚未到回收时点的伏笔真相。');
+    updateManuscript(current, body, '助手改写前');
+    saveAndRender('正文已更新，改写前版本可在版本历史恢复。');
+  },
   directory: () => { directoryOpen = !directoryOpen; render(); if (directoryOpen) document.getElementById('directory-search')?.focus({ preventScroll: true }); else document.querySelector('.mobile-directory button')?.focus(); },
   'manual-edit': () => {
     const current = chapter();
@@ -756,15 +731,17 @@ const actions = {
   focus: () => { focused = !focused; dock = ''; render({ restoreFocus: true }); },
   dock: (key) => {
     if (key === 'rules') { rulesEditor.show(); return; }
+    if (key === 'assistant' && dock === key) { actions['close-dock'](); return; }
     dock = dock === key ? '' : key;
     render({ restoreFocus: !dock });
     if (dock) document.querySelector('.dock-bar button')?.focus({ preventScroll: true });
   },
   'close-dock': () => {
-    const trigger = dock === 'context' ? '.context-button' : '.ai-button';
+    const assistantTrigger = dock === 'assistant' && document.querySelector('.ai-button');
+    const trigger = assistantTrigger ? '.ai-button' : dock === 'context' ? '.context-button' : '';
     dock = '';
-    render({ restoreFocus: true });
-    if (!editorMemory?.active || view !== 'write') document.querySelector(trigger)?.focus({ preventScroll: true });
+    render({ restoreFocus: !assistantTrigger });
+    if (trigger && (assistantTrigger || !editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
   },
   'add-chapter': () => showChapterEditor(),
   'edit-chapter': (key) => showChapterEditor(project().chapters.find((item) => item.id === key)),
@@ -784,6 +761,17 @@ const actions = {
   },
   'edit-project': () => showProjectEditor(project()),
   'model-settings': modelSettings,
+  'clear-data': () => {
+    if (!canClearData) return;
+    showDialog('清除数据', '<p>下次启动时将永久清除所有本机作品、批注、写作规则、模型密钥和缓存。开发版同时删除仓库根目录的 .env。操作无法撤销，建议先导出备份。</p><label>请输入「清除」<input name="clear-confirmation" required autocomplete="off" spellcheck="false" maxlength="2"></label>', async (values) => {
+      const result = await desktop.clearData(values.get('clear-confirmation'));
+      if (!result.ok) throw new Error(result.error);
+    }, '清除并重启');
+    const input = dialog.querySelector('[name="clear-confirmation"]');
+    const submit = dialog.querySelector('[type="submit"]');
+    submit.disabled = true;
+    input.addEventListener('input', () => { submit.disabled = input.value !== '清除'; });
+  },
   'clear-model-key': () => {
     showDialog('清除本机密钥？', '<p>工作台将回到离线演示。作品和待审稿不受影响。</p>', async () => {
       const result = await desktop.configure('clear');
@@ -798,8 +786,8 @@ const actions = {
   'new-project': () => showProjectEditor(),
   switcher: () => showDialog('切换作品', `<div class="switch-list">${db.projects.map((item) => button(item.title, 'pick-project', { value: item.id, graphic: item.id === db.projectId ? 'check' : 'book', style: 'toolbar' })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key) => { dialog.close(); selectProject(key); saveAndRender(); },
-  filter: (key) => { filter = key; render(); },
-  group: (key) => { group = key; render(); },
+  filter: (key) => { filter = key; if (view !== 'outline') view = 'chapters'; render(); },
+  group: (key) => { group = key; view = 'library'; render(); },
   'reorder-up': (key) => reorder(key, -1),
   'reorder-down': (key) => reorder(key, 1),
   'close-dialog': () => dialog.close(),
@@ -808,14 +796,6 @@ const actions = {
   'import-file': chooseBackup,
   migrate: migrationOptions,
   'cancel-migration': () => dialog.close(),
-  'dismiss-tool': () => { delete session().tool; render(); },
-  'run-tool': () => {
-    const state = session();
-    const proposal = state.tool;
-    delete state.tool;
-    render();
-    if (proposal) runAssistantTool(proposal);
-  },
   download,
   history,
   snapshot: () => {
@@ -824,11 +804,16 @@ const actions = {
     history();
     notice(ok ? '已保存当前快照' : '快照尚未保存到本地');
   },
-  restore: (key) => {
+  restore: (key, data) => {
     const current = chapter();
     const item = current.history.find((candidate) => candidate.id === key);
+    if (item && data?.assistantConfirmed === true) {
+      updateManuscript(current, item.body, '恢复版本前');
+      saveAndRender('正文已恢复');
+      return;
+    }
     if (item) showDialog('恢复此版本？', '<p>恢复前会先保存当前正文，你可以随时切换回来。</p>', () => {
-      writeBody(current, item.body, '恢复版本前');
+      updateManuscript(current, item.body, '恢复版本前');
       return '正文已恢复';
     }, '恢复正文');
   },
@@ -1020,7 +1005,7 @@ const reviewActions = {
   'review-toggle-history': (annotationId) => { reviewUi.showHistory[annotationId] = !reviewUi.showHistory[annotationId]; render(); },
   'review-toggle-input': (proposalId) => { reviewUi.showInput[proposalId] = !reviewUi.showInput[proposalId]; render(); },
   'review-diff-mode': (mode) => { reviewUi.diffMode = mode; render(); },
-  'review-accept': (_value, data) => { void reviewOp('acceptChange', { proposalId: data.proposal, changeId: data.change }, '已接受并写入正文'); },
+  'review-accept': (_value, data) => { return reviewOp('acceptChange', { proposalId: data.proposal, changeId: data.change }, '已接受并写入正文'); },
   'review-reject-open': (_value, data) => { reviewUi.rejectDraft = { proposalId: data.proposal, changeId: data.change, reason: '' }; render(); },
   'review-reject-cancel': () => { reviewUi.rejectDraft = null; render(); },
   'review-reject-confirm': (_value, data) => {
@@ -1031,7 +1016,7 @@ const reviewActions = {
   'review-accept-all-open': (proposalId) => { reviewUi.confirmAll = proposalId; render(); },
   'review-accept-all-cancel': () => { reviewUi.confirmAll = null; render(); },
   'review-accept-all-confirm': (proposalId) => { reviewUi.confirmAll = null; void reviewOp('acceptAll', { proposalId, confirmed: true }, '已全部接受并写入正文'); },
-  'review-undo': (revisionId) => { void reviewOp('undoRevision', { revisionId }, '已撤销'); }
+  'review-undo': (revisionId) => { return reviewOp('undoRevision', { revisionId }, '已撤销'); }
 };
 Object.assign(actions, reviewActions);
 
@@ -1082,9 +1067,13 @@ document.addEventListener('pointerdown', (event) => {
   if (event.target.closest('.topbar, .bottom-bar, .paper') && event.target.closest('[data-action]') && !dock) rememberEditor();
 });
 
+function dispatchAction(name, value, data) {
+  if (Object.hasOwn(actions, name)) return actions[name](value, data);
+}
+
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
-  if (target && Object.hasOwn(actions, target.dataset.action)) actions[target.dataset.action](target.dataset.value, target.dataset);
+  if (target) dispatchAction(target.dataset.action, target.dataset.value, target.dataset);
 });
 
 document.addEventListener('keydown', (event) => {
@@ -1129,7 +1118,7 @@ dialog.addEventListener('submit', async (event) => {
   try {
     const message = await modalSubmit(new FormData(form));
     if (form.isConnected && dialog.open) dialog.close();
-    saveAndRender(message);
+    if (message !== false) saveAndRender(message);
   } catch (error) {
     const line = form.querySelector('.form-error');
     if (line) { line.textContent = error.message; line.hidden = false; }
@@ -1170,15 +1159,18 @@ app.addEventListener('input', (event) => {
   saveManuscript(element);
 });
 
+function updateManuscript(current, body, snapshot) {
+  const changed = current.body !== body;
+  writeBody(current, body, snapshot);
+  if (changed) delete current.aiReview;
+  return changed;
+}
+
 function saveManuscript(element) {
   const current = chapter();
   if (element.readOnly || !current || current.pendingDraft) return;
-  const changed = current.body !== element.value;
-  writeBody(current, element.value);
-  if (changed) {
-    delete current.aiReview;
-    document.querySelector('.review-feedback')?.remove();
-  }
+  const changed = updateManuscript(current, element.value);
+  if (changed) document.querySelector('.review-feedback')?.remove();
   persist();
   const words = document.querySelector('[data-count]');
   if (words) words.textContent = `${fmt(countWords(element.value))} 字`;
@@ -1204,6 +1196,12 @@ app.addEventListener('compositionend', (event) => {
 window.addEventListener('resize', () => {
   const area = document.getElementById('manuscript');
   if (area) resizeEditor(area);
+});
+
+desktop?.onPrepareClose(async () => {
+  while (saving) await latestSave;
+  if (saved) document.body.inert = true;
+  return saved;
 });
 
 render();

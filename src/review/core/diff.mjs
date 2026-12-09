@@ -89,13 +89,3 @@ export function diffText(before, after) {
     { type: 'insert', text: b }
   ];
 }
-
-export function diffStats(ops) {
-  let added = 0;
-  let removed = 0;
-  for (const op of ops) {
-    if (op.type === 'insert') added += op.text.length;
-    if (op.type === 'delete') removed += op.text.length;
-  }
-  return { added, removed };
-}

@@ -54,5 +54,8 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   const manuscript = editor(book, current, { directoryQuery: '', state, proposals: [] });
   assert.match(manuscript, /写作规则/);
   assert.match(manuscript, /data-action="review-toggle"/);
+  assert.match(manuscript, /data-value="assistant" aria-expanded="false" aria-controls="assistant-region"/);
+  assert.ok(manuscript.includes('title="AI 助手仍处于实验阶段，行为可能变化"'));
+  assert.ok(manuscript.includes('<span>AI 助手</span><span class="badge ">实验性</span></button>'));
   assert.doesNotMatch(manuscript, /specialist-tools|tool-launcher/);
 });

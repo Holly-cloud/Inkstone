@@ -6,7 +6,6 @@
 //   provider.polish({ text }) -> Promise<{ kind: 'suggestion', explanation, rule } | { kind: 'clarification', question }>
 //
 // 首版只有离线假实现；纸间真实线路由 rules/zhijian-provider.mjs 注册，密钥与线路仍由纸间既有代码负责。
-export const RULES_INTERFACE_VERSION = 2;
 
 const COMPLETIONS = ['，只写动作和停顿。', '；每段只推进一个动作。', '，对白不超过三句。', '；先写看得见的，再写想到的。'];
 

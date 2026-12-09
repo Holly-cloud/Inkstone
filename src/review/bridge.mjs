@@ -167,7 +167,7 @@ function toEngineState(project, chapterId) {
 }
 
 /** 把引擎里的改动写回纸间：计数与设置、段落结构，以及正文（经 writeBody，版本与章节状态随之更新）。 */
-function commit(project, engine, chapterId, bodyBefore) {
+function commit(project, engine, chapterId, bodyBefore, snapshot) {
   const review = reviewOf(project);
   review.counters = engine.state.counters;
   review.settings = { ...review.settings, provider: engine.state.settings.provider };
@@ -176,7 +176,7 @@ function commit(project, engine, chapterId, bodyBefore) {
   if (!chapter || !view) return;
   const body = view.paragraphs.map((para) => para.text).join(PARAGRAPH_SEPARATOR);
   if (bodyBefore !== null && body !== bodyBefore) {
-    writeBody(chapter, body);
+    writeBody(chapter, body, snapshot);
     delete chapter.aiReview;
   }
   chapter.paragraphs = view.paragraphs.map((para) => ({ id: para.id, text: para.text, finalized: Boolean(para.finalized) }));
@@ -240,7 +240,7 @@ export async function runReviewOp(db, chapterId, op, payload = {}) {
   }
   try {
     const data = await engine[op](request);
-    commit(project, engine, chapterId, bodyBefore);
+    commit(project, engine, chapterId, bodyBefore, ['acceptChange', 'acceptAll', 'undoRevision'].includes(op) ? '段落修订前' : undefined);
     return { data, view: engine.getViewState() };
   } catch (error) {
     commit(project, engine, chapterId, bodyBefore);

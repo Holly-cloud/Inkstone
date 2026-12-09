@@ -15,7 +15,6 @@ import { splitSentences, truncate } from './text.mjs';
 import { TYPE_LABELS } from './annotation.mjs';
 import { paraLabel } from './ids.mjs';
 
-export const PROVIDER_INTERFACE_VERSION = 1;
 
 /** 真模型占位：只有接口，不实现网络调用，不读取本机任何配置或凭据。 */
 export class NotWiredProvider {

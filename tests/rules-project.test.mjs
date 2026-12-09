@@ -22,6 +22,7 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
   globalThis.document = { getElementById: (id) => ['app', 'dialog', 'toast'].includes(id) ? node : null, querySelector: (selector) => selector === '.main-scroll' ? { dataset: {} } : null, addEventListener() {} };
   globalThis.window = { addEventListener() {} };
   globalThis.zhijianDesktop = {
+    onPrepareClose() {},
     load: async () => ({ ok: true, value: JSON.stringify(state) }),
     save: async (value) => { saves++; snapshot = JSON.parse(value); return { ok: true }; },
     modelStatus: async () => ({ ok: true, value: { mode: 'demo' } }),

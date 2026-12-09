@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { trialTemp } from './fixtures/trial-temp.mjs';
 import { inspectTrialPath } from '../src/desktop/trial/files.mjs';
 import { LIVE_TRIAL_FLAG, resolveTrialLaunch, trialArgs } from '../src/desktop/trial/paths.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const base = () => mkdtempSync(join(ROOT, '.trial-launch-check-'));
+const base = (t) => {
+  const { dir, cleanup } = trialTemp(ROOT, 'trial-launch-check-');
+  t.after(cleanup);
+  return dir;
+};
 const linkKind = process.platform === 'win32' ? 'junction' : 'dir';
 
 test('真实模式有专用目录，且不能和离线 profile 参数混用', () => {
@@ -24,8 +29,8 @@ test('真实模式有专用目录，且不能和离线 profile 参数混用', ()
   }
 });
 
-test('工作树根或其祖先是联接时拒绝，不穿过联接探测目标', () => {
-  const folder = base();
+test('工作树根或其祖先是联接时拒绝，不穿过联接探测目标', (t) => {
+  const folder = base(t);
   const target = join(folder, 'fake-target');
   const alias = join(folder, 'alias');
   mkdirSync(join(target, 'tree'), { recursive: true });
@@ -36,10 +41,10 @@ test('工作树根或其祖先是联接时拒绝，不穿过联接探测目标',
   assert.deepEqual(readdirSync(target), ['tree']);
 });
 
-test('实际启动器在拉起 Electron 之前拒绝联接、数据库及旁路硬链接', () => {
+test('实际启动器在拉起 Electron 之前拒绝联接、数据库及旁路硬链接', (t) => {
   const check = (scenario, code) => {
-    const folder = base();
-    const source = join(folder, 'fixture');
+    const folder = base(t);
+    const source = join(folder, 'workspace');
     const target = join(folder, 'fake-target');
     mkdirSync(join(source, 'tools'), { recursive: true });
     mkdirSync(join(source, 'src', 'desktop', 'trial'), { recursive: true });

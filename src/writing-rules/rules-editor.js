@@ -194,13 +194,23 @@ export function createRulesEditor({ rulesDialog, project, hasModelConsent, ensur
 
   const rulesActions = {
     'rules-close': closeRules,
-    'rule-new': () => {
+    'rule-new': (_id, data) => {
+      if (data?.text !== undefined) {
+        if (!addRule(project(), data.text)) throw new Error('无法保存新规则。');
+        saveAndRender('规则已保存，可以在写作规则中停用。');
+        return;
+      }
       if (!rulesOpen || rulesUi.editing || rulesOf(project()).items.length >= MAX_RULES) return;
       resetRuleEditor();
       rulesUi.editing = true;
       renderRules('#rule-draft');
     },
-    'rule-save': () => {
+    'rule-save': (id, data) => {
+      if (data?.text !== undefined) {
+        if (!updateRule(project(), id, data.text)) throw new Error('规则已变化，未保存。');
+        saveAndRender('规则已更新。');
+        return;
+      }
       if (!rulesOpen || !canSaveRule(rulesUi, currentSavedRule())) return;
       const book = project();
       const editing = rulesUi.editingId;

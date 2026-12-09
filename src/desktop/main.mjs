@@ -6,6 +6,7 @@ import { runModel } from '../model-access/service.mjs';
 import { lineFor, lines, packyModelConfig } from '../model-access/routes.js';
 import { openStore } from './storage/store.mjs';
 import { desktopDatabasePath } from './storage/data-path.mjs';
+import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
 import { browserMigration } from '../project-transfer/migrate.mjs';
 import { maxBackup } from '../project-transfer/backup.js';
 import { assetFor } from '../workspace/assets.mjs';
@@ -48,6 +49,17 @@ function handle(channel, handler) {
 function fail(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
 
 function registerHandlers() {
+  handle('workspace:can-clear-data', () => !trial);
+  handle('workspace:clear-data', (confirmation) => {
+    if (trial || confirmation !== '清除') fail('请从正常桌面入口启动，并输入「清除」。');
+    try { scheduleClearData(app); }
+    catch (error) { fail('无法登记清除请求：' + error.message); }
+    app.relaunch();
+    abortAll();
+    migration?.abort();
+    store.close();
+    app.exit(0);
+  });
   handle('workspace:load', () => store.getSnapshot());
   handle('workspace:save', (snapshot) => { store.putSnapshot(snapshot); return true; });
   handle('workspace:import', async () => {
@@ -113,6 +125,27 @@ function createWindow() {
     webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   });
   const current = win;
+  let closePending = false;
+  let closeApproved = false;
+  current.on('close', (event) => {
+    if (closeApproved || current.webContents.getURL() !== home || current.webContents.isCrashed()) return;
+    event.preventDefault();
+    if (closePending) return;
+    closePending = true;
+    current.webContents.send('workspace:prepare-close');
+  });
+  ipcMain.removeHandler('workspace:close-ready');
+  handle('workspace:close-ready', (saved) => {
+    if (!closePending) return;
+    closePending = false;
+    if (saved !== true && dialog.showMessageBoxSync(current, {
+      type: 'warning', title: '纸间', message: '有修改未能保存到本地。',
+      detail: '可以留在工作台导出备份。如果直接退出，未保存的修改会丢失。',
+      buttons: ['留在工作台', '不保存并退出'], defaultId: 0, cancelId: 0,
+    }) !== 1) return;
+    closeApproved = true;
+    current.close();
+  });
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', (event, url) => { if (url !== home) event.preventDefault(); });
   current.webContents.on('will-attach-webview', (event) => event.preventDefault());
@@ -124,12 +157,19 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+  let cleared;
+  try { cleared = !trial && clearPendingData(app); }
+  catch (error) {
+    console.error(error.message);
+    dialog.showErrorBox('纸间 · 清除数据未完成', error.message + '\n\n未打开工作台。请解除占用或修正权限后重新启动纸间。');
+    app.exit(1);
+  }
   app.whenReady().then(() => {
     // 试用启动：打开数据库之前再核对一次（数据目录没变、路径上没有链接、数据库与旁路文件不是链接或硬链接）。
     if (trial && !verifyTrialStorage(trial, { app }).ok) { app.exit(1); return; }
     const directory = app.getPath('userData');
     try {
-      const database = trial ? join(directory, 'writing.sqlite') : desktopDatabasePath(directory, app.getPath('appData'), initialAppName);
+      const database = trial || cleared ? join(directory, 'writing.sqlite') : desktopDatabasePath(directory, app.getPath('appData'), initialAppName);
       store = openStore(database);
     } catch (error) {
       dialog.showErrorBox('纸间 · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));

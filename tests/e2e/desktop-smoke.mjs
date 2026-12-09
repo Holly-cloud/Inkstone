@@ -2,6 +2,7 @@
 // 不读写真实数据目录，不调用真实模型（隔离目录里没有密钥，模型状态是演示模式）。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
+import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +10,12 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
 // 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
-const BASE = fs.mkdtempSync(path.join(ROOT, '.trial-smoke-'));
+const { dir: BASE, cleanup } = trialTemp(ROOT, 'trial-smoke-');
+const WORK = path.join(BASE, 'files');
+fs.mkdirSync(WORK);
 const PROFILE = path.join(BASE, 'profile');
 const FALLBACK = path.join(BASE, 'fallback');
 const ARTIFACTS = path.join(ROOT, 'tests', 'artifacts');
-const WORK = fs.mkdtempSync(path.join(ROOT, '.trial-smoke-files-'));
 
 fs.mkdirSync(ARTIFACTS, { recursive: true });
 
@@ -46,7 +48,47 @@ let page = first.page;
 try {
   check('启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
   check('载入的是示例工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
-  check('全局助手入口已隐藏', (await page.locator('.tool-launcher').count()) === 0);
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const launcher = page.locator('.ai-control').getByRole('button', { name: /^AI 助手\s*实验性$/ });
+    const panel = page.locator('.ai-control [data-dock="assistant"]');
+    const measure = () => page.evaluate(() => {
+      const bounds = (element) => element?.getBoundingClientRect().toJSON() ?? null;
+      const columns = ['.chapter-directory', '.editor-pane', '.ai-control'].map((selector) => bounds(document.querySelector(selector)));
+      const assistant = bounds(document.querySelector('.assistant-inline'));
+      const overflow = ['.main-scroll', '.chapter-nav', '.paper-content', '.ai-control', '.assistant-scroll'].map((selector) => document.querySelector(selector)).filter(Boolean).map((element) => element.scrollWidth - element.clientWidth);
+      return { columns, assistant, overflow };
+    });
+    const before = await measure();
+    const visible = await launcher.isVisible();
+    let focusVisible = true;
+    if (width === 1440) await launcher.click();
+    else {
+      await launcher.focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      focusVisible = await launcher.evaluate((button) => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid');
+      await page.keyboard.press('Enter');
+    }
+    const opened = await panel.isVisible() && await launcher.getAttribute('aria-expanded') === 'true' && await panel.locator('button:focus').count() === 1;
+    const launcherBadge = launcher.getByText('实验性', { exact: true });
+    const panelBadge = panel.getByRole('heading', { name: /^AI 助手\s*实验性$/ }).getByText('实验性', { exact: true });
+    const badgesVisible = await launcherBadge.isVisible() && await panelBadge.isVisible();
+    const titleHint = (await launcher.getAttribute('title')) === 'AI 助手仍处于实验阶段，行为可能变化';
+    const fits = await launcher.evaluate((button) => button.scrollWidth <= button.clientWidth && Array.from(button.children).every((child) => child.getBoundingClientRect().right <= button.getBoundingClientRect().right));
+    const during = await measure();
+    await page.screenshot({ path: path.join(ROOT, '.tmp', 'preview', `assistant-${width}.png`), scale: 'css' });
+    if (width === 1440) await panel.getByRole('button', { name: '关闭面板' }).click();
+    else await page.keyboard.press('Escape');
+    const after = await measure();
+    const restored = !(await panel.isVisible()) && await launcher.getAttribute('aria-expanded') === 'false' && await launcher.evaluate((element) => element === document.activeElement);
+    const [left, paper, right] = during.columns;
+    const assistant = during.assistant;
+    const aligned = [paper, right].every((column) => column.top === left.top && column.bottom === left.bottom) && left.left === 16 && right.right === width - 16 && paper.left - left.right === 16 && right.left - paper.right === 16;
+    const contained = assistant && assistant.left >= right.left && assistant.right <= right.right && assistant.top >= right.top && assistant.bottom <= right.bottom;
+    check(`助手徽标可见且可读、打开不抢正文、关闭复位（${width}px）`, visible && badgesVisible && titleHint && fits && focusVisible && opened && restored && aligned && contained && [before, during, after].every(({ columns, overflow }) => JSON.stringify(columns) === JSON.stringify(before.columns) && overflow.every((extra) => extra <= 1)));
+    console.log(`  布局实测 ${width}px：${JSON.stringify(during)}`);
+  }
   check('专项模型工具入口已隐藏', (await page.locator('.specialist-tools').count()) === 0);
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-01-writing.png') });
 
@@ -124,7 +166,9 @@ try {
     fs.writeFileSync(path.join(ARTIFACTS, 'smoke-fail.html'), await page.content(), 'utf8');
   } catch {}
 } finally {
-  try { await first.app.close(); } catch {}
+  try { await first.app.close(); } finally {
+    cleanup();
+  }
 }
 
 check('运行期间没有控制台报错', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
