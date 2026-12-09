@@ -3,6 +3,10 @@
 !.env.example
 node_modules/
 dist/
-benchmark-output/
 tests/artifacts/
-.trial-*/
+/.tmp/
+/.preview/
+# Persistent profiles from the manual trial launcher.
+/.trial-live/
+/.trial-profile/
+/.trial-fallback/

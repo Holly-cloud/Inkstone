@@ -18,7 +18,6 @@
     "test:e2e:data": "node tests/e2e/desktop-data-e2e.mjs",
     "smoke": "node tests/e2e/desktop-smoke.mjs",
     "measure:save": "node tools/diagnostics/save-latency.mjs",
-    "benchmark": "node --env-file-if-exists=.env.benchmark tools/benchmark/benchmark.mjs",
     "dist:win": "install-electron && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist"
   },
   "devDependencies": {

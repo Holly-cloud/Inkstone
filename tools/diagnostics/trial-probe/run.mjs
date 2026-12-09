@@ -5,9 +5,10 @@
 // 探针即使失败也只会写到 %APPDATA%\zhijian-trial-probe，不会碰纸间的正式数据目录。
 // 这道预检不通过，就不要启动纸间。
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { trialTemp } from '../../../tests/fixtures/trial-temp.mjs';
 import { launchTrial, trialBinary } from '../../trial-launch.mjs';
 import { MARKER_FILE, TRIAL_FLAG, TRIAL_FALLBACK_ENV, TRIAL_PROFILE_FLAG, appDataDir, samePath } from '../../../src/desktop/trial/paths.mjs';
 
@@ -34,8 +35,9 @@ function runProbe({ args, env, reportPath, timeout = 90000 }) {
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
-    const timer = setTimeout(() => { child.kill(); done({ code: null, timedOut: true, stdout, stderr }); }, timeout);
-    child.on('exit', (code) => { clearTimeout(timer); done({ code, timedOut: false, stdout, stderr }); });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeout);
+    child.on('close', (code) => { clearTimeout(timer); done({ code, timedOut, stdout, stderr }); });
     child.on('error', (error) => { clearTimeout(timer); done({ code: null, timedOut: false, error: String(error?.message || error), stdout, stderr }); });
   });
 }
@@ -49,7 +51,7 @@ const defaultExistedBefore = existsSync(PROBE_DEFAULT);
 const scenarios = [];
 
 // 场景一：与启动器完全相同的启动方式（launchTrial），期望保护判定合格。
-const baseA = mkdtempSync(join(ROOT, '.trial-probe-a-'));
+const { dir: baseA, cleanup: cleanA } = trialTemp(ROOT, 'trial-probe-a-');
 const profileA = join(baseA, 'profile');
 const fallbackA = join(baseA, 'fallback');
 const reportA = join(baseA, 'report.json');
@@ -62,8 +64,9 @@ let errA = '';
 childA.stdout.on('data', (chunk) => { outA += chunk; });
 childA.stderr.on('data', (chunk) => { errA += chunk; });
 const exitA = await new Promise((done) => {
-  const timer = setTimeout(() => { childA.kill(); done({ code: null, timedOut: true }); }, 90000);
-  childA.on('exit', (code) => { clearTimeout(timer); done({ code, timedOut: false }); });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; childA.kill(); }, 90000);
+  childA.on('close', (code) => { clearTimeout(timer); done({ code, timedOut }); });
   childA.on('error', (error) => { clearTimeout(timer); done({ code: null, error: String(error?.message || error) }); });
 });
 const report = existsSync(reportA) ? JSON.parse(readFileSync(reportA, 'utf8')) : null;
@@ -89,7 +92,8 @@ if (report) {
 }
 
 // 场景二（反例）：声明的兜底目录与实际不一致，两个目录都在工作区里；保护必须拒绝，且写入不外溢。
-const baseB = mkdtempSync(join(ROOT, '.trial-probe-b-'));
+cleanA();
+const { dir: baseB } = trialTemp(ROOT, 'trial-probe-b-');
 const profileB = join(baseB, 'profile');
 const actualB = join(baseB, 'actual');
 const declaredB = join(baseB, 'declared');
@@ -126,5 +130,5 @@ const failed = results.filter((item) => !item.ok);
 console.log(`\n隔离预检：${results.length - failed.length}/${results.length} 通过`);
 if (failed.length > 0) {
   console.error('隔离预检未通过：不要启动纸间，先查清兜底目录为什么没被采纳。');
-  process.exit(1);
+  process.exitCode = 1;
 }
