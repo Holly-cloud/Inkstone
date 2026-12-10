@@ -6,6 +6,8 @@ dist/
 tests/artifacts/
 /.tmp/
 /.preview/
+# Local assistant working memory; not product code or design assets.
+/.workbuddy/
 # Persistent profiles from the manual trial launcher.
 /.trial-live/
 /.trial-profile/
