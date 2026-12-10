@@ -18,7 +18,7 @@ const binary = trialBinary(root, platform);
 const plan = resolveTrialLaunch(process.argv.slice(2), { root, officialDir: officialDataDir(appDataDir({ platform })), platform });
 
 function refuse(code, message) {
-  console.error(`Inkstone 试用入口已拒绝启动（${code}）：${message}`);
+  console.error(`纸间试用入口已拒绝启动（${code}）：${message}`);
   console.error(`请改用 ${TRIAL_PROFILE_FLAG}=<工作区内的绝对路径>，或直接运行 node tools/trial.mjs 使用默认隔离目录。`);
   process.exit(1);
 }
@@ -51,18 +51,18 @@ for (const [dir, chain] of [[plan.fallback, fallbackChain], [plan.profile, profi
 }
 
 if (!existsSync(binary)) {
-  console.error(`Inkstone 试用：找不到 Electron 可执行文件 ${binary}，请先在工作区里安装依赖。`);
+  console.error(`纸间试用：找不到 Electron 可执行文件 ${binary}，请先在工作区里安装依赖。`);
   process.exit(1);
 }
 
-console.log(plan.live ? 'Inkstone：真实模型模式（使用软件内的模型线路设置）' : 'Inkstone：离线试用模式');
-console.log(`Inkstone 试用：数据目录 ${plan.profile}${plan.defaulted ? '（默认）' : ''}`);
-console.log(`Inkstone 试用：兜底目录 ${plan.fallback}（Chromium 启动即用）`);
+console.log(plan.live ? '纸间：真实模型模式（使用软件内的模型线路设置）' : '纸间：离线试用模式');
+console.log(`纸间试用：数据目录 ${plan.profile}${plan.defaulted ? '（默认）' : ''}`);
+console.log(`纸间试用：兜底目录 ${plan.fallback}（Chromium 启动即用）`);
 
 const child = launchTrial({ binary, root, profile: plan.profile, fallback: plan.fallback, live: plan.live });
-console.log(`Inkstone 试用：已启动（pid=${child.pid ?? '未知'}），关掉应用窗口即退出。`);
+console.log(`纸间试用：已启动（pid=${child.pid ?? '未知'}），关掉应用窗口即退出。`);
 child.on('error', (error) => {
-  console.error(`Inkstone 试用：无法启动 Electron：${error.message}`);
+  console.error(`纸间试用：无法启动 Electron：${error.message}`);
   process.exit(1);
 });
 child.on('exit', (code, signal) => {

@@ -67,6 +67,12 @@ button svg, .brand-mark svg, .paper-label svg, .save-dot svg, .dock-bar svg, .as
 .brand, .project-switch, .nav button { display: inline-flex; border: 0; background: transparent; align-items: center; }
 .brand { gap: 10px; justify-self: start; padding: 0 6px 0 0; border-radius: var(--control-radius); white-space: nowrap; }
 .brand strong { font-size: var(--size-medium); letter-spacing: .13em; }
+/* 英文副名：跟在中文名后面，只作次要层级，不参与品牌主词的字距。 */
+.brand-alt { font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--quiet); }
+/* 工作台顶栏变窄时英文副名先让位：品牌与导航不能互相压住。 */
+@media (max-width: 899px) {
+  .topbar .brand-alt { display: none; }
+}
 .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ffffffb5; border-radius: 11px; color: #413663; background: #e6deed; }
 .brand-mark svg { width: 21px; height: 21px; }
 .nav { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; }

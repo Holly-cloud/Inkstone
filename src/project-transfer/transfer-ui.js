@@ -8,7 +8,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
   }
 
   function importMenu() {
-    showDialog('导入作品', '<p>支持 Inkstone 导出的单部作品 JSON 和旧工作区 JSON。导入前会预览，不会覆盖已有作品。</p>' +
+    showDialog('导入作品', '<p>支持纸间导出的单部作品 JSON 和旧工作区 JSON。导入前会预览，不会覆盖已有作品。</p>' +
       `<div class="row-actions">${desktop ? button('选择 JSON 文件', 'import-file', { style: 'primary' }) : '<label>选择 JSON 文件<input id="backup-file" type="file" accept=".json,application/json"></label>'}${desktop ? button('迁移浏览器旧作品', 'migrate', { style: 'toolbar' }) : ''}</div>`);
   }
 

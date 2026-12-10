@@ -27,7 +27,7 @@ export function browserMigration(openBrowser, { host = '127.0.0.1', port = 4173,
     const server = createServer(async (req, res) => {
       if (req.headers.host !== `${host}:${port}`) { reply(res, 403, '无法访问。'); return; }
       if (req.method === 'GET' && req.url === '/zhijian-migration') {
-        reply(res, 200, '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Inkstone · 迁移旧作品</title><h1>迁移浏览器旧作品</h1><p>作品只会传到本机的 Inkstone 桌面版，原数据保持不变。桌面版会在导入前再次预览。</p><button disabled id="send">复制作品到桌面版</button><p id="status" role="status"></p><script src="/zhijian-migration.js" defer></script></html>', 'text/html');
+        reply(res, 200, '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>纸间 · 迁移旧作品</title><h1>迁移浏览器旧作品</h1><p>作品只会传到本机的纸间桌面版，原数据保持不变。桌面版会在导入前再次预览。</p><button disabled id="send">复制作品到桌面版</button><p id="status" role="status"></p><script src="/zhijian-migration.js" defer></script></html>', 'text/html');
         return;
       }
       if (req.method === 'GET' && req.url === '/zhijian-migration.js') {
@@ -52,7 +52,7 @@ export function browserMigration(openBrowser, { host = '127.0.0.1', port = 4173,
         const raw = Buffer.concat(parts).toString('utf8');
         parseBackup(raw);
         res.once('finish', () => finish(null, raw));
-        reply(res, 200, '传输完成。请返回 Inkstone 确认导入。');
+        reply(res, 200, '传输完成。请返回纸间确认导入。');
       } catch (error) { if (!res.destroyed) reply(res, 400, error.message); }
       finally { transferring = false; }
     });

@@ -17,6 +17,8 @@ const LIVE_PROFILE_DIR = '.trial-live';
 export const TRIAL_PROFILE_FLAG = '--zhijian-trial-profile';
 export const TRIAL_FALLBACK_ENV = 'ZHIJIAN_TRIAL_FALLBACK';
 export const PRODUCT_NAME = 'Inkstone';
+// 面向作者的显示名：中文名「纸间」为主，Inkstone 是同一个产品的英文名。数据目录仍由 DATA_DIR_NAME 固定。
+export const PRODUCT_DISPLAY_NAME = '纸间';
 // 数据目录名与显示名分开：以后改显示名不必跟着搬数据，所有目录校验只认这一个常量。
 export const DATA_DIR_NAME = 'Inkstone';
 export const DEFAULT_PROFILE_DIR = '.trial-profile';

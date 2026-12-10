@@ -48,7 +48,7 @@ test('数据目录名只认 DATA_DIR_NAME，旧应用名目录不是清除目标
   const legacy = join(dir, '纸间');
   mkdirSync(legacy);
   const app = { getPath: () => legacy, getAppPath: () => join(dir, 'app'), isPackaged: false };
-  assert.throws(() => scheduleClearData(app, 'all'), /不是独立的 Inkstone 数据目录/);
+  assert.throws(() => scheduleClearData(app, 'all'), /不是独立的纸间数据目录/);
   assert.equal(clearPendingData(app), null);
   assert.equal(existsSync(legacy), true);
 });

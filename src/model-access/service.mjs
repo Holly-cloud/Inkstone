@@ -72,7 +72,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
         ({ sanitize, redact } = traceRedaction(config.key));
         traceId = trace.start({ task, line: lineFor(task) ?? null, model: redact(config.model), parameters: { protocol: native ? 'gemini' : 'chat-completions', temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
       } catch {
-        console.warn('Inkstone：本次未能写入模型调用记录。');
+        console.warn('纸间：本次未能写入模型调用记录。');
         trace.warn?.();
       }
     }
@@ -95,7 +95,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
         try {
           response = result === undefined ? redact(raw ?? '') : JSON.stringify(sanitize(result));
           usage = sanitize(result?.usage ?? result?.usageMetadata ?? null);
-        } catch { console.warn('Inkstone：无法脱敏模型回包，已跳过相关内容。'); }
+        } catch { console.warn('纸间：无法脱敏模型回包，已跳过相关内容。'); }
       }
     } else void upstream.body?.cancel().catch(() => {});
     if (!upstream.ok) {
@@ -132,7 +132,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   } finally {
     if (traceId) {
       try { trace.finish(traceId, { response, usage, httpStatus, errorCode, status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
-      catch { console.warn('Inkstone：无法补全本机模型调用记录。'); }
+      catch { console.warn('纸间：无法补全本机模型调用记录。'); }
     }
   }
 }

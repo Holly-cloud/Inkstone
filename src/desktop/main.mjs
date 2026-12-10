@@ -17,7 +17,7 @@ import { formalHandoffTransport, formalTransport, formalWritingTransport } from 
 import { trialTransport } from '../model-access/trial-stub.mjs';
 import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
-import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
+import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_DISPLAY_NAME, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
 import { checkDataLocation, writeLocation } from './storage/data-location.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
@@ -96,26 +96,26 @@ function confirmDataLocation() {
   // 试用与 --user-data-dir 自己管数据目录，这里不插话。
   if (!official || !samePath(app.getPath('userData'), official)) return;
   const location = checkDataLocation({ appData, current: DATA_DIR_NAME });
-  if (location.read === 'unreadable' || location.read === 'corrupt') console.error('Inkstone 上次的数据目录记录' + (location.read === 'corrupt' ? '内容无法识别' : '读取失败') + '，按首次启动处理。');
-  if (location.changed && !location.hasData) console.error('Inkstone 数据目录变更（旧目录已无数据）：' + location.previousDir + ' → ' + location.currentDir);
+  if (location.read === 'unreadable' || location.read === 'corrupt') console.error('纸间上次的数据目录记录' + (location.read === 'corrupt' ? '内容无法识别' : '读取失败') + '，按首次启动处理。');
+  if (location.changed && !location.hasData) console.error('纸间数据目录变更（旧目录已无数据）：' + location.previousDir + ' → ' + location.currentDir);
   if (location.changed && location.hasData) {
     const choice = dialog.showMessageBoxSync({
-      type: 'warning', title: PRODUCT_NAME, noLink: true,
+      type: 'warning', title: PRODUCT_DISPLAY_NAME, noLink: true,
       message: '数据目录换了，旧目录里还有作品。',
       detail: [
         '上次使用：' + location.previousDir,
         '这次使用：' + location.currentDir,
         '',
-        '旧目录里还有作品数据。Inkstone 不会自动搬过来，也不会自动删除；继续就用这次的新目录打开，旧目录原样保留。',
+        '旧目录里还有作品数据。纸间不会自动搬过来，也不会自动删除；继续就用这次的新目录打开，旧目录原样保留。',
       ].join('\n'),
       buttons: ['退出', '用新目录打开'], defaultId: 0, cancelId: 0,
     });
     if (choice !== 1) { app.exit(0); return; }
-    console.error('Inkstone 数据目录变更（作者确认继续）：' + location.previousDir + ' → ' + location.currentDir);
+    console.error('纸间数据目录变更（作者确认继续）：' + location.previousDir + ' → ' + location.currentDir);
   }
   if (!location.changed && !location.first) return;
   const written = writeLocation(location.file, location.current, new Date().toISOString());
-  if (!written.ok) console.error('Inkstone 数据目录记录未能写入（' + (written.error?.code || written.error?.message) + '），下次启动可能再提示一次。');
+  if (!written.ok) console.error('纸间数据目录记录未能写入（' + (written.error?.code || written.error?.message) + '），下次启动可能再提示一次。');
 }
 
 function registerHandlers() {
@@ -153,12 +153,12 @@ function registerHandlers() {
     return (isolated ? await openTrialStore(true) : store).putSnapshot(snapshot, expectedRevision);
   });
   handle('workspace:import', async () => {
-    const choice = await dialog.showOpenDialog(win, { title: '选择 Inkstone JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+    const choice = await dialog.showOpenDialog(win, { title: '选择纸间 JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
     if (choice.canceled) return null;
     const file = await open(choice.filePaths[0], 'r');
     try {
       const info = await file.stat();
-      if (!info.isFile() || info.size > maxBackup) fail('请选择不超过 32 MB 的 Inkstone JSON 文件。');
+      if (!info.isFile() || info.size > maxBackup) fail('请选择不超过 32 MB 的纸间 JSON 文件。');
       const bytes = Buffer.alloc(info.size + 1);
       const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
       if (bytesRead !== info.size) fail('读取时备份文件发生变化，请重试。');
@@ -273,7 +273,9 @@ function registerHandlers() {
 }
 
 function createWindow() {
-  win = new BrowserWindow({ title: PRODUCT_NAME, width: 1440, height: 960, minWidth: 490, minHeight: 480, show: false, autoHideMenuBar: true, backgroundColor: '#eeecec',
+  win = new BrowserWindow({ title: PRODUCT_DISPLAY_NAME + ' · Inkstone 写作工作台', width: 1440, height: 960, minWidth: 490, minHeight: 480, show: false, autoHideMenuBar: true, backgroundColor: '#eeecec',
+    // 打包后窗口与任务栏图标由 exe 自带图标承担；design/ 不进 asar，故只在开发态传路径。
+    ...(app.isPackaged ? {} : { icon: fileURLToPath(new URL('../../design/icon/inkstone-icon-512.png', import.meta.url)) }),
     webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   });
   const current = win;
@@ -291,7 +293,7 @@ function createWindow() {
     if (!closePending) return;
     closePending = false;
     if (saved !== true && dialog.showMessageBoxSync(current, {
-      type: 'warning', title: PRODUCT_NAME, message: '有修改未能保存到本地。',
+      type: 'warning', title: PRODUCT_DISPLAY_NAME, message: '有修改未能保存到本地。',
       detail: '可以留在工作台导出备份。如果直接退出，未保存的修改会丢失。',
       buttons: ['留在工作台', '不保存并退出'], defaultId: 0, cancelId: 0,
     }) !== 1) return;
@@ -303,7 +305,7 @@ function createWindow() {
   current.webContents.on('will-attach-webview', (event) => event.preventDefault());
   current.on('closed', () => { abortAll(); migration?.abort(); win = null; });
   current.once('ready-to-show', () => current.show());
-  void current.loadURL(home).catch(() => { dialog.showErrorBox(PRODUCT_NAME, '无法加载写作工作台。'); app.quit(); });
+  void current.loadURL(home).catch(() => { dialog.showErrorBox(PRODUCT_DISPLAY_NAME, '无法加载写作工作台。'); app.quit(); });
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -313,7 +315,7 @@ else {
   try { cleared = !trial && clearPendingData(app); }
   catch (error) {
     console.error(error.message);
-    dialog.showErrorBox(PRODUCT_NAME + ' · 清除数据未完成', error.message + '\n\n未打开工作台。请解除占用或修正权限后重新启动 Inkstone。');
+    dialog.showErrorBox(PRODUCT_DISPLAY_NAME + ' · 清除数据未完成', error.message + '\n\n未打开工作台。请解除占用或修正权限后重新启动纸间。');
     app.exit(1);
   }
   if (cleared !== undefined) app.whenReady().then(async () => {
@@ -328,7 +330,7 @@ else {
       modelTrace = createModelTrace(directory);
       if (!trial) await openTrialStore();
     } catch (error) {
-      dialog.showErrorBox(PRODUCT_NAME + ' · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭 Inkstone，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
+      dialog.showErrorBox(PRODUCT_DISPLAY_NAME + ' · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
       app.exit(1);
       return;
     }
@@ -348,7 +350,7 @@ else {
     registerHandlers();
     createWindow();
     app.on('activate', () => { if (!win) createWindow(); });
-  }).catch(() => { dialog.showErrorBox(PRODUCT_NAME, '无法打开本地工作区数据库。'); app.quit(); });
+  }).catch(() => { dialog.showErrorBox(PRODUCT_DISPLAY_NAME, '无法打开本地工作区数据库。'); app.quit(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.on('will-quit', () => { abortAll(); store?.close(); trialStore?.close(); });
 }

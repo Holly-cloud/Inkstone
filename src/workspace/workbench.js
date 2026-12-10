@@ -124,7 +124,7 @@ async function load() {
         if (hasValidSelection(data)) return data;
       }
     } catch {}
-    app.textContent = '无法读取本地工作区。为避免覆盖作品，已停止加载，请重启 Inkstone。';
+    app.textContent = '无法读取本地工作区。为避免覆盖作品，已停止加载，请重启纸间。';
     throw new Error('Could not read desktop workspace');
   }
   try {
@@ -197,7 +197,7 @@ function saveAndRender(message) {
 function header() {
   const book = project();
   return `<header class="topbar">
-    <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>Inkstone</strong><span>首页</span></button>
+    <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '模型线路' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
@@ -825,7 +825,7 @@ async function developerTraces(latest = false) {
 }
 
 const clearScopes = {
-  all: ['清除整个数据', '删除 Inkstone 数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
+  all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
   normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，请另用「清除开发者模式数据」。建议先导出备份。'],
   developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，并恢复为关闭开发者模式。手工作品、其规则、密钥和线路配置不受影响。'],
 };
@@ -1288,7 +1288,7 @@ const actions = {
     const result = await desktop.developerRuntime();
     if (!developerMode || !result.ok || !result.value) return;
     const { directory, version, electron, trial, offline } = result.value;
-    showDialog('运行环境', '<p>数据目录：' + escape(directory) + '</p><p>Inkstone ' + escape(version) + ' · Electron ' + escape(electron) + '</p><p>' + (trial ? (offline ? '离线试用' : '在线试用') : '桌面正常入口') + '</p>');
+    showDialog('运行环境', '<p>数据目录：' + escape(directory) + '</p><p>纸间 ' + escape(version) + ' · Electron ' + escape(electron) + '</p><p>' + (trial ? (offline ? '离线试用' : '在线试用') : '桌面正常入口') + '</p>');
   },
   'copy-trace': async (key) => { const result = await desktop.copyModelTrace(key); if (result.ok && result.value) notice('已复制这条模型调用记录。'); },
   'clear-traces': () => showDialog('清空模型调用记录？', '<p>此操作不可撤销，不影响作品与密钥。</p>', async () => { const result = await desktop.clearModelTraces(); if (!result.ok || !result.value) throw new Error(result.error || '未能清空记录。'); notice('模型调用记录已清空。'); return false; }, '确认清空'),

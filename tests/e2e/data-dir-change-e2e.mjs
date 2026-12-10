@@ -82,7 +82,7 @@ try {
   fs.writeFileSync(path.join(ARTIFACTS, 'data-dir-prompt.json'), JSON.stringify({ dialog, stderr }, null, 2), 'utf8');
   const texts = dialog ? dialog.items.map((item) => item.name) : [];
   const joined = texts.join('\n');
-  check('启动时出现阻塞提示', Boolean(dialog) && dialog.title === 'Inkstone', dialog ? dialog.title : '没有出现对话框');
+  check('启动时出现阻塞提示', Boolean(dialog) && dialog.title === '纸间', dialog ? dialog.title : '没有出现对话框');
   check('提示写清上次与这次的目录', joined.includes(OLD) && joined.includes(NEW), joined.replace(/\n/g, ' / ').slice(0, 300));
   check('提示写清旧目录里还有数据、不会自动搬也不会自动删', joined.includes('旧目录里还有作品数据') && joined.includes('不会自动搬') && joined.includes('不会自动删除'), joined.slice(0, 300));
   check('提示只给「退出」与「用新目录打开」两个选择', texts.includes('退出') && texts.includes('用新目录打开') && texts.filter((name) => name === '退出' || name === '用新目录打开').length === 2, texts.join(' / '));

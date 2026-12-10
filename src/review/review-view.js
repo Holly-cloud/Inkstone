@@ -7,7 +7,7 @@ import { toneOf, cut, fmtTime, selectedRange } from './review-ui.js';
 
 const KIND_LABELS = { accept: '接受', reject: '拒绝', 'undo-accept': '撤销接受', 'undo-reject': '撤销拒绝', 'hand-edit': '人工修改', rollback: '回滚快照' };
 const DECISION_LABELS = { pending: '待定', accepted: '已接受', rejected: '已拒绝' };
-const PROVIDER_LABELS = { fake: '离线假实现', zhijian: 'Inkstone 模型线路' };
+const PROVIDER_LABELS = { fake: '离线假实现', zhijian: '纸间模型线路' };
 
 const typeLabel = (type) => TYPE_LABELS[type] || type || '未分类';
 const statusLabel = (status) => STATUS_LABELS[status] ?? status;

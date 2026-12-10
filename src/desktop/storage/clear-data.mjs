@@ -24,7 +24,7 @@ function clearDataTarget(app) {
   if (!samePath(basename(directory), DATA_DIR_NAME) ||
       !samePath(directory, app.getPath('sessionData')) ||
       within(appPath, directory) || within(directory, appPath)) {
-    throw new Error('不是独立的 Inkstone 数据目录：' + directory);
+    throw new Error('不是独立的纸间数据目录：' + directory);
   }
   const inspected = inspectTrialPath(dirname(directory), directory);
   if (!inspected.ok) throw new Error('数据目录不安全或不可访问：' + inspected.detail);
@@ -42,7 +42,7 @@ function pending(directory) {
 export function scheduleClearData(app, scope) {
   if (!Object.hasOwn(markers, scope)) throw new Error('清除范围无效。');
   const { directory } = clearDataTarget(app);
-  if (pending(directory).length) throw new Error('已有待完成的清除，请重新启动 Inkstone。');
+  if (pending(directory).length) throw new Error('已有待完成的清除，请重新启动纸间。');
   writeFileSync(join(directory, markers[scope]), '', { flag: 'wx', mode: 0o600, flush: true });
 }
 

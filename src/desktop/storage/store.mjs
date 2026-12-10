@@ -49,9 +49,9 @@ export function pruneBackups(path, keep = '') {
       const file = join(dir, entry);
       try {
         if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) unlinkSync(file);
-      } catch (error) { console.warn('Inkstone 未删除旧升级快照 ' + entry + '：' + error.code); }
+      } catch (error) { console.warn('纸间未删除旧升级快照 ' + entry + '：' + error.code); }
     }
-  } catch (error) { console.warn('Inkstone 未清理旧升级快照：' + error.code); }
+  } catch (error) { console.warn('纸间未清理旧升级快照：' + error.code); }
 }
 
 function upgrade(db, path, existing) {
@@ -59,7 +59,7 @@ function upgrade(db, path, existing) {
   try {
     db.exec('BEGIN IMMEDIATE');
     const { user_version: version } = db.prepare('PRAGMA user_version').get();
-    if (version < 0 || version > storeVersion) stop('数据库版本不受此版 Inkstone 支持，请使用对应或更新版本。');
+    if (version < 0 || version > storeVersion) stop('数据库版本不受此版纸间支持，请使用对应或更新版本。');
     if (!existing) {
       db.exec(`CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot TEXT NOT NULL CHECK (json_valid(snapshot))) STRICT;
         CREATE TABLE credentials (id INTEGER PRIMARY KEY CHECK (id = 1), encrypted BLOB NOT NULL) STRICT;`);
@@ -116,7 +116,7 @@ function publishNewStore(path) {
     db.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA trusted_schema = OFF;');
     upgrade(db, staged, false);
   } finally { db.close(); }
-  if (hasStoreEvidence(dirname(path), basename(path))) stop('初始化期间发现已有工作区文件，未发布新库。请重新打开 Inkstone 检查。');
+  if (hasStoreEvidence(dirname(path), basename(path))) stop('初始化期间发现已有工作区文件，未发布新库。请重新打开纸间检查。');
   linkSync(staged, path);
   unlinkSync(staged);
 }
@@ -159,9 +159,9 @@ export function openStore(path) {
   }
   const existing = storeFileExists(path);
   if (!existing && hasStoreEvidence(dir, name)) {
-    stop('发现已有工作区的标记、升级快照或 SQLite 旁路文件，但主数据库缺失。Inkstone 不会创建空库。');
+    stop('发现已有工作区的标记、升级快照或 SQLite 旁路文件，但主数据库缺失。纸间不会创建空库。');
   }
-  if (existing && lstatSync(path).size === 0) stop('数据库文件为空。Inkstone 不会用示例覆盖它。');
+  if (existing && lstatSync(path).size === 0) stop('数据库文件为空。纸间不会用示例覆盖它。');
   if (!existing) publishNewStore(path);
   const db = new DatabaseSync(path);
   try {

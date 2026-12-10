@@ -60,7 +60,7 @@ export function applyTrialGuard({
   if (flags.length === 0) return null;
 
   const fail = (code, message) => {
-    stderr?.write?.(`Inkstone 试用启动已中止（${code}）：${message}\n`);
+    stderr?.write?.(`纸间试用启动已中止（${code}）：${message}\n`);
     exit(1);
     return { ok: false, code, message };
   };
@@ -160,7 +160,7 @@ export function applyTrialGuard({
 export function verifyTrialStorage(trial, { app, root = DEFAULT_ROOT, platform = process.platform, stderr = process.stderr } = {}) {
   if (!trial) return { ok: true };
   const bad = (code, message) => {
-    stderr?.write?.(`Inkstone 试用启动已中止（${code}）：${message}\n`);
+    stderr?.write?.(`纸间试用启动已中止（${code}）：${message}\n`);
     return { ok: false, code, message };
   };
   if (!app || typeof app.getPath !== 'function') return bad('guard-broken', '拿不到 Electron 的路径接口。');
