@@ -127,6 +127,8 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
   await desktop('navigation', small, async (page, _app, dir) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.equal(await page.locator('.topbar').count(), 0);
+    assert.equal(await page.locator('.home-intro').innerText(), '＋ 新建作品');
+    assert.equal(await page.locator('.home-intro h1, .home-intro p, .home-intro input, .home-intro select').count(), 0);
     const card = pick(page, book.id);
     const words = [...book.chapters.map(({ body }) => body).join('').replace(/\s/gu, '')].length;
     const wordLabel = new RegExp(words.toLocaleString('en-US') + '\\s*字');
@@ -150,7 +152,7 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
       if (width === 1440) assert.equal(layout.width, 1160);
     }
     const firstCard = page.locator(cards).first();
-    await page.locator('.home-sort').focus();
+    await page.locator('.home-new').focus();
     await page.keyboard.press('Tab');
     assert.deepEqual(await firstCard.evaluate((node) => {
       const { outlineWidth, outlineStyle } = getComputedStyle(node);
@@ -268,11 +270,11 @@ test('开发者开关不向首页引入入口，试用作品只在工作台切�
   }, trial);
 });
 
-test('300 本作品：首页分页、搜索、排序和往返保留状态；分别记录首屏与输入耗时', timeout, async () => {
-  const body = '正文排除标记 ' + '潮汐 😀\n'.repeat(1200);
+test('300 本作品：首页分页、最近编辑顺序与往返保留位置；记录首屏耗时', timeout, async () => {
+  const body = '潮汐 😀\n'.repeat(1200);
   const projects = Array.from({ length: 300 }, (_, index) => {
     const n = String(index).padStart(3, '0');
-    const chapter = { id: 'first', title: index === 17 ? '独有章节 Needle' : '夹具第一章', body: body + '潮'.repeat(index), goal: 2500,
+    const chapter = { id: 'first', title: '夹具第一章', body: body + '潮'.repeat(index), goal: 2500,
       history: [{ id: 'old', at: stamp, label: '合成历史', body }, { id: 'older', at: stamp, label: '早期历史', body }], version: 2, state: index < 75 ? '已完成' : '写作中', referenceIds: [], beat: '' };
     return { id: 'bulk-' + n, title: 'ＢuLk 合成作品 ' + n, genre: '科幻', createdAt: new Date(Date.UTC(2023, 0, index + 1)).toISOString(),
       updatedAt: new Date(Date.UTC(2024, 0, 300 - index)).toISOString(), chapters: [chapter], entries: [], relations: [], threads: [], intro: '', guide: '' };
@@ -281,44 +283,22 @@ test('300 本作品：首页分页、搜索、排序和往返保留状态；分�
   await desktop('bulk', data, async (page, _app, _dir, ready) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const list = page.locator(cards);
-    const search = page.locator('.home input[type="search"]');
-    const filter = page.locator('.home-filter');
-    const sort = page.locator('.home-sort');
     const more = page.locator('.home').getByRole('button', { name: '加载更多' });
     const ids = () => list.evaluateAll((nodes) => nodes.map((node) => node.dataset.value));
     assert.equal(await list.count(), 24);
-    assert.equal((await ids())[0], 'bulk-000');
-    await page.locator('.home').getByText(/300\s*(本|部)(作品)?/u).waitFor();
+    const firstPage = await ids();
+    // updatedAt 越新越靠前；这批夹具的创建时间正好相反，能区分排序键。
+    assert.deepEqual(firstPage.slice(0, 2), ['bulk-000', 'bulk-001']);
+    assert.equal(firstPage[23], 'bulk-023');
     const targets = await page.locator('.home [data-action]').evaluateAll((nodes) => [...new Set(nodes.map((node) => node.dataset.action))]);
-    assert.ok(targets.every((name) => ['new-project', 'open-project', 'home-more', 'home-reset'].includes(name)), targets.join(', '));
+    assert.deepEqual([...targets].sort(), ['home-more', 'new-project', 'open-project']);
+    assert.equal(await page.locator('.home input, .home select').count(), 0);
+    assert.equal(await page.locator('.home').getByText(/\d+\s*本作品/u).count(), 0);
     assert.equal(await page.locator('.home [aria-haspopup="menu"], .home [role="menu"], .home details').count(), 0);
+    console.log('300 books: Electron launch to visible home ' + ready.toFixed(1) + ' ms');
     await more.click();
     assert.equal(await list.count(), 48);
-    const inputMs = await search.evaluate((input) => {
-      input.focus();
-      input.value = 'bUlK';
-      const start = performance.now();
-      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
-      return new Promise((resolve) => requestAnimationFrame(() => resolve(performance.now() - start)));
-    });
-    console.log('300 books: Electron launch to visible home ' + ready.toFixed(1) + ' ms; search input to next frame ' + inputMs.toFixed(1) + ' ms');
-    assert.equal(await list.count(), 24);
-    const retainedInputFocus = await search.evaluate((node) => node === document.activeElement);
-    await search.fill('ＮＥＥＤＬＥ');
-    assert.deepEqual(await ids(), ['bulk-017']);
-    await search.fill('正文排除标记');
-    assert.equal(await list.count(), 0);
-    await search.fill('科幻');
-    assert.equal(await list.count(), 24);
-    await more.click();
-    assert.equal(await list.count(), 48);
-    await sort.selectOption('createdAt');
-    assert.equal(await list.count(), 24);
-    assert.equal((await ids())[0], 'bulk-299');
-    await search.fill('ｂｕｌｋ');
-    await filter.selectOption('已完成');
-    assert.equal((await ids())[0], 'bulk-074');
-    await more.click();
+    assert.equal((await ids())[47], 'bulk-047');
     const before = await ids();
     assert.equal(before.length, 48);
     const chosen = list.nth(29);
@@ -335,11 +315,7 @@ test('300 本作品：首页分页、搜索、排序和往返保留状态；分�
     await action(page, 'home').click();
     await chosen.waitFor();
     assert.deepEqual(await ids(), before);
-    assert.equal(await search.inputValue(), 'ｂｕｌｋ');
-    assert.equal(await filter.inputValue(), '已完成');
-    assert.equal(await sort.inputValue(), 'createdAt');
     assert.equal(await chosen.evaluate((node) => node === document.activeElement), true);
     assert.equal(await scroll.evaluate((node) => node.scrollTop), offset);
-    assert.equal(retainedInputFocus, true, 'search input should retain focus while results update');
   });
 });

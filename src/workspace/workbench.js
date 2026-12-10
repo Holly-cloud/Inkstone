@@ -64,7 +64,6 @@ let home;
 let switching = false;
 let reviewing = 0;
 const bookmarks = new WeakMap();
-const createdInSession = new WeakMap();
 let committedContent;
 let pendingContent;
 let dock = '';
@@ -242,7 +241,7 @@ function workflowState(book, current) {
 
 function render({ restoreFocus = false } = {}) {
   if (view === 'home') {
-    home ??= mountHome(app, createdInSession);
+    home ??= mountHome(app);
     home.update(normalDb, workspaceInitialized);
     return;
   }
@@ -353,7 +352,6 @@ function showProjectEditor(book) {
         saved = true;
         throw new Error('作品未能保存，请重试。');
       }
-      if (newBook.updatedAt) createdInSession.set(newBook, Date.parse(newBook.updatedAt));
       selectProject(newBook.id);
       dialog.close();
       render();

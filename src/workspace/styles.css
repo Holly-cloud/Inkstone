@@ -637,17 +637,9 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .home-top-actions { justify-content: flex-end; }
 .home-content { width: min(calc(100% - 80px),1160px); margin: auto; padding: 50px 0 36px; }
 .home-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.home-intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-.home-kicker { color: var(--accent); font-size: var(--size-small); font-weight: 700; letter-spacing: .12em; }
-.home-intro h1 { margin: 5px 0 7px; font: 700 var(--size-large)/1.3 var(--serif); }
-.home-toolbar { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--rule); display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-.home-search { flex: 1 1 230px; }
-.home-search input { width: min(100%, 385px); }
-.home-search input, .home-toolbar select { min-height: 38px; padding: 7px 12px; border: 1px solid var(--quiet); border-radius: var(--control-radius); background: #fffc; color: var(--ink); }
-.home-search input::placeholder { color: var(--muted); opacity: 1; }
+.home-intro { display: flex; justify-content: flex-end; }
 .home .button:not(.primary) { border-color: var(--quiet); }
-.home-result { margin: 13px 0 11px; color: var(--muted); font-size: var(--size-small); }
-.home-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; padding: 0; list-style: none; }
+.home-grid { margin-top: 24px; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; padding: 0; list-style: none; }
 .home-grid li { display: flex; min-width: 0; }
 .home-card { width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 19px 20px; text-align: left; border: 1px solid var(--edge); border-radius: var(--card-radius); background: var(--card); box-shadow: var(--shadow); }
 .home-card:hover { background: #fffdfd; border-color: var(--accent); }
@@ -670,8 +662,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
   .home-topbar { grid-template-columns: auto 1fr auto; gap: 6px; }
   .home-current { padding-inline: 7px; }
   .home-content { padding-top: 32px; }
-  .home-grid { grid-template-columns: 1fr; }
-  .home-intro { align-items: flex-start; flex-wrap: wrap; }
+  .home-grid { grid-template-columns: 1fr; margin-top: 18px; }
 }
 .home-card, .home .button { transition: background-color 150ms, border-color 150ms; }
 @media (prefers-reduced-motion: reduce) {
