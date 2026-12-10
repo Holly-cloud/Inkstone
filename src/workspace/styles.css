@@ -263,8 +263,8 @@ button svg, .brand-mark svg, .paper-label svg, .save-dot svg, .dock-bar svg, .as
 .dock { position: absolute; z-index: 4; right: max(30px, calc((100% - 1328px) / 2)); bottom: 71px; width: min(404px, calc(100% - 60px)); height: min(580px, calc(100% - 160px)); min-height: 0; display: flex; flex-direction: column; border: 1px solid #fff; border-radius: var(--card-radius); background: #f8f6fcf5; box-shadow: 0 20px 70px #30274134, 0 3px 12px #3027411a; overflow: hidden; transform-origin: bottom right; }
 .dock-entering { animation: dock-in 200ms cubic-bezier(.18, .81, .3, 1) both; }
 @keyframes dock-in { from { opacity: 0; transform: translateY(9px) scale(.985); } to { opacity: 1; transform: none; } }
-.dock-bar { min-height: 50px; padding: 0 9px 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rule); }
-.dock-bar h2 { display: flex; align-items: center; gap: 7px; font-size: var(--size-medium); color: var(--accent-strong); }
+.dock-bar { min-height: 50px; padding: 0 9px 0 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; border-bottom: 1px solid var(--rule); }
+.dock-bar h2 { display: flex; align-items: center; gap: 7px; font-size: var(--size-medium); color: var(--accent-strong); white-space: nowrap; }
 .dock-scroll, .assistant-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .dock-intro { padding: 17px 16px 13px; }
 .dock-intro h3 { font-size: var(--size-medium); overflow-wrap: anywhere; }
@@ -390,30 +390,41 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ── 审阅：段落视图、批注面板、修订提案（按纸间现有设计变量） ── */
 /*
- * 侧边批注面板不压正文：
- *   宽屏（≥1200px）：正文区让出面板的宽度，面板仍在右侧；
- *   窄屏（<1200px）：面板改成正文下方的上下布局，自己滚动，可用「关闭面板」关掉。
- * 两种布局下面板都不覆盖正文，正文区也不会出现横向滚动。
+ * 批注面板接管 AI 控制区那一列：三栏网格、主舞台与正文尺寸一个像素都不动。
+ * AI 控制区只是不显示（DOM、展开状态、滚动位置保留），关掉面板原样回来。
+ * 25% 列窄于 240px（视口 < 1000px）时面板改成整幅覆盖，正文被遮住，必须能一键关闭。
+ * 卡片内容宽下限 180px（13px 字号下约 14 个汉字一行）；1000px 时列宽 250、卡片内容 196，刚好够用。
  */
-.workspace.has-side-dock { --side: max(30px, calc((100% - 1328px) / 2)); }
-@media (min-width: 1200px) {
-.workspace.has-side-dock:not(.focus-mode) .writing-stage {
-  width: calc(100% - var(--side) - 412px);
-  grid-template-columns: minmax(130px, 15fr) minmax(0, 60fr) minmax(275px, 25fr);
+.writing-stage.has-review-dock > .dock[data-dock="review"] {
+  position: static;
+  grid-column: 3;
+  grid-row: 1;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--card-radius);
+  box-shadow: var(--shadow);
 }
-}
-@media (max-width: 1199px) {
-  .workspace.has-side-dock { grid-template-rows: auto minmax(0, 1fr) auto auto; }
-  .workspace.has-side-dock .dock[data-dock="review"] {
-    position: static; grid-row: 3;
-    width: auto; height: min(38vh, 340px); min-height: 180px;
-    margin: 0 15px 10px; right: auto; bottom: auto;
-  }
-  .workspace.has-side-dock .bottom-bar { grid-row: 4; }
-}
+.writing-stage.has-review-dock > .ai-control { display: none; }
+.dock-actions { display: flex; align-items: center; gap: 5px; margin-left: auto; }
 /* 侧边面板不透明：下层正文不透视。 */
 .dock[data-dock="review"] { background: #f8f6fc; }
-.review-dock .review-card, .review-dock .review-form, .review-dock .review-rev { background: #fff; }
+.review-dock .review-card, .review-dock .review-edit, .review-dock .review-rev { background: #fff; }
+.review-dock .review-proposals { margin: 12px 16px 0; }
+@media (max-width: 999px) {
+  /* 整幅覆盖主舞台：定位在主内容区里，顶栏与底栏仍可操作。 */
+  .main-scroll { position: relative; }
+  .writing-stage.has-review-dock > .dock[data-dock="review"] {
+    position: absolute;
+    z-index: 5;
+    inset: 6px 15px 6px;
+    width: auto;
+    height: auto;
+    border: 1px solid #fff;
+  }
+}
 /* 审阅时（面板打开或收起）以及待审区里有修订提案时，提示条落到状态栏右侧的空位，不盖正文、面板和提案里的按钮。 */
 body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 14px; }
 :root {
@@ -465,7 +476,6 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .review-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .review-tag { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 6px; border-left: 3px solid var(--tone, var(--rule)); background: #ffffffb8; color: var(--muted); font-size: 11px; line-height: 18px; }
 .button.review-chip { min-height: 22px; padding: 0 8px; border-color: var(--rule); border-radius: 999px; background: #ffffffb8; font-size: 11px; }
-.review-chip.is-focus { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 9px; border: 1px solid var(--rule); border-radius: 999px; background: #ffffffb8; font-size: 11px; line-height: 22px; }
 
 .review-diff { font: 400 var(--size-medium)/1.85 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-diff del { background: #f5e8df; color: #783e28; text-decoration: line-through; }
@@ -505,13 +515,23 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .review-provider select { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 7px; background: #ffffffb8; color: var(--ink); }
 .review-dock .review-hint { margin: 8px 0; padding: 0 16px; }
 .review-dock .empty { margin: 0 16px; }
-.review-form { display: grid; gap: 9px; margin: 10px 16px; padding: 11px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #ffffffdc; font-size: var(--size-small); }
-.review-form-head { display: flex; justify-content: space-between; align-items: center; }
+.review-edit { display: grid; gap: 8px; margin: 10px 0 0; padding: 10px; border: 1px solid #d9cbed; border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); }
+.review-edit label { display: grid; gap: 4px; }
+.review-edit small { color: var(--quiet); }
+.review-edit select, .review-edit textarea { width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 7px; background: #fff; color: var(--ink); }
+.review-edit textarea { resize: vertical; }
 .review-form-meta { color: var(--quiet); }
-.review-form label { display: grid; gap: 4px; }
-.review-form small { color: #8d3b2b; }
-.review-form select, .review-form textarea { width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 7px; background: #fff; color: var(--ink); }
-.review-form textarea { resize: vertical; }
+.review-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.review-chips legend { width: 100%; margin-bottom: 2px; color: var(--muted); font-size: var(--size-small); }
+.review-chips legend small { color: var(--quiet); }
+.button.chip { min-height: 24px; padding: 0 8px; border-color: var(--rule); border-radius: 999px; background: #fff; font-size: 11px; }
+
+/* 划词新建批注的小窗：固定浮层，不参与正文布局，也不盖住选区。 */
+.review-composer { position: fixed; z-index: 7; width: min(330px, calc(100vw - 24px)); display: grid; gap: 7px; padding: 10px; border: 1px solid var(--edge); border-radius: var(--control-radius); background: #fff; box-shadow: 0 14px 40px #3027412e, 0 2px 8px #3027411a; }
+.review-composer textarea { width: 100%; min-height: 58px; resize: vertical; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 8px; background: #fff; color: var(--ink); font: 400 var(--size-small)/1.7 var(--sans); }
+.review-composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.review-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-composer-hint { color: var(--quiet); font-size: 11px; }
 .review-card { margin: 10px 16px; padding: 10px 11px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #ffffffdc; font-size: var(--size-small); }
 .review-card.is-stale { border-style: dashed; border-color: #e0cf9f; }
 .review-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -580,10 +600,26 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 }
 @media (prefers-reduced-motion: reduce) { #rules-dialog[open] { animation: none; } }
 
+#dialog[data-trace] { width: min(920px, calc(100% - 30px)); }
+#dialog[data-trace] .dialog-body { min-width: 0; overflow-x: hidden; }
 .trace-list { min-width: 0; }
+.trace-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 6px; }
+.trace-filter { display: inline-flex; align-items: center; gap: 6px; font-size: var(--size-small); }
+.trace-total { margin-left: auto; color: #6b6b6b; font-size: 12px; }
+.trace-entry { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 10px; background: #fff9; }
 .trace-list summary { cursor: pointer; overflow-wrap: anywhere; }
-.trace-list h3 { margin-top: 10px; font-size: var(--size-small); }
-.trace-list pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace-entry > summary { font-size: var(--size-small); }
+.trace-stage { margin: 8px 0 4px; padding-left: 10px; border-left: 2px solid var(--edge); }
+.trace-stage h3 { margin: 4px 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: var(--size-small); }
+.trace-hint { color: #6b6b6b; font-size: 12px; font-weight: 400; }
+.trace-block { margin: 4px 0; }
+.trace-block > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: var(--size-small); }
+.trace-tag { padding: 1px 6px; border: 1px solid var(--edge); border-radius: 6px; background: #f3f1ee; font-size: 12px; }
+.trace-dest { background: #eef4ee; }
+.trace-name { font-weight: 600; font-size: var(--size-small); }
+.trace-note { color: #6b6b6b; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.trace-size { margin-left: auto; color: #6b6b6b; font-size: 12px; }
+.trace-list pre { margin: 6px 0 0; padding: 8px; max-height: 46vh; overflow: auto; border-radius: 8px; background: #f7f6f3; font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .formal-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -26,6 +26,7 @@ function integer(value, path, min = 0, max = Number.MAX_SAFE_INTEGER) {
   return value;
 }
 function pick(value, allowed, path) { if (!allowed.includes(value)) invalid(path); return value; }
+function optionalPick(value, allowed, path) { return value === null || value === undefined || value === '' ? null : pick(value, allowed, path); }
 const identifier = (value) => text(value, '条目标识', 128, true);
 function records(value, path, build, limit) {
   const found = new Set();
@@ -296,8 +297,8 @@ function normalizeReview(raw) {
       startParaId: identifier(row.startParaId),
       endParaId: identifier(row.endParaId),
       fingerprints,
-      type: pick(row.type, ANNOTATION_TYPES, '批注类型'),
-      severity: pick(row.severity, SEVERITIES, '批注严重度'),
+      type: optionalPick(row.type, ANNOTATION_TYPES, '批注类型'),
+      severity: optionalPick(row.severity, SEVERITIES, '批注严重度'),
       author: pick(row.author ?? 'human', ['human', 'auto'], '批注作者'),
       note: text(row.note ?? '', '批注说明', 8000),
       status: pick(row.status, STATUSES, '批注状态'),

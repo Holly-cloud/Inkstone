@@ -23,6 +23,7 @@ test('追踪默认关闭；两种协议均在发送前落盘，返回后补全�
       const row = createModelTrace(dir).list()[0];
       assert.equal(row.status, 'sent');
       assert.equal(row.system, native ? body.systemInstruction.parts[0].text : body.messages[0].content);
+      assert.equal(row.systemParts.map((part) => part.text).join('\n'), row.system);
       assert.equal(row.user, native ? body.contents[0].parts[0].text : body.messages[1].content);
       assert.equal(row.finishedAt, null);
     } else assert.equal(existsSync(file), false);

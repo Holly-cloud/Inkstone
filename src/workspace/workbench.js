@@ -26,10 +26,11 @@ import { localTool, toolMap, validateTool } from '../assistant/tools.js';
 import { factCandidates } from '../story-library/continuity.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
 import { openReview, runReviewOp, pendingProposals } from '../review/bridge.mjs';
-import { createReviewUi, resetReviewUi, orderedSelection, selectedRange } from '../review/review-ui.js';
+import { createReviewUi, resetReviewUi, orderedSelection, selectedRange, composerPlacement } from '../review/review-ui.js';
 import { reviewDock } from '../review/review-view.js';
 import { createRulesEditor } from '../writing-rules/rules-editor.js';
 import { rulesPromptInput } from '../writing-rules/bridge.mjs';
+import { traceView } from '../model-access/trace-structure.mjs';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
@@ -89,6 +90,8 @@ if (desktop) { try { const status = await desktop.developerStatus(); if (status.
 let reviewMode = false;        // 写作台是否处在「审阅」视图
 let reviewUi = createReviewUi();
 let reviewState = null;        // 审阅引擎的视图状态（进入审阅或每次操作后刷新）
+let aiScrollMemory = 0;        // AI 控制区被批注面板替换期间记住它的滚动位置
+let composer = null;           // 划词新建的小窗：{ el, range, startId, endId }
 const sessions = new WeakMap();
 const nav = [
   ['write', 'pen', '写作台'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
@@ -121,7 +124,7 @@ async function load() {
         if (hasValidSelection(data)) return data;
       }
     } catch {}
-    app.textContent = '无法读取本地工作区。为避免覆盖作品，已停止加载，请重启纸间。';
+    app.textContent = '无法读取本地工作区。为避免覆盖作品，已停止加载，请重启 Inkstone。';
     throw new Error('Could not read desktop workspace');
   }
   try {
@@ -194,7 +197,7 @@ function saveAndRender(message) {
 function header() {
   const book = project();
   return `<header class="topbar">
-    <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间</strong><span>首页</span></button>
+    <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>Inkstone</strong><span>首页</span></button>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '模型线路' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
@@ -203,8 +206,14 @@ function header() {
 function dockPanel(entering, inlineAssistant = false) {
   if (!dock) return '';
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
-  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, reviewUi, project()) : assistantDock(project(), session(), desktop, modelConnection);
-  return `<aside class="dock ${entering && !inlineAssistant ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2>${developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : ''}${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
+  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection);
+  // 面板接管 AI 控制区那一列后，「AI 辅助审阅」不能随 AI 列一起消失，移进面板头部。
+  const actions = [
+    dock === 'review' ? button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost subtle' }) : '',
+    developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
+    button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })
+  ].join('');
+  return `<aside class="dock ${entering && !inlineAssistant ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
 }
 
 function statusBar() {
@@ -237,12 +246,15 @@ function render({ restoreFocus = false } = {}) {
     home.update(normalDb, workspaceInitialized);
     return;
   }
+  if (composer) closeComposer();
   refreshReview();
   const book = project();
   const current = chapter();
+  const reviewPanel = view === 'write' && dock === 'review' && current ? dockPanel(false) : '';
+  const flow = workflowState(book, current);
   const inlineAssistant = (view === 'write' && current || view === 'project' && isFormal(book)) && dock === 'assistant';
   const pages = {
-    write: () => !formalCanDraft(book) ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...workflowState(book, current) }),
+    write: () => !formalCanDraft(book) ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
     project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob }) : projectPage(book),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
@@ -258,11 +270,16 @@ function render({ restoreFocus = false } = {}) {
   const oldPane = document.querySelector('.editor-pane .paper-content');
   const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId ? oldPane.scrollTop : 0;
   const key = `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}`;
-  const aiOffset = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll')?.scrollTop ?? 0 : 0;
+  // 面板接管时 AI 控制区是 display:none，读不到 scrollTop：沿用上一次记下的位置。
+  const previousAI = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll') : null;
+  const aiVisibleBefore = Boolean(previousAI && previousAI.getClientRects().length);
+  const aiOffset = aiVisibleBefore ? previousAI.scrollTop : aiScrollMemory;
+  // 面板接管前 AI 控制区还看得见：先把它的滚动位置记下来，隐藏期间才有得恢复。
+  if (aiVisibleBefore) aiScrollMemory = aiOffset;
   const scrollTop = previous?.dataset.viewKey === key ? previous.scrollTop : 0;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}${dock === 'review' ? ' has-side-dock' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
   const rail = document.querySelector('.chapter-nav');
   if (rail) {
     rail.scrollTop = railOffset;
@@ -282,7 +299,10 @@ function render({ restoreFocus = false } = {}) {
   }
   if (pane) pane.scrollTop = paneOffset;
   const aiScroller = document.querySelector('.ai-control-scroll');
-  if (aiScroller) aiScroller.scrollTop = aiOffset;
+  if (aiScroller) {
+    aiScroller.scrollTop = aiOffset;
+    if (aiScroller.getClientRects().length) aiScrollMemory = aiScroller.scrollTop;
+  }
   const feed = document.getElementById('assistant-scroll');
   if (feed) feed.scrollTop = feed.scrollHeight;
   document.querySelector('.main-scroll').scrollTop = scrollTop;
@@ -296,14 +316,22 @@ function render({ restoreFocus = false } = {}) {
       if (keepRange && typeof kept.setSelectionRange === 'function') kept.setSelectionRange(keepRange[0], keepRange[1]);
     }
   }
+  // 小窗关闭或提交后，焦点回到正文里原来那一段。
+  const returnPara = reviewUi.returnFocusParaId;
+  reviewUi.returnFocusParaId = null;
+  if (returnPara) document.querySelector(`[data-para-id="${CSS.escape(returnPara)}"] [data-review="text"]`)?.focus({ preventScroll: true });
 }
 
 function showDialog(title, contents, submit = null, submitLabel = '保存') {
   modalSubmit = submit;
   dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' })}</div><div class="dialog-body">${contents}<p class="form-error" role="alert" hidden></p></div>${submit ? `<div class="dialog-actions">${button('取消', 'close-dialog', { style: 'ghost' })}${button(submitLabel, '', { style: 'primary', type: 'submit' })}</div>` : ''}</form>`;
+  delete dialog.dataset.trace;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   if (!dialog.open) dialog.showModal();
-  dialog.querySelector('input, textarea, select, .dialog-body button')?.focus();
+  // 确认类弹窗没有输入框，默认焦点落在「取消」（无取消时落在「关闭」），不停在页面上或确认按钮上。
+  (dialog.querySelector('input, textarea, select, .dialog-body button')
+    ?? dialog.querySelector('.dialog-actions button')
+    ?? dialog.querySelector('.dialog-head button'))?.focus();
 }
 
 function showProjectEditor(book) {
@@ -727,6 +755,44 @@ function modelAvailable() {
   return false;
 }
 
+let traceFilter = { task: '', line: '' };
+
+function traceEntryHtml(row, open) {
+  const label = { sent: '已发出／未记录结束', ok: '成功', error: '失败', cancelled: '取消', timeout: '超时' };
+  const { system, user, response, systemParts, ...meta } = row;
+  let view = null;
+  try { view = traceView(row); } catch { view = null; }
+  const stages = view ? traceStageHtml(view.send) + traceStageHtml(view.receive)
+    : '<pre>' + escape(JSON.stringify(row, null, 2)) + '</pre>';
+  const hint = view?.legacy ? '<p class="trace-hint">这是分块上线前的老记录：发送侧只有整段系统说明与原始输入，回包只按解析结果分块。</p>' : '';
+  const summary = [row.startedAt, row.task, row.line, label[row.status] ?? row.status, row.durationMs == null ? '' : row.durationMs + ' ms', row.truncated ? '已截断' : ''].filter(Boolean).join(' · ');
+  return '<details class="trace-entry"' + (open ? ' open' : '') + '><summary>' + escape(summary) + '</summary>' + hint + stages
+    + '<details class="trace-block"><summary><span class="trace-name">时间、模型、参数和用量</span></summary><pre>' + escape(JSON.stringify(meta, null, 2)) + '</pre></details>'
+    + button('复制本条', 'copy-trace', { value: row.id, style: 'ghost' }) + '</details>';
+}
+
+function traceBlockHtml(block) {
+  const tags = (block.source ? '<span class="trace-tag">来自·' + escape(block.source) + '</span>' : '')
+    + (block.destination ? '<span class="trace-tag trace-dest">去向·' + escape(block.destination) + '</span>' : '');
+  return '<details class="trace-block"' + (block.raw || block.text.length > 400 ? '' : ' open') + '><summary>' + tags
+    + '<span class="trace-name">' + escape(block.title) + '</span>'
+    + (block.note ? '<span class="trace-note">' + escape(block.note) + '</span>' : '')
+    + '<span class="trace-size">' + fmt(block.text.length) + ' 字</span></summary>'
+    + '<pre tabindex="0">' + escape(block.text) + '</pre></details>';
+}
+
+function traceStageHtml(stage) {
+  return '<section class="trace-stage"><h3>' + escape(stage.title) + '<span class="trace-hint">' + escape(stage.hint) + '</span></h3>'
+    + stage.blocks.map(traceBlockHtml).join('') + '</section>';
+}
+
+function traceRowsHtml(rows) {
+  if (!rows.length) return '<p>还没有模型调用记录。</p>';
+  const shown = rows.filter((row) => (!traceFilter.task || row.task === traceFilter.task) && (!traceFilter.line || row.line === traceFilter.line));
+  if (!shown.length) return '<p>当前筛选没有调用记录。</p>';
+  return shown.map((row, index) => traceEntryHtml(row, index === 0)).join('');
+}
+
 async function developerTraces(latest = false) {
   if (!developerMode) return;
   const before = dialog.firstElementChild;
@@ -734,18 +800,32 @@ async function developerTraces(latest = false) {
   if (!developerMode || dialog.firstElementChild !== before) return;
   if (!result.ok) { notice(result.error); return; }
   const rows = latest ? result.value.slice(0, 1) : result.value;
-  const label = { sent: '已发出／未记录结束', ok: '成功', error: '失败', cancelled: '取消', timeout: '超时' };
-  const body = rows.map((row) => {
-    const { system, user, response, ...meta } = row;
-    const block = (title, text) => '<h3>' + title + '</h3><pre>' + escape(text || '—') + '</pre>';
-    return '<details class="sheet"' + (latest ? ' open' : '') + '><summary>' + escape(row.startedAt + ' · ' + row.task + ' · ' + row.line + ' · ' + label[row.status] + (row.durationMs == null ? '' : ' · ' + row.durationMs + ' ms')) + '</summary>' + block('模型、参数和用量', JSON.stringify(meta, null, 2)) + block('System 全文', system) + block('User 全文', user) + block('模型回包' + (row.truncated ? '（已截断）' : ''), response) + button('复制本条', 'copy-trace', { value: row.id, style: 'ghost' }) + '</details>';
-  }).join('');
+  traceFilter = { task: '', line: '' };
+  const pick = (key) => [...new Set(rows.map((row) => row[key]).filter((value) => typeof value === 'string' && value))].sort();
+  const select = (key, label) => '<label class="trace-filter"><span>' + label + '</span><select data-trace-filter="' + key + '"><option value="">全部</option>'
+    + pick(key).map((value) => '<option value="' + escape(value) + '">' + escape(value) + '</option>').join('') + '</select></label>';
+  const tools = latest ? '' : '<div class="trace-tools">' + select('task', '任务') + select('line', '线路') + '<span class="trace-total" data-trace-total></span></div>';
   const { maxEntries, maxEntryBytes, maxFileBytes } = developerStatus.limits;
-  showDialog(latest ? '最近一次发送的上下文' : '模型调用记录', '<div class="trace-list"><p>最近 ' + maxEntries + ' 条，单条最多 ' + maxEntryBytes / 1024 + ' KiB，总计最多 ' + maxFileBytes / 1048576 + ' MiB，超限淘汰最旧记录。内容保存在本机，不进入作品备份。</p>' + (body || '<p>还没有模型调用记录。</p>') + '</div><div class="row-actions">' + button('刷新', latest ? 'latest-trace' : 'model-traces', { style: 'toolbar' }) + (latest || !rows.length ? '' : button('清空全部记录', 'clear-traces', { style: 'ghost' })) + '</div>');
+  showDialog(latest ? '最近一次发送的上下文' : '模型调用记录',
+    '<div class="trace-list"><p class="trace-hint">最近 ' + maxEntries + ' 条，单条最多 ' + maxEntryBytes / 1024 + ' KiB，总计最多 ' + maxFileBytes / 1048576 + ' MiB，超限淘汰最旧记录。内容保存在本机，不进入作品备份。发送侧按软件拼装的结构分块，接收侧按软件解析出的结构分块。</p>'
+    + tools + '<div class="trace-rows" data-trace-rows>' + traceRowsHtml(rows) + '</div></div><div class="row-actions">'
+    + button('刷新', latest ? 'latest-trace' : 'model-traces', { style: 'toolbar' }) + (latest || !rows.length ? '' : button('清空全部记录', 'clear-traces', { style: 'ghost' })) + '</div>');
+  dialog.dataset.trace = '';
+  if (latest) return;
+  const container = dialog.querySelector('[data-trace-rows]');
+  const total = dialog.querySelector('[data-trace-total]');
+  const apply = () => {
+    traceFilter = {};
+    for (const field of dialog.querySelectorAll('[data-trace-filter]')) traceFilter[field.dataset.traceFilter] = field.value;
+    container.innerHTML = traceRowsHtml(rows);
+    if (total) total.textContent = '显示 ' + container.querySelectorAll('.trace-entry').length + ' / ' + rows.length + ' 条';
+  };
+  for (const field of dialog.querySelectorAll('[data-trace-filter]')) field.addEventListener('change', apply);
+  apply();
 }
 
 const clearScopes = {
-  all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
+  all: ['清除整个数据', '删除 Inkstone 数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
   normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，请另用「清除开发者模式数据」。建议先导出备份。'],
   developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，并恢复为关闭开发者模式。手工作品、其规则、密钥和线路配置不受影响。'],
 };
@@ -1179,7 +1259,7 @@ const actions = {
   },
   'close-dock': () => {
     const assistantTrigger = dock === 'assistant' && document.querySelector('.ai-button');
-    const trigger = assistantTrigger ? '.ai-button' : dock === 'context' ? '.context-button' : '';
+    const trigger = assistantTrigger ? '.ai-button' : dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
     dock = '';
     render({ restoreFocus: !assistantTrigger });
     if (trigger && (assistantTrigger || !editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
@@ -1208,7 +1288,7 @@ const actions = {
     const result = await desktop.developerRuntime();
     if (!developerMode || !result.ok || !result.value) return;
     const { directory, version, electron, trial, offline } = result.value;
-    showDialog('运行环境', '<p>数据目录：' + escape(directory) + '</p><p>纸间 ' + escape(version) + ' · Electron ' + escape(electron) + '</p><p>' + (trial ? (offline ? '离线试用' : '在线试用') : '桌面正常入口') + '</p>');
+    showDialog('运行环境', '<p>数据目录：' + escape(directory) + '</p><p>Inkstone ' + escape(version) + ' · Electron ' + escape(electron) + '</p><p>' + (trial ? (offline ? '离线试用' : '在线试用') : '桌面正常入口') + '</p>');
   },
   'copy-trace': async (key) => { const result = await desktop.copyModelTrace(key); if (result.ok && result.value) notice('已复制这条模型调用记录。'); },
   'clear-traces': () => showDialog('清空模型调用记录？', '<p>此操作不可撤销，不影响作品与密钥。</p>', async () => { const result = await desktop.clearModelTraces(); if (!result.ok || !result.value) throw new Error(result.error || '未能清空记录。'); notice('模型调用记录已清空。'); return false; }, '确认清空'),
@@ -1346,62 +1426,170 @@ function ensureModelConsent(next) {
   }, '允许并继续');
 }
 
-function syncAnnotationForm() {
-  const form = reviewUi.annForm;
-  if (!form || !document.getElementById('review-ann-form')) return;
-  const read = (id) => document.getElementById(id)?.value;
-  form.type = read('review-type') ?? form.type;
-  form.severity = read('review-severity') ?? form.severity;
-  form.note = read('review-note') ?? form.note;
-  form.characterId = read('review-character') ?? form.characterId;
-  form.settingText = read('review-setting') ?? form.settingText;
-  form.refChapterId = read('review-ref-chapter') ?? form.refChapterId;
-  form.refParaId = read('review-ref-para') ?? form.refParaId;
+// ── 划词新建批注：小窗贴着选区，回车保存、Esc 取消。 ──
+
+function focusParagraph(paraId) {
+  const host = paraId ? document.querySelector(`[data-para-id="${CSS.escape(paraId)}"] [data-review="text"]`) : null;
+  host?.focus({ preventScroll: true });
 }
 
-function openAnnotationForm(paraId) {
-  const paragraphs = reviewState?.chapter?.paragraphs ?? [];
-  const current = selectedRange(paragraphs, reviewUi.selection);
-  const range = current.some((para) => para.id === paraId) ? current : selectedRange(paragraphs, { startId: paraId, endId: paraId });
-  if (!range.length) return;
-  const others = reviewState?.otherChapters ?? [];
-  const characters = project().entries.filter((item) => item.group === '人物');
-  reviewUi.annForm = {
-    startId: range[0].id,
-    endId: range.at(-1).id,
-    anchorLabel: range.length === 1 ? `¶${range[0].id}` : `¶${range[0].id} – ¶${range.at(-1).id}`,
-    anchorCount: range.length,
-    focus: reviewUi.focus && range.some((para) => para.id === reviewUi.focus.paraId) ? reviewUi.focus : null,
-    type: 'emotion',
-    severity: 'major',
-    note: '',
-    characterId: characters[0]?.id ?? '',
-    refChapterId: others[0]?.id ?? '',
-    refParaId: '',
-    settingText: '',
+function closeComposer({ restoreFocus = false, clearSelection = false } = {}) {
+  if (!composer) return;
+  const { el, startId } = composer;
+  composer = null;
+  el.remove();
+  if (clearSelection) window.getSelection()?.removeAllRanges();
+  if (restoreFocus) focusParagraph(startId);
+}
+
+/** 小窗是固定定位的浮层：贴着选区，贴边时翻到另一侧，仍夹在视口内。 */
+function placeComposer() {
+  if (!composer) return;
+  const rect = composer.range.getBoundingClientRect();
+  if (!rect.width && !rect.height) return;
+  const box = composerPlacement(
+    { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+    { width: composer.el.offsetWidth, height: composer.el.offsetHeight },
+    { width: window.innerWidth, height: window.innerHeight }
+  );
+  composer.el.style.left = `${box.left}px`;
+  composer.el.style.top = `${box.top}px`;
+  composer.el.dataset.placement = box.placement;
+}
+
+function openComposer({ range, startId, endId }) {
+  closeComposer();
+  const el = document.createElement('div');
+  el.className = 'review-composer';
+  el.id = 'review-composer';
+  el.dataset.review = 'composer';
+  el.dataset.placement = 'below';
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', '新建批注');
+  el.setAttribute('aria-describedby', 'review-composer-hint');
+  el.innerHTML = `<label class="sr-only" for="review-composer-note">批注说明</label>
+    <textarea id="review-composer-note" name="review-composer-note" rows="2" maxlength="2000" aria-describedby="review-composer-hint" placeholder="写一句批注：哪里不对、想往哪个方向改"></textarea>
+    <div class="review-composer-foot">
+      <span class="review-composer-hint" id="review-composer-hint">回车保存 · Shift+回车换行 · Esc 取消</span>
+      <button class="button primary" id="review-composer-save" type="button"><span>保存</span></button>
+    </div>`;
+  document.body.append(el);
+  composer = { el, range, startId, endId };
+  el.querySelector('#review-composer-save').addEventListener('click', () => { void submitComposer(); });
+  const note = el.querySelector('#review-composer-note');
+  note.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeComposer({ restoreFocus: true, clearSelection: true }); return; }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitComposer(); }
+  });
+  note.addEventListener('input', () => {
+    const hint = el.querySelector('#review-composer-hint');
+    if (hint) hint.textContent = '回车保存 · Shift+回车换行 · Esc 取消';
+  });
+  placeComposer();
+  note.focus({ preventScroll: true });
+  // 焦点进输入框会清掉文档选区；把选区放回去，小窗盖上前后都看得见批注的是哪几个字。
+  const live = window.getSelection();
+  if (live) {
+    live.removeAllRanges();
+    live.addRange(range.cloneRange());
+  }
+}
+
+/** 焦点句就是选区文字；跨段落时取起点段落里的那一段，保证落在锚定段落内。 */
+function selectionFocus(range) {
+  const hostOf = (node) => (node?.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-review="text"]') ?? null;
+  if (hostOf(range.startContainer) && hostOf(range.startContainer) === hostOf(range.endContainer)) {
+    const text = range.toString().trim();
+    return text ? { text } : null;
+  }
+  if (range.startContainer?.nodeType === 3) {
+    const head = range.cloneRange();
+    head.setEnd(range.startContainer, range.startContainer.textContent.length);
+    const text = head.toString().trim();
+    if (text) return { text };
+  }
+  return null;
+}
+
+async function submitComposer() {
+  if (!composer) return;
+  const { startId, endId, range } = composer;
+  const noteEl = composer.el.querySelector('#review-composer-note');
+  const hint = composer.el.querySelector('#review-composer-hint');
+  if (!String(noteEl?.value ?? '').trim()) {
+    if (hint) hint.textContent = '写一句批注，再按回车保存';
+    noteEl?.focus();
+    return;
+  }
+  const save = composer.el.querySelector('#review-composer-save');
+  if (save) save.disabled = true;
+  try {
+    const result = await runReviewOp(db, db.chapterId, 'createAnnotation', { note: noteEl.value, startParaId: startId, endParaId: endId, focus: selectionFocus(range) });
+    reviewState = result.view;
+    closeComposer({ clearSelection: true });
+    reviewUi.selection = null;
+    reviewUi.returnFocusParaId = startId;
+    saveAndRender('批注已保存：' + result.data.annotationId);
+  } catch (error) {
+    if (save) save.disabled = false;
+    if (hint) hint.textContent = error.message;
+    notice(error.message);
+  }
+}
+
+// ── 批注字段：卡片上的编辑入口 ──
+
+function openAnnotationEdit(annotationId) {
+  const ann = reviewState?.annotations.find((item) => item.id === annotationId);
+  if (!ann) return;
+  reviewUi.editing = annotationId;
+  reviewUi.editDraft = {
+    note: ann.note ?? '',
+    type: ann.type ?? '',
+    severity: ann.severity ?? '',
+    characterId: ann.characterId ?? '',
+    refChapterId: ann.reference?.chapterId ?? '',
+    refParaId: ann.reference?.paraId ?? '',
+    settingText: ann.settingRef?.text ?? '',
     errors: []
   };
-  reviewUi.selection = { startId: reviewUi.annForm.startId, endId: reviewUi.annForm.endId };
-  dock = 'review';
   render();
 }
 
-async function submitAnnotation() {
-  const form = reviewUi.annForm;
-  if (!form) return;
-  const payload = { type: form.type, severity: form.severity, note: form.note, startParaId: form.startId, endParaId: form.endId, focus: form.focus ? { text: form.focus.text } : null };
-  if (form.type === 'character') payload.characterId = form.characterId;
-  if (form.type === 'continuity') payload.reference = { chapterId: form.refChapterId, paraId: form.refParaId };
-  if (form.type === 'fact') payload.settingRef = { text: form.settingText };
+function syncEditDraft() {
+  const draft = reviewUi.editDraft;
+  if (!draft || !document.getElementById('review-edit-form')) return;
+  const read = (id) => document.getElementById(id)?.value;
+  draft.note = read('review-edit-note') ?? draft.note;
+  draft.characterId = read('review-edit-character') ?? draft.characterId;
+  draft.refChapterId = read('review-edit-ref-chapter') ?? draft.refChapterId;
+  draft.refParaId = read('review-edit-ref-para') ?? draft.refParaId;
+  draft.settingText = read('review-edit-setting') ?? draft.settingText;
+}
+
+async function submitAnnotationEdit() {
+  const draft = reviewUi.editDraft;
+  const annotationId = reviewUi.editing;
+  if (!draft || !annotationId) return;
+  syncEditDraft();
+  const payload = {
+    annotationId,
+    note: draft.note,
+    type: draft.type,
+    severity: draft.severity,
+    characterId: draft.characterId,
+    reference: draft.refChapterId ? { chapterId: draft.refChapterId, paraId: draft.refParaId } : null,
+    settingRef: draft.settingText ? { text: draft.settingText } : null
+  };
   try {
-    const result = await runReviewOp(db, db.chapterId, 'createAnnotation', payload);
+    const result = await runReviewOp(db, db.chapterId, 'updateAnnotation', payload);
     reviewState = result.view;
-    reviewUi.annForm = null;
-    reviewUi.focus = null;
-    reviewUi.selection = null;
-    saveAndRender('批注已保存：' + result.data.annotationId);
+    reviewUi.editing = null;
+    reviewUi.editDraft = null;
+    saveAndRender('批注已更新');
   } catch (error) {
-    form.errors = [error.message];
+    draft.errors = [error.message];
     render();
     notice(error.message);
   }
@@ -1419,7 +1607,7 @@ const reviewActions = {
       if (dock === 'review') dock = '';
       resetReviewUi(reviewUi);
     }
-    saveAndRender(reviewMode ? '已进入审阅。点一段选中，再点「批注」。' : '');
+    saveAndRender(reviewMode ? '已进入审阅。在正文里划出一段文字就能写批注。' : '');
   },
   'review-open-annotations': (paraId) => {
     reviewMode = true;
@@ -1433,10 +1621,25 @@ const reviewActions = {
   'review-jump-para': (paraId) => {
     document.querySelector(`[data-para-id="${CSS.escape(paraId)}"]`)?.scrollIntoView({ block: 'center' });
   },
-  'review-annotate': (paraId) => openAnnotationForm(paraId),
-  'review-cancel-annotation': () => { reviewUi.annForm = null; render(); },
-  'review-clear-focus': () => { reviewUi.focus = null; if (reviewUi.annForm) reviewUi.annForm.focus = null; render(); },
-  'review-clear-selection': () => { reviewUi.selection = null; reviewUi.focus = null; render(); },
+  'review-clear-selection': () => { reviewUi.selection = null; render(); },
+  'review-edit-open': (annotationId) => openAnnotationEdit(annotationId),
+  'review-edit-cancel': () => { reviewUi.editing = null; reviewUi.editDraft = null; render(); },
+  'review-edit-type': (type) => {
+    const draft = reviewUi.editDraft;
+    if (!draft) return;
+    syncEditDraft();
+    draft.type = draft.type === type ? '' : type;
+    draft.errors = [];
+    render();
+  },
+  'review-edit-severity': (severity) => {
+    const draft = reviewUi.editDraft;
+    if (!draft) return;
+    syncEditDraft();
+    draft.severity = draft.severity === severity ? '' : severity;
+    draft.errors = [];
+    render();
+  },
   'review-generate': (annotationId) => {
     if (reviewState?.settings?.provider === 'zhijian') {
       if (!modelAvailable()) return;
@@ -1455,7 +1658,8 @@ const reviewActions = {
   },
   'review-wontfix': (annotationId) => { void reviewOp('setAnnotationStatus', { annotationId, status: 'wontfix' }, '已标为不修'); },
   'review-reopen': (annotationId) => { void reviewOp('setAnnotationStatus', { annotationId, status: 'open' }, '已恢复为待处理'); },
-  'review-relocate': (annotationId) => { reviewUi.relocating = annotationId; reviewUi.selection = null; reviewUi.annForm = null; dock = 'review'; render(); },
+  // 窄窗口下面板是整幅覆盖：重新定位要先让出正文，否则点不到段落和确认条。
+  'review-relocate': (annotationId) => { reviewUi.relocating = annotationId; reviewUi.selection = null; dock = window.innerWidth < 1000 ? '' : 'review'; render(); },
   'review-relocate-confirm': () => {
     const selection = reviewUi.selection;
     const annotationId = reviewUi.relocating;
@@ -1488,44 +1692,39 @@ Object.assign(actions, reviewActions);
 
 Object.assign(actions, rulesEditor.actions);
 
-// 段落选择与焦点句：点选、Shift+点击框选多段、框选一句作为焦点提示。
+// 划词新建：在正文里拖选一段文字，松手后紧贴选区弹出小窗。
+const REVIEW_SELECTION_IGNORE = 'button, input, textarea, select, form, a, summary, details, .review-bar, [data-review="composer"]';
+
 app.addEventListener('mouseup', (event) => {
-  if (!reviewMode || event.target.closest('button, input, textarea, select, form, a, summary, details, .review-bar')) return;
+  if (!reviewMode) return;
+  if (event.target.closest(REVIEW_SELECTION_IGNORE)) return;
+  // 先读选区再决定收不收小窗：收小窗会碰文档选区，顺序反了会把刚划出的选区清掉。
+  const selection = window.getSelection();
+  const text = selection && selection.rangeCount ? selection.toString().trim() : '';
+  if (text && selection.rangeCount) {
+    const range = selection.getRangeAt(0).cloneRange();
+    const hostOf = (node) => (node?.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-review="text"]') ?? null;
+    const startRow = hostOf(range.startContainer)?.closest('[data-para-id]');
+    const endRow = hostOf(range.endContainer)?.closest('[data-para-id]');
+    if (startRow && endRow) {
+      // openComposer 会先移除旧小窗、再按这份克隆选区建新的，不会留下旧锚点配新选区。
+      openComposer({ range, startId: startRow.dataset.paraId, endId: endRow.dataset.paraId });
+      return;
+    }
+  }
+  if (composer) closeComposer();
   const row = event.target.closest('[data-review="para"]');
   if (!row) return;
   const paragraphs = reviewState?.chapter?.paragraphs ?? [];
   const paraId = row.dataset.paraId;
-  const selection = window.getSelection();
-  const text = selection ? selection.toString().trim() : '';
-  const textElement = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[data-review="text"]') ?? null;
-  if (text) {
-    const anchorEl = textElement(selection.anchorNode);
-    const focusEl = textElement(selection.focusNode);
-    if (anchorEl && anchorEl === focusEl) {
-      reviewUi.focus = { paraId, text };
-      reviewUi.selection = { startId: paraId, endId: paraId };
-      selection.removeAllRanges();
-      render();
-      return;
-    }
-    if (event.shiftKey && reviewUi.selection) {
-      // Shift+点击跨段：浏览器会把它变成跨段文字选区，这里按段落组处理。
-      reviewUi.selection = orderedSelection(paragraphs, reviewUi.selection.startId, paraId) ?? { startId: paraId, endId: paraId };
-      reviewUi.focus = null;
-      selection.removeAllRanges();
-      render();
-      return;
-    }
-    notice('焦点句只能框选在同一段内；跨段请先点一段，再 Shift+点击另一段。');
-    render();
-    return;
-  }
   reviewUi.selection = event.shiftKey && reviewUi.selection
     ? orderedSelection(paragraphs, reviewUi.selection.startId, paraId) ?? { startId: paraId, endId: paraId }
     : { startId: paraId, endId: paraId };
-  reviewUi.focus = null;
   render();
 });
+
+document.addEventListener('scroll', () => { if (composer) placeComposer(); }, true);
+window.addEventListener('resize', () => { if (composer) placeComposer(); });
 
 document.addEventListener('pointerdown', (event) => {
   if (event.target.closest('.topbar, .bottom-bar, .paper') && event.target.closest('[data-action]') && !dock) rememberEditor();
@@ -1584,11 +1783,11 @@ dialog.addEventListener('change', async (event) => {
 
 app.addEventListener('change', (event) => {
   if (event.target.id === 'review-provider') { void reviewOp('setProvider', { providerId: event.target.value }, '已切换修订模型'); return; }
-  if (event.target.closest('#review-ann-form')) {
-    syncAnnotationForm();
-    if (event.target.id === 'review-type' || event.target.id === 'review-ref-chapter') {
-      reviewUi.annForm.errors = [];
-      if (event.target.id === 'review-ref-chapter') reviewUi.annForm.refParaId = '';
+  if (event.target.closest('#review-edit-form')) {
+    syncEditDraft();
+    if (event.target.id === 'review-edit-ref-chapter') {
+      reviewUi.editDraft.errors = [];
+      reviewUi.editDraft.refParaId = '';
       render();
     }
     return;
@@ -1617,7 +1816,7 @@ dialog.addEventListener('submit', async (event) => {
 });
 
 app.addEventListener('submit', (event) => {
-  if (event.target.id === 'review-ann-form') { event.preventDefault(); void submitAnnotation(); return; }
+  if (event.target.id === 'review-edit-form') { event.preventDefault(); void submitAnnotationEdit(); return; }
   if (event.target.id !== 'composer') return;
   event.preventDefault();
   const text = new FormData(event.target).get('prompt').trim();
@@ -1627,7 +1826,7 @@ app.addEventListener('submit', (event) => {
 app.addEventListener('input', (event) => {
   const element = event.target;
   if (element.id === 'review-reject-reason') { if (reviewUi.rejectDraft) reviewUi.rejectDraft.reason = element.value; return; }
-  if (element.closest('#review-ann-form')) { syncAnnotationForm(); return; }
+  if (element.closest('#review-edit-form')) { syncEditDraft(); return; }
   if (element.id === 'assistant-input') { session().draft = element.value; return; }
   if (element.id === 'directory-search') {
     directoryQuery = element.value;

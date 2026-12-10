@@ -2,16 +2,16 @@
 // 视觉按纸间现有的设计变量来：按钮、徽标、卡片、浮层都复用 styles.css 里的既有类与变量。
 import { escape, button, badge } from '../shared/ui/dom.js';
 import { diffText } from './core/diff.mjs';
-import { TYPE_LABELS, TYPE_RULES, SEVERITY_LABELS, STATUS_LABELS } from './core/annotation.mjs';
+import { TYPE_LABELS, SEVERITY_LABELS, STATUS_LABELS } from './core/annotation.mjs';
 import { toneOf, cut, fmtTime, selectedRange } from './review-ui.js';
 
 const KIND_LABELS = { accept: '接受', reject: '拒绝', 'undo-accept': '撤销接受', 'undo-reject': '撤销拒绝', 'hand-edit': '人工修改', rollback: '回滚快照' };
 const DECISION_LABELS = { pending: '待定', accepted: '已接受', rejected: '已拒绝' };
-const PROVIDER_LABELS = { fake: '离线假实现', zhijian: '纸间模型线路' };
+const PROVIDER_LABELS = { fake: '离线假实现', zhijian: 'Inkstone 模型线路' };
 
-const typeLabel = (type) => TYPE_LABELS[type] ?? type;
+const typeLabel = (type) => TYPE_LABELS[type] || type || '未分类';
 const statusLabel = (status) => STATUS_LABELS[status] ?? status;
-const severityLabel = (severity) => SEVERITY_LABELS[severity] ?? severity;
+const severityLabel = (severity) => SEVERITY_LABELS[severity] || '未分级';
 
 function diffInline(ops) {
   return ops.map((op) => (op.type === 'equal' ? `<span>${escape(op.text)}</span>` : op.type === 'delete' ? `<del>${escape(op.text)}</del>` : `<ins>${escape(op.text)}</ins>`)).join('');
@@ -54,22 +54,20 @@ function paragraphRow(para, annotations, ui, view) {
   return `<div class="review-para${selected ? ' is-selected' : ''}" data-para-id="${escape(para.id)}" data-review="para">
     <div class="review-gutter">${bars}${count}</div>
     <div class="review-body">
-      <p class="review-text" data-review="text">${escape(para.text)}</p>
+      <p class="review-text" data-review="text" tabindex="-1">${escape(para.text)}</p>
       ${tags.length ? `<div class="review-tags">${tags.join('')}</div>` : ''}
     </div>
   </div>`;
 }
 
+/** 点选段落后的操作条：只用于重新定位；新建批注走正文里的划词小窗。 */
 function selectionBar(view, ui) {
   const range = selectedRange(view.chapter.paragraphs, ui.selection);
   if (!range.length) return '';
   const label = range.length === 1 ? `¶${range[0].id}` : `¶${range[0].id} – ¶${range.at(-1).id}`;
-  const focus = ui.focus && range.some((para) => para.id === ui.focus.paraId) ? ui.focus : null;
   return `<div class="review-bar" role="toolbar" aria-label="已选段落">
     <span class="review-bar-label">已选 ${escape(label)}（${range.length} 段）</span>
-    ${button('批注', 'review-annotate', { style: 'primary', value: range[0].id })}
     ${button('取消选择', 'review-clear-selection', { style: 'ghost subtle' })}
-    ${focus ? `<span class="review-chip is-focus">焦点句：「${escape(cut(focus.text, 30))}」${button('清除', 'review-clear-focus', { style: 'link' })}</span>` : ''}
   </div>`;
 }
 
@@ -87,7 +85,7 @@ export function reviewPaper(view, ui) {
   let html = '';
   if (ui.relocating) html += relocateBar(view, ui);
   if (ui.selection) html += selectionBar(view, ui);
-  else html += '<p class="review-hint">点一段选中；再 Shift+点击另一段框选多段；直接框选一句可作焦点句。</p>';
+  else html += '<p class="review-hint">在正文里划出一段文字，松手后写一句批注，回车保存；点段落可选中整段，用于重新定位。</p>';
   if (!view.chapter.paragraphs.length) html += '<p class="empty">这一章还没有正文。</p>';
   html += `<div class="review-paragraphs" data-review="paragraphs">${view.chapter.paragraphs.map((para) => paragraphRow(para, annotations, ui, view)).join('')}</div>`;
   return html;
@@ -177,37 +175,34 @@ export function reviewProposals(pending, ui) {
 
 // ───────── 批注面板（默认收起） ─────────
 
-function annotationForm(view, ui, book) {
-  const form = ui.annForm;
-  const noteRequired = TYPE_RULES[form.type]?.note === 'required';
-  const others = view.otherChapters ?? [];
-  const refChapter = others.find((item) => item.id === form.refChapterId) ?? null;
+/** 批注字段的编辑表单：说明必填，类型与严重度是可清空的标签，其余选填。 */
+function annotationEditForm(view, ui, book, ann) {
+  const draft = ui.editDraft;
   const characters = book.entries.filter((item) => item.group === '人物');
-  const typeOptions = Object.keys(TYPE_LABELS).map((type) => `<option value="${escape(type)}"${type === form.type ? ' selected' : ''}>${escape(typeLabel(type))}</option>`).join('');
-  const severityOptions = Object.keys(SEVERITY_LABELS).map((severity) => `<option value="${escape(severity)}"${severity === form.severity ? ' selected' : ''}>${escape(severityLabel(severity))}</option>`).join('');
-  let html = `<form class="review-form" id="review-ann-form">
-    <div class="review-form-head"><strong>新建批注</strong>${button('取消', 'review-cancel-annotation', { style: 'ghost subtle' })}</div>
-    <p class="review-form-meta">锚点 ${escape(form.anchorLabel)}（${form.anchorCount} 段）· ${form.focus ? `焦点句「${escape(cut(form.focus.text, 30))}」` : '未选焦点句'}</p>
-    <label for="review-type">问题类型<select id="review-type" name="review-type">${typeOptions}</select></label>
-    <label for="review-severity">严重度<select id="review-severity" name="review-severity">${severityOptions}</select></label>
-    <label for="review-note">说明 <small>${noteRequired ? '必填' : '选填'}</small><textarea id="review-note" name="review-note" rows="3" placeholder="哪里不对、期望往哪个方向改">${escape(form.note)}</textarea></label>`;
-  if (form.type === 'character') {
-    html += `<label for="review-character">角色 <small>必填</small><select id="review-character" name="review-character">${characters.map((item) => `<option value="${escape(item.id)}"${item.id === form.characterId ? ' selected' : ''}>${escape(item.name)}</option>`).join('') || '<option value="">（还没有人物资料）</option>'}</select></label>`;
-  }
-  if (form.type === 'continuity') {
-    html += `<label for="review-ref-chapter">被引用的章节 <small>必填</small><select id="review-ref-chapter" name="review-ref-chapter">${others.map((item) => `<option value="${escape(item.id)}"${item.id === form.refChapterId ? ' selected' : ''}>${escape(item.title)}</option>`).join('') || '<option value="">（没有其他章节）</option>'}</select></label>`;
-    html += `<label for="review-ref-para">被引用的段落 <small>必填</small><select id="review-ref-para" name="review-ref-para">${refChapter ? refChapter.paragraphs.map((para) => `<option value="${escape(para.id)}"${para.id === form.refParaId ? ' selected' : ''}>${escape(`¶${para.id} ${cut(para.text, 30)}`)}</option>`).join('') : '<option value="">（先选章节）</option>'}</select></label>`;
-    if (!others.length) html += '<p class="review-hint">前后对不上必须引用另一章的原文。先有被引用的章节，再建这条批注。</p>';
-  }
-  if (form.type === 'fact') {
-    html += `<label for="review-setting">哪条设定 <small>必填</small><textarea id="review-setting" name="review-setting" rows="2" placeholder="把冲突的那条设定原文写在这里">${escape(form.settingText)}</textarea></label>`;
-  }
-  if (form.errors?.length) html += `<p class="form-error" role="alert">${form.errors.map(escape).join('；')}</p>`;
-  html += `<div class="review-actions">${button('保存批注', '', { style: 'primary', type: 'submit' })}</div>
+  const others = view.otherChapters ?? [];
+  const refChapter = others.find((item) => item.id === draft.refChapterId) ?? null;
+  const knownCharacter = characters.some((item) => item.id === draft.characterId);
+  const knownChapter = others.some((item) => item.id === draft.refChapterId);
+  const chip = (active) => `chip${active ? ' is-on' : ''}`;
+  const types = Object.keys(TYPE_LABELS)
+    .map((type) => button(TYPE_LABELS[type], 'review-edit-type', { style: chip(draft.type === type), value: type, pressed: draft.type === type }))
+    .join('');
+  const severities = Object.keys(SEVERITY_LABELS)
+    .map((severity) => button(SEVERITY_LABELS[severity], 'review-edit-severity', { style: chip(draft.severity === severity), value: severity, pressed: draft.severity === severity }))
+    .join('');
+  return `<form class="review-edit" id="review-edit-form" data-annotation-id="${escape(ann.id)}">
+    <label for="review-edit-note">说明 <small>必填</small><textarea id="review-edit-note" name="review-edit-note" rows="3" maxlength="2000">${escape(draft.note)}</textarea></label>
+    <fieldset class="review-chips"><legend>问题类型 <small>选填，再点一次取消</small></legend>${types}</fieldset>
+    <fieldset class="review-chips"><legend>严重度 <small>选填，再点一次取消</small></legend>${severities}</fieldset>
+    <label for="review-edit-character">关联角色 <small>选填</small><select id="review-edit-character" name="review-edit-character"><option value="">不关联</option>${characters.map((item) => `<option value="${escape(item.id)}"${item.id === draft.characterId ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}${draft.characterId && !knownCharacter ? `<option value="${escape(draft.characterId)}" selected>${escape(draft.characterId)}（已不在资料里）</option>` : ''}</select></label>
+    <label for="review-edit-ref-chapter">引用别的章节 <small>选填</small><select id="review-edit-ref-chapter" name="review-edit-ref-chapter"><option value="">不引用</option>${others.map((item) => `<option value="${escape(item.id)}"${item.id === draft.refChapterId ? ' selected' : ''}>${escape(item.title)}</option>`).join('')}${draft.refChapterId && !knownChapter ? `<option value="${escape(draft.refChapterId)}" selected>（原章节已不存在）</option>` : ''}</select></label>
+    ${refChapter ? `<label for="review-edit-ref-para">被引用的段落 <small>选填</small><select id="review-edit-ref-para" name="review-edit-ref-para">${refChapter.paragraphs.map((para) => `<option value="${escape(para.id)}"${para.id === draft.refParaId ? ' selected' : ''}>${escape(`¶${para.id} ${cut(para.text, 30)}`)}</option>`).join('')}</select></label>` : ''}
+    <label for="review-edit-setting">贴设定原文 <small>选填</small><textarea id="review-edit-setting" name="review-edit-setting" rows="2" placeholder="冲突的那条设定原文">${escape(draft.settingText)}</textarea></label>
+    <p class="review-form-meta">锚点 ${escape(ann.anchorLabel)}（${ann.anchorCount} 段）</p>
+    ${draft.errors?.length ? `<p class="form-error" role="alert">${draft.errors.map(escape).join('；')}</p>` : ''}
+    <div class="review-actions">${button('保存修改', '', { style: 'primary', type: 'submit' })}${button('取消', 'review-edit-cancel', { style: 'ghost' })}</div>
   </form>`;
-  return html;
 }
-
 function annotationCard(ann, view, ui, book) {
   const proposal = ann.currentProposalId ? view.proposals.find((item) => item.id === ann.currentProposalId) : null;
   const busy = ui.busy === ann.id;
@@ -227,9 +222,10 @@ function annotationCard(ann, view, ui, book) {
   }
   if (ann.referenceView) html += `<p class="review-card-ref">引用：${escape(ann.referenceView.chapterTitle)} ¶${escape(ann.referenceView.paraId)}${ann.referenceView.text ? `「${escape(ann.referenceView.text)}」` : '（已不存在）'}</p>`;
   if (ann.settingRef) html += `<p class="review-card-ref">设定：${escape(ann.settingRef.text)}</p>`;
+  if (ui.editing === ann.id && ui.editDraft) html += annotationEditForm(view, ui, book, ann);
   if (ann.status === 'stale') html += `<p class="review-notice">已失效：${escape(ann.staleReason ?? '原文已改动')}。旧提案不会套用，请重新定位。</p>`;
 
-  const actions = [];
+  const actions = [button('编辑', 'review-edit-open', { style: 'link', value: ann.id })];
   if (ann.status === 'open' || ann.status === 'rejected') {
     actions.push(button(busy ? '生成中…' : ann.status === 'rejected' ? '重新生成修订' : '生成修订', 'review-generate', { style: 'primary', value: ann.id, disabled: busy }));
     actions.push(button('标为不修', 'review-wontfix', { style: 'ghost', value: ann.id }));
@@ -266,8 +262,8 @@ function revisionLog(view) {
   return `<details class="review-log"><summary>修订记录（${view.revisions.length}）</summary>${rows}</details>`;
 }
 
-/** 批注面板：新建表单、批注卡片、修订记录。 */
-export function reviewDock(view, ui, book) {
+/** 批注面板：修订模型、批注卡片、待审提案、修订记录。 */
+export function reviewDock(view, ui, book, pending = null) {
   if (!view?.chapter) return '<div class="dock-scroll"><p class="empty">先打开一章正文。</p></div>';
   const providers = view.providers ?? [];
   const current = view.settings?.provider;
@@ -275,10 +271,11 @@ export function reviewDock(view, ui, book) {
   let html = '<div class="dock-scroll review-dock">';
   html += `<label class="review-provider" for="review-provider">修订模型<select id="review-provider" name="review-provider">${providers.map((item) => `<option value="${escape(item.id)}"${item.id === current ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>`;
   if (provider) html += `<p class="review-hint">${escape(provider.note)}</p>`;
-  if (ui.annForm) html += annotationForm(view, ui, book);
-  else html += '<p class="review-hint">点段落上的「批注」新建；点段落左侧的色条或计数查看。</p>';
+  html += '<p class="review-hint">在正文里划出一段文字，写一句批注，回车保存；点段落左侧的色条或计数在这里查看。</p>';
   if (!view.annotations.length) html += '<p class="empty">这一章还没有批注。</p>';
   html += view.annotations.map((ann) => annotationCard(ann, view, ui, book)).join('');
+  // 面板接管 AI 控制区那一列后，接受/拒绝提案也得在面板里够得着。
+  html += reviewProposals(pending, ui);
   html += revisionLog(view);
   return html + '</div>';
 }

@@ -178,7 +178,7 @@ test('SQLite 写失败时提示作者，且仍可导出未保存正文', { timeo
 if (!packaged) test('三级清除：取消与错误确认无副作用，重启后各自只清指定范围', { timeout: 60000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'clear-data-e2e-');
   const appRoot = join(dir, 'app');
-  const isolated = join(dir, '纸间');
+  const isolated = join(dir, 'Inkstone');
   const dbPath = join(isolated, 'writing.sqlite');
   const marker = join(isolated, '.clear-data-pending');
   const scratchEnv = join(appRoot, '.env');
@@ -215,10 +215,27 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     await openHomeProject(page, updated.projects[0].title);
     assert.match(await page.locator('.project-switch').innerText(), /重启夹具/);
     await page.click('[data-action="review-toggle"]');
-    await page.click('.review-para');
-    await page.click('[data-action="review-annotate"]');
-    await page.fill('#review-note', '待清除的批注');
-    await page.click('#review-ann-form button[type="submit"]');
+    await page.waitForSelector('.review-text');
+    const pick = await page.evaluate(() => {
+      const el = document.querySelectorAll('.review-text')[0];
+      el.scrollIntoView({ block: 'center' });
+      const node = el.firstChild;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, Math.min(10, node.textContent.length));
+      window.getSelection().removeAllRanges();
+      const box = range.getBoundingClientRect();
+      return { x: box.left + 1, x2: box.right - 1, y: box.top + box.height / 2 };
+    });
+    await page.mouse.move(pick.x, pick.y);
+    await page.mouse.down();
+    await page.mouse.move(pick.x2, pick.y, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForSelector('#review-composer');
+    await page.keyboard.type('待清除的批注');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('批注已保存'));
+    await page.locator('.review-count').first().click();
     await page.locator('.review-card', { hasText: '待清除的批注' }).waitFor();
     await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
     const saved = await page.evaluate(async () => {
@@ -241,15 +258,43 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     const traceText = readFileSync(traceFile, 'utf8');
     assert.ok(!traceText.includes('synthetic-fixture-key'));
     await page.locator('[data-action="model-traces"]').click();
-    await page.locator('.trace-list summary').click();
-    assert.equal(await page.locator('.trace-list pre').nth(2).textContent(), JSON.stringify({ text: '完整的桩调用上下文' }));
-    assert.match(await page.locator('.trace-list pre').nth(3).textContent(), /桩回包：完整的桩调用上下文/);
+    await page.locator('.trace-list .trace-entry').first().waitFor();
+    const stages = page.locator('.trace-list .trace-stage');
+    assert.equal(await stages.count(), 2);
+    assert.match(await stages.nth(0).locator('h3').innerText(), /即将发送/);
+    assert.match(await stages.nth(1).locator('h3').innerText(), /刚刚收到/);
+    assert.match(await stages.nth(0).innerText(), /来自·模型线路（固定说明）/);
+    const inputBlock = page.locator('.trace-list .trace-block').filter({ hasText: '来自·作者输入' }).first();
+    assert.match(await inputBlock.locator('pre').textContent(), /完整的桩调用上下文/);
+    assert.match(await stages.nth(1).innerText(), /去向·/);
+    assert.match(await page.locator('.trace-list .trace-block').filter({ hasText: '简介候选' }).first().innerText(), /去向·作为简介修改项/);
     await page.locator('[data-action="copy-trace"]').click();
     await page.getByText('已复制这条模型调用记录。', { exact: true }).waitFor();
+    // 按任务筛出某一次调用：再补一条不同任务的记录。
+    await page.evaluate(() => globalThis.zhijianDesktop.generate(crypto.randomUUID(), 'review', { title: '第三章', beat: '她登船', reviewExcerpt: '待审片段' }));
+    await page.locator('#dialog [data-action="model-traces"]').click();
+    await page.locator('.trace-list .trace-entry').nth(1).waitFor();
+    assert.equal(await page.locator('.trace-list .trace-entry').count(), 2);
+    await page.selectOption('[data-trace-filter="task"]', 'review');
+    assert.equal(await page.locator('.trace-list .trace-entry').count(), 1);
+    assert.match(await page.locator('.trace-list .trace-entry').first().innerText(), /review/);
+    await page.selectOption('[data-trace-filter="task"]', '');
+    assert.equal(await page.locator('.trace-list .trace-entry').count(), 2);
     await page.locator('[data-action="clear-traces"]').click();
     await page.getByRole('button', { name: '确认清空' }).click();
     await page.getByText('模型调用记录已清空。', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(readFileSync(traceFile, 'utf8')), []);
+    // 老记录没有分块字段：仍要照常打开，按整段显示。
+    writeFileSync(traceFile, JSON.stringify([{ id: 'legacy-1', task: 'intro', line: 'gpt', model: 'legacy-model', startedAt: '2026-01-01T00:00:00.000Z', status: 'ok', finishedAt: '2026-01-01T00:00:02.000Z', durationMs: 2000, errorCode: null, system: '老记录的系统说明', user: JSON.stringify({ text: '老记录的输入' }), response: JSON.stringify({ choices: [{ message: { content: '老回包' } }] }) }]));
+    await page.locator('[data-action="model-settings"]').click();
+    await page.locator('[data-action="model-traces"]').click();
+    await page.locator('.trace-list .trace-entry').first().waitFor();
+    const legacyText = await page.locator('.trace-list .trace-entry').first().innerText();
+    assert.match(legacyText, /老记录：整段显示/);
+    assert.match(legacyText, /系统说明（这条记录没分块）/);
+    assert.match(await page.locator('.trace-list .trace-block').filter({ hasText: '简介候选' }).first().innerText(), /老回包|作为简介修改项/);
+    await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+    writeFileSync(traceFile, '[]');
     // 用目录占住隔离 profile 的临时日志路径，触发真实写入失败，不影响作品数据库。
     mkdirSync(traceFile + '.tmp');
     for (const text of ['写入失败仍然返回正文', '再次失败也不阻断调用']) {

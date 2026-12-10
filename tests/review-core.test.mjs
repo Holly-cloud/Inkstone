@@ -62,45 +62,61 @@ test('导入：段落有稳定 id，重复导入不影响已有章节', () => {
   assert.equal(allIds.length, 13);
 });
 
-test('批注必填规则：character / continuity / fact / other 有硬要求，其余说明选填', () => {
+test('批注必填规则：说明是唯一必填项，类型与严重度是可选标签', () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
   const other = engine.state.chapters[0];
 
-  assert.throws(() => engine.createAnnotation({ type: 'character', startParaId: p, endParaId: p }), /必须关联角色/);
-  assert.throws(() => engine.createAnnotation({ type: 'continuity', startParaId: p, endParaId: p }), /必须引用具体章节与段落/);
+  assert.throws(() => engine.createAnnotation({ startParaId: p, endParaId: p }), /写一句说明再保存/);
+  assert.throws(() => engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p, note: '   ' }), /写一句说明再保存/);
+  assert.throws(() => engine.createAnnotation({ type: '没有这个类型', startParaId: p, endParaId: p, note: '说明' }), /问题类型无效/);
+  assert.throws(() => engine.createAnnotation({ startParaId: p, endParaId: p, note: '说明', severity: '灾难' }), /严重度无效/);
+
+  // 只写一句说明就能存：类型、严重度、角色、引用、设定都是空的。
+  const plain = annotationOf(engine, engine.createAnnotation({ startParaId: p, endParaId: p, note: '这里读起来别扭' }).annotationId);
+  assert.equal(plain.type, null);
+  assert.equal(plain.severity, null);
+  assert.equal(plain.note, '这里读起来别扭');
+  assert.equal(plain.characterId, null);
+  assert.equal(plain.reference, null);
+  assert.equal(plain.settingRef, null);
+
+  // 补充项填了才校验：引用必须同时给章节和段落，且不能引用本章。
   assert.throws(
-    () => engine.createAnnotation({ type: 'continuity', startParaId: p, endParaId: p, reference: { chapterId: chapter.id, paraId: p } }),
+    () => engine.createAnnotation({ startParaId: p, endParaId: p, note: '说明', reference: { chapterId: chapter.id, paraId: p } }),
     /必须引用其他章节/
   );
-  assert.throws(() => engine.createAnnotation({ type: 'fact', startParaId: p, endParaId: p }), /必须写明是哪条设定/);
-  assert.throws(() => engine.createAnnotation({ type: 'other', startParaId: p, endParaId: p }), /必须填写说明/);
-
-  assert.ok(engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p }).annotationId);
-  assert.ok(engine.createAnnotation({ type: 'character', startParaId: p, endParaId: p, characterId: '林晚' }).annotationId);
+  assert.throws(
+    () => engine.createAnnotation({ startParaId: p, endParaId: p, note: '说明', reference: { chapterId: other.id } }),
+    /引用要同时选章节和段落/
+  );
+  assert.ok(engine.createAnnotation({ type: 'character', startParaId: p, endParaId: p, note: '性格没稳住' }).annotationId);
   assert.ok(
     engine.createAnnotation({
       type: 'continuity',
       startParaId: p,
       endParaId: p,
+      note: '和前一章对不上',
       reference: { chapterId: other.id, paraId: other.paragraphs[2].id }
     }).annotationId
   );
-  assert.ok(engine.createAnnotation({ type: 'fact', startParaId: p, endParaId: p, settingRef: { text: '设定：雨季一场要下足七天。' } }).annotationId);
-  assert.ok(engine.createAnnotation({ type: 'other', startParaId: p, endParaId: p, note: '这里口吻不对' }).annotationId);
+  const fact = annotationOf(
+    engine,
+    engine.createAnnotation({ type: 'fact', startParaId: p, endParaId: p, note: '和设定冲突', settingRef: { text: '设定：雨季一场要下足七天。' } }).annotationId
+  );
+  assert.equal(fact.settingRef.text, '设定：雨季一场要下足七天。');
 });
-
 test('焦点选区只是提示：必须落在锚定段落内，不参与锚点', () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p1 = chapter.paragraphs[0].id;
   const p2 = chapter.paragraphs[1].id;
   assert.throws(
-    () => engine.createAnnotation({ type: 'emotion', startParaId: p1, endParaId: p1, focus: { text: '她的心里非常难过' } }),
+    () => engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p1, endParaId: p1, focus: { text: '她的心里非常难过' } }),
     /焦点选区必须落在锚定段落内/
   );
-  const created = engine.createAnnotation({
+  const created = engine.createAnnotation({ note: '测试批注',
     type: 'emotion',
     startParaId: p2,
     endParaId: p2,
@@ -137,7 +153,7 @@ test('接受即写入，修订记录字段齐全，可撤销', async () => {
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
   const before = texts(engine);
-  const created = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p });
   const generated = await engine.generateProposal({ annotationId: created.annotationId });
   const prop = proposalOf(engine, generated.proposalId);
   const chg = prop.changes[0];
@@ -171,7 +187,7 @@ test('拒绝不动正文，理由进入下一次修订的输入；拒绝可撤�
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
   const before = texts(engine);
-  const created = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p });
   const generated = await engine.generateProposal({ annotationId: created.annotationId });
   const prop = proposalOf(engine, generated.proposalId);
   const rejected = engine.rejectChange({ proposalId: prop.id, changeId: prop.changes[0].id, reason: '动作太夸张了' });
@@ -227,7 +243,7 @@ test('全部接受必须二次确认', async () => {
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[4].id;
   const before = texts(engine);
-  const created = engine.createAnnotation({ type: 'transition', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'transition', startParaId: p, endParaId: p });
   const generated = await engine.generateProposal({ annotationId: created.annotationId });
   assert.throws(() => engine.acceptAll({ proposalId: generated.proposalId }), /二次确认/);
   assert.throws(() => engine.acceptAll({ proposalId: generated.proposalId, confirmed: false }), /二次确认/);
@@ -281,7 +297,7 @@ test('原文改动后指纹不匹配的批注进入 stale，提案失效，不�
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
-  const created = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p });
   const generated = await engine.generateProposal({ annotationId: created.annotationId });
   const prop = proposalOf(engine, generated.proposalId);
   const before = texts(engine);
@@ -306,8 +322,8 @@ test('接受一条提案会让同一段落上的其他批注失效', async () =>
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
-  const a1 = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p }).annotationId;
-  const a2 = engine.createAnnotation({ type: 'style', startParaId: p, endParaId: p }).annotationId;
+  const a1 = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p }).annotationId;
+  const a2 = engine.createAnnotation({ note: '测试批注', type: 'style', startParaId: p, endParaId: p }).annotationId;
   const g1 = await engine.generateProposal({ annotationId: a1 });
   const g2 = await engine.generateProposal({ annotationId: a2 });
   const prop1 = proposalOf(engine, g1.proposalId);
@@ -325,8 +341,8 @@ test('撤销接受后，原先因此失效的批注恢复可处理', async () =>
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
   const before = texts(engine);
-  const a1 = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p }).annotationId;
-  const a2 = engine.createAnnotation({ type: 'style', startParaId: p, endParaId: p }).annotationId;
+  const a1 = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p }).annotationId;
+  const a2 = engine.createAnnotation({ note: '测试批注', type: 'style', startParaId: p, endParaId: p }).annotationId;
   const g1 = await engine.generateProposal({ annotationId: a1 });
   const g2 = await engine.generateProposal({ annotationId: a2 });
   const prop1 = proposalOf(engine, g1.proposalId);
@@ -345,7 +361,7 @@ test('定稿边界：已定稿段落不给出改动', async () => {
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[0].id;
   engine.setParagraphFinalized({ paraId: p, finalized: true });
-  const created = engine.createAnnotation({ type: 'style', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'style', startParaId: p, endParaId: p });
   const generated = await engine.generateProposal({ annotationId: created.annotationId });
   assert.equal(generated.blocked, true);
   const prop = proposalOf(engine, generated.proposalId);
@@ -361,12 +377,12 @@ test('章节定稿打快照，定稿后不能再改；回滚恢复正文', async
   const pAccepted = chapter.paragraphs[0].id;
 
   // 一条已被接受的修订（之后用来验证定稿后不能撤销）
-  const done = engine.createAnnotation({ type: 'logic', startParaId: pAccepted, endParaId: pAccepted });
+  const done = engine.createAnnotation({ note: '测试批注', type: 'logic', startParaId: pAccepted, endParaId: pAccepted });
   const doneProposal = proposalOf(engine, (await engine.generateProposal({ annotationId: done.annotationId })).proposalId);
   const accepted = engine.acceptChange({ proposalId: doneProposal.id, changeId: doneProposal.changes[0].id });
 
   // 一条还挂着的提案（定稿时应失效）
-  const pending = engine.createAnnotation({ type: 'style', startParaId: pPending, endParaId: pPending });
+  const pending = engine.createAnnotation({ note: '测试批注', type: 'style', startParaId: pPending, endParaId: pPending });
   const pendingProposal = proposalOf(engine, (await engine.generateProposal({ annotationId: pending.annotationId })).proposalId);
 
   const beforeFinalize = texts(engine);
@@ -391,7 +407,7 @@ test('定稿时挂着的提案失效；回滚后恢复可处理', async () => {
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[7].id;
   const before = texts(engine);
-  const created = engine.createAnnotation({ type: 'style', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'style', startParaId: p, endParaId: p });
   const generated = await engine.generateProposal({ annotationId: created.annotationId });
   const prop = proposalOf(engine, generated.proposalId);
 
@@ -414,7 +430,7 @@ test('段落组锚点：起止段落都记指纹，组内任一段被改整条�
   const chapter = chapterOf(engine);
   const a = chapter.paragraphs[3].id;
   const b = chapter.paragraphs[4].id;
-  const created = engine.createAnnotation({ type: 'pace', startParaId: a, endParaId: b });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'pace', startParaId: a, endParaId: b });
   const ann = annotationOf(engine, created.annotationId);
   assert.equal(ann.startParaId, a);
   assert.equal(ann.endParaId, b);
@@ -439,7 +455,7 @@ test('修订输入：带上下文、被引用原文、定稿边界与留位字�
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const other = engine.state.chapters[0];
-  const created = engine.createAnnotation({
+  const created = engine.createAnnotation({ note: '测试批注',
     type: 'continuity',
     startParaId: chapter.paragraphs[1].id,
     endParaId: chapter.paragraphs[1].id,
@@ -461,7 +477,7 @@ test('continuity 提案引用被引用章节原文', async () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const other = engine.state.chapters[0];
-  const created = engine.createAnnotation({
+  const created = engine.createAnnotation({ note: '测试批注',
     type: 'continuity',
     startParaId: chapter.paragraphs[1].id,
     endParaId: chapter.paragraphs[1].id,
@@ -485,7 +501,7 @@ test('provider：首版只有假实现可用，真模型只有占位且不读配
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
-  const created = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p });
   engine.setProvider({ providerId: 'openai-compatible' });
   const before = texts(engine);
   await assert.rejects(() => engine.generateProposal({ annotationId: created.annotationId }), /首版未接真模型/);
@@ -508,7 +524,7 @@ test('状态可序列化后重建，视图一致', async () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[1].id;
-  const created = engine.createAnnotation({ type: 'emotion', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'emotion', startParaId: p, endParaId: p });
   await engine.generateProposal({ annotationId: created.annotationId });
   const restored = new Engine(normalizeState(JSON.parse(JSON.stringify(engine.state))));
   assert.deepEqual(restored.getViewState(), engine.getViewState());
@@ -518,7 +534,7 @@ test('人工删句与改字都进修订记录，并让锚定批注失效', () =>
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[3].id;
-  const created = engine.createAnnotation({ type: 'pace', startParaId: p, endParaId: p });
+  const created = engine.createAnnotation({ note: '测试批注', type: 'pace', startParaId: p, endParaId: p });
   const before = texts(engine);
   engine.deleteSentence({ paraId: p, sentenceIndex: 0 });
   assert.notEqual(texts(engine)[3], before[3]);
@@ -527,4 +543,76 @@ test('人工删句与改字都进修订记录，并让锚定批注失效', () =>
   assert.equal(hand.length, 1);
   assert.equal(hand[0].reason, '人工删句');
   assert.throws(() => engine.undoRevision({ revisionId: hand[0].id }), /只有接受或拒绝的记录可以撤销/);
+});
+
+test('事后改字段：类型与严重度可设置也可清空，锚点与状态不动', () => {
+  const engine = makeEngine();
+  const chapter = chapterOf(engine);
+  const p = chapter.paragraphs[1].id;
+  const created = engine.createAnnotation({ startParaId: p, endParaId: p, note: '先随手写一句' });
+  const ann = annotationOf(engine, created.annotationId);
+  const fingerprints = JSON.stringify(ann.fingerprints);
+
+  engine.updateAnnotation({ annotationId: ann.id, note: '改过说明', type: 'style', severity: 'blocker' });
+  assert.equal(ann.type, 'style');
+  assert.equal(ann.severity, 'blocker');
+  assert.equal(ann.note, '改过说明');
+  assert.equal(ann.status, 'open');
+  assert.equal(JSON.stringify(ann.fingerprints), fingerprints);
+
+  engine.updateAnnotation({ annotationId: ann.id, note: '改过说明', type: '', severity: '' });
+  assert.equal(ann.type, null);
+  assert.equal(ann.severity, null);
+
+  assert.throws(() => engine.updateAnnotation({ annotationId: ann.id, note: '' }), /写一句说明再保存/);
+  assert.throws(() => engine.updateAnnotation({ annotationId: ann.id, note: '说明', type: '瞎写' }), /问题类型无效/);
+});
+
+test('老批注不做迁移：类型、严重度、角色、引用、设定照常读出来', () => {
+  // 旧库里的批注：类型与严重度必有值，说明可能为空。
+  const engine = makeEngine();
+  const chapter = chapterOf(engine);
+  const other = engine.state.chapters[0];
+  const legacy = {
+    id: 'ann-legacy',
+    chapterId: chapter.id,
+    startParaId: chapter.paragraphs[1].id,
+    endParaId: chapter.paragraphs[1].id,
+    fingerprints: { [chapter.paragraphs[1].id]: 'legacy' },
+    focus: null,
+    type: 'character',
+    severity: 'major',
+    author: 'human',
+    note: '',
+    characterId: 'lin',
+    reference: { chapterId: other.id, paraId: other.paragraphs[2].id },
+    settingRef: { text: '旧设定原文' },
+    status: 'open',
+    staleReason: null,
+    stalePrevStatus: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z'
+  };
+  engine.state.annotations.push(legacy);
+
+  const view = engine.getViewState().annotations.find((a) => a.id === legacy.id);
+  assert.equal(view.type, 'character');
+  assert.equal(view.severity, 'major');
+  assert.equal(view.characterId, 'lin');
+  assert.equal(view.referenceView.chapterTitle, other.title);
+  assert.equal(view.settingRef.text, '旧设定原文');
+
+  engine.updateAnnotation({
+    annotationId: legacy.id,
+    note: '补一句说明',
+    type: 'character',
+    severity: 'minor',
+    characterId: 'lin',
+    reference: { chapterId: other.id, paraId: other.paragraphs[2].id },
+    settingRef: { text: '旧设定原文' }
+  });
+  const edited = engine.getViewState().annotations.find((a) => a.id === legacy.id);
+  assert.equal(edited.note, '补一句说明');
+  assert.equal(edited.severity, 'minor');
+  assert.equal(edited.referenceView.paraId, other.paragraphs[2].id);
 });

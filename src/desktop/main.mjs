@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { runModel } from '../model-access/service.mjs';
 import { lineFor, lines, packyModelConfig } from '../model-access/routes.js';
 import { openStore } from './storage/store.mjs';
-import { desktopDatabasePath } from './storage/data-path.mjs';
 import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
 import { createModelTrace, traceLimits } from './storage/model-trace.mjs';
 import { browserMigration } from '../project-transfer/migrate.mjs';
@@ -18,7 +17,7 @@ import { formalHandoffTransport, formalTransport, formalWritingTransport } from 
 import { trialTransport } from '../model-access/trial-stub.mjs';
 import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
-import { LIVE_TRIAL_FLAG, OFFICIAL_APP_NAME, samePath } from './trial/paths.mjs';
+import { LIVE_TRIAL_FLAG, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
@@ -26,9 +25,14 @@ const offlineTrial = trial && !process.argv.includes(LIVE_TRIAL_FLAG);
 
 const home = 'zhijian://workspace/';
 protocol.registerSchemesAsPrivileged([{ scheme: 'zhijian', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-const initialAppName = app.getName();
-app.setName(OFFICIAL_APP_NAME);
-app.setAppUserModelId('app.zhijian.writing');
+app.setName(PRODUCT_NAME);
+app.setAppUserModelId('com.inkstone.write');
+// 数据目录显式指定，不再由应用名推导；--user-data-dir（含试用隔离）指到别处时不动它。
+if (!process.argv.some((arg) => arg.startsWith('--user-data-dir'))) {
+  const dataDir = officialDataDir(app.getPath('appData'));
+  app.setPath('userData', dataDir);
+  app.setPath('sessionData', dataDir);
+}
 const requests = new Map();
 const usedFormalAttempts = new Set();
 const usedWritingAttempts = new Set();
@@ -115,12 +119,12 @@ function registerHandlers() {
     return (isolated ? await openTrialStore(true) : store).putSnapshot(snapshot, expectedRevision);
   });
   handle('workspace:import', async () => {
-    const choice = await dialog.showOpenDialog(win, { title: '选择纸间 JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+    const choice = await dialog.showOpenDialog(win, { title: '选择 Inkstone JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
     if (choice.canceled) return null;
     const file = await open(choice.filePaths[0], 'r');
     try {
       const info = await file.stat();
-      if (!info.isFile() || info.size > maxBackup) fail('请选择不超过 32 MB 的纸间 JSON 文件。');
+      if (!info.isFile() || info.size > maxBackup) fail('请选择不超过 32 MB 的 Inkstone JSON 文件。');
       const bytes = Buffer.alloc(info.size + 1);
       const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
       if (bytesRead !== info.size) fail('读取时备份文件发生变化，请重试。');
@@ -233,7 +237,7 @@ function registerHandlers() {
 }
 
 function createWindow() {
-  win = new BrowserWindow({ title: '纸间', width: 1440, height: 960, minWidth: 490, minHeight: 480, show: false, autoHideMenuBar: true, backgroundColor: '#eeecec',
+  win = new BrowserWindow({ title: PRODUCT_NAME, width: 1440, height: 960, minWidth: 490, minHeight: 480, show: false, autoHideMenuBar: true, backgroundColor: '#eeecec',
     webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   });
   const current = win;
@@ -251,7 +255,7 @@ function createWindow() {
     if (!closePending) return;
     closePending = false;
     if (saved !== true && dialog.showMessageBoxSync(current, {
-      type: 'warning', title: '纸间', message: '有修改未能保存到本地。',
+      type: 'warning', title: PRODUCT_NAME, message: '有修改未能保存到本地。',
       detail: '可以留在工作台导出备份。如果直接退出，未保存的修改会丢失。',
       buttons: ['留在工作台', '不保存并退出'], defaultId: 0, cancelId: 0,
     }) !== 1) return;
@@ -263,7 +267,7 @@ function createWindow() {
   current.webContents.on('will-attach-webview', (event) => event.preventDefault());
   current.on('closed', () => { abortAll(); migration?.abort(); win = null; });
   current.once('ready-to-show', () => current.show());
-  void current.loadURL(home).catch(() => { dialog.showErrorBox('纸间', '无法加载写作工作台。'); app.quit(); });
+  void current.loadURL(home).catch(() => { dialog.showErrorBox(PRODUCT_NAME, '无法加载写作工作台。'); app.quit(); });
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -273,7 +277,7 @@ else {
   try { cleared = !trial && clearPendingData(app); }
   catch (error) {
     console.error(error.message);
-    dialog.showErrorBox('纸间 · 清除数据未完成', error.message + '\n\n未打开工作台。请解除占用或修正权限后重新启动纸间。');
+    dialog.showErrorBox(PRODUCT_NAME + ' · 清除数据未完成', error.message + '\n\n未打开工作台。请解除占用或修正权限后重新启动 Inkstone。');
     app.exit(1);
   }
   if (cleared !== undefined) app.whenReady().then(async () => {
@@ -281,12 +285,12 @@ else {
     if (trial && !verifyTrialStorage(trial, { app }).ok) { app.exit(1); return; }
     const directory = app.getPath('userData');
     try {
-      const database = trial || cleared === 'all' || cleared === 'normal' ? join(directory, 'writing.sqlite') : desktopDatabasePath(directory, app.getPath('appData'), initialAppName);
+      const database = join(directory, 'writing.sqlite');
       store = openStore(database);
       modelTrace = createModelTrace(directory);
       if (!trial) await openTrialStore();
     } catch (error) {
-      dialog.showErrorBox('纸间 · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
+      dialog.showErrorBox(PRODUCT_NAME + ' · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭 Inkstone，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
       app.exit(1);
       return;
     }
@@ -306,7 +310,7 @@ else {
     registerHandlers();
     createWindow();
     app.on('activate', () => { if (!win) createWindow(); });
-  }).catch(() => { dialog.showErrorBox('纸间', '无法打开本地工作区数据库。'); app.quit(); });
+  }).catch(() => { dialog.showErrorBox(PRODUCT_NAME, '无法打开本地工作区数据库。'); app.quit(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.on('will-quit', () => { abortAll(); store?.close(); trialStore?.close(); });
 }

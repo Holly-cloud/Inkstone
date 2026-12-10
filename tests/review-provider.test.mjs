@@ -61,7 +61,7 @@ test('模型返回的不是 JSON：报错，正文与提案都不变', async () 
   stubDesktop('这不是 JSON');
   try {
     const target = openReview(db, db.chapterId).chapter.paragraphs[1].id;
-    const created = await runReviewOp(db, db.chapterId, 'createAnnotation', { type: 'style', startParaId: target, endParaId: target });
+    const created = await runReviewOp(db, db.chapterId, 'createAnnotation', { type: 'style', startParaId: target, endParaId: target, note: '测试批注' });
     await assert.rejects(() => runReviewOp(db, db.chapterId, 'generateProposal', { annotationId: created.data.annotationId }), /方案格式不正确/);
     assert.equal(reviewOf(db.projects[0]).proposals.length, 0);
   } finally {
@@ -110,7 +110,7 @@ test('空话理由被拦下', async () => {
   });
   try {
     const target = openReview(db, db.chapterId).chapter.paragraphs[1].id;
-    const created = await runReviewOp(db, db.chapterId, 'createAnnotation', { type: 'style', startParaId: target, endParaId: target });
+    const created = await runReviewOp(db, db.chapterId, 'createAnnotation', { type: 'style', startParaId: target, endParaId: target, note: '测试批注' });
     await assert.rejects(() => runReviewOp(db, db.chapterId, 'generateProposal', { annotationId: created.data.annotationId }), /没有指向具体约束/);
     assert.equal(reviewOf(db.projects[0]).proposals.length, 0);
   } finally {

@@ -22,6 +22,7 @@ export const PARAGRAPH_SEPARATOR = '\n\n';
 /** 这一轮界面会用到的引擎操作；其余（导入章节、快照、段落定稿）没有入口，不开放。 */
 const OPS = new Set([
   'createAnnotation',
+  'updateAnnotation',
   'setAnnotationStatus',
   'relocateAnnotation',
   'generateProposal',

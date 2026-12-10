@@ -11,7 +11,7 @@ import { trialCount, trialDirectory } from '../../src/project/trial-production.j
 
 const root = resolve(import.meta.dirname, '../..');
 const { dir, cleanup } = trialTemp(root, 'trial-production-e2e-');
-const profile = join(dir, '纸间');
+const profile = join(dir, 'Inkstone');
 const executablePath = (await import('electron')).default;
 let app;
 let page;

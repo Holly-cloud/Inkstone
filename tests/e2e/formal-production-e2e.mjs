@@ -13,7 +13,7 @@ import { openHomeProject } from '../fixtures/desktop-work.mjs';
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
 for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
   const {dir,cleanup}=trialTemp(root,'formal-e2e-');
-  const profile=join(dir,'纸间');
+  const profile=join(dir,'Inkstone');
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(k)));
   let app;
   const launch=async()=>{

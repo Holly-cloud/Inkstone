@@ -105,14 +105,31 @@ try {
   await page.click('.review-para >> nth=1');
   await page.waitForSelector('.review-bar');
   check('点选段落后出现操作条', (await page.locator('.review-bar').count()) === 1);
-  await page.click('[data-action="review-annotate"]');
-  await page.waitForSelector('#review-ann-form');
-  check('批注表单在浮层里（不弹窗）', (await page.locator('#tool-dock[data-dock="review"]').count()) === 1 && (await page.locator('dialog[open]').count()) === 0);
-  await page.selectOption('#review-type', 'style');
-  await page.fill('#review-note', '这一段收尾太像 AI 写的');
-  await page.click('#review-ann-form button[type="submit"]');
+  // 新建批注走正文划词：拖选一段文字，松手弹出小窗，写一句回车。
+  const lines = await page.evaluate(() => {
+    const el = document.querySelectorAll('.review-text')[1];
+    el.scrollIntoView({ block: 'center' });
+    const node = el.firstChild;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(12, node.textContent.length));
+    window.getSelection().removeAllRanges();
+    return [...range.getClientRects()].filter((r) => r.width > 0).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+  });
+  const head = lines[0];
+  await page.mouse.move(head.x + 1, head.y + head.h / 2);
+  await page.mouse.down();
+  for (const line of lines) await page.mouse.move(line.x + line.w - 1, line.y + line.h / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForSelector('#review-composer');
+  check('正文划词后弹出小窗、不弹对话框', (await page.locator('dialog[open]').count()) === 0 && (await page.locator('#review-composer').count()) === 1);
+  await page.keyboard.type('这一段收尾太像 AI 写的');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('批注已保存'));
+  await page.click('.review-count');
   await page.waitForSelector('.review-card');
   check('批注已创建', (await page.locator('.review-card').count()) === 1);
+  check('面板接管 AI 控制区那一列', (await page.locator('.writing-stage.has-review-dock > #tool-dock[data-dock="review"]').count()) === 1 && (await page.evaluate(() => getComputedStyle(document.querySelector('.ai-control')).display === 'none')));
   check('段落左侧出现色条与计数', (await page.locator('.review-para >> nth=1 >> .review-mark').count()) === 1 && (await page.locator('.review-para >> nth=1 >> .review-count').count()) === 1);
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-03-annotation.png') });
 
@@ -155,6 +172,22 @@ try {
   const baseline = await columns();
   check('1440px 三栏宽度在 206/826/344 px 附近', baseline.length === 3 && baseline.every((width, i) => Math.abs(width - [206, 826, 344][i]) < 1), JSON.stringify(baseline));
   console.log('  开发者模式切换前基准宽度：' + JSON.stringify(baseline));
+  // 弹窗是覆盖式：打开/关闭不改三栏宽度、不动正文滚动位置，Esc 关闭后焦点回到触发按钮。
+  await page.waitForTimeout(300); // 等窗口尺寸调整和正文高度重算落定
+  const scrollPaper = () => page.evaluate(() => { const pane = document.querySelector('.paper-content'); if (pane) pane.scrollTop = 60; return pane ? pane.scrollTop : 0; });
+  const paperTop = () => page.evaluate(() => document.querySelector('.paper-content')?.scrollTop ?? 0);
+  await scrollPaper();
+  await page.waitForTimeout(150);
+  const scrollBefore = await paperTop();
+  await page.locator('.project-switch').click();
+  await page.waitForSelector('dialog[open] .switch-list');
+  const openedColumns = await columns();
+  const scrollDuring = await paperTop();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  const focused = await page.locator('.project-switch').evaluate((el) => el === document.activeElement);
+  const closedColumns = await columns();
+  check('弹窗覆盖式：打开不改三栏宽度与正文滚动位置，Esc 关闭后焦点回到触发按钮', scrollBefore > 0 && JSON.stringify(openedColumns) === JSON.stringify(baseline) && JSON.stringify(closedColumns) === JSON.stringify(baseline) && scrollDuring === scrollBefore && (await paperTop()) === scrollBefore && focused, `打开 ${JSON.stringify(openedColumns)} / 关闭 ${JSON.stringify(closedColumns)} / 滚动 ${scrollBefore}→${scrollDuring}→${await paperTop()} / 焦点 ${focused}`);
   await page.locator('.ai-button').click();
   await page.locator('[data-action="model-settings"]').click();
   check('默认关闭且诊断入口不在 DOM', !(await page.locator('#developer-mode').isChecked()) && !(await page.locator('[data-action="model-traces"], [data-action="latest-trace"], [data-action="developer-runtime"], .trace-list').count()));

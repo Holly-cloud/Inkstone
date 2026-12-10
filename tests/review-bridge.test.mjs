@@ -23,7 +23,7 @@ async function useFake(db) {
 }
 
 async function annotate(db, draft) {
-  const created = await runReviewOp(db, db.chapterId, 'createAnnotation', draft);
+  const created = await runReviewOp(db, db.chapterId, 'createAnnotation', { note: '测试批注', ...draft });
   return created.data.annotationId;
 }
 

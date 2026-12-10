@@ -16,7 +16,9 @@ export const LIVE_TRIAL_FLAG = '--zhijian-trial-live';
 const LIVE_PROFILE_DIR = '.trial-live';
 export const TRIAL_PROFILE_FLAG = '--zhijian-trial-profile';
 export const TRIAL_FALLBACK_ENV = 'ZHIJIAN_TRIAL_FALLBACK';
-export const OFFICIAL_APP_NAME = '纸间';
+export const PRODUCT_NAME = 'Inkstone';
+// 数据目录名与显示名分开：以后改显示名不必跟着搬数据，所有目录校验只认这一个常量。
+export const DATA_DIR_NAME = 'Inkstone';
 export const DEFAULT_PROFILE_DIR = '.trial-profile';
 export const FALLBACK_DIR = '.trial-fallback';
 export const MARKER_FILE = 'trial-marker.json';
@@ -28,9 +30,9 @@ function folded(value, platform) {
   return platform === 'win32' ? full.toLowerCase() : full;
 }
 
-// 正式数据目录：Electron 在 Windows 上用 %APPDATA%\<应用名>，不认环境变量里的 APPDATA 覆盖。
+// 正式数据目录：%APPDATA%\<DATA_DIR_NAME>。目录名不由应用名推导，也不读环境变量里的 APPDATA 覆盖。
 export function officialDataDir(appData) {
-  return typeof appData === 'string' && appData ? join(appData, OFFICIAL_APP_NAME) : null;
+  return typeof appData === 'string' && appData ? join(appData, DATA_DIR_NAME) : null;
 }
 
 // 启动器自己算 appData（应用侧以 app.getPath('appData') 为准）。

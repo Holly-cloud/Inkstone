@@ -10,7 +10,7 @@ import { openHomeProject } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const { dir, cleanup } = trialTemp(root, 'formal-writing-e2e-');
-const profile = join(dir, '纸间');
+const profile = join(dir, 'Inkstone');
 const executablePath = (await import('electron')).default;
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(key)));
 let app;

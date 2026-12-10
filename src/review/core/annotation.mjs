@@ -17,19 +17,6 @@ export const TYPE_LABELS = Object.freeze({
   other: '其他'
 });
 
-/** 必填规则：除 character / continuity / fact / other 外，说明选填。 */
-export const TYPE_RULES = Object.freeze({
-  emotion: { note: 'optional' },
-  transition: { note: 'optional' },
-  character: { note: 'optional', characterId: 'required' },
-  continuity: { note: 'optional', reference: 'required' },
-  logic: { note: 'optional' },
-  pace: { note: 'optional' },
-  style: { note: 'optional' },
-  fact: { note: 'optional', settingRef: 'required' },
-  other: { note: 'required' }
-});
-
 export const SEVERITIES = Object.freeze(['blocker', 'major', 'minor']);
 export const SEVERITY_LABELS = Object.freeze({ blocker: '阻断', major: '重要', minor: '次要' });
 
@@ -77,52 +64,61 @@ export function anchorCheck(chapter, annotation) {
 }
 
 /**
- * 校验批注草稿。
- * 焦点选区只作重点提示：必须落在锚定段落内，但不参与锚点。
+ * 校验可直接编辑的字段：说明是唯一必填项。
+ * 问题类型与严重度是可选标签，空值合法（显示为「未分类」「未分级」）；
+ * 关联角色、引用别的章节、贴设定原文都是补充项，填了才校验。
  */
-export function validateAnnotationDraft(state, chapter, draft) {
+export function validateAnnotationFields(state, chapter, draft) {
   const errors = [];
-  const type = draft?.type;
-  if (!ANNOTATION_TYPES.includes(type)) errors.push('问题类型无效');
+  const type = String(draft?.type ?? '').trim();
+  if (type && !ANNOTATION_TYPES.includes(type)) errors.push('问题类型无效');
 
-  const severity = draft?.severity ?? 'major';
-  if (!SEVERITIES.includes(severity)) errors.push('严重度无效');
-
-  let anchor = null;
-  try {
-    anchor = resolveAnchor(chapter, draft?.startParaId, draft?.endParaId);
-  } catch (err) {
-    errors.push(err.message);
-  }
+  const severity = String(draft?.severity ?? '').trim();
+  if (severity && !SEVERITIES.includes(severity)) errors.push('严重度无效');
 
   const note = String(draft?.note ?? '').trim();
-  if (TYPE_RULES[type]?.note === 'required' && !note) errors.push('「其他」类型必须填写说明');
+  if (!note) errors.push('写一句说明再保存');
 
-  let characterId = null;
-  if (type === 'character') {
-    characterId = String(draft?.characterId ?? '').trim();
-    if (!characterId) errors.push('角色性格问题必须关联角色');
-  }
+  const characterId = String(draft?.characterId ?? '').trim() || null;
 
   let reference = null;
-  if (type === 'continuity') {
-    const ref = draft?.reference;
-    if (!ref?.chapterId || !ref?.paraId) {
-      errors.push('前后对不上必须引用具体章节与段落');
+  const ref = draft?.reference;
+  if (ref && (ref.chapterId || ref.paraId)) {
+    if (!ref.chapterId || !ref.paraId) {
+      errors.push('引用要同时选章节和段落');
     } else {
       const refChapter = state.chapters.find((c) => c.id === ref.chapterId);
       if (!refChapter) errors.push('被引用的章节不存在');
-      else if (refChapter.id === chapter.id) errors.push('必须引用其他章节（前文），不能引用本章');
+      else if (chapter && refChapter.id === chapter.id) errors.push('必须引用其他章节（前文），不能引用本章');
       else if (!refChapter.paragraphs.some((p) => p.id === ref.paraId)) errors.push('被引用的段落不存在');
       else reference = { chapterId: ref.chapterId, paraId: ref.paraId };
     }
   }
 
   let settingRef = null;
-  if (type === 'fact') {
-    const text = String(draft?.settingRef?.text ?? '').trim();
-    if (!text) errors.push('与设定冲突必须写明是哪条设定');
-    else settingRef = { text };
+  const settingText = String(draft?.settingRef?.text ?? '').trim();
+  if (settingText) settingRef = { text: settingText };
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    normalized: { type: type || null, severity: severity || null, note, characterId, reference, settingRef }
+  };
+}
+
+/**
+ * 校验新批注草稿：字段之外还要有对得上的段落锚点。
+ * 焦点选区只作重点提示：必须落在锚定段落内，但不参与锚点。
+ */
+export function validateAnnotationDraft(state, chapter, draft) {
+  const fields = validateAnnotationFields(state, chapter, draft);
+  const errors = [...fields.errors];
+
+  let anchor = null;
+  try {
+    anchor = resolveAnchor(chapter, draft?.startParaId, draft?.endParaId);
+  } catch (err) {
+    errors.push(err.message);
   }
 
   let focus = null;
@@ -141,12 +137,7 @@ export function validateAnnotationDraft(state, chapter, draft) {
     ok: errors.length === 0,
     errors,
     normalized: {
-      type,
-      severity,
-      note,
-      characterId,
-      reference,
-      settingRef,
+      ...fields.normalized,
       focus,
       startParaId: draft?.startParaId,
       endParaId: draft?.endParaId,

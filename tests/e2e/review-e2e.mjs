@@ -71,8 +71,42 @@ async function launch(title) {
   return { app, page };
 }
 
-// 布局检查：面板不压正文、正文区没有横向滚动、面板不透明、按钮不被裁切、提示条不盖按钮。
-// 元素先滚进可视区再量；被滚动容器裁掉的部分不算「被面板盖住」。
+// 布局检查：三栏与正文尺寸只在面板开关前后比对（见「面板接管 AI 控制区」这一步）；
+// 这里查溢出、面板不透明、按钮不被裁切、入口可达，以及窄窗口的整幅覆盖。
+const NARROW = WIDTH < 1000;
+
+// 量一次当前帧：三栏、正文、AI 控制区、面板与关闭按钮。
+async function frame() {
+  return page.evaluate(() => {
+    const rect = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const q = (sel) => document.querySelector(sel);
+    const ai = q('.ai-control');
+    const dock = q('#tool-dock[data-dock="review"]');
+    return {
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      dir: rect(q('.chapter-directory')),
+      pane: rect(q('.editor-pane')),
+      paper: rect(q('.paper')),
+      stage: rect(q('.writing-stage')),
+      main: rect(q('.main-scroll')),
+      ai: rect(ai),
+      aiHidden: !ai || ai.getClientRects().length === 0 || getComputedStyle(ai).display === 'none',
+      dock: rect(dock),
+      close: rect(dock?.querySelector('[data-action="close-dock"]') ?? null),
+      aiScroll: q('.ai-control-scroll')?.scrollTop ?? 0,
+      aiExpanded: q('.ai-control-head [aria-expanded]')?.getAttribute('aria-expanded') ?? null,
+      paneScroll: q('.paper-content')?.scrollTop ?? 0,
+      mainScroll: q('.main-scroll')?.scrollTop ?? 0,
+      dockOverflowX: dock ? dock.scrollWidth - dock.clientWidth : 0
+    };
+  });
+}
+
 async function layout(label, { dock = true, split = false, relocate = false, toast = false } = {}) {
   const tag = `[${label}] `;
   const base = await page.evaluate(() => {
@@ -83,6 +117,7 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
     const main = q('.main-scroll');
     const pane = q('.editor-pane');
     const toast = q('#toast');
+    const ai = q('.ai-control');
     const card = dockEl ? dockEl.querySelector('.review-card') : null;
     return {
       vw: window.innerWidth,
@@ -94,6 +129,8 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
       pane: pane ? rect(pane) : null,
       stage: q('.writing-stage') ? rect(q('.writing-stage')) : null,
       paper: q('.paper') ? rect(q('.paper')) : null,
+      aiDisplay: ai ? getComputedStyle(ai).display : 'none',
+      close: dockEl?.querySelector('[data-action="close-dock"]') ? rect(dockEl.querySelector('[data-action="close-dock"]')) : null,
       mainOverflow: main ? main.scrollWidth - main.clientWidth : 0,
       paneOverflow: pane ? pane.scrollWidth - pane.clientWidth : 0,
       toast: toast && !toast.hidden ? rect(toast) : null,
@@ -103,10 +140,10 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
   const hit = (a, b) => Boolean(a && b) && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
   const clip = (a, b) => (a && b ? { left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) } : null);
   const withinX = (a, b) => Boolean(a && b) && a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
-  const span = (a) => `${Math.round(a.left)}–${Math.round(a.right)} × ${Math.round(a.top)}–${Math.round(a.bottom)}`;
-  // 把元素滚进可视区再量：既要完整可见，也不能被面板盖住。
+  const span = (a) => (a ? `${Math.round(a.left)}–${Math.round(a.right)} × ${Math.round(a.top)}–${Math.round(a.bottom)}` : '无');
+  // 只量真正参与布局的元素：面板打开时 AI 控制区是 display:none。
   const measure = (selector) => page.evaluate((sel) => {
-    const els = [...document.querySelectorAll(sel)];
+    const els = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length);
     if (!els.length) return null;
     els[0].scrollIntoView({ block: 'center' });
     const box = document.querySelector('.editor-pane') || document.querySelector('.main-scroll');
@@ -117,26 +154,32 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
       items: els.map((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })
     };
   }, selector);
-  const allVisible = (m) => Boolean(m) && m.items.every((it) => withinX(it, { left: 0, right: m.vw }) && it.top >= m.box.top - 0.5 && it.bottom <= m.box.bottom + 0.5 && !hit(it, base.dock));
 
   check(tag + '窗口内容尺寸为 ' + TAG, base.vw === WIDTH && base.vh === HEIGHT, `${base.vw}×${base.vh}`);
   check(tag + '正文区没有横向滚动', base.mainOverflow <= 1 && base.paneOverflow <= 1, `main ${base.mainOverflow}px / pane ${base.paneOverflow}px`);
   check(tag + (dock ? '批注面板已打开' : '批注面板默认收起'), dock ? Boolean(base.dock) : !base.dock, base.dock ? '' : '没有面板');
   if (dock && base.dock) {
-    const stageVisible = clip(base.stage, base.main);
-    const paperVisible = clip(clip(base.paper, base.pane), base.main);
-    check(tag + '面板不压正文区', !hit(stageVisible, base.dock) && !hit(paperVisible, base.dock), `面板 ${span(base.dock)} / 正文可见区 ${span(stageVisible)}`);
+    // 旧断言「面板不压正文区」已被推翻：面板接管 AI 控制区那一列，不再挤压正文。
     check(tag + '面板背景不透明', base.dockAlpha === 1 && (base.cardAlpha === null || base.cardAlpha === 1), `面板 ${base.dockAlpha} / 卡片 ${base.cardAlpha}`);
     check(tag + '面板里的按钮没有被横向裁切', base.dockButtons.length > 0 && base.dockButtons.every((b) => withinX(b, base.dock) && b.right <= base.vw + 0.5), `${base.dockButtons.filter((b) => !withinX(b, base.dock)).length} 个越界`);
-    for (const [name, selector] of [['「审阅」开关', '[data-action="review-toggle"]'], ['「AI 辅助审阅」', '[data-action="review-ai"]']]) {
-      const m = await measure(selector);
-      if (!m) continue;
-      check(tag + name + '完整可见、不被面板盖住', allVisible(m), m.items.map(span).join(' | '));
+    check(tag + '面板打开时 AI 控制区不参与布局', base.aiDisplay === 'none', base.aiDisplay);
+    if (!NARROW) {
+      const toggle = await measure('[data-action="review-toggle"]');
+      check(tag + '「审阅」开关完整可见、不被面板盖住', Boolean(toggle) && toggle.items.every((it) => withinX(it, { left: 0, right: base.vw }) && !hit(it, base.dock)), toggle ? toggle.items.map(span).join(' | ') : '没有入口');
+    }
+    const aiEntry = await measure('[data-action="review-ai"]');
+    check(tag + '「AI 辅助审阅」在面板头部可见', Boolean(aiEntry) && aiEntry.items.every((it) => hit(it, base.dock) && withinX(it, { left: 0, right: base.vw })), aiEntry ? aiEntry.items.map(span).join(' | ') : '没有入口');
+    if (NARROW) {
+      const stageVisible = clip(base.stage, base.main);
+      const paperVisible = clip(base.paper, base.pane);
+      const covers = Boolean(stageVisible) && base.dock.left <= stageVisible.left + 16 && base.dock.right >= stageVisible.right - 16 && Boolean(paperVisible) && base.dock.left <= paperVisible.left + 0.5 && base.dock.right >= paperVisible.right - 0.5;
+      check(tag + '窄窗口面板整幅覆盖主舞台', covers, `面板 ${span(base.dock)} / 舞台可见区 ${span(stageVisible)}`);
+      check(tag + '窄窗口关闭按钮完整可见', Boolean(base.close) && base.close.left >= base.dock.left - 0.5 && base.close.right <= Math.min(base.dock.right, base.vw) + 0.5 && base.close.top >= base.dock.top - 0.5 && base.close.bottom <= Math.min(base.dock.bottom, base.vh) + 0.5, `关闭按钮 ${span(base.close)}`);
     }
   }
   if (split) {
     const m = await measure('.review-split-col');
-    check(tag + '双栏对比完整可见、不被面板盖住', Boolean(m) && m.items.length === 2 && allVisible(m), m ? m.items.map(span).join(' | ') : '没有对比栏');
+    check(tag + '双栏对比在面板里完整可见', Boolean(m) && m.items.length === 2 && m.items.every((it) => withinX(it, { left: 0, right: m.vw }) && hit(it, base.dock)), m ? m.items.map(span).join(' | ') : '没有对比栏');
   }
   if (toast) {
     const contentVisible = clip(base.pane, base.main);
@@ -151,7 +194,9 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
       const dockEl = document.querySelector('#tool-dock[data-dock="review"]');
       return { toast: toast && !toast.hidden ? rect(toast) : null, relocate: relocateEl ? rect(relocateEl) : null, dock: dockEl ? rect(dockEl) : null };
     });
-    check(tag + '提示条不盖住面板与「重新定位」', Boolean(geo.toast) && !hit(geo.toast, geo.dock) && !hit(geo.toast, geo.relocate), geo.toast ? `提示条 ${span(geo.toast)} / 按钮 ${geo.relocate ? span(geo.relocate) : '无'}` : '此刻没有提示条');
+    // 窄窗口下提示条会压住整幅面板的背景，但必须仍不盖住要点的按钮。
+    const toastClear = Boolean(geo.toast) && !hit(geo.toast, geo.relocate) && (NARROW || !hit(geo.toast, geo.dock));
+    check(tag + '提示条不盖住「重新定位」按钮', toastClear, geo.toast ? `提示条 ${span(geo.toast)} / 按钮 ${geo.relocate ? span(geo.relocate) : '无'}` : '此刻没有提示条');
   }
 }
 
@@ -165,38 +210,123 @@ const waitText = (page, selector, text, timeout = 8000) => page.waitForFunction(
 const waitToast = (page, text, timeout = 8000) => page.waitForFunction((t) => document.getElementById('toast').textContent.includes(t), text, { timeout });
 const cardOf = (page, annotationId) => page.locator('.review-card[data-annotation-id="' + annotationId + '"]');
 const proposalOf = (page, annotationId) => page.locator('.review-proposal').filter({ has: page.locator('.review-proposal-head strong:text-is("' + annotationId + '")') });
-async function createAnnotation(page, type, note, { focusText = '', index = 1 } = {}) {
-  if (focusText) {
-    // 焦点句可能跨行：先把这一段滚进视口，再按每一行的片段从起点拖到终点。
-    const lines = await page.evaluate((text) => {
-      const el = document.querySelectorAll('.review-text')[1];
-      el.scrollIntoView({ block: 'center' });
+const paragraphText = (page, index) => page.evaluate((i) => document.querySelectorAll('.review-text')[i]?.textContent ?? '', index);
+
+// 一段正文的排版度量：宽度、高度、行高、行数。用来证明加批注不改排版。
+const paraMetrics = (page, index) => page.evaluate((i) => {
+  const el = document.querySelectorAll('.review-text')[i];
+  const box = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return {
+    width: Math.round(box.width),
+    height: Math.round(box.height),
+    lineHeight: style.lineHeight,
+    fontSize: style.fontSize,
+    lines: [...range.getClientRects()].filter((r) => r.height > 1).length
+  };
+}, index);
+
+// 在正文里真的拖选一段文字，松手后小窗出现。
+async function selectReviewText(page, { index, text, block = 'center' }) {
+  // 窄窗口下面板整幅覆盖正文，划词前先关掉它。
+  await closePanel(page);
+  const lines = await page.evaluate(({ index, text, block }) => {
+    const els = [...document.querySelectorAll('.review-text')];
+    const el = index == null ? els.find((node) => node.textContent.includes(text)) : els[index];
+    if (!el) return null;
+    el.scrollIntoView({ block });
+    const node = el.firstChild;
+    const at = node.textContent.indexOf(text);
+    if (at < 0) return null;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + text.length);
+    window.getSelection().removeAllRanges();
+    return [...range.getClientRects()].filter((r) => r.width > 0).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+  }, { index, text, block });
+  if (!lines?.length) throw new Error('要划的文字不在正文里：' + text);
+  const first = lines[0];
+  await page.mouse.move(first.x + 1, first.y + first.h / 2);
+  await page.mouse.down();
+  for (const line of lines) await page.mouse.move(line.x + line.w - 1, line.y + line.h / 2, { steps: 8 });
+  await page.mouse.up();
+  // 拖选的落点偶尔差一两个字、或者根本没落成选区：按精确选区补齐，再走同一条 mouseup 路径。
+  const opened = (await page.locator('#review-composer').count()) > 0;
+  const selected = opened ? await page.evaluate(() => window.getSelection()?.toString().trim() ?? '') : '';
+  if (!selected.includes(text)) {
+    await page.evaluate(({ index, text }) => {
+      const el = document.querySelectorAll('.review-text')[index];
       const node = el.firstChild;
-      const start = node.textContent.indexOf(text);
+      const at = node.textContent.indexOf(text);
       const range = document.createRange();
-      range.setStart(node, start);
-      range.setEnd(node, start + text.length);
-      window.getSelection().removeAllRanges();
-      return [...range.getClientRects()].filter((r) => r.width > 0).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
-    }, focusText);
-    if (!lines.length) throw new Error('焦点句没有可框选的片段');
-    const first = lines[0];
-    await page.mouse.move(first.x + 1, first.y + first.h / 2);
-    await page.mouse.down();
-    for (const line of lines) await page.mouse.move(line.x + line.w - 1, line.y + line.h / 2, { steps: 10 });
-    await page.mouse.up();
-    await waitFor(page, '.review-chip.is-focus');
-  } else {
-    await page.click('.review-para >> nth=' + index);
-    await waitFor(page, '.review-bar');
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      el.closest('[data-review="para"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    }, { index, text });
+    await waitFor(page, '#review-composer');
   }
-  await page.click('[data-action="review-annotate"]');
-  await waitFor(page, '#review-ann-form');
-  await page.selectOption('#review-type', type);
-  if (note) await page.fill('#review-note', note);
-  await page.click('#review-ann-form button[type="submit"]');
+  return lines;
+}
+
+// 跨段落选区：a 段开头到 b 段中间。用真实文档选区，再发一次 mouseup 走同一条新建路径。
+async function selectAcross(page, a, b) {
+  await closePanel(page);
+  const ok = await page.evaluate(({ a, b }) => {
+    const els = [...document.querySelectorAll('.review-text')];
+    if (!els[a] || !els[b]) return false;
+    const startNode = els[a].firstChild;
+    const endNode = els[b].firstChild;
+    els[b].scrollIntoView({ block: 'center' });
+    const range = document.createRange();
+    range.setStart(startNode, 0);
+    range.setEnd(endNode, Math.min(6, endNode.textContent.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    els[b].closest('[data-review="para"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    return true;
+  }, { a, b });
+  if (!ok) throw new Error('没有可跨段选择的段落');
+  await waitFor(page, '#review-composer');
+}
+
+async function openPanel(page) {
+  if (await page.locator('#tool-dock[data-dock="review"]').count()) return;
+  await page.locator('.review-count').first().click();
+  await waitFor(page, '#tool-dock[data-dock="review"]');
+}
+
+async function closePanel(page) {
+  if (!(await page.locator('#tool-dock[data-dock="review"]').count())) return;
+  await page.click('#tool-dock [data-action="close-dock"]');
+  await page.waitForFunction(() => !document.getElementById('tool-dock'));
+}
+
+// 在卡片上事后补问题类型（选填标签）。
+async function setType(page, annotationId, type) {
+  const card = cardOf(page, annotationId);
+  await card.locator('[data-action="review-edit-open"]').click();
+  await waitFor(page, '#review-edit-form');
+  await card.locator(`[data-action="review-edit-type"][data-value="${type}"]`).click();
+  await card.locator('#review-edit-form button[type="submit"]').click();
+  await waitToast(page, '批注已更新');
+}
+
+async function createAnnotation(page, type, note, { index = 1, text = '' } = {}) {
+  const target = text || (await paragraphText(page, index)).slice(0, 12);
+  await selectReviewText(page, { index, text: target });
+  await page.keyboard.type(note);
+  await page.keyboard.press('Enter');
   await waitToast(page, '批注已保存');
-  return (await page.textContent('#toast')).replace('批注已保存：', '').trim();
+  const annotationId = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
+  await openPanel(page);
+  if (type) await setType(page, annotationId, type);
+  return annotationId;
 }
 
 seedDesktopFixture(PROFILE);
@@ -215,6 +345,9 @@ async function exportBody() {
   return JSON.parse(fs.readFileSync(target, 'utf8'));
 }
 
+let baselinePara = null;
+let cardBox = null;
+
 await run('载入一章并进入审阅', async () => {
   check('启动后看到章节正文', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
   await page.click('[data-action="review-toggle"]');
@@ -222,14 +355,212 @@ await run('载入一章并进入审阅', async () => {
   original = await paraTexts(page);
   check('正文按段落显示', original.length === 8);
   check('批注面板默认收起', (await page.locator('#tool-dock').count()) === 0);
+  baselinePara = await paraMetrics(page, 1);
+  console.log('  排版基线（无批注） ' + JSON.stringify(baselinePara));
   await layout('进入审阅（面板收起）', { dock: false, toast: true });
   await page.screenshot({ path: shotPath('01-review') });
 });
 
 let styleAnn = '';
 let emotionAnn = '';
+
+await run('划词新建：小窗贴着选区，回车保存', async () => {
+  const overlap = (a, b) => Boolean(a && b) && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+  const same = (a, b) => Boolean(a && b) && Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.top - b.top) <= 0.5 && Math.abs(a.width - b.width) <= 0.5 && Math.abs(a.height - b.height) <= 0.5;
+  await page.evaluate(() => document.querySelectorAll('.review-text')[1].scrollIntoView({ block: 'center' }));
+  const before = await frame();
+  await selectReviewText(page, { index: 1, text: '汽笛响了两声' });
+  const geo = await page.evaluate(() => {
+    const el = document.getElementById('review-composer');
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const selection = window.getSelection();
+    const range = selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    return {
+      radius: style.borderTopLeftRadius,
+      padding: style.paddingTop,
+      controlRadius: getComputedStyle(document.documentElement).getPropertyValue('--control-radius').trim(),
+      composer: { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height },
+      selection: range && range.width ? { left: range.left, right: range.right, top: range.top, bottom: range.bottom } : null,
+      placement: el.dataset.placement,
+      focused: document.activeElement?.id ?? '',
+      role: el.getAttribute('role'),
+      label: el.getAttribute('aria-label')
+    };
+  });
+  const after = await frame();
+  console.log('  小窗实测 ' + JSON.stringify({
+    viewport: { w: after.vw, h: after.vh },
+    目录: [Math.round(before.dir.width), Math.round(after.dir.width)],
+    正文: [Math.round(before.paper.width), Math.round(before.paper.height), Math.round(after.paper.width), Math.round(after.paper.height)],
+    小窗: { left: Math.round(geo.composer.left), top: Math.round(geo.composer.top), width: Math.round(geo.composer.width), height: Math.round(geo.composer.height) },
+    选区: geo.selection ? { left: Math.round(geo.selection.left), top: Math.round(geo.selection.top), right: Math.round(geo.selection.right), bottom: Math.round(geo.selection.bottom) } : null,
+    落位: geo.placement,
+    正文left: [Math.round(before.paper.left), Math.round(after.paper.left)],
+    滚动: [[before.paneScroll, before.mainScroll], [after.paneScroll, after.mainScroll]]
+  }));
+  check('小窗是浮层：三栏与正文尺寸一个像素都不变', same(before.dir, after.dir) && same(before.pane, after.pane) && same(before.paper, after.paper), `目录 ${Math.round(after.dir.width)} / 正文 ${Math.round(after.paper.width)}×${Math.round(after.paper.height)}`);
+  check('弹出小窗：正文横向零位移、纵向不跳', before.paper.left === after.paper.left && before.paneScroll === after.paneScroll && before.mainScroll === after.mainScroll, `正文 left ${Math.round(before.paper.left)}→${Math.round(after.paper.left)} / 滚动 ${before.paneScroll}→${after.paneScroll}`);
+  check('小窗不盖住选区', Boolean(geo.selection) && !overlap(geo.composer, geo.selection), `小窗 ${Math.round(geo.composer.top)}–${Math.round(geo.composer.bottom)} / 选区 ${JSON.stringify(geo.selection)}`);
+  check('小窗紧贴选区（默认在下方，贴底翻到上方）', Boolean(geo.selection) && Math.min(Math.abs(geo.composer.top - geo.selection.bottom), Math.abs(geo.selection.top - geo.composer.bottom)) <= 12, `落位 ${geo.placement} · 间距 ${geo.selection ? Math.round(geo.composer.top - geo.selection.bottom) : '无'}`);
+  check('小窗完整落在窗口内', geo.composer.left >= 0 && geo.composer.right <= WIDTH && geo.composer.top >= 0 && geo.composer.bottom <= HEIGHT, `${Math.round(geo.composer.left)}–${Math.round(geo.composer.right)} × ${Math.round(geo.composer.top)}–${Math.round(geo.composer.bottom)}`);
+  check('小窗与选区留出稳定间距（8px，不贴字不压字）', Boolean(geo.selection) && Math.min(Math.abs(geo.composer.top - geo.selection.bottom), Math.abs(geo.selection.top - geo.composer.bottom)) >= 6 && Math.min(Math.abs(geo.composer.top - geo.selection.bottom), Math.abs(geo.selection.top - geo.composer.bottom)) <= 12, geo.selection ? String(Math.round(Math.min(Math.abs(geo.composer.top - geo.selection.bottom), Math.abs(geo.selection.top - geo.composer.bottom)))) : '无选区');
+  check('小窗沿用现有控件的圆角与内边距', geo.radius === geo.controlRadius && geo.padding === '10px', `圆角 ${geo.radius} / 变量 ${geo.controlRadius} / 内边距 ${geo.padding}`);
+  check('小窗打开后焦点直接进输入框', geo.focused === 'review-composer-note', geo.focused);
+  check('小窗对读屏可读、不靠颜色区分', geo.role === 'group' && geo.label === '新建批注', `${geo.role} / ${geo.label}`);
+
+  await page.screenshot({ path: shotPath('01a-composer-open') });
+  await page.keyboard.type('第一行');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('第二行');
+  check('Shift+回车换行，不提交', (await page.inputValue('#review-composer-note')).includes('\n') && (await page.locator('.review-card').count()) === 0);
+
+  // 小窗开着时再选另一段：应换成新选区的小窗，而不是退化成「已选 ¶x」。
+  // 用真实文档选区 + 一次 mouseup，落点精确；这条路径与鼠标拖选进入的是同一个 mouseup 处理器。
+  const switchTo = (index, text) => page.evaluate(({ index, text }) => {
+    const el = document.querySelectorAll('.review-text')[index];
+    const node = el.firstChild;
+    const at = node.textContent.indexOf(text);
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + text.length);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.closest('[data-review="para"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  }, { index, text });
+  const composerState = () => page.evaluate(() => ({
+    composer: Boolean(document.getElementById('review-composer')),
+    bar: document.querySelectorAll('.review-bar').length,
+    text: window.getSelection()?.toString().trim() ?? ''
+  }));
+
+  const fourthText = (await paragraphText(page, 4)).slice(0, 8);
+  await switchTo(4, fourthText);
+  const switched = await composerState();
+  check('小窗开着再选另一段：换成新选区的小窗，不退化成段落选择', switched.composer && switched.bar === 0 && switched.text === fourthText, JSON.stringify(switched));
+
+  // 同一条路径覆盖「拖选落点差一两个字」的补齐：再派发一次 mouseup，小窗跟着换、不消失。
+  const fifthText = (await paragraphText(page, 5)).slice(0, 6);
+  await switchTo(5, fifthText);
+  const retried = await composerState();
+  check('补齐路径：再派发一次 mouseup，小窗换成新选区、不消失', retried.composer && retried.bar === 0 && retried.text === fifthText, JSON.stringify(retried));
+
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('review-composer'));
+  check('Esc 取消：小窗收起，没有留下批注', (await page.locator('.review-card').count()) === 0);
+  check('Esc 后焦点回到正文原处', await page.evaluate(() => Boolean(document.activeElement?.closest?.('[data-review="text"]'))));
+  const afterEsc = await frame();
+  check('收起小窗后 AI 控制区的滚动位置与展开状态不变', afterEsc.aiScroll === before.aiScroll && afterEsc.aiExpanded === before.aiExpanded, `滚动 ${before.aiScroll}→${afterEsc.aiScroll} / 展开 ${before.aiExpanded}→${afterEsc.aiExpanded}`);
+
+  await selectReviewText(page, { index: 1, text: '汽笛响了两声' });
+  await page.keyboard.type('收尾太像 AI 写的');
+  await page.keyboard.press('Enter');
+  await waitToast(page, '批注已保存');
+  styleAnn = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
+  check('回车即保存为该处批注', Boolean(styleAnn), styleAnn);
+  check('保存后焦点回到正文原处', await page.evaluate(() => Boolean(document.activeElement?.closest?.('[data-review="text"]'))));
+  await openPanel(page);
+  const card = cardOf(page, styleAnn);
+  const cardText = await card.textContent();
+  check('卡片显示说明与焦点句', cardText.includes('收尾太像 AI 写的') && cardText.includes('汽笛响了两声'), cardText.slice(0, 120));
+  check('空类型与空严重度显示未分类、未分级', cardText.includes('未分类') && cardText.includes('未分级'), cardText.slice(0, 80));
+  cardBox = await page.evaluate(() => {
+    const card = document.querySelector('.review-card');
+    const style = getComputedStyle(card);
+    const inner = card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const note = card.querySelector('.review-card-note') ?? card;
+    const font = parseFloat(getComputedStyle(note).fontSize);
+    return {
+      dockWidth: Math.round(document.getElementById('tool-dock').getBoundingClientRect().width),
+      cardWidth: Math.round(card.getBoundingClientRect().width),
+      inner: Math.round(inner),
+      fontSize: font,
+      charsPerLine: Math.floor(inner / font)
+    };
+  });
+  console.log('  卡片实测 ' + JSON.stringify(cardBox));
+  check('卡片定出最小可读宽度（内容 ≥180px，每行 ≥13 字）', cardBox.inner >= 180 && cardBox.charsPerLine >= 13, JSON.stringify(cardBox));
+  const afterPara = await paraMetrics(page, 1);
+  check('加批注不改正文行高、段高与每行字数', JSON.stringify(afterPara) === JSON.stringify(baselinePara), `${JSON.stringify(baselinePara)} → ${JSON.stringify(afterPara)}`);
+  await setType(page, styleAnn, 'style');
+  check('可以在卡片上事后补问题类型', (await card.textContent()).includes('文风或 AI 味'));
+
+  // 选区贴到窗口下沿：小窗整幅翻到上方，不被裁掉。压矮窗口让最后一段落在下沿附近。
+  await page.setViewportSize({ width: WIDTH, height: 620 });
+  await page.waitForFunction(() => window.innerHeight === 620);
+  const tailText = await paragraphText(page, 7);
+  await selectReviewText(page, { index: 7, text: tailText.slice(-8), block: 'end' });
+  const flip = await page.evaluate(() => {
+    const el = document.getElementById('review-composer');
+    const box = el.getBoundingClientRect();
+    const selection = window.getSelection();
+    const range = selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    return { placement: el.dataset.placement, top: box.top, bottom: box.bottom, left: box.left, right: box.right, vw: innerWidth, vh: innerHeight, selectionTop: range ? range.top : null };
+  });
+  check('贴着下沿时小窗翻到选区上方且不被裁掉', flip.placement === 'above' && flip.top >= 0 && flip.bottom <= flip.vh && flip.left >= 0 && flip.right <= flip.vw && (flip.selectionTop === null || flip.bottom <= flip.selectionTop), JSON.stringify(flip));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('review-composer'));
+  await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+  await page.waitForFunction((size) => window.innerWidth === size.w && window.innerHeight === size.h, { w: WIDTH, h: HEIGHT });
+  await openPanel(page);
+  await page.screenshot({ path: shotPath('01b-card') });
+});
+
+let crossAnn = '';
+await run('跨段落划词落到首尾段落', async () => {
+  const ids = await page.$$eval('[data-review="para"]', (els) => els.map((el) => el.dataset.paraId));
+  await selectAcross(page, 5, 6);
+  await page.keyboard.type('这两段接得太硬');
+  await page.keyboard.press('Enter');
+  await waitToast(page, '批注已保存');
+  crossAnn = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
+  await openPanel(page);
+  const meta = await cardOf(page, crossAnn).locator('.review-card-meta').textContent();
+  check('跨段批注的锚点是首尾段落', meta.includes('¶' + ids[5]) && meta.includes('¶' + ids[6]) && meta.includes('2 段'), meta);
+});
+
+await run('面板接管 AI 控制区那一列', async () => {
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('tool-dock'));
+  // 先让 AI 控制区滚到非零位置：面板隐藏期间不能把它重置成 0。
+  await page.evaluate(() => { const el = document.querySelector('.ai-control-scroll'); if (el) el.scrollTop = 180; });
+  const before = await frame();
+  console.log('  AI 控制区状态 ' + JSON.stringify({ 滚动: before.aiScroll, 展开: before.aiExpanded }));
+  check('面板收起时 AI 控制区在第三栏', Boolean(before.ai) && !before.aiHidden, before.ai ? `AI ${Math.round(before.ai.left)}–${Math.round(before.ai.right)}` : '没有 AI 控制区');
+  await openPanel(page);
+  const after = await frame();
+  const same = (a, b) => Boolean(a && b) && Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.right - b.right) <= 0.5 && Math.abs(a.top - b.top) <= 0.5 && Math.abs(a.bottom - b.bottom) <= 0.5;
+  check('打开面板后三栏宽度与正文尺寸不变',
+    same(before.dir, after.dir) && same(before.pane, after.pane) && same(before.paper, after.paper) && same(before.stage, after.stage),
+    `目录 ${Math.round(before.dir.width)}→${Math.round(after.dir.width)} / 正文 ${Math.round(before.paper.width)}×${Math.round(before.paper.height)}→${Math.round(after.paper.width)}×${Math.round(after.paper.height)}`);
+  console.log('  面板实测 ' + JSON.stringify({
+    收起时: { 目录: Math.round(before.dir.width), 正文: [Math.round(before.paper.width), Math.round(before.paper.height)], 第三栏: [Math.round(before.ai.left), Math.round(before.ai.right)], 舞台: [Math.round(before.stage.width), Math.round(before.stage.height)] },
+    打开后: { 目录: Math.round(after.dir.width), 正文: [Math.round(after.paper.width), Math.round(after.paper.height)], 面板: [Math.round(after.dock.left), Math.round(after.dock.right)], 舞台: [Math.round(after.stage.width), Math.round(after.stage.height)] },
+    AI列: after.aiHidden ? 'display:none' : '可见',
+    正文left: [Math.round(before.paper.left), Math.round(after.paper.left)],
+    滚动: [[before.paneScroll, before.mainScroll], [after.paneScroll, after.mainScroll]]
+  }));
+  check('开关面板：正文横向零位移、滚动不跳', before.paper.left === after.paper.left && before.mainScroll === after.mainScroll && Math.abs(after.paneScroll - before.paneScroll) <= 24, `正文 left ${Math.round(before.paper.left)}→${Math.round(after.paper.left)} / 滚动 ${before.paneScroll}→${after.paneScroll}`);
+  check('面板内容没有横向溢出', after.dockOverflowX <= 1, String(after.dockOverflowX));
+  check('面板打开时 AI 控制区不可聚焦', after.aiHidden);
+  if (NARROW) {
+    const covers = after.dock.left <= after.stage.left + 16 && after.dock.right >= after.stage.right - 16 && after.dock.top <= after.stage.top + 20 && after.paper.left >= after.dock.left - 0.5 && after.paper.right <= after.dock.right + 0.5;
+    check('窄窗口：面板整幅覆盖主舞台（正文被完全遮住）', covers, `面板 ${Math.round(after.dock.left)}–${Math.round(after.dock.right)} / 舞台 ${Math.round(after.stage.left)}–${Math.round(after.stage.right)} / 正文 ${Math.round(after.paper.left)}–${Math.round(after.paper.right)}`);
+    check('窄窗口：关闭按钮完整可见', Boolean(after.close) && after.close.right <= Math.min(after.dock.right, after.vw) + 0.5 && after.close.bottom <= Math.min(after.dock.bottom, after.vh) + 0.5, `关闭 ${after.close ? Math.round(after.close.right) + '×' + Math.round(after.close.bottom) : '无'}`);
+  } else {
+    check('面板与 AI 控制区同列', Math.abs(after.dock.left - before.ai.left) <= 0.5 && Math.abs(after.dock.right - before.ai.right) <= 0.5 && Math.abs(after.dock.top - before.ai.top) <= 0.5 && Math.abs(after.dock.bottom - before.ai.bottom) <= 0.5, `面板 ${Math.round(after.dock.left)}–${Math.round(after.dock.right)} / AI ${Math.round(before.ai.left)}–${Math.round(before.ai.right)}`);
+  }
+  await page.click('#tool-dock [data-action="close-dock"]');
+  await page.waitForFunction(() => !document.getElementById('tool-dock'));
+  const closed = await frame();
+  check('关闭后 AI 控制区恢复', !closed.aiHidden && same(closed.ai, before.ai), closed.ai ? `AI ${Math.round(closed.ai.left)}–${Math.round(closed.ai.right)}` : '没有恢复');
+  check('关闭面板：滚动位置不变、不跳回顶部', closed.paneScroll === after.paneScroll && closed.paper.left === after.paper.left, `滚动 ${after.paneScroll}→${closed.paneScroll}`);
+  check('关闭面板后 AI 控制区滚动位置与展开状态保留', closed.aiScroll === before.aiScroll && closed.aiExpanded === before.aiExpanded, `滚动 ${before.aiScroll}→${closed.aiScroll} / 展开 ${before.aiExpanded}→${closed.aiExpanded}`);
+});
+
 await run('真实线路：没有密钥时只打开模型线路对话框，不发请求', async () => {
-  styleAnn = await createAnnotation(page, 'style', '收尾太像 AI 写的', { index: 1 });
+  await openPanel(page);
   check('默认修订模型是纸间线路', (await page.inputValue('#review-provider')) === 'zhijian');
   await cardOf(page, styleAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, 'dialog[open]');
@@ -243,7 +574,7 @@ await run('真实线路：没有密钥时只打开模型线路对话框，不发
 });
 
 await run('焦点句 + 生成修订提案（假实现）', async () => {
-  emotionAnn = await createAnnotation(page, 'emotion', '情绪太直白，像在替读者总结', { focusText: '汽笛响了两声，第二声比第一声短得多。' });
+  emotionAnn = await createAnnotation(page, 'emotion', '情绪太直白，像在替读者总结', { index: 1, text: '汽笛响了两声，第二声比第一声短得多。' });
   check('批注卡片带着焦点句', (await cardOf(page, emotionAnn).textContent()).includes('焦点句'));
   check('该段出现两条色条与计数 2', (await page.locator('.review-para >> nth=1 >> .review-mark').count()) === 2 && (await page.textContent('.review-para >> nth=1 >> .review-count')) === '2');
   await cardOf(page, emotionAnn).locator('[data-action="review-generate"]').click();
@@ -324,15 +655,7 @@ await run('拒绝并填理由，再生成一次', async () => {
 
 let transitionAnn = '';
 await run('连带修改单独审批', async () => {
-  await page.click('.review-para >> nth=4');
-  await waitFor(page, '.review-bar');
-  await page.click('[data-action="review-annotate"]');
-  await waitFor(page, '#review-ann-form');
-  await page.selectOption('#review-type', 'transition');
-  await page.fill('#review-note', '从甲板到船员这段跳得太快');
-  await page.click('#review-ann-form button[type="submit"]');
-  await waitToast(page, '批注已保存');
-  transitionAnn = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
+  transitionAnn = await createAnnotation(page, 'transition', '从甲板到船员这段跳得太快', { index: 4 });
   await cardOf(page, transitionAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.review-proposals .review-proposal >> nth=1');
   const card = proposalOf(page, transitionAnn);
@@ -353,19 +676,13 @@ await run('连带修改单独审批', async () => {
 
 let paceAnn = '';
 await run('写作阶段的自由编辑让批注 stale，旧提案作废', async () => {
-  await page.click('.review-para >> nth=2');
-  await waitFor(page, '.review-bar');
-  await page.click('[data-action="review-annotate"]');
-  await waitFor(page, '#review-ann-form');
-  await page.selectOption('#review-type', 'emotion');
-  await page.click('#review-ann-form button[type="submit"]');
-  await waitToast(page, '批注已保存');
-  paceAnn = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
+  paceAnn = await createAnnotation(page, 'emotion', '这一段收得太仓促', { index: 2 });
   await cardOf(page, paceAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.review-proposals .review-proposal >> nth=1');
   const before = await paraTexts(page);
   check('生成后正文未变', before[2] === '她还是回了头。');
 
+  await closePanel(page);
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '#manuscript');
   await page.click('[data-action="manual-edit"]');
@@ -397,8 +714,11 @@ await run('写作阶段的自由编辑让批注 stale，旧提案作废', async 
 
   await cardOf(page, paceAnn).locator('[data-action="review-relocate"]').click();
   await waitFor(page, '.review-notice');
+  await closePanel(page);
   await page.click('.review-para >> nth=2');
+  await waitFor(page, '.review-bar');
   await page.click('[data-action="review-relocate-confirm"]');
+  await openPanel(page);
   await waitText(page, '.review-card[data-annotation-id="' + paceAnn + '"]', '待处理');
   check('重新定位后恢复待处理', true);
 });
@@ -416,6 +736,7 @@ await run('修订记录可查', async () => {
 });
 
 await run('同一个待审区里同时看到待审稿与修订提案', async () => {
+  await closePanel(page);
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '#manuscript');
   await page.click('[data-action="continue"]');

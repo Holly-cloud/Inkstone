@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, rmdirSync, symlinkSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { trialTemp } from './fixtures/trial-temp.mjs';
 import { clearPendingData, scheduleClearData } from '../src/desktop/storage/clear-data.mjs';
+import { DATA_DIR_NAME } from '../src/desktop/trial/paths.mjs';
 
 function fixture(t) {
   const { dir, cleanup } = trialTemp(import.meta.dirname + '/..', 'clear-data-unit-');
   t.after(cleanup);
-  const profile = join(dir, '纸间');
+  const profile = join(dir, DATA_DIR_NAME);
   const appPath = join(dir, 'app');
   mkdirSync(profile);
   mkdirSync(appPath);
@@ -39,6 +40,17 @@ test('清除失败报告已删与未删路径，保留原范围，重启可重�
   assert.equal(existsSync(blocked), false);
   assert.equal(existsSync(diagnostics), true);
   assert.equal(clearPendingData(app), null);
+});
+
+test('数据目录名只认 DATA_DIR_NAME，旧应用名目录不是清除目标', (t) => {
+  const { dir, cleanup } = trialTemp(import.meta.dirname + '/..', 'clear-data-legacy-');
+  t.after(cleanup);
+  const legacy = join(dir, '纸间');
+  mkdirSync(legacy);
+  const app = { getPath: () => legacy, getAppPath: () => join(dir, 'app'), isPackaged: false };
+  assert.throws(() => scheduleClearData(app, 'all'), /不是独立的 Inkstone 数据目录/);
+  assert.equal(clearPendingData(app), null);
+  assert.equal(existsSync(legacy), true);
 });
 
 test('开发者清除只移除联接本身，不跟随目录外文件', (t) => {

@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { desktopDatabasePath } from '../src/desktop/storage/data-path.mjs';
 import { openStore, storeVersion } from '../src/desktop/storage/store.mjs';
 import { legacyStore } from './fixtures/legacy-store.mjs';
 
@@ -124,20 +123,6 @@ test('未来版本、错误旧快照、空文件和孤立 WAL 均不回退为示
   writeFileSync(missing + '-wal', 'fixture');
   assert.throws(() => openStore(missing), /主数据库缺失/);
   assert.equal(existsSync(missing), false);
-});
-
-test('正常启动遵循 Electron 目录，另一个应用名目录有数据时禁止开空库', () => {
-  const appData = dirname(database());
-  const official = join(appData, '纸间');
-  const alternate = join(appData, 'ink-desk-prototype');
-  mkdirSync(official);
-  mkdirSync(alternate);
-  const established = join(alternate, 'writing.sqlite');
-  assert.equal(desktopDatabasePath(official, appData, '纸间'), join(official, 'writing.sqlite'));
-  legacyStore(established, snapshot).close();
-  assert.throws(() => desktopDatabasePath(official, appData, '纸间'), /另一个应用名/);
-  assert.equal(desktopDatabasePath(alternate, appData, 'ink-desk-prototype'), established);
-  assert.equal(existsSync(join(official, 'writing.sqlite')), false);
 });
 
 const legacy = {

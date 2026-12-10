@@ -3,8 +3,8 @@ import { WorkbenchError } from './errors.mjs';
 import { nextId, paraLabel } from './ids.mjs';
 import { splitParagraphs, splitSentences, detectTitle, dropFirstNonEmptyLine, truncate } from './text.mjs';
 import {
-  ANNOTATION_TYPES, TYPE_LABELS, TYPE_RULES, SEVERITIES, SEVERITY_LABELS, STATUSES, STATUS_LABELS,
-  ACTIVE_STATUSES, resolveAnchor, computeFingerprints, anchorCheck, validateAnnotationDraft
+  ANNOTATION_TYPES, TYPE_LABELS, SEVERITIES, SEVERITY_LABELS, STATUSES, STATUS_LABELS,
+  ACTIVE_STATUSES, resolveAnchor, computeFingerprints, anchorCheck, validateAnnotationDraft, validateAnnotationFields
 } from './annotation.mjs';
 import { buildRevisionInput } from './revision-input.mjs';
 import { getProvider, listProviders, hasProvider } from './provider.mjs';
@@ -400,6 +400,23 @@ export class Engine {
     return { annotationId: ann.id };
   }
 
+  /** 事后改字段：只改说明、类型、严重度与三个补充项；锚点、指纹、状态、提案都不动。 */
+  updateAnnotation({ annotationId, ...fields } = {}) {
+    const ann = this._requireAnnotation(annotationId);
+    const chapter = this._requireChapter(ann.chapterId);
+    const check = validateAnnotationFields(this.state, chapter, fields);
+    if (!check.ok) throw new WorkbenchError('INVALID_ANNOTATION', check.errors.join('；'));
+    const n = check.normalized;
+    ann.type = n.type;
+    ann.severity = n.severity;
+    ann.note = n.note;
+    ann.characterId = n.characterId;
+    ann.reference = n.reference;
+    ann.settingRef = n.settingRef;
+    ann.updatedAt = this.now();
+    return { annotationId: ann.id };
+  }
+
   /** 只允许 wontfix 与从 wontfix 恢复；其余状态由决策与指纹校验推导。 */
   setAnnotationStatus({ annotationId, status }) {
     const ann = this._requireAnnotation(annotationId);
@@ -752,7 +769,7 @@ export class Engine {
     if (!annotationId) return null;
     const ann = this.state.annotations.find((a) => a.id === annotationId);
     if (!ann) return null;
-    return { annotationId: ann.id, type: ann.type, typeLabel: TYPE_LABELS[ann.type] ?? ann.type };
+    return { annotationId: ann.id, type: ann.type, typeLabel: TYPE_LABELS[ann.type] || ann.type || '未分类' };
   }
 
   _annotationView(ann, chapter) {
@@ -860,7 +877,6 @@ export class Engine {
       version: s.version,
       labels: {
         types: TYPE_LABELS,
-        typeRules: TYPE_RULES,
         severities: SEVERITY_LABELS,
         statuses: STATUS_LABELS,
         typeOrder: ANNOTATION_TYPES,

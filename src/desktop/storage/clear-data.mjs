@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { inspectTrialPath } from '../trial/files.mjs';
-import { OFFICIAL_APP_NAME, samePath, within } from '../trial/paths.mjs';
+import { DATA_DIR_NAME, samePath, within } from '../trial/paths.mjs';
 import { developerDirectory, legacyDeveloperFiles } from './model-trace.mjs';
 
 import { trialDirectory } from '../../project/trial-production.js';
@@ -21,10 +21,10 @@ const normalDirectories = [
 function clearDataTarget(app) {
   const directory = resolve(app.getPath('userData'));
   const appPath = app.getAppPath();
-  if (!samePath(basename(directory), OFFICIAL_APP_NAME) ||
+  if (!samePath(basename(directory), DATA_DIR_NAME) ||
       !samePath(directory, app.getPath('sessionData')) ||
       within(appPath, directory) || within(directory, appPath)) {
-    throw new Error('不是独立的纸间数据目录：' + directory);
+    throw new Error('不是独立的 Inkstone 数据目录：' + directory);
   }
   const inspected = inspectTrialPath(dirname(directory), directory);
   if (!inspected.ok) throw new Error('数据目录不安全或不可访问：' + inspected.detail);
@@ -42,7 +42,7 @@ function pending(directory) {
 export function scheduleClearData(app, scope) {
   if (!Object.hasOwn(markers, scope)) throw new Error('清除范围无效。');
   const { directory } = clearDataTarget(app);
-  if (pending(directory).length) throw new Error('已有待完成的清除，请重新启动纸间。');
+  if (pending(directory).length) throw new Error('已有待完成的清除，请重新启动 Inkstone。');
   writeFileSync(join(directory, markers[scope]), '', { flag: 'wx', mode: 0o600, flush: true });
 }
 

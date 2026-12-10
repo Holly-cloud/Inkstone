@@ -1,8 +1,8 @@
 {
-  "name": "ink-desk-prototype",
+  "name": "inkstone-write",
   "version": "0.3.2",
-  "description": "纸间 · AI 小说写作工作台",
-  "author": "Zhijian",
+  "description": "Inkstone · AI 小说写作工作台",
+  "author": "Inkstone",
   "main": "src/desktop/main.mjs",
   "private": true,
   "type": "module",
@@ -27,9 +27,9 @@
     "playwright-core": "^1.65.2"
   },
   "build": {
-    "appId": "app.zhijian.writing",
-    "productName": "纸间",
-    "artifactName": "Zhijian-Setup-${version}-${arch}.${ext}",
+    "appId": "com.inkstone.write",
+    "productName": "Inkstone",
+    "artifactName": "Inkstone-Setup-${version}-${arch}.${ext}",
     "asar": true,
     "files": [
       "src/**/*",

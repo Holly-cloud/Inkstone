@@ -12,6 +12,7 @@ const files = new Map([
     'manuscript/manuscript-view.js',
     'model-access/client.js',
     'model-access/routes.js',
+    'model-access/trace-structure.mjs',
     'project/example-project.js',
     'project/project-model.js',
     'project/trial-production.js',
