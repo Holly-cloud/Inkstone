@@ -1,6 +1,6 @@
 {
   "name": "inkstone-write",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Inkstone（纸间）· AI 小说写作工作台",
   "author": "Inkstone",
   "main": "src/desktop/main.mjs",

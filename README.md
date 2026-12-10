@@ -4,7 +4,7 @@ Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台，两
 
 ## 安装与配置
 
-运行 `dist/Inkstone-Setup-0.3.2-x64.exe`，无需另外安装 Node.js。当前安装包未签名。安装后点击窗口右上角星形「模型线路」按钮，填入自己的 API 密钥；未配置时仍可离线写作和体验示例。密钥通过 Electron 系统加密存储，不写入安装包或项目导出，也不会回显。
+运行 `dist/Inkstone-Setup-0.3.3-x64.exe`，无需另外安装 Node.js。当前安装包未签名。安装后点击窗口右上角星形「模型线路」按钮，填入自己的 API 密钥；未配置时仍可离线写作和体验示例。密钥通过 Electron 系统加密存储，不写入安装包或项目导出，也不会回显。
 
 桌面版共用网关 `https://cf.api.fan` 和同一密钥，由主进程根据任务固定路由：GPT 整理大纲、提取信息点；Gemini 发散构思、写台词；DeepSeek 支持正文生成、润色、辅助审阅和全局助手。Gemini 使用原生 `generateContent`，另两条线路保持 Chat Completions。辅助审阅不会改稿，AI 台词先进入人工待审区。
 
