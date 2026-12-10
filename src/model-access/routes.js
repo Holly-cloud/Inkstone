@@ -7,9 +7,9 @@ export const lines = Object.freeze({
 });
 
 const taskRouting = new Map([
-  ['bootstrap', 'gpt'], ['outline', 'gpt'], ['extract', 'gpt'], ['facts', 'gpt'],
+  ['formal-prepare', 'gpt'], ['bootstrap', 'gpt'], ['outline', 'gpt'], ['extract', 'gpt'], ['facts', 'gpt'], ['formal-handoff', 'gpt'],
   ['brainstorm', 'gemini'], ['dialogue', 'gemini'],
-  ['draft', 'deepseek'], ['intro', 'deepseek'], ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'],
+  ['draft', 'deepseek'], ['formal-chapter', 'deepseek'], ['trial-chapter', 'deepseek'], ['intro', 'deepseek'], ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'],
   ['rule-complete', 'deepseek'], ['rule-polish', 'deepseek'],
 ]);
 

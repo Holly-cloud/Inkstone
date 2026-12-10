@@ -10,7 +10,7 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desktopFixtureId, importDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { desktopFixtureId, importDesktopFixture, openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
@@ -54,12 +54,12 @@ const cardOf = (target, annotationId) => target.locator('.review-card[data-annot
 const shot = (name) => path.join(ARTIFACTS, 'rules-' + name + '.png');
 const rulesButton = (target) => target.locator('.paper-tools [data-action="dock"][data-value="rules"]');
 
-async function launch() {
+async function launch(title) {
   const app = await electron.launch({ executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
   const target = await app.firstWindow();
   target.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   target.on('pageerror', (error) => consoleErrors.push(String(error)));
-  await target.waitForSelector('.topbar', { timeout: 30000 });
+  await target.waitForSelector('.home', { timeout: 30000 });
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   // 本地桩：让应用认为模型已配置，并把每次模型请求（任务 + 输入）记在主进程里；不联网、不读凭据。
   await app.evaluate(({ ipcMain }) => {
@@ -95,7 +95,7 @@ async function launch() {
     });
   });
   await target.reload();
-  await target.waitForSelector('.topbar', { timeout: 30000 });
+  await openHomeProject(target, title);
   return { app, page: target };
 }
 
@@ -119,7 +119,8 @@ async function exportBody() {
   return JSON.parse(fs.readFileSync(target, 'utf8'));
 }
 
-first = await launch();
+seedDesktopFixture(PROFILE);
+first = await launch('雾港来信');
 page = first.page;
 let original = [];
 await importDesktopFixture(first.app, page, WORK);
@@ -293,7 +294,7 @@ await run('窄窗口、已保存规则接线与重启持久化', async () => {
   const snapshot = await exportBody();
   check('模型产出进暂存，正文不变；作品导出含已保存规则', snapshot.chapters[0].body === body && same(snapshot.rules.items.map(({ text, enabled }) => [text, enabled]), [[exactRule, true], [exactSuggestion, false]]));
   await first.app.close();
-  first = await launch();
+  first = await launch('桌面验收 · 潮汐档案');
   page = first.page;
   await reopen();
   check('重启后文本与启停状态仍在', same(await savedTexts(), [exactRule, exactSuggestion]) && await cards().last().locator('[data-action="rule-toggle"]').getAttribute('aria-pressed') === 'false');

@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft } from '../src/project/formal-production.js';
+import { formalTransport } from '../src/model-access/formal-stub.mjs';
+import { runModel } from '../src/model-access/service.mjs';
+
+async function prepare(count) {
+  const book = formalProject({title:'潮门',genre:'悬疑',premise:'选择与代价'}, 'formal'+count);
+  assert.equal(formalCanDraft(book),false);
+  assert.throws(()=>releaseFormalPlan(book,JSON.stringify(null)),/尚未生成/);
+  const p = book.production;
+  const c = p.pendingPlan = {id:'candidate',status:'draft',basePlanVersion:0,basis:formalBasis(book)};
+  let batch;
+  while ((batch=nextFormalBatch(book))) {
+    const {result} = JSON.parse(await runModel({mode:'live',model:'stub'},formalTask,formalInput(book,batch),undefined,undefined,formalTransport));
+    p.usedCalls++;
+    c[batch.kind] = batch.kind==='outlines' ? [...(c.outlines??[]),...result] : result;
+  }
+  c.status='review';
+  return book;
+}
+for (const count of [60,80]) test('正式 '+count+' 章：批次候选至放行',async()=>{
+  const book=await prepare(count), p=book.production, c=p.pendingPlan;
+  assert.equal(c.segments.length,count/20);
+  assert.equal(p.usedCalls,4+count/5);
+  assert.ok(book.chapters.every(ch=>!ch.beat&&!ch.body));
+  assert.deepEqual(book.entries,[]);
+  assert.deepEqual(validateFormalPlan(book),[]);
+  const fingerprint=JSON.stringify(c);
+  releaseFormalPlan(book,fingerprint);
+  assert.equal(p.phase,'ready'); assert.equal(p.planVersion,1); assert.equal(formalCanDraft(book),true);
+  assert.ok(book.chapters.every(ch=>ch.writingBrief&&!ch.body&&ch.planVersion===1));
+  assert.throws(()=>releaseFormalPlan(book,fingerprint),/候选已变化/);
+});
+for (const [name,mutate,pattern] of [
+  ['缺角色',c=>delete c.outlines[0].actions[0].actorId,/缺少有效角色/],
+  ['时间冲突',c=>c.outlines[2].day=1,/章纲时间冲突/],
+  ['越界引用',c=>c.outlines[0].referenceIds=['other-book'],/引用越界/],
+  ['伏笔早收',c=>{c.timeline.threads[0].setupId=c.outlines[1].id;c.timeline.threads[0].payoffId=c.outlines[0].id;},/回收早于埋设/],
+  ['一章一纲',c=>c.outlines.pop(),/一章一纲/],
+  ['不明确留白',c=>delete c.story.looseEnds[0].intent,/留白/],
+]) test('拦截：'+name,async()=>{
+  const book=await prepare(60), c=book.production.pendingPlan, old=JSON.stringify(c);
+  mutate(c);
+  assert.throws(()=>releaseFormalPlan(book,old),/候选已变化/);
+  assert.throws(()=>releaseFormalPlan(book,JSON.stringify(c)),pattern);
+  assert.notEqual(book.production.phase,'ready');
+});
+test('作品依据变更后旧候选不可发布',async()=>{
+  const book=await prepare(60); book.premise='作者改了创作意图';
+  assert.throws(()=>releaseFormalPlan(book,JSON.stringify(book.production.pendingPlan)),/旧候选不可发布/);
+});
+
+
+test('正式正文：同值交接、软重核、硬阻塞及整批采纳锁', async () => {
+  const { formalWritingInput, stageFormalDraft, finalizeFormal, outgoingHandoffs, adoptFormal, canAdoptFormal, rollbackFormal, refreshWritingChecks } = await import('../src/project/formal-writing.js');
+  const book = await prepare(60);
+  releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
+  const [up, hard, soft, protectedChapter] = book.chapters;
+  const batch = { id:'batch', planVersion:1, parts:[] };
+  const input = formalWritingInput(book, hard, batch);
+  assert.ok(input['计划假设，未确认实现'].length);
+  assert.ok(input.inputs.every(row => row.source === 'plan'));
+  up.pendingDraft = stageFormalDraft(book,up,batch,'作者可核对的证据。'.repeat(60),[]);
+  hard.pendingDraft = stageFormalDraft(book,hard,batch,'她继续调查。',input.inputs);
+  const candidates = [up,hard];
+  const old = JSON.stringify(candidates.map(chapter => chapter.pendingDraft));
+  hard.pendingDraft = { ...hard.pendingDraft, id:'new-version' };
+  assert.throws(() => adoptFormal(book,candidates,old), /候选已变化/);
+  assert.ok(candidates.every(chapter => !chapter.body));
+  adoptFormal(book,candidates,JSON.stringify(candidates.map(chapter => chapter.pendingDraft)));
+  assert.ok(candidates.every(chapter => chapter.state === '写作中'));
+  const firstRows = outgoingHandoffs(book,up);
+  const verifyRows = different => firstRows.map(row => ({key:row.key, value:different && row.hard ? '没有找到凭证' : row.value, status:different && row.hard ? 'different' : 'same', quote:'作者可核对的证据。'}));
+  finalizeFormal(book,up,verifyRows(false));
+  assert.equal(hard.recheck,undefined);
+  assert.equal(formalWritingInput(book,hard,batch).inputs.find(row => row.hard).source,'confirmed');
+  assert.ok(book.threads.every(row => !row.actualId));
+  assert.equal(book.facts,undefined);
+  soft.writingInputs = [{key:'章尾片段',chapterId:up.id,source:'tail',revision:up.version,hard:false,value:up.body.slice(-600)}];
+  protectedChapter.writingInputs = input.inputs;
+  protectedChapter.body = '已定稿的正文'; protectedChapter.state = '已完成';
+  up.state = '写作中'; up.version++;
+  refreshWritingChecks(book);
+  assert.equal(soft.recheck[0].hard,false);
+  finalizeFormal(book,up,verifyRows(true));
+  assert.equal(hard.recheck.some(row => row.hard),true);
+  assert.equal(protectedChapter.body,'已定稿的正文');
+  assert.equal(protectedChapter.state,'已完成');
+  assert.throws(() => finalizeFormal(book,hard,[]),/硬冲突/);
+  assert.throws(() => formalWritingInput(book,hard,batch),/交接冲突/);
+  hard.pendingDraft = stageFormalDraft(book,hard,batch,'候选原样保留。',input.inputs);
+  assert.equal(canAdoptFormal(book,hard),false);
+  delete hard.pendingDraft;
+  rollbackFormal(book,hard);
+  assert.equal(hard.body,'');
+  assert.equal(hard.history[0].body,'她继续调查。');
+  assert.equal(up.state,'已完成');
+});

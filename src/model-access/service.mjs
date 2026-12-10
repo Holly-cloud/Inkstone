@@ -1,6 +1,12 @@
+import { lineFor } from './routes.js';
+import { formalHandoffTransport, formalWritingTransport } from './formal-stub.mjs';
 import { toolGuide } from '../assistant/tools.js';
 
 const instructions = {
+  'formal-prepare': '只为指定批次生成计划候选，不写正文。返回 JSON 对象 result，不发布计划。',
+  'formal-chapter': '仅根据已放行的写作简报写本章第 part 段（共 parts 段），目标约 goal 字。没有可靠依据时不要补写已发生的事实或揭示未到期的伏笔；返回 JSON 对象 {"text":"正文"}；遇到必须由作者裁决的冲突时仅返回 {"report":"需立即汇报的原因"}。',
+  'formal-handoff': '根据 excerpt 核对 keys 中的计划交接，同时提取可供作者核对的已发生事实。只返回 JSON 对象 {"handoffs":[{"key":"输入原键","status":"same|different|missing|unknown","value":"实际值","quote":"连续逐字原文"}],"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果","claim":"可核对的事实","quote":"连续逐字原文"}]}。计划不等于事实，证据不足标为 unknown；不确认或写入任何资料。',
+  'trial-chapter': '按合成种子及本章简纲写一个完整的试用章节，只输出正文。',
   facts: '从 excerpt 中提取少量可能影响后文的可核对事实。只输出 JSON 对象 {"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果 中的一项", "claim":"谨慎表述", "quote":"excerpt 中逐字相同的连续原文"}]}，最多 12 项。传闻、撒谎、猜测、将来计划及省略内容不当作现实事实；信息不足就省略。你只提议候选，不决定可见范围或是否确认。',
   outline: '你负责整理中文长篇小说大纲。根据提供的全书走向、创作指导、本章及相邻章节梗概，整理目标章的核心内容。保留因果、人物动机、冲突和章末推进，只输出可替换目标章章纲的纯文本，不写正文，不剧透尚未回收的伏笔。',
   extract: '从给出的小说正文片段提取可查证的信息点。按人物、时间地点、事实与行动、未解释线索归类，每条附简短原文证据。仅输出纯文本。不要补全未知信息，不把推测写成事实。',
@@ -33,12 +39,18 @@ export class RequestError extends Error {
   }
 }
 
-export async function runModel(config, task, input, signal) {
+export async function runModel(config, task, input, signal, trace, transport = fetch) {
   if (config.mode !== 'live') throw new RequestError(503, '未配置可用的模型服务。');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
+  if (task === 'formal-chapter' && transport !== formalWritingTransport) throw new RequestError(400, '正式正文只能从桌面已保存的批次启动。');
+  if (task === 'formal-handoff' && transport !== formalHandoffTransport) throw new RequestError(400, '正式交接只能从桌面已保存的定稿启动。');
   const content = JSON.stringify(input);
   if (Buffer.byteLength(content) > maxInput) throw new RequestError(413, '发送给模型的内容过长。');
-  const timeout = AbortSignal.timeout(90000);
+  const timeoutMs = 90000;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const started = performance.now();
+  let traceId, response = '', usage = null, httpStatus = null, errorCode = null;
+  let sanitize, redact;
   try {
     const continuity = '若输入含场景简报 sceneBrief：已确认事实优先于未发生的章纲计划；遵循人物长期约束、台词声线和有铺垫的变化条件。knownByPOVOnly 的信息不能假定其他人物知道；未注明的人物知情情况不要补全。不要照抄简报。';
     const writingRulesNote = '输入里的 writingRules 是作者为本部作品设定的写作规则：必须遵守，它们是约束，不是可改的内容；与场景简报冲突时以写作规则为准。';
@@ -51,34 +63,104 @@ export async function runModel(config, task, input, signal) {
       contents: [{ role: 'user', parts: [{ text: content }] }],
     } : { model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content }], stream: false };
     const authentication = !config.key ? {} : native ? { 'x-goog-api-key': config.key } : { Authorization: `Bearer ${config.key}` };
-    const upstream = await fetch(config.endpoint, {
+    signal?.throwIfAborted();
+    if (trace?.enabled()) {
+      try {
+        ({ sanitize, redact } = traceRedaction(config.key));
+        traceId = trace.start({ task, line: lineFor(task) ?? null, model: redact(config.model), parameters: { protocol: native ? 'gemini' : 'chat-completions', temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
+      } catch {
+        console.warn('纸间：本次未能写入模型调用记录。');
+        trace.warn?.();
+      }
+    }
+    const upstream = await transport(config.endpoint, {
       method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       headers: { 'Content-Type': 'application/json', ...authentication },
       body: JSON.stringify(payload),
     });
+    httpStatus = upstream.status;
+    let result;
+    if (upstream.ok || traceId) {
+      let raw;
+      try {
+        raw = await upstreamText(upstream);
+        result = JSON.parse(raw);
+      } catch (error) {
+        if (upstream.ok) throw error;
+      }
+      if (traceId) {
+        try {
+          response = result === undefined ? redact(raw ?? '') : JSON.stringify(sanitize(result));
+          usage = sanitize(result?.usage ?? result?.usageMetadata ?? null);
+        } catch { console.warn('纸间：无法脱敏模型回包，已跳过相关内容。'); }
+      }
+    } else void upstream.body?.cancel().catch(() => {});
     if (!upstream.ok) {
-      void upstream.body?.cancel().catch(() => {});
       if ([401, 403].includes(upstream.status)) throw new RequestError(502, '模型服务拒绝了凭据或模型权限。');
+      if (['formal-chapter', 'formal-handoff'].includes(task) && upstream.status === 504) throw new RequestError(504, '等待模型超时，请重试。');
       if (upstream.status === 429) throw new RequestError(429, '模型服务限流或额度不足。');
       throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`);
     }
-    const result = await upstreamJson(upstream);
     const choice = result?.choices?.[0];
     const candidate = result?.candidates?.[0];
     const parts = candidate?.content?.parts;
     const text = native ? (Array.isArray(parts) ? parts.filter((part) => part?.thought !== true && typeof part?.text === 'string').map((part) => part.text).join('') : '') : choice?.message?.content;
     const blocked = native ? (candidate?.finishReason && candidate.finishReason !== 'STOP') || (result?.promptFeedback?.blockReason && result.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') : ['length', 'content_filter'].includes(choice?.finish_reason);
     if (typeof text !== 'string' || !text.trim() || text.length > 28000 || blocked) throw new RequestError(502, '模型没有返回可用的完整文本。');
+    if (task === 'formal-chapter') {
+      let result;
+      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式正文桩返回格式无效。'); }
+      if ((!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim())) throw new RequestError(502, '正式正文桩未返回正文或汇报。');
+      return result;
+    }
+    if (task === 'formal-handoff') {
+      let result;
+      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式交接桩返回格式无效。'); }
+      if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) throw new RequestError(502, '正式交接桩未返回候选列表。');
+      return result;
+    }
     return text.trim();
   } catch (error) {
-    if (signal?.aborted) throw new RequestError(499, '已取消模型请求。');
-    if (timeout.aborted) throw new RequestError(504, '等待模型超时，请重试。');
-    if (error instanceof RequestError) throw error;
-    throw new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。');
+    const failure = signal?.aborted ? new RequestError(499, '已取消模型请求。')
+      : timeout.aborted ? new RequestError(504, '等待模型超时，请重试。')
+        : error instanceof RequestError ? error : new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。');
+    errorCode = failure.status;
+    throw failure;
+  } finally {
+    if (traceId) {
+      try { trace.finish(traceId, { response, usage, httpStatus, errorCode, status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
+      catch { console.warn('纸间：无法补全本机模型调用记录。'); }
+    }
   }
 }
 
-async function upstreamJson(response) {
+function traceRedaction(key) {
+  const hidden = '［已隐藏］';
+  const sensitive = /^(?:(?:proxy)?authorization|(?:x(?:goog|auth)?)?apikey|(?:access|refresh|auth|bearer|session|security|id)?token|key|sig|signature|(?:client)?secret|(?:private|signing|subscription)key|password|passwd|credentials?|(?:set)?cookie)$/iu;
+  const secretField = (name) => sensitive.test(name.replace(/[-_]/gu, ''));
+  const escapedKey = key && new RegExp(Array.from(key, (char) => {
+    const percent = [...Buffer.from(char)].map((byte) => '%' + byte.toString(16).padStart(2, '0').replace(/[a-f]/gu, (hex) => '[' + hex + hex.toUpperCase() + ']')).join('');
+    return '(?:' + RegExp.escape(char) + '|' + percent + (char === ' ' ? '|\\+' : '') + ')';
+  }).join(''), 'gu');
+  const redact = (text) => {
+    text = text.replace(/([?&](?:amp;)?)([^?&#=\s"'<>]+)=([^&#\s"'<>]*)/giu, (match, prefix, name) => {
+      try { return secretField(decodeURIComponent(name)) ? prefix + name + '=' + hidden : match; }
+      catch { return match; }
+    });
+    text = text.replace(/\b((?:proxy[-_])?authorization)["']?[\t ]*[:=][\t ]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n]*)/giu, '$1: ' + hidden);
+    text = text.replace(/\bBearer[\t ]+[^\s,;"'<>]+/giu, hidden);
+    return escapedKey ? text.replace(escapedKey, hidden) : text;
+  };
+  const sanitize = (value) => {
+    if (typeof value === 'string') return redact(value);
+    if (Array.isArray(value)) return value.map(sanitize);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [redact(name), secretField(name) ? hidden : sanitize(item)]));
+    return value;
+  };
+  return { sanitize, redact };
+}
+
+async function upstreamText(response) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('empty');
   const chunks = [];
@@ -86,7 +168,7 @@ async function upstreamJson(response) {
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+      if (done) return Buffer.concat(chunks, size).toString('utf8');
       size += value.length;
       if (size > maxOutput) throw new Error('limit');
       chunks.push(value);

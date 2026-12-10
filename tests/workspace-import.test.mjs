@@ -37,6 +37,14 @@ test('往返：导出再导入，作品逐字段一致（含待审稿、审阅�
   assert.deepStrictEqual(parsed.projects[0], book);
 });
 
+test('v1 与 v2 工作区备份使用相同预览归一化，不导入原库修订号', () => {
+  const book = withPendingDraft(project());
+  const base = { projects: [book], projectId: book.id, chapterId: book.chapters[0].id };
+  assert.deepEqual(parseBackup(JSON.stringify({ ...base, schemaVersion: 1 })), base);
+  assert.deepEqual(parseBackup(JSON.stringify({ ...base, schemaVersion: 2, revision: 21 })), base);
+  assert.throws(() => parseBackup(JSON.stringify({ ...base, schemaVersion: 3 })), /工作区版本/);
+});
+
 test('往返：单部作品备份与带 BOM 的文件', () => {
   const book = project();
   const parsed = parseBackup('\uFEFF' + JSON.stringify(book));

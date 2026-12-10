@@ -1,3 +1,8 @@
+import { formalWritingInput, adoptFormal, canAdoptFormal, finalizeFormal, formalHandoffInput, stageHandoff, confirmHandoff, writingFingerprint, refreshWritingChecks, rollbackFormal, validateFormalText } from '../project/formal-writing.js';
+import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
+import { formalView } from '../project/formal-view.js';
+import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateFormalPlan, releaseFormalPlan } from '../project/formal-production.js';
+import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject } from '../project/project-view.js';
 import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
@@ -6,7 +11,7 @@ import { contextDock } from '../manuscript/chapter-context-view.js';
 import { editor, writingWorkflow } from '../manuscript/manuscript-view.js';
 import { assistantDock } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
-import { seed } from '../project/example-project.js';
+import { mountHome } from './home-view.js';
 import { icon } from '../shared/ui/icons.js';
 import { entryGroups, stageMove, applyPlanProposal, assistantSnapshot, stageBatch, stageBootstrap, canBootstrap } from '../project/project-model.js';
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
@@ -32,9 +37,35 @@ const rulesDialog = document.getElementById('rules-dialog');
 const toast = document.getElementById('toast');
 const storageKey = legacyStorageKey;
 const desktop = globalThis.zhijianDesktop;
+let workspaceInitialized = false;
 const canClearData = (await desktop?.canClearData?.())?.value === true;
 let db = await load();
-let view = 'write';
+for (const book of db.projects) {
+  const batch = book.production?.writingBatch;
+  if (batch?.state === 'running') {
+    batch.state = 'paused';
+    batch.reason = '上次运行中断；不会自动调用。可从已保存分段继续。';
+    delete batch.attempt;
+  }
+}
+let normalDb = db;
+let trialDb;
+let trialJob;
+let formalJob;
+let closing = false;
+if (canClearData) {
+  const result = await desktop.load(trialDirectory);
+  if (!result.ok) { app.textContent = result.error; throw new Error(result.error); }
+  trialDb = result.value ? JSON.parse(result.value) : { projects: [], projectId: '', chapterId: '' };
+}
+let view = 'home';
+let home;
+let switching = false;
+let reviewing = 0;
+const bookmarks = new WeakMap();
+const createdInSession = new WeakMap();
+let committedContent;
+let pendingContent;
 let dock = '';
 let focused = false;
 let directoryOpen = false;
@@ -51,11 +82,14 @@ let toastTimer;
 let modalSubmit;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
+let developerMode = false;
+let developerStatus = { limits: {} };
 let modelConsent = false;
+if (desktop) { try { const status = await desktop.developerStatus(); if (status.ok) { developerMode = status.value.enabled; developerStatus = status.value; } } catch {} }
 let reviewMode = false;        // 写作台是否处在「审阅」视图
 let reviewUi = createReviewUi();
 let reviewState = null;        // 审阅引擎的视图状态（进入审阅或每次操作后刷新）
-const sessions = new Map();
+const sessions = new WeakMap();
 const nav = [
   ['write', 'pen', '写作台'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
   ['library', 'users', '资料'], ['threads', 'flag', '伏笔'],
@@ -65,50 +99,81 @@ const rulesEditor = createRulesEditor({
   rulesDialog, project, hasModelConsent: () => modelConsent, ensureModelConsent, saveAndRender, notice,
   persistRulePreference() { persist(); updateSaveIndicator(); },
 });
-const chapter = () => project().chapters.find((item) => item.id === db.chapterId);
+const chapter = () => project()?.chapters.find((item) => item.id === db.chapterId);
 const session = () => {
-  if (!sessions.has(db.projectId)) sessions.set(db.projectId, { messages: [], proposal: null, draft: '', job: null, chapterFeedback: new Map() });
-  return sessions.get(db.projectId);
+  const book = project();
+  if (!sessions.has(book)) sessions.set(book, { messages: [], proposal: null, draft: '', job: null, chapterFeedback: new Map() });
+  return sessions.get(book);
 };
+
+function hasValidSelection(data) {
+  return Array.isArray(data?.projects) && (data.projects.length ? data.projects.some((book) => book.id === data.projectId) : data.projectId === '' && data.chapterId === '');
+}
 
 async function load() {
   if (desktop) {
     try {
       const result = await desktop.load();
       if (result.ok) {
-        if (!result.value) return structuredClone(seed);
+        if (!result.value) return { projects: [], projectId: '', chapterId: '' };
+        workspaceInitialized = true;
         const data = JSON.parse(result.value);
-        if (data?.projects?.some((item) => item.id === data.projectId)) return data;
+        if (hasValidSelection(data)) return data;
       }
     } catch {}
     app.textContent = '无法读取本地工作区。为避免覆盖作品，已停止加载，请重启纸间。';
     throw new Error('Could not read desktop workspace');
   }
   try {
-    const data = JSON.parse(localStorage.getItem(storageKey));
-    if (data?.projects?.some((item) => item.id === data.projectId)) return data;
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return { projects: [], projectId: '', chapterId: '' };
+    workspaceInitialized = true;
+    const data = JSON.parse(raw);
+    if (hasValidSelection(data)) return data;
   } catch {}
-  return structuredClone(seed);
+  app.textContent = '无法读取本地工作区。为避免覆盖作品，已停止加载。';
+  throw new Error('Could not read browser workspace');
 }
 
-function persist() {
+function contentOf({ lastChapterId, updatedAt, ...book }) { return JSON.stringify(book); }
+
+function persist(rollback, navigation = false) {
+  const workspace = db;
+  const book = project();
+  const content = contentOf(book);
+  const queued = pendingContent;
+  const changed = committedContent?.book !== book || content !== committedContent.content;
+  const updatedAt = navigation ? book.updatedAt : queued?.book === book && queued.content === content ? queued.updatedAt
+    : changed ? new Date().toISOString() : book.updatedAt;
+  const lastChapterId = chapter()?.id ?? '';
+  const candidate = { book, content, updatedAt };
+  const snapshot = JSON.stringify({ ...workspace, projects: workspace.projects.map((item) => item === book ? { ...item, lastChapterId, updatedAt } : item) });
+  const ticket = ++saveTicket;
+  const finish = (ok) => {
+    if (pendingContent === candidate) pendingContent = undefined;
+    if (ok) {
+      book.lastChapterId = lastChapterId;
+      if (updatedAt !== undefined) book.updatedAt = updatedAt;
+      committedContent = candidate;
+      if (workspace === normalDb) workspaceInitialized = true;
+    } else rollback?.();
+    if (ticket === saveTicket) {
+      saving = false;
+      saved = ok;
+      updateSaveIndicator();
+      if (!ok) notice('保存失败，请先导出备份。');
+    }
+    return ok;
+  };
   if (desktop) {
-    const ticket = ++saveTicket;
+    pendingContent = candidate;
     saving = true;
-    latestSave = desktop.save(JSON.stringify(db)).then((result) => finishDesktopSave(ticket, result.ok), () => finishDesktopSave(ticket, false));
+    latestSave = desktop.save(snapshot, undefined, workspace === trialDb ? trialDirectory : undefined).then((result) => finish(result.ok), () => finish(false));
     return true;
   }
-  try { localStorage.setItem(storageKey, JSON.stringify(db)); saved = true; }
-  catch { saved = false; }
-  return saved;
-}
-
-function finishDesktopSave(ticket, ok) {
-  if (ticket !== saveTicket) return;
-  saving = false;
-  saved = ok;
-  updateSaveIndicator();
-  if (!ok) notice('保存失败，请先导出备份。');
+  try { localStorage.setItem(storageKey, snapshot); }
+  catch { return finish(false); }
+  return finish(true);
 }
 
 function saveCaption() { return saving ? '正在保存…' : saved ? '已保存到本地' : '未能保存到本地'; }
@@ -129,7 +194,7 @@ function saveAndRender(message) {
 function header() {
   const book = project();
   return `<header class="topbar">
-    <button class="brand" data-action="navigate" data-value="write" aria-label="纸间 · 返回写作台"><span class="brand-mark">${icon('brand')}</span><strong>纸间</strong></button>
+    <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间</strong><span>首页</span></button>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '模型线路' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
@@ -139,7 +204,7 @@ function dockPanel(entering, inlineAssistant = false) {
   if (!dock) return '';
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
   const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, reviewUi, project()) : assistantDock(project(), session(), desktop, modelConnection);
-  return `<aside class="dock ${entering && !inlineAssistant ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2>${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
+  return `<aside class="dock ${entering && !inlineAssistant ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2>${developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : ''}${button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })}</header>${body}</aside>`;
 }
 
 function statusBar() {
@@ -160,20 +225,25 @@ function resizeEditor(area) {
 
 function workflowState(book, current) {
   return {
-    state: session(), reviewUi,
+    state: session(), trialRunning: trialJob?.book === book, reviewUi: { ...reviewUi, developerMode },
     review: current && reviewIsCurrent(book, current) ? current.aiReview : null,
     proposals: current ? pendingProposals(db, current.id) : [],
   };
 }
 
 function render({ restoreFocus = false } = {}) {
+  if (view === 'home') {
+    home ??= mountHome(app, createdInSession);
+    home.update(normalDb, workspaceInitialized);
+    return;
+  }
   refreshReview();
   const book = project();
   const current = chapter();
-  const inlineAssistant = view === 'write' && current && dock === 'assistant';
+  const inlineAssistant = (view === 'write' && current || view === 'project' && isFormal(book)) && dock === 'assistant';
   const pages = {
-    write: () => editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...workflowState(book, current) }),
-    project: () => projectPage(book),
+    write: () => !formalCanDraft(book) ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...workflowState(book, current) }),
+    project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob }) : projectPage(book),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, session()),
@@ -237,11 +307,278 @@ function showDialog(title, contents, submit = null, submitLabel = '保存') {
 }
 
 function showProjectEditor(book) {
-  editProject(book, { showDialog, addProject(newBook) {
-    db.projects.push(newBook);
-    selectProject(newBook.id);
-    view = 'project';
+  if (trialJob) return;
+  editProject(book, { showDialog, allowTrial: view !== 'home' && Boolean(trialDb), allowFormal: canClearData, async addProject(newBook) {
+    if (!await beginSwitch()) return false;
+    const prior = db;
+    const target = newBook.production?.mode === trialDirectory ? trialDb : normalDb;
+    const pointers = { projectId: target.projectId, chapterId: target.chapterId };
+    try {
+      db = target;
+      db.projects.push(newBook);
+      db.projectId = newBook.id;
+      db.chapterId = newBook.chapters[0]?.id ?? '';
+      if (!persist() || (desktop && !await latestSave)) {
+        db.projects.pop();
+        Object.assign(db, pointers);
+        db = prior;
+        saved = true;
+        throw new Error('作品未能保存，请重试。');
+      }
+      if (newBook.updatedAt) createdInSession.set(newBook, Date.parse(newBook.updatedAt));
+      selectProject(newBook.id);
+      dialog.close();
+      render();
+      if (target === trialDb) void startTrial();
+      else notice('作品已创建');
+      return false;
+    } finally { switching = false; }
   } });
+  const mode = dialog.querySelector('[name="mode"]');
+  mode?.addEventListener('change', () => {
+    const fields = dialog.querySelector('#formal-fields');
+    if (!fields) return;
+    fields.hidden = !Object.hasOwn(formalCallLimits, mode.value);
+    if (!fields.hidden) {
+      fields.querySelector('[name="callLimit"]').value = formalCallLimits[mode.value];
+      fields.querySelector('[name="formalConsent"]').checked = false;
+    }
+  });
+}
+
+function confirmFormal(action) {
+  const book = project(), p = book.production;
+  if (!isFormal(book) || closing || formalJob) return;
+  const releasing = action === 'release', restarting = action === 'restart';
+  const batch = restarting ? { kind: 'story' } : nextFormalBatch(book);
+  if (releasing) {
+    const errors = validateFormalPlan(book);
+    if (errors.length) { notice(errors.join('；')); return; }
+  } else if (!batch || p.phase === 'ready' || p.usedCalls >= p.callLimit) return;
+  const context = () => JSON.stringify([formalBasis(book),p]);
+  const before = context();
+  const label = releasing ? '整包 · 发布计划 v' + (p.planVersion + 1) : batchLabels[batch.kind] + (batch.start === undefined ? '' : ' · 第 ' + (batch.start+1) + '–' + batch.end + ' 章');
+  showDialog(releasing ? '发布并放行？' : '确认准备批次', '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + '</p><p>阶段：' + p.phase + '</p><p>批次：' + label + '</p><p>影响范围：' + (releasing ? '发布完整计划及章纲；不写正文。' : restarting ? '从故事骨架重建本作候选；不改已发布计划。' : '仅保存本批候选，不改正典。') + '</p><p>发送范围：' + escape(releasing ? '无，不调用模型。' : sendingScope) + '</p><p>调用上限：本次 ' + (releasing ? 0 : 1) + ' 次；全作 ' + p.callLimit + ' 次，已用 ' + p.usedCalls + ' 次。</p>', async () => {
+    if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
+    dialog.close();
+    const controller = new AbortController();
+    formalJob = { controller };
+    const previous = structuredClone(book);
+    const previousChapter = db.chapterId;
+    const save = async rollback => { persist(rollback); if (!await latestSave) throw new Error('未能保存本批进度，已停止。'); };
+    try {
+      if (releasing) {
+        releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
+        await save(() => { Object.assign(book,previous); db.chapterId = previousChapter; });
+        notice('已发布并放行计划 v' + p.planVersion);
+      } else {
+        const basis = formalBasis(book);
+        if (restarting || !p.pendingPlan) p.pendingPlan = { id: id(), basePlanVersion: p.planVersion, basis, status: 'draft' };
+        if (p.pendingPlan.basis !== basis) throw new Error('候选依据已变化，请重建候选。');
+        p.phase = 'plan';
+        const attemptId = id();
+        p.attempt = { id: attemptId, batch, used: ++p.usedCalls };
+        await save(() => { book.production = previous.production; });
+        render();
+        const snapshot = context();
+        const { result } = parsePlan(await generate(formalTask, { projectId:book.id, attemptId }, controller.signal));
+        if (project() !== book || context() !== snapshot) throw new Error('准备依据已变化，未接收迟到结果。');
+        if (!result || (['segments','outlines'].includes(batch.kind) ? !Array.isArray(result) : typeof result !== 'object' || Array.isArray(result)) || (batch.kind === 'outlines' && result.length !== batch.end-batch.start)) throw new Error('模型没有返回完整批次。');
+        const previousCandidate = structuredClone(p.pendingPlan);
+        p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
+        if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';
+        delete p.attempt;
+        await save(() => { p.pendingPlan = previousCandidate; });
+        notice('候选批次已保存。');
+      }
+    } catch (error) { notice(controller.signal.aborted ? '已暂停，保留已保存批次。' : error.message); }
+    finally { formalJob = null; view = 'project'; render(); }
+    return false;
+  }, releasing ? '确认放行' : '确认执行');
+  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
+}
+
+function confirmWriting(action, key, data) {
+  const book = project(), current = chapter();
+  if (!isFormal(book) || !formalCanDraft(book) || !desktop || closing || (formalJob && action !== 'write-pause') || (key && key !== book.id && key !== current?.id)) return;
+  const p = book.production, batch = p.writingBatch;
+  const header = '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + ' · 计划 v' + p.planVersion + '</p>';
+  const target = c => '<li>' + escape(chapterLabel(book, c.id)) + ' · ' + escape(c.id) + ' · 正文 v' + c.version + (c.pendingDraft?.id ? ' · 候选 ' + escape(c.pendingDraft.id) : '') + '</li>';
+  const basis = () => contentOf(book);
+  const before = basis();
+  const guard = () => {
+    if (project() !== book || chapter() !== current || basis() !== before || closing || formalJob) throw new Error('作品、章节或候选已变化，请重新确认。');
+  };
+  const modal = (title, contents, submit, label = '确认执行') => {
+    showDialog(title, header + contents, submit, label);
+    dialog.querySelector('[type="submit"]').dataset.action = 'production-writing-confirm';
+  };
+  const save = async (mutate) => {
+    const previous = structuredClone(book);
+    mutate();
+    persist(() => Object.assign(book, previous));
+    if (!await latestSave) { render(); throw new Error('保存失败，未提交此次改动。'); }
+    render();
+    return false;
+  };
+  if (action === 'write-pause') {
+    const job = formalJob;
+    if (!job || batch?.state !== 'running') return;
+    modal('暂停正文生成？','<ul>' + target(book.chapters.find(c => c.id === batch.chapterIds[batch.cursor])) + '</ul><p>不会再预留调用。已发出的调用可能计费。当前 ' + batch.usedCalls + '/' + batch.callLimit + ' 次。</p>', () => {
+      if (formalJob !== job || p.writingBatch !== batch) throw new Error('批次已结束。');
+      job.controller.abort(); return false;
+    }, '确认暂停');
+    return;
+  }
+  if (['single','range','all','rewrite','resume'].includes(action)) {
+    const resume = action === 'resume';
+    if (resume ? batch?.state !== 'paused' || batch.planVersion !== p.planVersion : ['paused','running'].includes(batch?.state)) return;
+    const preview = count => {
+      const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], estimated: batch.chapterIds.slice(batch.cursor).reduce((sum, id) => sum + Math.ceil(book.chapters.find(c => c.id === id).goal / 1250), 0) - batch.parts.length, callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
+      const targets = budget.chapterIds.map(id => book.chapters.find(c => c.id === id));
+      if (!targets.length) throw new Error('所选范围没有可生成章节。');
+      const skipped = budget.skippedIds.map(id => book.chapters.find(c => c.id === id));
+      let assumptions = '';
+      if (targets.length === 1) try {
+        const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
+        assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
+      } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
+      modal(resume ? '从检查点继续？' : action === 'rewrite' ? '确认重写本章全文？' : '确认正文生成范围', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 固定路线 · 本地桩；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送上一待审稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。只写候选。</p>', async () => {
+        guard();
+        if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
+        dialog.close();
+        await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, callLimit:budget.callLimit, chapterUsed:0, perChapterLimit:budget.perChapterLimit, parts:[], rewrite:action === 'rewrite' });
+        return false;
+      }, resume ? '确认续跑' : '确认生成');
+    };
+    try {
+      if (action === 'range') showDialog('选择连续章节数', header + '<label>从当前章起<input name="count" type="number" min="1" max="' + (book.chapters.length - chapterNumber(book, current.id) + 1) + '" value="' + (data?.count ?? 2) + '" required></label>', values => { guard(); preview(Number(values.get('count'))); return false; }, '预览范围');
+      else preview(1);
+    } catch (error) { notice(error.message); }
+    return;
+  }
+  if (action === 'close') {
+    if (!batch || batch.state === 'closed') return;
+    modal('收口本批正文？', '<p>结束本批，保留所有已保存稿和回退快照。不会采纳或定稿。新批次需另行确认。</p><p>调用：0；原批 ' + batch.usedCalls + '/' + batch.callLimit + ' 次。</p><ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>', () => { guard(); return save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; }); });
+    return;
+  }
+  if (action === 'adopt-all' || action === 'adopt') {
+    const candidates = action === 'adopt' ? [current] : book.chapters.filter(c => c.pendingDraft?.batchId === batch?.id && c.pendingDraft?.contextVersion === 4);
+    const accepted = candidates.filter(c => c && canAdoptFormal(book,c)), excluded = candidates.filter(c => !accepted.includes(c));
+    const lock = JSON.stringify(accepted.map(c => c.pendingDraft));
+    const candidateLock = JSON.stringify(candidates.map(c => c?.pendingDraft));
+    if (!accepted.length) { notice('没有可采纳的候选。请先处理硬冲突或过期稿。'); return; }
+    modal(action === 'adopt-all' ? '整批采纳候选？' : '采纳本章候选？', '<p>只写入正文，不定稿，不确认事实；调用 0 次。</p><ul>' + accepted.map(target).join('') + '</ul>' + (excluded.length ? '<p>以下候选不会写入（阻塞或已过期）：</p><ul>' + excluded.map(target).join('') + '</ul>' : ''), () => {
+      guard();
+      if (candidateLock !== JSON.stringify(candidates.map(c => c?.pendingDraft))) throw new Error('批次候选已变化。');
+      return save(() => adoptFormal(book, accepted, lock));
+    });
+    return;
+  }
+  if (!current) return;
+  const details = '<ul>' + target(current) + '</ul><p>调用：0 次。</p>';
+  const finalized = current.state === '已完成';
+  const pending = current.pendingDraft;
+  if (action === 'edit' || action === 'body') {
+    if (finalized || (action === 'edit' ? pending?.contextVersion !== 4 : pending)) return;
+    modal(action === 'edit' ? '编辑待审候选' : '编辑正文', details + memo('全文', 'text', action === 'edit' ? pending.body : current.body), values => {
+      guard(); const text = requireText(values,'text','正文'); validateFormalText(book,current,text);
+      return save(() => {
+        if (action === 'edit') current.pendingDraft = { ...pending, id:id(), after:text, body:text, edited:true };
+        else {
+          updateManuscript(current, text, '编辑正式正文前');
+          delete current.handoffReview;
+          refreshWritingChecks(book);
+        }
+      });
+    });
+  } else if (action === 'rollback') {
+    if (finalized || pending) return;
+    const snapshot = current.history.find(item => item.id === (data?.snapshot || current.adoption?.snapshotId));
+    if (!snapshot) return;
+    modal('回退本章？', details + '<p>先备份当前正文，再以新版本恢复 ' + escape(snapshot.label) + '。不会改其他章的正文。</p>', () => { guard(); return save(() => rollbackFormal(book,current,snapshot.id)); });
+  } else if (action === 'reopen' && finalized) {
+    modal('重开已定稿章节？', details + '<p>保留正文和历史；原事实与交接暂不供新稿使用。</p>', () => { guard(); return save(() => { current.state = '写作中'; refreshWritingChecks(book); }); });
+  } else if (action === 'finalize' && !finalized && !pending && current.body.trim()) {
+    modal('定稿本章？', details + '<p>只定稿正文，之后可提取并确认交接及事实。</p>', () => { guard(); return save(() => finalizeFormal(book,current)); }, '确认定稿');
+  } else if (action === 'handoff' && finalized && !current.recheck?.some(row => row.hard) && current.confirmedHandoff?.revision !== current.version && current.handoffReview?.revision !== current.version) {
+    const input = formalHandoffInput(book,current);
+    modal('提取定稿交接候选？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 本地桩 · 1 次调用。仅发送实际章尾与计划键，不自动确认任何交接或事实。</p>', async () => {
+      guard();
+      const controller = new AbortController();
+      const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
+      formalJob = { controller };
+      dialog.close();
+      try {
+        await save(() => { current.handoffAttempt = attempt; });
+        const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
+        if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw new Error('定稿交接输入已变化。');
+        const review = stageHandoff(book,current,result);
+        await save(() => { current.handoffReview = review; delete current.handoffAttempt; });
+      } catch (error) { notice(error.message); }
+      finally { formalJob = null; render(); }
+      return false;
+    }, '确认提取');
+  } else if (action === 'confirm-handoff' && finalized && current.handoffReview?.revision === current.version) {
+    const review = current.handoffReview;
+    const checks = (rows,name,label) => rows.map((row,i) => '<label><input type="checkbox" name="' + name + '" value="' + i + '">' + escape(label(row)) + ' · 原文：' + escape(row.quote || '无') + '</label>').join('');
+    modal('确认交接及事实？', details + '<p>只使用勾选项；未勾选不入账，可确认空列表。</p><fieldset><legend>交接候选</legend>' + checks(review.rows,'handoff',row => row.key + ' · ' + row.status + ' · ' + row.value) + '</fieldset><fieldset><legend>事实候选（不限视角）</legend>' + checks(review.facts,'fact',row => row.kind + ' · ' + row.claim) + '</fieldset>', values => {
+      guard(); return save(() => confirmHandoff(book,current,values.getAll('handoff').map(Number),values.getAll('fact').map(Number)));
+    }, '确认所选');
+  }
+}
+
+async function startFormalWriting(book, batch) {
+  const controller = new AbortController();
+  const p = book.production;
+  let checkpoint = structuredClone(book);
+  let chapterId = db.chapterId;
+  formalJob = { controller };
+  const save = async () => {
+    persist(() => { Object.assign(book, checkpoint); db.chapterId = chapterId; });
+    if (!await latestSave) throw new Error('未能保存正文检查点，已停止。');
+    checkpoint = structuredClone(book);
+    chapterId = db.chapterId;
+  };
+  try {
+    batch.state = 'running'; delete batch.reason; delete batch.attempt;
+    p.phase = 'writing'; p.writingBatch = batch;
+    await save();
+    render();
+    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),onProgress:render});
+    if (batch.state === 'done') {
+      const first = book.chapters.find(c => c.pendingDraft?.batchId === batch.id);
+      if (first) { openChapter(first.id); await save(); }
+    }
+  } catch (error) {
+    const restored = book.production.writingBatch;
+    if (restored?.state === 'running') { restored.state = 'paused'; restored.reason = error.message; delete restored.attempt; }
+    notice(error.message);
+  } finally { formalJob = null; render(); }
+}
+
+async function startTrial() {
+  const book = project();
+  const plan = book.production;
+  if (closing || trialJob || plan?.mode !== trialDirectory || plan.next >= plan.targetCount) return;
+  const controller = new AbortController();
+  trialJob = { book, controller };
+  try {
+    await runTrial(book, { generate, signal: controller.signal, async save(rollback) {
+      persist(rollback);
+      if (!await latestSave) throw new Error('试用进度未能保存，已停止。');
+      render();
+    } });
+    notice('试用稿已生成，请逐章审阅。');
+  } catch (error) {
+    plan.sessionState = controller.signal.aborted ? 'paused' : 'blocked';
+    persist();
+    await latestSave;
+    notice(controller.signal.aborted ? '已停止生成，保留此前完整稿件。' : error.message);
+  } finally {
+    trialJob = null;
+    render();
+  }
 }
 
 const showChapterEditor = (current) => editChapter(project(), current, { showDialog, openChapter });
@@ -255,21 +592,76 @@ const showFactEditor = (chapterId, existing = null, candidate = null) => editFac
 function selectProject(key) {
   const current = db.projects.find((item) => item.id === key);
   if (!current) return;
-  if (key !== db.projectId) rulesEditor.reset();
+  rulesEditor.reset();
+  if (committedContent?.book !== current) committedContent = { book: current, content: contentOf(current) };
+  const recorded = current.lastChapterId ?? (db.projectId === key ? db.chapterId : '');
   db.projectId = key;
-  db.chapterId = current.chapters[0]?.id ?? '';
+  db.chapterId = current.chapters.find((item) => item.id === recorded)?.id ?? current.chapters[0]?.id ?? '';
   directoryOpen = false;
   directoryQuery = '';
   editingChapter = '';
-  view = current.chapters.length ? 'write' : 'project';
+  const bookmark = bookmarks.get(current);
+  view = isFormal(current) && current.production.phase !== 'ready' ? 'project' : !db.chapterId ? 'outline' : bookmark?.view ?? 'write';
   dock = '';
-  editorMemory = null;
+  editorMemory = bookmark?.editor?.chapterId === db.chapterId ? bookmark.editor : null;
   filter = '全部';
   group = '人物';
   focused = false;
   reviewMode = false;
   reviewState = null;
   resetReviewUi(reviewUi);
+}
+
+async function beginSwitch() {
+  if (switching || closing) return false;
+  if (trialJob || formalJob || reviewing || project() && session().job) {
+    notice('正在生成，请先等任务完成，或在当前工作台取消。');
+    return false;
+  }
+  switching = true;
+  while (saving) await latestSave;
+  if (!saved || closing) {
+    switching = false;
+    if (!saved) notice('未能保存，请留在工作台并先导出备份。');
+    return false;
+  }
+  return true;
+}
+
+function bookmarkWorkbench() {
+  if (view === 'home' || !project()) return;
+  rememberEditor();
+  bookmarks.set(project(), { view, editor: editorMemory, offsets: ['.main-scroll', '.chapter-nav', '.paper-content'].map((selector) => app.querySelector(selector)?.scrollTop ?? 0) });
+}
+
+async function openProject(key, target) {
+  const book = target?.projects.find((item) => item.id === key);
+  if (!book || !await beginSwitch()) return;
+  const prior = db;
+  const pointers = { projectId: target.projectId, chapterId: target.chapterId };
+  try {
+    bookmarkWorkbench();
+    db = target;
+    const recorded = book.lastChapterId ?? (db.projectId === key ? db.chapterId : '');
+    db.projectId = key;
+    db.chapterId = book.chapters.find((item) => item.id === recorded)?.id ?? book.chapters[0]?.id ?? '';
+    if (!persist(undefined, true) || (desktop && !await latestSave)) {
+      Object.assign(target, pointers);
+      db = prior;
+      saved = true;
+      updateSaveIndicator();
+      return;
+    }
+    selectProject(key);
+    dialog.close();
+    render();
+    const bookmark = bookmarks.get(book);
+    if (bookmark) ['.main-scroll', '.chapter-nav', '.paper-content'].forEach((selector, i) => {
+      const pane = app.querySelector(selector);
+      if (pane) pane.scrollTop = bookmark.offsets[i];
+    });
+    (app.querySelector('#chapter-heading') ?? app.querySelector('[data-action="home"]'))?.focus({ preventScroll: true });
+  } finally { switching = false; }
 }
 
 function openChapter(key) {
@@ -281,15 +673,9 @@ function openChapter(key) {
 }
 
 function activateImportedWorkspace(workspace) {
-  rulesEditor.reset();
-  db = workspace;
-  view = db.chapterId ? 'write' : 'project';
-  editingChapter = '';
-  directoryOpen = false;
-  directoryQuery = '';
-  focused = false;
-  dock = '';
-  editorMemory = null;
+  db = normalDb = workspace;
+  workspaceInitialized = true;
+  selectProject(db.projectId);
 }
 
 function history() {
@@ -341,10 +727,33 @@ function modelAvailable() {
   return false;
 }
 
+async function developerTraces(latest = false) {
+  if (!developerMode) return;
+  const before = dialog.firstElementChild;
+  const result = await desktop.modelTraces();
+  if (!developerMode || dialog.firstElementChild !== before) return;
+  if (!result.ok) { notice(result.error); return; }
+  const rows = latest ? result.value.slice(0, 1) : result.value;
+  const label = { sent: '已发出／未记录结束', ok: '成功', error: '失败', cancelled: '取消', timeout: '超时' };
+  const body = rows.map((row) => {
+    const { system, user, response, ...meta } = row;
+    const block = (title, text) => '<h3>' + title + '</h3><pre>' + escape(text || '—') + '</pre>';
+    return '<details class="sheet"' + (latest ? ' open' : '') + '><summary>' + escape(row.startedAt + ' · ' + row.task + ' · ' + row.line + ' · ' + label[row.status] + (row.durationMs == null ? '' : ' · ' + row.durationMs + ' ms')) + '</summary>' + block('模型、参数和用量', JSON.stringify(meta, null, 2)) + block('System 全文', system) + block('User 全文', user) + block('模型回包' + (row.truncated ? '（已截断）' : ''), response) + button('复制本条', 'copy-trace', { value: row.id, style: 'ghost' }) + '</details>';
+  }).join('');
+  const { maxEntries, maxEntryBytes, maxFileBytes } = developerStatus.limits;
+  showDialog(latest ? '最近一次发送的上下文' : '模型调用记录', '<div class="trace-list"><p>最近 ' + maxEntries + ' 条，单条最多 ' + maxEntryBytes / 1024 + ' KiB，总计最多 ' + maxFileBytes / 1048576 + ' MiB，超限淘汰最旧记录。内容保存在本机，不进入作品备份。</p>' + (body || '<p>还没有模型调用记录。</p>') + '</div><div class="row-actions">' + button('刷新', latest ? 'latest-trace' : 'model-traces', { style: 'toolbar' }) + (latest || !rows.length ? '' : button('清空全部记录', 'clear-traces', { style: 'ghost' })) + '</div>');
+}
+
+const clearScopes = {
+  all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
+  normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，请另用「清除开发者模式数据」。建议先导出备份。'],
+  developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，并恢复为关闭开发者模式。手工作品、其规则、密钥和线路配置不受影响。'],
+};
+
 function modelSettings() {
   if (!desktop) return;
   const configured = modelConnection.mode === 'live';
-  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${Object.values(lines).map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div><label>${configured ? '替换 API 密钥' : 'API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${configured ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>密钥由系统加密保存。此处不会自动发起模型请求。</p>${configured || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? button('清除数据', 'clear-data', { style: 'ghost' }) : ''}`, async (values) => {
+  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${Object.values(lines).map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div><label>${configured ? '替换 API 密钥' : 'API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${configured ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>密钥由系统加密保存。此处不会自动发起模型请求。</p><label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${configured || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
     const key = requireText(values, 'key', 'API 密钥');
     dialog.querySelector('input[name="key"]').value = '';
     const result = await desktop.configure('save', key);
@@ -353,6 +762,16 @@ function modelSettings() {
     modelConsent = false;
     return '密钥已加密保存，尚未验证服务商。';
   }, '保存密钥');
+  if (developerMode) {
+    const form = dialog.firstElementChild;
+    void desktop.developerStatus().then((result) => {
+      if (!result.value?.writeFailed || !developerMode || !dialog.open || dialog.firstElementChild !== form) return;
+      const warning = document.createElement('p');
+      warning.dataset.traceWarning = '';
+      warning.textContent = '本次未能写入调用记录，模型调用不受影响。';
+      form.querySelector('.row-actions').after(warning);
+    }).catch(() => {});
+  }
 }
 
 function appendMessage(state, role, text) {
@@ -361,7 +780,7 @@ function appendMessage(state, role, text) {
 }
 
 function refreshAi(book) {
-  if (db.projectId !== book.id || dock !== 'assistant') return;
+  if (view === 'home' || project() !== book || dock !== 'assistant') return;
   const typing = document.activeElement?.id === 'manuscript';
   if (typing) rememberEditor();
   render({ restoreFocus: typing });
@@ -454,7 +873,7 @@ function projectAi(task) {
 }
 
 function draftRequest(book, current) {
-  if (!current || current.pendingDraft) return null;
+  if (isFormal(book) || !current || current.pendingDraft) return null;
   const input = draftContext(book, current);
   const pending = stageDraft(book, current, '');
   const secrets = protectedSecrets(book, current);
@@ -522,6 +941,12 @@ function extractFacts(chapterId) {
 function assistantSend(text, mode = '') {
   if (!text) return;
   const local = !mode && localTool(text);
+  if (!mode && isFormal(project())) {
+    const available = { '准备进度':'production-status','检查缺项':'production-check','准备下一批':'production-prepare','生成下一批章纲':'production-outline','发布并放行':'production-release' };
+    const question = text.replace(/[。！!]$/u,'');
+    const action = Object.hasOwn(available, question) && available[question];
+    if (action) { try { runAssistantTool({kind:'tool',tool:action,id:project().id}); } catch (error) { notice(error.message); } return; }
+  }
   if (local) {
     const state = session();
     state.draft = '';
@@ -555,7 +980,7 @@ function assistantSend(text, mode = '') {
       validateTool(plan, { db, book, chapter: current });
       return { tool: { plan, view: fromView, chapterId: fromChapter }, message: '已核对助手操作。' };
     }
-    if (plan.kind === 'changes') {
+    if (plan.kind === 'changes' && !isFormal(book)) {
       const proposal = stageBatch(book, plan.items);
       if (proposal) return { proposal, message: '已整理待审阅的变更。尚未写入作品。' };
     }
@@ -568,7 +993,7 @@ function runAssistantTool(plan) {
   const current = chapter();
   const { level, label } = validateTool(plan, { db, book, chapter: current });
   const execute = () => dispatchAction(plan.tool, plan.id, plan.tool === 'restore' ? { assistantConfirmed: true } : plan.fields);
-  if (level === 'read') { execute(); return; }
+  if (level === 'read' || plan.tool.startsWith('production-')) { execute(); return; }
   const scope = book.chapters.find((item) => item.id === plan.id) ?? current;
   const fingerprint = () => JSON.stringify([scope, book.rules, book.review, book.chapters.map((item) => item.id)]);
   const before = fingerprint();
@@ -586,7 +1011,7 @@ function runAssistantTool(plan) {
 }
 
 function refreshChapter(book) {
-  if (book.id !== db.projectId) return;
+  if (view === 'home' || project() !== book) return;
   const active = document.activeElement;
   const control = ['directory-search', 'draft-brief', 'assistant-input'].includes(active?.id) ? active.id : '';
   const start = control ? active.selectionStart : null;
@@ -634,6 +1059,8 @@ function requestReview() {
 function generateChapter() {
   const book = project();
   const current = chapter();
+  if (!formalCanDraft(book)) { notice('请先放行正式计划。'); return; }
+  if (isFormal(book)) { notice('正式档正文生成尚未开放。'); return; }
   if (!current || current.pendingDraft || session().job) return;
   if (modelConnection.mode === 'demo') {
     const text = demoContinuation(book, current);
@@ -675,7 +1102,7 @@ function tweakCurrent() {
   showDialog('微调待审稿', `<p>只编辑 AI 新增的部分。保存微调不会自动通过审阅。</p><label>待审稿内容<textarea name="candidate" rows="12" maxlength="8000" required>\n${escape(pending.after)}</textarea></label>`, (values) => {
     const text = requireText(values, 'candidate', '待审稿内容');
     if (current.pendingDraft !== pending || !draftIsCurrent(project(), current, pending)) throw new Error('待审稿依据已有更新，请退回重写。');
-    const adjusted = stageDraft(project(), current, text);
+    const adjusted = stageDraft(project(), current, text, pending.contextVersion);
     if (!draftIsCurrent(project(), current, adjusted)) throw new Error('新增稿包含尚未到回收时点的伏笔真相。');
     current.pendingDraft = { ...adjusted, edited: true };
     delete current.aiReview;
@@ -698,10 +1125,24 @@ function reorder(key, direction) {
 }
 
 const { exportProject, importMenu, chooseBackup, migrationOptions, download, importBrowserFile } = createProjectTransfer({
-  desktop, dialog, project, workspace: () => db, activateImportedWorkspace, showDialog, notice,
+  desktop, dialog, project, workspace: () => normalDb, activateImportedWorkspace, showDialog, notice,
 });
 
 const actions = {
+  home: async () => {
+    if (!await beginSwitch()) return;
+    try {
+      bookmarkWorkbench();
+      dialog.close();
+      db = normalDb;
+      committedContent = undefined;
+      dock = '';
+      focused = false;
+      view = 'home';
+      render();
+    } finally { switching = false; }
+  },
+  'open-project': (key) => openProject(key, normalDb),
   navigate: (key) => { view = key; focused = false; if (dock === 'context' && view !== 'write') dock = ''; render(); },
   write: (key) => { openChapter(key); saveAndRender(); document.getElementById('chapter-heading')?.focus({ preventScroll: true }); },
   'search-chapters': (query) => { if (!chapter()) return; view = 'write'; focused = false; directoryOpen = true; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
@@ -734,7 +1175,7 @@ const actions = {
     if (key === 'assistant' && dock === key) { actions['close-dock'](); return; }
     dock = dock === key ? '' : key;
     render({ restoreFocus: !dock });
-    if (dock) document.querySelector('.dock-bar button')?.focus({ preventScroll: true });
+    if (dock) document.querySelector('.dock-bar [data-action="close-dock"]')?.focus({ preventScroll: true });
   },
   'close-dock': () => {
     const assistantTrigger = dock === 'assistant' && document.querySelector('.ai-button');
@@ -761,10 +1202,21 @@ const actions = {
   },
   'edit-project': () => showProjectEditor(project()),
   'model-settings': modelSettings,
-  'clear-data': () => {
-    if (!canClearData) return;
-    showDialog('清除数据', '<p>下次启动时将永久清除所有本机作品、批注、写作规则、模型密钥和缓存。开发版同时删除仓库根目录的 .env。操作无法撤销，建议先导出备份。</p><label>请输入「清除」<input name="clear-confirmation" required autocomplete="off" spellcheck="false" maxlength="2"></label>', async (values) => {
-      const result = await desktop.clearData(values.get('clear-confirmation'));
+  'model-traces': () => developerTraces(),
+  'latest-trace': () => developerTraces(true),
+  'developer-runtime': async () => {
+    const result = await desktop.developerRuntime();
+    if (!developerMode || !result.ok || !result.value) return;
+    const { directory, version, electron, trial, offline } = result.value;
+    showDialog('运行环境', '<p>数据目录：' + escape(directory) + '</p><p>纸间 ' + escape(version) + ' · Electron ' + escape(electron) + '</p><p>' + (trial ? (offline ? '离线试用' : '在线试用') : '桌面正常入口') + '</p>');
+  },
+  'copy-trace': async (key) => { const result = await desktop.copyModelTrace(key); if (result.ok && result.value) notice('已复制这条模型调用记录。'); },
+  'clear-traces': () => showDialog('清空模型调用记录？', '<p>此操作不可撤销，不影响作品与密钥。</p>', async () => { const result = await desktop.clearModelTraces(); if (!result.ok || !result.value) throw new Error(result.error || '未能清空记录。'); notice('模型调用记录已清空。'); return false; }, '确认清空'),
+  'clear-data': (scope) => {
+    if (!canClearData || !Object.hasOwn(clearScopes, scope) || (scope === 'developer' && !developerMode)) return;
+    const [title, detail] = clearScopes[scope];
+    showDialog(title, '<p>' + detail + '</p><p>下次启动时执行，无法撤销。</p><label>请输入「清除」<input name="clear-confirmation" required autocomplete="off" spellcheck="false" maxlength="2"></label>', async (values) => {
+      const result = await desktop.clearData(scope, values.get('clear-confirmation'));
       if (!result.ok) throw new Error(result.error);
     }, '清除并重启');
     const input = dialog.querySelector('[name="clear-confirmation"]');
@@ -783,9 +1235,20 @@ const actions = {
   },
   'ai-intro': () => projectAi('intro'),
   'ai-bootstrap': () => projectAi('bootstrap'),
+  'trial-resume': () => void startTrial(),
+  'trial-cancel': () => trialJob?.controller.abort(),
+  'production-status': () => { view = 'project'; render(); },
+  'production-check': () => { view = 'project'; render(); },
+  'production-run': () => confirmFormal('run'),
+  'production-prepare': () => confirmFormal('run'),
+  'production-outline': () => confirmFormal('run'),
+  'production-release': () => confirmFormal('release'),
+  'production-restart': () => confirmFormal('restart'),
+  'production-pause': () => formalJob?.controller.abort(),
+  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','adopt','adopt-all','handoff','confirm-handoff','finalize','reopen','rollback','close','edit','body','recheck'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
-  switcher: () => showDialog('切换作品', `<div class="switch-list">${db.projects.map((item) => button(item.title, 'pick-project', { value: item.id, graphic: item.id === db.projectId ? 'check' : 'book', style: 'toolbar' })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
-  'pick-project': (key) => { dialog.close(); selectProject(key); saveAndRender(); },
+  switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
+  'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   filter: (key) => { filter = key; if (view !== 'outline') view = 'chapters'; render(); },
   group: (key) => { group = key; view = 'library'; render(); },
   'reorder-up': (key) => reorder(key, -1),
@@ -862,6 +1325,7 @@ function refreshReview() {
 }
 
 async function reviewOp(op, payload, message) {
+  reviewing++;
   try {
     const result = await runReviewOp(db, db.chapterId, op, payload);
     reviewState = result.view;
@@ -872,7 +1336,7 @@ async function reviewOp(op, payload, message) {
     saveAndRender();
     notice(error.message);
     return null;
-  }
+  } finally { reviewing--; }
 }
 
 function ensureModelConsent(next) {
@@ -1003,7 +1467,7 @@ const reviewActions = {
   },
   'review-relocate-cancel': () => { reviewUi.relocating = null; render(); },
   'review-toggle-history': (annotationId) => { reviewUi.showHistory[annotationId] = !reviewUi.showHistory[annotationId]; render(); },
-  'review-toggle-input': (proposalId) => { reviewUi.showInput[proposalId] = !reviewUi.showInput[proposalId]; render(); },
+  'review-toggle-input': (proposalId) => { if (!developerMode) return; reviewUi.showInput[proposalId] = !reviewUi.showInput[proposalId]; render(); },
   'review-diff-mode': (mode) => { reviewUi.diffMode = mode; render(); },
   'review-accept': (_value, data) => { return reviewOp('acceptChange', { proposalId: data.proposal, changeId: data.change }, '已接受并写入正文'); },
   'review-reject-open': (_value, data) => { reviewUi.rejectDraft = { proposalId: data.proposal, changeId: data.change, reason: '' }; render(); },
@@ -1068,6 +1532,12 @@ document.addEventListener('pointerdown', (event) => {
 });
 
 function dispatchAction(name, value, data) {
+  if (switching || closing) return;
+  if (view === 'home' && !['new-project', 'open-project', 'close-dialog'].includes(name)) return;
+  if (formalJob && !['production-pause','production-write-pause','production-status','production-check','close-dialog'].includes(name)) { notice('请先暂停或等准备批次完成。'); return; }
+  if (isFormal(project()) && ['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-toggle','review-ai','review-accept','review-undo','apply-plan','apply-proposal','specialist','edit-entry','edit-thread'].includes(name)) { notice('正式档请使用正式正文的采纳、定稿和改写入口。'); return; }
+  if (project()?.production?.mode === trialDirectory && ['continue', 'add-chapter', 'edit-chapter', 'reorder-up', 'reorder-down', 'return-draft', 'ai-intro', 'ai-bootstrap'].includes(name)) { notice('试用档固定生成范围，不另行起稿或改章纲。'); return; }
+  if (trialJob && ['import', 'import-backup', 'migrate-browser', 'manual-edit', 'edit-project', 'edit-entry', 'edit-thread', 'prompt', 'restore', 'save-manuscript'].includes(name)) { notice('请先取消或等试用生成完成。'); return; }
   if (Object.hasOwn(actions, name)) return actions[name](value, data);
 }
 
@@ -1078,6 +1548,7 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !dialog.open && !rulesEditor.open) {
+    if (view === 'home' || switching) return;
     if (dock) actions['close-dock']();
     else if (focused) actions.focus();
     else if (directoryOpen) actions.directory();
@@ -1087,7 +1558,27 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+dialog.addEventListener('close', () => { if (!dialog.open) dialog.replaceChildren(); });
+
 dialog.addEventListener('change', async (event) => {
+  if (event.target.id === 'developer-mode') {
+    const input = event.target;
+    input.disabled = true;
+    try {
+      const result = await desktop.setDeveloperMode(input.checked);
+      if (!result.ok) throw new Error(result.error);
+      developerMode = result.value;
+      render();
+      if (dialog.open && input.isConnected) {
+        const key = dialog.querySelector('[name="key"]').value;
+        modelSettings();
+        dialog.querySelector('[name="key"]').value = key;
+        dialog.querySelector('#developer-mode').focus();
+      }
+    } catch (error) { input.checked = developerMode; notice(error.message); }
+    finally { input.disabled = false; }
+    return;
+  }
   if (event.target.id === 'backup-file') await importBrowserFile(event.target);
 });
 
@@ -1130,7 +1621,7 @@ app.addEventListener('submit', (event) => {
   if (event.target.id !== 'composer') return;
   event.preventDefault();
   const text = new FormData(event.target).get('prompt').trim();
-  if (text) assistantSend(text);
+  if (text && !trialJob) assistantSend(text);
 });
 
 app.addEventListener('input', (event) => {
@@ -1146,6 +1637,7 @@ app.addEventListener('input', (event) => {
     return;
   }
   if (element.id === 'draft-brief') {
+    if (switching || trialJob || isFormal(project())) return;
     chapter().writingBrief = element.value;
     persist();
     updateSaveIndicator();
@@ -1153,7 +1645,7 @@ app.addEventListener('input', (event) => {
     if (feedback && !reviewIsCurrent(project(), chapter())) feedback.remove();
     return;
   }
-  if (element.id !== 'manuscript') return;
+  if (switching || element.id !== 'manuscript') return;
   resizeEditor(element);
   if (event.isComposing) return;
   saveManuscript(element);
@@ -1167,8 +1659,9 @@ function updateManuscript(current, body, snapshot) {
 }
 
 function saveManuscript(element) {
+  if (switching || closing) return;
   const current = chapter();
-  if (element.readOnly || !current || current.pendingDraft) return;
+  if (element.readOnly || !current || current.pendingDraft || trialJob) return;
   const changed = updateManuscript(current, element.value);
   if (changed) document.querySelector('.review-feedback')?.remove();
   persist();
@@ -1199,7 +1692,11 @@ window.addEventListener('resize', () => {
 });
 
 desktop?.onPrepareClose(async () => {
-  while (saving) await latestSave;
+  closing = true;
+  trialJob?.controller.abort();
+  formalJob?.controller.abort();
+  while (saving || trialJob || formalJob) { await latestSave; if ((trialJob || formalJob) && !saving) await new Promise((resolve) => setTimeout(resolve, 10)); }
+  closing = saved;
   if (saved) document.body.inert = true;
   return saved;
 });
@@ -1207,5 +1704,5 @@ desktop?.onPrepareClose(async () => {
 render();
 void modelStatus().then((status) => {
   modelConnection = status;
-  refreshAi(project());
+  if (view !== 'home') refreshAi(project());
 });

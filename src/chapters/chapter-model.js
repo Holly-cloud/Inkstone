@@ -32,5 +32,10 @@ export function writeBody(chapter, body, snapshot = '') {
 
 export function saveVersion(chapter, label) {
   chapter.history.unshift({ id: id(), body: chapter.body, label, at: new Date().toISOString() });
-  chapter.history.splice(30);
+  if (chapter.history.length > 30) {
+    const protectedId = chapter.adoption?.snapshotId;
+    const position = chapter.history.findIndex(item => item.id === protectedId);
+    if (position >= 30) chapter.history[29] = chapter.history[position];
+    chapter.history.splice(30);
+  }
 }

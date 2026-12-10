@@ -2,26 +2,49 @@ import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { page, tabs } from '../shared/ui/pages.js';
+import { isFormal } from '../project/formal-production.js';
 import { chapterMatches, chapterStatus, chapterNumber, countWords, workflowStages, makeChapter } from './chapter-model.js';
 
+export function formalChapterStatus(book, chapter) {
+  const batch = book.production.writingBatch;
+  if (batch?.state === 'running' && batch.chapterIds[batch.cursor] === chapter.id) return '生成中';
+  if (chapter.state === '已完成') return '已定稿';
+  if (chapter.pendingDraft?.contextVersion === 4) return '待审';
+  if (chapter.adoption?.snapshotId && chapter.adoption.revision === chapter.version) return '已采纳';
+  return chapter.body.trim() ? '写作中' : '未生成';
+}
+
+function formalStatusText(book, chapter) {
+  const checks = chapter.recheck ?? [];
+  return formalChapterStatus(book, chapter) + (checks.length ? (checks.some(item => item.hard) ? ' · 需重核（阻塞）' : ' · 需重核') : '');
+}
+
+export const formalChapterFilters = ['未生成', '生成中', '待审', '写作中', '已采纳', '已定稿', '需重核'];
+
 export function chapterPage(book, isOutline, filter) {
-  const visible = book.chapters.filter((item) => isOutline || filter === '全部' || chapterStatus(item) === filter);
+  const formal = isFormal(book);
+  const filters = ['全部', ...(formal ? formalChapterFilters : workflowStages)];
+  if (!filters.includes(filter)) filter = '全部';
+  const visible = book.chapters.filter(item => isOutline || filter === '全部' || (formal
+    ? (filter === '需重核' ? item.recheck?.length : formalChapterStatus(book, item) === filter)
+    : chapterStatus(item) === filter));
   return page('故事结构', isOutline ? '剧情大纲' : '全部章节', isOutline ? '敲定每章的核心情节；在这里改名，也会更新正文。' : '查看各章进度、调整顺序，或直接打开正文。',
     button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }),
-    `${isOutline ? '' : tabs(['全部', ...workflowStages], filter, 'filter', '章节进度')}
-    <div class="list">${visible.map((item) => `<article class="list-row"><span class="row-number">${pad(chapterNumber(book, item.id))}</span><div class="row-main"><button class="row-title" data-action="write" data-value="${escape(item.id)}">${escape(item.title)}</button><p>${escape(isOutline ? item.beat || '还没有设置章节核心内容。' : `${fmt(countWords(item.body))} / ${fmt(item.goal)} 字`)}</p></div>${badge(chapterStatus(item), item.pendingDraft ? 'chapter-state' : '')}<div class="row-actions">${isOutline ? '' : `${button('上移', 'reorder-up', { value: item.id, style: 'ghost' })}${button('下移', 'reorder-down', { value: item.id, style: 'ghost' })}`}${button('', 'edit-chapter', { value: item.id, graphic: 'pen', title: '编辑章节', style: 'icon-button' })}</div></article>`).join('') || '<p class="empty">这里还没有符合条件的章节。</p>'}</div>`);
+    `${isOutline ? '' : tabs(filters, filter, 'filter', '章节进度')}
+    <div class="list">${visible.map((item) => `<article class="list-row"><span class="row-number">${pad(chapterNumber(book, item.id))}</span><div class="row-main"><button class="row-title" data-action="write" data-value="${escape(item.id)}">${escape(item.title)}</button><p>${escape(isOutline ? item.beat || '还没有设置章节核心内容。' : `${fmt(countWords(item.body))} / ${fmt(item.goal)} 字`)}</p></div>${badge(formal ? formalStatusText(book, item) : chapterStatus(item), item.pendingDraft ? 'chapter-state' : '')}<div class="row-actions">${isOutline ? '' : `${button('上移', 'reorder-up', { value: item.id, style: 'ghost' })}${button('下移', 'reorder-down', { value: item.id, style: 'ghost' })}`}${button('', 'edit-chapter', { value: item.id, graphic: 'pen', title: '编辑章节', style: 'icon-button' })}</div></article>`).join('') || '<p class="empty">这里还没有符合条件的章节。</p>'}</div>`);
 }
 
 export function directoryRows(book, current, directoryQuery) {
   const rows = book.chapters.map((item, index) => ({ item, index })).filter(({ item, index }) => chapterMatches(item, index, directoryQuery));
   return rows.map(({ item, index }) => {
-    const status = chapterStatus(item);
-    return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current.id ? 'aria-current="page"' : ''} title="${escape(item.title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}</span></span></button>`;
+    const status = isFormal(book) ? formalStatusText(book, item) : book.production?.mode === 'trial20' ? item.pendingDraft ? '已生成 · 待审阅' : item.body ? chapterStatus(item) : item.beat ? '已准备' : '待准备' : chapterStatus(item);
+    const title = isFormal(book) && item.recheck?.length ? [item.title, ...item.recheck.map(check => `${check.key}：${check.reason}`)].join('\n') : item.title;
+    return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current?.id ? 'aria-current="page"' : ''} title="${escape(title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}</span></span></button>`;
   }).join('') || '<p class="directory-empty">未找到匹配章节</p>';
 }
 
 export function chapterDirectory(book, current, directoryQuery) {
-  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><div><h2>章节目录</h2><p>共 ${book.chapters.length} 章</p></div>${button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' })}</div>
+  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><div><h2>章节目录</h2><p>共 ${book.chapters.length} 章</p></div>${book.production ? '' : button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' })}</div>
     <label class="directory-search">${icon('search')}<span class="sr-only">搜索章节</span><input id="directory-search" type="search" value="${escape(directoryQuery)}" placeholder="搜索章名或章号"></label>
     <nav class="chapter-nav" aria-label="切换章节">${directoryRows(book, current, directoryQuery)}</nav></aside>`;
 }

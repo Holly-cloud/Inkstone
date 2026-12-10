@@ -1,6 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 let prepareClose;
+const revisions = new Map();
+let pending = Promise.resolve();
+
+// The existing workbench retains its loaded revision; advance only after a successful save ACK.
+function inOrder(action) {
+  const result = pending.then(action);
+  pending = result.catch(() => {});
+  return result;
+}
 ipcRenderer.on('workspace:prepare-close', async () => {
   let saved = false;
   try { saved = prepareClose ? await prepareClose() : true; } catch {}
@@ -8,11 +17,33 @@ ipcRenderer.on('workspace:prepare-close', async () => {
 });
 
 contextBridge.exposeInMainWorld('zhijianDesktop', {
-  load: () => ipcRenderer.invoke('workspace:load'),
+  load: (scope) => inOrder(async () => {
+    const result = await ipcRenderer.invoke('workspace:load', scope);
+    if (result.ok) {
+      const revision = result.value === null ? 0 : JSON.parse(result.value).revision;
+      revisions.set(scope, { loaded: revision, current: revision });
+    }
+    return result;
+  }),
   canClearData: () => ipcRenderer.invoke('workspace:can-clear-data'),
-  clearData: (confirmation) => ipcRenderer.invoke('workspace:clear-data', confirmation),
+  clearData: (scope, confirmation) => ipcRenderer.invoke('workspace:clear-data', scope, confirmation),
   onPrepareClose: (callback) => { prepareClose = callback; },
-  save: (snapshot) => ipcRenderer.invoke('workspace:save', snapshot),
+  save: (snapshot, expectedRevision, scope) => inOrder(async () => {
+    const embedded = JSON.parse(snapshot)?.revision;
+    const tracked = revisions.get(scope);
+    const expected = expectedRevision ?? (embedded === undefined || embedded === tracked?.loaded ? tracked?.current : embedded);
+    if (expected === undefined) return { ok: false, error: '请先读取工作区，再保存修改。' };
+    const result = await ipcRenderer.invoke('workspace:save', snapshot, expected, scope);
+    if (!result.ok) return result;
+    revisions.set(scope, { loaded: tracked?.loaded, current: result.value });
+    return { ok: true, value: true };
+  }),
+  developerStatus: () => ipcRenderer.invoke('developer:status'),
+  setDeveloperMode: (enabled) => ipcRenderer.invoke('developer:set', enabled),
+  modelTraces: () => ipcRenderer.invoke('developer:traces'),
+  clearModelTraces: () => ipcRenderer.invoke('developer:clear-traces'),
+  copyModelTrace: (id) => ipcRenderer.invoke('developer:copy-trace', id),
+  developerRuntime: () => ipcRenderer.invoke('developer:runtime'),
   modelStatus: () => ipcRenderer.invoke('model:status'),
   configure: (action, key) => ipcRenderer.invoke('model:configure', action, key),
   generate: (requestId, task, input) => ipcRenderer.invoke('model:generate', requestId, task, input),

@@ -1,5 +1,12 @@
 import { validRuleText, MAX_RULES } from '../writing-rules/rules-model.mjs';
 
+import { isFormal, nextFormalBatch, formalCanDraft } from '../project/formal-production.js';
+import { formalChapterFilters } from '../chapters/chapter-views.js';
+
+const formal = (id, { book }) => isFormal(book) && id === book.id;
+const released = ({ book }) => isFormal(book) && ['ready', 'writing'].includes(book.production.phase);
+const productionBook = (id, ctx) => released(ctx) && formal(id, ctx);
+const productionChapter = (id, ctx) => released(ctx) && current(id, ctx);
 const oneOf = (...values) => (value) => values.includes(value);
 const text = (max) => (value) => typeof value === 'string' && value.length <= max;
 const member = (items, id) => typeof id === 'string' && items?.some((item) => item.id === id);
@@ -16,14 +23,33 @@ const definitions = {
   ledger: ['read', '打开事实账本'],
   directory: ['read', '打开章节目录'],
   'search-chapters': ['read', '搜索章节', '搜索文本', text(100)],
-  filter: ['read', '按状态筛选章节', '筛选状态', oneOf('全部', '已规划', '写作中', '待审阅', '已完成')],
+  filter: ['read', '按状态筛选章节', '筛选状态', (value, { book }) => value === '全部' || (isFormal(book) ? formalChapterFilters : ['已规划', '写作中', '待审阅', '已完成']).includes(value)],
   group: ['read', '浏览故事资料', '资料类别', oneOf('人物', '世界观', '组织', '关系')],
   'chapter-context': ['read', '打开章节资料与伏笔', '当前章节 ID', current],
   history: ['read', '查看章节版本历史', '当前章节 ID', current],
   'rules-open': ['read', '打开写作规则'],
   switcher: ['read', '打开作品选择器'],
   focus: ['read', '切换专注模式'],
-  continue: ['write', '生成并保存待审稿，不改正文', '当前章节 ID', current],
+  'production-status': ['read', '查看正式档准备与正文进度', '当前作品 ID', formal],
+  'production-check': ['read', '查看正式档缺项、阻塞与重核', '当前作品 ID', formal],
+  'production-prepare': ['write', '生成下一批准备资料候选', '当前作品 ID', (id, ctx) => formal(id,ctx) && nextFormalBatch(ctx.book)?.kind !== 'outlines' && !!nextFormalBatch(ctx.book)],
+  'production-outline': ['write', '生成下一批章纲和短简报候选', '当前作品 ID', (id, ctx) => formal(id,ctx) && nextFormalBatch(ctx.book)?.kind === 'outlines'],
+  'production-release': ['write', '发布并放行正式准备包', '当前作品 ID', formal],
+  'production-single': ['write', '生成本章全文候选', '当前章节 ID', productionChapter],
+  'production-range': ['write', '从本章起连续生成 1–80 章的全文候选', '起始章节 ID（当前章）', productionChapter, { count: n => Number.isInteger(n) && n >= 1 && n <= 80 }],
+  'production-all': ['write', '生成全部未生成章的全文候选', '当前作品 ID', productionBook],
+  'production-write-pause': ['write', '暂停正文生成', '当前作品 ID', productionBook],
+  'production-resume': ['write', '从正文检查点继续生成', '当前作品 ID', productionBook],
+  'production-adopt': ['write', '采纳本章候选（不定稿）', '当前章节 ID', productionChapter],
+  'production-adopt-all': ['write', '采纳本批全部可采纳候选（不定稿）', '当前作品 ID', productionBook],
+  'production-handoff': ['write', '提取本章交接候选', '当前章节 ID', productionChapter],
+  'production-confirm-handoff': ['write', '确认已提取的交接及事实', '当前章节 ID', productionChapter],
+  'production-finalize': ['write', '定稿本章', '当前章节 ID', productionChapter],
+  'production-reopen': ['write', '重开已定稿章节', '当前章节 ID', productionChapter],
+  'production-rewrite': ['write', '重写本章并保存全文候选', '当前章节 ID', productionChapter],
+  'production-rollback': ['write', '将本章回退到采纳前的快照', '当前章节 ID', productionChapter],
+  'production-close': ['write', '收口本批正文审阅', '当前作品 ID', productionBook],
+  continue: ['write', '生成并保存待审稿，不改正文', '当前章节 ID', (id, ctx) => current(id,ctx) && formalCanDraft(ctx.book) && !isFormal(ctx.book)],
   'review-ai': ['write', '生成并保存辅助审阅建议', '当前章节 ID', current],
   'approve-chapter': ['write', '采纳待审稿并标记章节已完成', '有待审稿的当前章节 ID', (id, ctx) => current(id, ctx) && !!ctx.chapter.pendingDraft],
   'save-manuscript': ['write', '替换当前章节正文', '当前章节 ID', (id, ctx) => current(id, ctx) && !ctx.chapter.pendingDraft, { body: (v) => text(24000)(v) && !!v.trim() }],

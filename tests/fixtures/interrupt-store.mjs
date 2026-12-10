@@ -13,7 +13,8 @@ fs.linkSync = (source, target) => {
   linkSync(source, target);
   if (point === 'published' && target === path) process.exit(72);
 };
+if (point === 'backup-fsync') fs.fsyncSync = () => { throw new Error('synthetic fsync failure'); };
 syncBuiltinESMExports();
 const { openStore } = await import('../../src/desktop/storage/store.mjs');
 try { openStore(path).close(); }
-catch (error) { if (point === 'collision' && error.code === 'EEXIST') process.exit(73); throw error; }
+catch (error) { if (point === 'backup-fsync' && /无法验证或升级/.test(error.message)) process.exit(74); if (point === 'collision' && error.code === 'EEXIST') process.exit(73); throw error; }

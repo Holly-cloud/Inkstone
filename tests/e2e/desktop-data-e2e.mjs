@@ -9,8 +9,11 @@ import { _electron as electron } from 'playwright-core';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { formalProject } from '../../src/project/formal-production.js';
+import { trialDirectory, trialProject } from '../../src/project/trial-production.js';
 import { seed } from '../../src/project/example-project.js';
 import { legacyStore } from '../fixtures/legacy-store.mjs';
+import { openHomeProject } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts');
@@ -26,7 +29,7 @@ for (const name of Object.keys(env)) {
 const original = structuredClone(seed);
 original.projects[0].title = '旧库夹具 · 潮汐档案';
 const raw = JSON.stringify(original);
-legacyStore(database, raw).close();
+legacyStore(database, raw, { version: 1 }).close();
 
 async function launch(dataDir = profile) {
   const app = await electron.launch({ executablePath, args: [...(packaged ? [] : [root]), '--user-data-dir=' + dataDir], env, cwd: root, timeout: 30000 });
@@ -41,7 +44,7 @@ updated.projects[0].title = '重启夹具 · 潮汐档案';
 let app = await launch();
 try {
   const page = await app.firstWindow();
-  await page.waitForSelector('#manuscript');
+  await openHomeProject(page, original.projects[0].title);
   assert.match(await page.locator('.project-switch').innerText(), /旧库夹具/);
   assert.match(await page.locator('#manuscript').inputValue(), /雾是从海上来的/);
   assert.equal(await page.evaluate(async () => (await globalThis.zhijianDesktop.modelStatus()).value.mode), 'demo');
@@ -49,13 +52,16 @@ try {
   assert.equal(backups.length, 1);
   assert.equal(readFileSync(join(profile, backups[0]), 'utf8'), raw);
   assert.deepEqual(await page.evaluate((snapshot) => globalThis.zhijianDesktop.save(snapshot), JSON.stringify(updated)), { ok: true, value: true });
+  const stale = await page.evaluate((snapshot) => globalThis.zhijianDesktop.save(snapshot, 0), raw);
+  assert.equal(stale.ok, false);
+  assert.match(stale.error, /保存冲突.*重新读取/);
 } finally { await app.close(); }
 console.log('✓ 正常入口加载旧库、保留升级前快照、无密钥演示模式、IPC 保存');
 
 app = await launch();
 try {
   const page = await app.firstWindow();
-  await page.waitForSelector('#manuscript');
+  await openHomeProject(page, updated.projects[0].title);
   assert.match(await page.locator('.project-switch').innerText(), /重启夹具/);
   assert.equal(readdirSync(profile).filter((name) => name.startsWith('writing.sqlite.pre-v')).length, 1);
 } finally { await app.close(); }
@@ -72,15 +78,16 @@ for (const [point, status] of [['allocated', 71], ['published', 72]]) {
   app = await launch(dataDir);
   try {
     const page = await app.firstWindow();
-    await page.waitForSelector('#manuscript');
-    assert.match(await page.locator('#manuscript').inputValue(), /雾是从海上来的/);
+    await page.waitForSelector('.home');
+    assert.equal(await page.locator('.home').getByText('首次使用').count(), 1);
+    assert.deepEqual(await page.locator('.home [data-action]').evaluateAll((actions) => actions.map((button) => button.dataset.action)), ['new-project']);
     assert.deepEqual(await page.evaluate(() => globalThis.zhijianDesktop.load()), { ok: true, value: null });
     assert.deepEqual(await page.evaluate((snapshot) => globalThis.zhijianDesktop.save(snapshot), JSON.stringify(updated)), { ok: true, value: true });
   } finally { await app.close(); }
   app = await launch(dataDir);
   try {
     const page = await app.firstWindow();
-    await page.waitForSelector('#manuscript');
+    await openHomeProject(page, updated.projects[0].title);
     assert.match(await page.locator('.project-switch').innerText(), /重启夹具/);
     assert.equal(readdirSync(dataDir).some((name) => name.startsWith('writing.sqlite.pre-v')), false);
   } finally { await app.close(); }
@@ -90,17 +97,18 @@ for (const [point, status] of [['allocated', 71], ['published', 72]]) {
 
 test('连续编辑后立即关闭，最后一次正文落盘', { timeout: 60000 }, async () => {
   const dataDir = mkdtempSync(join(artifacts, 'normal-save-race-'));
+  legacyStore(join(dataDir, 'writing.sqlite'), raw, { version: 1 }).close();
   const last = '最后一个字也必须落盘：字';
   const running = await launch(dataDir);
   const child = running.process();
   try {
     const page = await running.firstWindow();
-    await page.waitForSelector('#manuscript');
+    await openHomeProject(page, original.projects[0].title);
     await running.evaluate(({ BrowserWindow, ipcMain }, lastText) => {
       const channel = 'workspace:save';
       const save = ipcMain._invokeHandlers.get(channel);
       ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, async (event, snapshot) => {
+      ipcMain.handle(channel, async (event, snapshot, revision) => {
         if (snapshot.includes(lastText)) {
           const contents = event.sender;
           await new Promise((release) => {
@@ -111,7 +119,7 @@ test('连续编辑后立即关闭，最后一次正文落盘', { timeout: 60000 
             win.close();
           });
         }
-        return save(event, snapshot);
+        return save(event, snapshot, revision);
       });
     }, last);
     await page.getByRole('button', { name: '手动微调' }).click();
@@ -125,20 +133,21 @@ test('连续编辑后立即关闭，最后一次正文落盘', { timeout: 60000 
   const reopened = await launch(dataDir);
   try {
     const page = await reopened.firstWindow();
-    await page.waitForSelector('#manuscript');
+    await openHomeProject(page, original.projects[0].title);
     assert.equal(await page.locator('#manuscript').inputValue(), last);
   } finally { await reopened.close(); }
 });
 
 test('SQLite 写失败时提示作者，且仍可导出未保存正文', { timeout: 60000 }, async () => {
   const dataDir = mkdtempSync(join(artifacts, 'normal-save-failure-'));
+  legacyStore(join(dataDir, 'writing.sqlite'), raw, { version: 1 }).close();
   const running = await launch(dataDir);
   const page = await running.firstWindow();
   const text = '这次写入会失败，但正文仍可导出。';
   const exported = join(dataDir, 'failed-save-backup.json');
   const lock = new DatabaseSync(join(dataDir, 'writing.sqlite'));
   try {
-    await page.waitForSelector('#manuscript');
+    await openHomeProject(page, original.projects[0].title);
     await page.getByRole('button', { name: '手动微调' }).click();
     await page.locator('#manuscript').fill('已落盘的正文');
     await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
@@ -166,7 +175,7 @@ test('SQLite 写失败时提示作者，且仍可导出未保存正文', { timeo
   }
 });
 
-if (!packaged) test('清除数据：取消无副作用，重启后恢复全新工作台', { timeout: 60000 }, async () => {
+if (!packaged) test('三级清除：取消与错误确认无副作用，重启后各自只清指定范围', { timeout: 60000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'clear-data-e2e-');
   const appRoot = join(dir, 'app');
   const isolated = join(dir, '纸间');
@@ -178,7 +187,7 @@ if (!packaged) test('清除数据：取消无副作用，重启后恢复全新�
   const protectedPaths = paths.filter((name) => name !== '.tmp');
   const originals = () => protectedPaths.map((name) => {
     const path = join(root, name);
-    return existsSync(path) ? readdirSync(path, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length : null;
+    return existsSync(path) ? readdirSync(path, { recursive: true }).filter((entry) => name !== 'tests' || !/^artifacts(?:[\\/]|$)/u.test(entry)) : [];
   });
   const before = originals();
   let running;
@@ -195,6 +204,7 @@ if (!packaged) test('清除数据：取消无副作用，重启后恢复全新�
     writeFileSync(scratchEnv, 'RESET_FIXTURE=1');
     writeFileSync(exampleEnv, 'RESET_FIXTURE=');
     const old = structuredClone(updated);
+    old.projects.push(...[60,80].map(n=>formalProject({title:'待清除正式 '+n,genre:'悬疑',premise:'仅测试',intro:'',guide:''},'formal'+n)));
     const project = old.projects[0];
     addRule(project, '清除测试规则');
     rulesOf(project).settings = { autoSuggest: false, provider: 'fake' };
@@ -202,7 +212,7 @@ if (!packaged) test('清除数据：取消无副作用，重启后恢复全新�
     running = await start();
     assert.equal(await running.evaluate(({ app }) => app.getPath('userData')), isolated);
     const page = await running.firstWindow();
-    await page.waitForSelector('#manuscript');
+    await openHomeProject(page, updated.projects[0].title);
     assert.match(await page.locator('.project-switch').innerText(), /重启夹具/);
     await page.click('[data-action="review-toggle"]');
     await page.click('.review-para');
@@ -216,17 +226,54 @@ if (!packaged) test('清除数据：取消无副作用，重启后恢复全新�
       return { key: await window.zhijianDesktop.configure('save', 'synthetic-fixture-key'), snapshot: JSON.parse((await window.zhijianDesktop.load()).value) };
     });
     assert.deepEqual(saved.key, { ok: true, value: true });
+    await running.evaluate(() => {
+      globalThis.fetch = async (url, options) => {
+        if (!url.endsWith('/v1/chat/completions')) throw new Error('unexpected endpoint');
+        const { messages } = JSON.parse(options.body);
+        return Response.json({ choices: [{ message: { content: '桩回包：' + JSON.parse(messages[1].content).text }, finish_reason: 'stop' }], usage: { total_tokens: 42 }, authorization: options.headers.Authorization });
+      };
+    });
+    await page.click('[data-action="model-settings"]');
+    await page.locator('#developer-mode').check();
+    await page.locator('[data-action="model-traces"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'intro', { text: '完整的桩调用上下文' })), { ok: true, value: '桩回包：完整的桩调用上下文' });
+    const traceFile = join(isolated, 'developer', 'model-traces.json');
+    const traceText = readFileSync(traceFile, 'utf8');
+    assert.ok(!traceText.includes('synthetic-fixture-key'));
+    await page.locator('[data-action="model-traces"]').click();
+    await page.locator('.trace-list summary').click();
+    assert.equal(await page.locator('.trace-list pre').nth(2).textContent(), JSON.stringify({ text: '完整的桩调用上下文' }));
+    assert.match(await page.locator('.trace-list pre').nth(3).textContent(), /桩回包：完整的桩调用上下文/);
+    await page.locator('[data-action="copy-trace"]').click();
+    await page.getByText('已复制这条模型调用记录。', { exact: true }).waitFor();
+    await page.locator('[data-action="clear-traces"]').click();
+    await page.getByRole('button', { name: '确认清空' }).click();
+    await page.getByText('模型调用记录已清空。', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(readFileSync(traceFile, 'utf8')), []);
+    // 用目录占住隔离 profile 的临时日志路径，触发真实写入失败，不影响作品数据库。
+    mkdirSync(traceFile + '.tmp');
+    for (const text of ['写入失败仍然返回正文', '再次失败也不阻断调用']) {
+      assert.deepEqual(await page.evaluate((text) => window.zhijianDesktop.generate(crypto.randomUUID(), 'intro', { text }), text), { ok: true, value: '桩回包：' + text });
+    }
+    assert.deepEqual(JSON.parse(readFileSync(traceFile, 'utf8')), []);
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    await page.click('[data-action="model-settings"]');
+    await page.locator('[data-trace-warning]').waitFor();
+    assert.equal(await page.locator('[data-trace-warning]').count(), 1);
+    await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+    renameSync(traceFile + '.tmp', traceFile + '.blocked-fixture');
+    assert.equal((await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'intro', { text: '待清除的上下文' }))).ok, true);
     assert.equal(saved.snapshot.projects[0].review.annotations.length, 1);
     assert.equal(saved.snapshot.projects[0].rules.items.length, 1);
     assert.deepEqual(saved.snapshot.projects[0].rules.settings, { autoSuggest: false, provider: 'fake' });
     await page.click('[data-action="model-settings"]');
-    await page.getByRole('button', { name: '清除数据', exact: true }).click();
+    await page.getByRole('button', { name: '清除整个数据', exact: true }).click();
     const token = page.locator('[name="clear-confirmation"]');
     const submit = page.getByRole('button', { name: '清除并重启' });
     assert.equal(await submit.isDisabled(), true);
     await token.fill('不删');
     assert.equal(await submit.isDisabled(), true);
-    assert.equal((await page.evaluate(() => window.zhijianDesktop.clearData('不删'))).ok, false);
+    assert.equal((await page.evaluate(() => window.zhijianDesktop.clearData('all', '不删'))).ok, false);
     await token.fill('清除');
     assert.equal(await submit.isEnabled(), true);
     await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -235,33 +282,95 @@ if (!packaged) test('清除数据：取消无副作用，重启后恢复全新�
     assert.equal(existsSync(scratchEnv), true);
     assert.equal((await page.evaluate(() => window.zhijianDesktop.modelStatus())).value.mode, 'live');
 
+    const snapBefore = (await page.evaluate(() => window.zhijianDesktop.load())).value;
+    assert.deepEqual(JSON.parse(snapBefore).projects.slice(1).map(p=>p.production.mode), ['formal60','formal80']);
+    const traceBefore = readFileSync(traceFile, 'utf8');
+    const setting = join(isolated, 'developer', 'settings.json');
+    const runtime = join(isolated, 'developer', 'runtime-fixture.json');
+    const extra = join(isolated, 'unknown-fixture');
+    writeFileSync(runtime, '{}');
+    writeFileSync(extra, '保留直到全清');
+    async function reset(target, name, scope, verify = () => {}) {
+      const book = trialProject({ title: '隔离清除夹具', genre: '', intro: '', guide: '' }, 1);
+      const trialRoot = join(isolated, trialDirectory);
+      assert.equal((await target.evaluate(({ book, scope }) => window.zhijianDesktop.save(JSON.stringify({ projects: [book], projectId: book.id, chapterId: book.chapters[0].id }), 0, scope), { book, scope: trialDirectory })).ok, true);
+      assert.ok(existsSync(join(trialRoot, 'writing.sqlite')));
+      mkdirSync(join(trialRoot, 'developer'), { recursive: true });
+      writeFileSync(join(trialRoot, 'developer', 'model-traces.json'), '[]');
+      await target.click('[data-action="model-settings"]');
+      await target.getByRole('button', { name, exact: true }).click();
+      const token = target.locator('[name="clear-confirmation"]');
+      const submit = target.getByRole('button', { name: '清除并重启' });
+      await token.fill('不删');
+      assert.equal(await submit.isDisabled(), true);
+      assert.equal((await target.evaluate((scope) => window.zhijianDesktop.clearData(scope, '不删'), scope)).ok, false);
+      assert.equal(readdirSync(isolated).some((name) => name.startsWith('.clear-data-pending')), false);
+      await verify(target);
+      await token.fill('清除');
+      await running.evaluate(({ app }) => { app.relaunch = () => {}; });
+      const exited = once(running.process(), 'exit', { signal: AbortSignal.timeout(10000) });
+      await submit.evaluate((button) => setTimeout(() => button.click(), 0));
+      assert.deepEqual(await exited, [0, null]);
+      const pending = scope === 'all' ? marker : marker + '.' + scope;
+      assert.equal(existsSync(pending), true);
+      running = await start();
+      const next = await running.firstWindow();
+      await next.waitForSelector('.home');
+      assert.equal(existsSync(pending), false);
+      assert.equal(existsSync(trialRoot), false, scope + ' 应移除试用库和诊断目录');
+      return next;
+    }
+    const afterNormal = await reset(page, '清除正常模式数据', 'normal', async (target) => {
+      const detail = await target.locator('#dialog').innerText();
+      assert.match(detail, /正文片段/);
+      assert.match(detail, /清除开发者模式数据/);
+    });
+    assert.equal(readFileSync(traceFile, 'utf8'), traceBefore);
+    assert.equal(readFileSync(setting, 'utf8'), 'true');
+    assert.equal(existsSync(runtime), true);
+    assert.equal(existsSync(extra), true);
+    assert.deepEqual(await afterNormal.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting'), (await window.zhijianDesktop.modelTraces()).value.length]), [{ ok: true, value: null }, 'demo', null, 1]);
+    assert.equal(existsSync(scratchEnv), false);
+    writeFileSync(scratchEnv, 'RESET_FIXTURE=1');
+    assert.equal((await afterNormal.evaluate((snapshot) => window.zhijianDesktop.save(snapshot, 0), snapBefore)).ok, true);
+    await afterNormal.reload();
+    await openHomeProject(afterNormal, updated.projects[0].title);
+    await afterNormal.evaluate(async () => {
+      localStorage.setItem('old-setting', 'persisted');
+      await window.zhijianDesktop.configure('save', 'synthetic-fixture-key');
+    });
+    const restored = await afterNormal.evaluate(() => window.zhijianDesktop.load());
+    const afterDeveloper = await reset(afterNormal, '清除开发者模式数据', 'developer');
+    assert.equal(existsSync(join(isolated, 'developer')), false);
+    assert.equal(existsSync(scratchEnv), true);
+    assert.deepEqual(await afterDeveloper.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting')]), [restored, 'live', 'persisted']);
+    await openHomeProject(afterDeveloper, updated.projects[0].title);
+    await afterDeveloper.click('[data-action="model-settings"]');
+    assert.equal(await afterDeveloper.getByRole('button', { name: '清除开发者模式数据', exact: true }).count(), 0);
+    await afterDeveloper.locator('#developer-mode').check();
+    await afterDeveloper.locator('[data-action="model-traces"]').waitFor();
+    await afterDeveloper.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+    writeFileSync(traceFile, traceBefore);
+    assert.equal(existsSync(extra), true);
+
     const initialized = dbPath + '.initialized';
     writeFileSync(initialized, 'old initialization marker');
     writeFileSync(dbPath + '-journal', 'old journal');
-    const backup = readdirSync(isolated).find((name) => name.startsWith('writing.sqlite.pre-v'));
-    assert.ok(backup);
+    const backup = 'writing.sqlite.pre-v99-fixture.json';
+    writeFileSync(join(isolated, backup), '{}');
     mkdirSync(join(isolated, 'Cache'), { recursive: true });
     const cached = join(isolated, 'Cache', 'old-cache');
     writeFileSync(cached, 'old cache');
-    await page.click('[data-action="model-settings"]');
-    await page.getByRole('button', { name: '清除数据', exact: true }).click();
-    await token.fill('清除');
-    const relaunch = join(dir, 'relaunch-requested');
-    await running.evaluate(({ app }, { relaunch, marker, dbPath, scratchEnv }) => {
-      const { existsSync, writeFileSync } = process.getBuiltinModule('node:fs');
-      app.relaunch = () => writeFileSync(relaunch, JSON.stringify([marker, dbPath, scratchEnv].map((path) => existsSync(path))));
-    }, { relaunch, marker, dbPath, scratchEnv });
-    const exited = once(running.process(), 'exit', { signal: AbortSignal.timeout(10000) });
-    await submit.evaluate((button) => setTimeout(() => button.click(), 0));
-    assert.deepEqual(await exited, [0, null]);
-    assert.equal(readFileSync(relaunch, 'utf8'), '[true,true,true]');
-    running = null;
-    running = await start();
-    const fresh = await running.firstWindow();
-    await fresh.waitForSelector('#manuscript');
+    const fresh = await reset(afterDeveloper, '清除整个数据', 'all');
+    for (const path of [traceFile, setting, extra]) assert.equal(existsSync(path), false);
+    await fresh.locator('.home').getByText('首次使用').waitFor();
+    assert.equal(await fresh.locator('.home button.home-card').count(), 0);
+    assert.deepEqual(await fresh.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting')]), [{ ok: true, value: null }, 'demo', null]);
+    assert.deepEqual(await fresh.evaluate((snapshot) => window.zhijianDesktop.save(snapshot, 0), JSON.stringify(seed)), { ok: true, value: true });
+    await fresh.reload();
+    await openHomeProject(fresh, '雾港来信');
     assert.equal(await fresh.locator('.project-switch span').innerText(), '雾港来信');
     assert.match(await fresh.locator('#manuscript').inputValue(), /雾是从海上来的/);
-    assert.deepEqual(await fresh.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting')]), [{ ok: true, value: null }, 'demo', null]);
     await fresh.click('.rules-button');
     assert.equal(await fresh.locator('[data-action="rule-edit"]').count(), 0);
     await fresh.click('[data-action="rule-new"]');
@@ -282,7 +391,10 @@ if (!packaged) test('清除数据：取消无副作用，重启后恢复全新�
     for (const path of [marker, cached, scratchEnv, dbPath + '-journal', join(isolated, backup)]) assert.equal(existsSync(path), false, path);
     assert.equal(readFileSync(exampleEnv, 'utf8'), 'RESET_FIXTURE=');
     for (const name of paths.slice(1)) assert.equal(readFileSync(join(appRoot, name, 'keep.txt'), 'utf8'), name);
-    assert.deepEqual(originals(), before);
+    const after = originals().map((entries) => new Set(entries));
+    for (const [index, entries] of before.entries()) {
+      for (const entry of entries) assert.ok(after[index].has(entry), join(protectedPaths[index], entry));
+    }
   } finally {
     if (running?.process().exitCode === null) await running.close();
     cleanup();

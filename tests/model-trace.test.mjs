@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { trialTemp } from './fixtures/trial-temp.mjs';
+import { createModelTrace, traceLimits } from '../src/desktop/storage/model-trace.mjs';
+import { packyModelConfig } from '../src/model-access/routes.js';
+import { runModel } from '../src/model-access/service.mjs';
+
+const root = import.meta.dirname + '/..';
+
+test('追踪默认关闭；两种协议均在发送前落盘，返回后补全，不落凭据', async (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-unit-');
+  t.after(cleanup);
+  const file = join(dir, 'developer', 'model-traces.json');
+  const trace = createModelTrace(dir);
+  const key = 'synthetic-trace-credential';
+  const input = { text: '第一行\n另起一行，保留原文。' };
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    const native = Boolean(body.contents);
+    if (trace.enabled()) {
+      const row = createModelTrace(dir).list()[0];
+      assert.equal(row.status, 'sent');
+      assert.equal(row.system, native ? body.systemInstruction.parts[0].text : body.messages[0].content);
+      assert.equal(row.user, native ? body.contents[0].parts[0].text : body.messages[1].content);
+      assert.equal(row.finishedAt, null);
+    } else assert.equal(existsSync(file), false);
+    return Response.json({ ...(native ? { candidates: [{ content: { parts: [{ text: '桩回包' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 10 } } : { choices: [{ message: { content: '桩回包' } }], usage: { total_tokens: 10 } }), authorization: options.headers.Authorization, diagnostic: key });
+  });
+  const config = packyModelConfig('deepseek', key);
+  await runModel(config, 'intro', input, undefined, trace);
+  assert.equal(existsSync(file), false);
+  trace.setEnabled(true);
+  assert.equal(createModelTrace(dir).enabled(), true);
+  for (const [task, line] of [['intro', 'deepseek'], ['dialogue', 'gemini']]) {
+    assert.equal(await runModel(packyModelConfig(line, key), task, input, undefined, trace), '桩回包');
+    const row = trace.list()[0];
+    assert.equal(row.line, line);
+    assert.equal(row.status, 'ok');
+    assert.equal(row.httpStatus, 200);
+    assert.equal(row.user, JSON.stringify(input));
+    assert.equal(Object.values(row.usage)[0], 10);
+    assert.match(row.response, /桩回包/);
+    assert.ok(row.finishedAt && row.durationMs >= 0);
+  }
+  assert.ok(!readFileSync(file, 'utf8').includes(key));
+  trace.setEnabled(false);
+  assert.equal(createModelTrace(dir).enabled(), false);
+});
+
+test('UTF-8 单条截断、总量和条数轮转、清空后在途记录不复活', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-limits-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  trace.setEnabled(true);
+  const file = join(dir, 'developer', 'model-traces.json');
+  let first;
+  for (let i = 0; i <= traceLimits.maxEntries; i++) {
+    const id = trace.start({ task: 'draft' });
+    first ??= id;
+  }
+  assert.equal(trace.list().length, traceLimits.maxEntries);
+  assert.ok(trace.list().every(({ id }) => id !== first));
+  trace.clear();
+  for (let i = 0; i < 17; i++) {
+    const id = trace.start({ task: 'draft' });
+    trace.finish(id, { response: '字'.repeat(180000), status: 'ok' });
+  }
+  const rows = trace.list();
+  assert.ok(rows.length < 17 && statSync(file).size <= traceLimits.maxFileBytes);
+  assert.ok(rows.every((row) => row.truncated && Buffer.byteLength(JSON.stringify(row)) <= traceLimits.maxEntryBytes));
+  const pending = trace.start({ task: 'assistant' });
+  trace.clear();
+  trace.finish(pending, { response: '晚到' });
+  assert.deepEqual(trace.list(), []);
+});
+
+test('调用记录过滤编码密钥、任意认证方案、查询参数及 usage 凭据', async (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-redaction-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  trace.setEnabled(true);
+  const config = packyModelConfig('deepseek', 'fixture+token with space');
+  const variants = ['fixture%2btoken%20with%20space', 'fixture%2Btoken+with+space', '%66ixture%2btoken+with%20space'];
+  const diagnostics = [
+    'https://example.invalid/?key=fixture%2btoken&token=query-credential&chapter=7&%61pi_key=encoded-name-secret',
+    'Authorization: Basic dXNlcjpwYXNz',
+    'Proxy-Authorization: Token proxy-credential',
+    'Authorization: ApiKey another-credential',
+    'Authorization: Custom arbitrary-scheme-credential',
+    ...variants,
+  ].join('\n');
+  const usage = { total_tokens: 42, access_token: 'usage-access-secret', apiKey: 'usage-api-secret', key: 'usage-key-secret', client_secret: 'usage-client-secret' };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content: '正文未变' } }], diagnostics, usage }));
+  assert.equal(await runModel(config, 'intro', { text: diagnostics }, undefined, trace), '正文未变');
+  t.mock.method(globalThis, 'fetch', async () => new Response(diagnostics, { status: 502 }));
+  await assert.rejects(runModel(config, 'intro', {}, undefined, trace), /HTTP 502/);
+  const [failed, success] = trace.list();
+  assert.match(failed.response, /chapter=7/);
+  assert.match(success.response, /key=［已隐藏］&token=［已隐藏］&chapter=7/);
+  assert.equal(success.usage.total_tokens, 42);
+  for (const field of ['access_token', 'apiKey', 'key', 'client_secret']) assert.equal(success.usage[field], '［已隐藏］');
+  const disk = readFileSync(join(dir, 'developer', 'model-traces.json'), 'utf8');
+  for (const secret of [config.key, ...variants, 'fixture%2btoken', 'query-credential', 'encoded-name-secret', 'dXNlcjpwYXNz', 'proxy-credential', 'another-credential', 'arbitrary-scheme-credential', ...Object.values(usage).slice(1)]) assert.ok(!disk.includes(secret), '记录未过滤合成凭据：' + secret);
+});
+
+test('旧设置与记录迁移后仍可读；冲突时不覆盖或写入任一副本', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-migrate-');
+  t.after(cleanup);
+  const oldSetting = join(dir, 'developer-mode.json');
+  const oldTrace = join(dir, 'model-traces.json');
+  const developer = join(dir, 'developer');
+  const newTrace = join(developer, 'model-traces.json');
+  const rows = '[{"id":"old","user":"旧正文"}]';
+  writeFileSync(oldSetting, 'true');
+  writeFileSync(oldTrace, rows);
+  const trace = createModelTrace(dir);
+  assert.equal(trace.enabled(), true);
+  assert.deepEqual(trace.list(), JSON.parse(rows));
+  assert.equal(readFileSync(join(developer, 'settings.json'), 'utf8'), 'true');
+  assert.equal(existsSync(oldSetting), false);
+  assert.equal(existsSync(oldTrace), false);
+  writeFileSync(oldTrace, '[]');
+  assert.throws(() => trace.start({ user: '新正文' }), /Conflicting/);
+  assert.equal(readFileSync(oldTrace, 'utf8'), '[]');
+  assert.equal(readFileSync(newTrace, 'utf8'), rows);
+});
+
+test('开发者目录联接不会被读取或写入', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-link-');
+  t.after(cleanup);
+  const outside = join(dir, 'other');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'settings.json'), 'true');
+  symlinkSync(outside, join(dir, 'developer'), 'junction');
+  const trace = createModelTrace(dir);
+  assert.equal(trace.enabled(), false);
+  assert.throws(() => trace.setEnabled(true), /Unsafe developer directory/);
+  assert.equal(readFileSync(join(outside, 'settings.json'), 'utf8'), 'true');
+});

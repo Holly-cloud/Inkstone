@@ -1,6 +1,8 @@
 import { escape, fmt, button } from '../shared/ui/dom.js';
-import { field, memo, requireText } from '../shared/ui/fields.js';
+import { field, memo, requireText, select } from '../shared/ui/fields.js';
 import { page } from '../shared/ui/pages.js';
+import { trialCount, trialDirectory, trialProject } from './trial-production.js';
+import { formalProject, formalModes, formalCallLimits, sendingScope } from './formal-production.js';
 import { canBootstrap } from './project-model.js';
 import { countWords, id } from '../chapters/chapter-model.js';
 
@@ -13,17 +15,24 @@ export function projectPage(book) {
     <section class="sheet"><h2>全书创作指导</h2><p>${escape(book.guide || '还没有设置创作指导。')}</p></section>`);
 }
 
-export function editProject(book, { showDialog, addProject }) {
+export function editProject(book, { showDialog, addProject, allowTrial, allowFormal }) {
   showDialog(book ? '编辑作品' : '新建作品',
-    `${field('书名', 'title', book?.title, 'required maxlength="80"')}${field('题材', 'genre', book?.genre, 'maxlength="60"')}${memo('内容简介', 'intro', book?.intro)}${book?.premise ? memo('全书走向', 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book?.guide)}`,
+    `${field('书名', 'title', book?.title, 'required maxlength="80"')}${field('题材', 'genre', book?.genre, 'maxlength="60"')}${!book && (allowFormal || allowTrial) ? select('建项方式', 'mode', [['manual', '手工建项'], ...(allowFormal ? [['formal60','正式档 · 60 章'], ['formal80','正式档 · 80 章']] : []), ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : [])], 'manual') : ''}${!book && allowFormal ? `<div id="formal-fields" hidden>${memo('核心冲突或创作意图', 'premise', '')}${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', '30', 'type="number" min="1" max="40"')}<p>${escape(sendingScope)}</p><label><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限</label></div>` : ''}${memo('内容简介', 'intro', book?.intro)}${book?.premise ? memo('全书走向', 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book?.guide)}`,
     (values) => {
       const details = { title: requireText(values, 'title', '书名'), genre: values.get('genre').trim(), intro: values.get('intro').trim(), guide: values.get('guide').trim() };
-      if (values.has('premise')) details.premise = values.get('premise').trim();
+      if (book && values.has('premise')) details.premise = values.get('premise').trim();
       if (book) Object.assign(book, details);
       else {
-        const newBook = { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
-        addProject(newBook);
+        const mode = values.get('mode');
+        if (allowFormal && Object.hasOwn(formalModes, mode)) {
+          const defaultGoal = Number(values.get('defaultGoal')), callLimit = Number(values.get('callLimit'));
+          if (!values.has('formalConsent')) throw new Error('请确认素材范围与调用上限。');
+          if (!Number.isInteger(defaultGoal) || defaultGoal < 1 || defaultGoal > 20000 || !Number.isInteger(callLimit) || callLimit < 1 || callLimit > formalCallLimits[mode]) throw new Error('请检查目标字数和调用上限（本档最多 ' + formalCallLimits[mode] + ' 次）。');
+          return addProject(formalProject({ ...details, genre: requireText(values, 'genre', '题材'), premise: requireText(values, 'premise', '创作意图'), defaultGoal, callLimit }, mode));
+        }
+        const newBook = allowTrial && values.get('mode') === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
+        return addProject(newBook);
       }
-      return book ? '作品信息已更新' : '作品已创建';
+      return '作品信息已更新';
     }, book ? '保存' : '创建作品');
 }

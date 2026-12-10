@@ -8,7 +8,7 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { importDesktopFixture, openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = (await import('electron')).default;
@@ -57,12 +57,13 @@ async function run(name, fn) {
   }
 }
 
-async function launch() {
+async function launch(title) {
   const app = await electron.launch({ executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
   const page = await app.firstWindow();
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
-  await page.waitForSelector('.topbar', { timeout: 30000 });
+  await page.waitForSelector('.home', { timeout: 30000 });
+  await openHomeProject(page, title);
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   // 按 E2E_WIDTH × E2E_HEIGHT 设定窗口内容尺寸，并确认渲染层真的按这个尺寸布局。
   await app.evaluate(({ BrowserWindow }, size) => { BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height); }, { width: WIDTH, height: HEIGHT });
@@ -198,7 +199,8 @@ async function createAnnotation(page, type, note, { focusText = '', index = 1 } 
   return (await page.textContent('#toast')).replace('批注已保存：', '').trim();
 }
 
-let first = await launch();
+seedDesktopFixture(PROFILE);
+let first = await launch('雾港来信');
 let page = first.page;
 let original = [];
 await importDesktopFixture(first.app, page, WORK);
@@ -306,6 +308,11 @@ await run('拒绝并填理由，再生成一次', async () => {
   await cardOf(page, emotionAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.review-proposals .review-proposal');
   const next = proposalOf(page, emotionAnn);
+  if (await next.locator('[data-action="review-toggle-input"]').count()) throw new Error('正常模式不应显示输入摘要');
+  await page.locator('[data-action="model-settings"]').click();
+  await page.locator('#developer-mode').check();
+  await page.locator('[data-action="model-traces"]').waitFor();
+  await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   await next.locator('[data-action="review-toggle-input"]').click();
   await waitFor(page, '.review-input');
   const inputView = await next.locator('.review-input').textContent();
@@ -428,8 +435,9 @@ await run('重启后数据仍在', async () => {
   const before = { paragraphs: await paraTexts(page), cards: await page.locator('.review-card').count() };
   await first.app.close();
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  first = await launch();
+  first = await launch('桌面验收 · 潮汐档案');
   page = first.page;
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '.review-paragraphs .review-para');
   check('重启后正文一致', same(await paraTexts(page), before.paragraphs));

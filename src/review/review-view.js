@@ -152,7 +152,7 @@ function proposalCard(entry, ui) {
   html += `<p class="review-impact">影响面：${escape(proposal.impact?.summary ?? '')}</p>`;
   html += `<div class="review-tools">
     <span class="review-seg" role="group" aria-label="对比方式">${button('行内', 'review-diff-mode', { style: ui.diffMode === 'inline' ? 'is-on' : '', value: 'inline' })}${button('双栏', 'review-diff-mode', { style: ui.diffMode === 'split' ? 'is-on' : '', value: 'split' })}</span>
-    ${button(ui.showInput[proposal.id] ? '收起输入' : '输入摘要', 'review-toggle-input', { style: 'ghost subtle', value: proposal.id })}
+    ${ui.developerMode ? button(ui.showInput[proposal.id] ? '收起输入' : '输入摘要', 'review-toggle-input', { style: 'ghost subtle', value: proposal.id }) : ''}
   </div>`;
   html += proposal.changes.map((change) => changeBlock(proposal, change, annotation, ui, revisionIds?.[change.id])).join('');
   if (pendingCount >= 2) {
@@ -160,7 +160,7 @@ function proposalCard(entry, ui) {
       ? `<div class="review-confirm" role="alert"><p>确认接受全部 ${pendingCount} 处修改（含连带）？</p><div class="review-actions">${button('确认', 'review-accept-all-confirm', { style: 'primary', value: proposal.id })}${button('取消', 'review-accept-all-cancel', { style: 'ghost' })}</div></div>`
       : `<div class="review-actions">${button(`全部接受（${pendingCount}）`, 'review-accept-all-open', { style: 'toolbar', value: proposal.id })}</div>`;
   }
-  if (ui.showInput[proposal.id]) html += inputView(proposal);
+  if (ui.developerMode && ui.showInput[proposal.id]) html += inputView(proposal);
   return html + '</article>';
 }
 

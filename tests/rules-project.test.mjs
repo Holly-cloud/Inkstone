@@ -18,7 +18,7 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
   const pending = [];
   let snapshot;
   let saves = 0;
-  const node = { addEventListener() {}, close() {} };
+  const node = { addEventListener() {}, close() {}, querySelector() { return null; } };
   globalThis.document = { getElementById: (id) => ['app', 'dialog', 'toast'].includes(id) ? node : null, querySelector: (selector) => selector === '.main-scroll' ? { dataset: {} } : null, addEventListener() {} };
   globalThis.window = { addEventListener() {} };
   globalThis.zhijianDesktop = {
@@ -39,12 +39,12 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
       export const editorState = () => rulesEditor.state();
       export function showRulesForTest() { rulesEditor.show(); modelConsent = true; }`;
     const runtime = 'const setTimeout = () => 1; const clearTimeout = () => {};\n';
-    const app = await import('data:text/javascript;base64,' + Buffer.from(runtime + source.replace(editorUrl.href, editorModule) + '\n' + extra).toString('base64'));
+    const app = await import('data:text/javascript;base64,' + Buffer.from(runtime + source.replace(editorUrl.href, editorModule).replace("let view = 'home';", "let view = 'write';") + '\n' + extra).toString('base64'));
     const edit = (text) => { app.showRulesForTest(); app.actions['rule-cancel'](); app.actions['rule-edit']('rule-1'); app.editorState().draft = text; };
     edit('相同草稿');
     const oldCompletion = app.complete();
     assert.equal(pending[0].task, 'rule-complete');
-    app.actions['pick-project']('other');
+    await app.actions['pick-project']('other');
     app.showRulesForTest();
     assert.equal(app.editorState().draft, '');
     assert.equal(app.editorState().editingId, null);
@@ -69,9 +69,9 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
 
     edit('相同草稿');
     const oldPolish = app.polish();
-    app.actions['pick-project'](first.id);
+    await app.actions['pick-project'](first.id);
     edit('相同草稿');
-    app.actions['pick-project']('other');
+    await app.actions['pick-project']('other');
     edit('相同草稿');
     pending[2].resolve({ ok: true, value: JSON.stringify({ kind: 'suggestion', explanation: '旧解释', rule: '切回 B 后才到的旧润色' }) });
     await oldPolish;

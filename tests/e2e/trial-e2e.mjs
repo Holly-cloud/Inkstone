@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { trialBinary } from '../../tools/trial-launch.mjs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { importDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { importDesktopFixture, openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -115,8 +115,8 @@ async function plainLaunch() {
     const page = await app.firstWindow();
     page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
     page.on('pageerror', (error) => consoleErrors.push(String(error)));
-    await page.waitForSelector('.topbar', { timeout: 30000 });
-    check('照常启动并渲染', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
+    await page.waitForSelector('.home', { timeout: 30000 });
+    check('照常启动并渲染首次使用首页', await page.locator('.home').getByText('首次使用').isVisible() && (await page.locator('button.home-card').count()) === 0);
     check('数据落在启动参数指定的目录', fs.existsSync(path.join(data, 'writing.sqlite')));
     check('没有试用标记（保护没有介入）', !fs.existsSync(path.join(data, MARKER_FILE)));
   } finally {
@@ -132,14 +132,15 @@ async function normalTrial() {
   const fallback = path.join(base, 'fallback');
   const options = { executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile, fallback }), cwd: ROOT, env: trialEnv(process.env, fallback), timeout: 90000 };
   const rulesButton = (page) => page.locator('.paper-tools [data-action="dock"][data-value="rules"]');
+  seedDesktopFixture(profile);
   let app = await electron.launch(options);
   try {
     let page = await app.firstWindow();
     page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
     page.on('pageerror', (error) => consoleErrors.push(String(error)));
-    await page.waitForSelector('.topbar', { timeout: 30000 });
+    await openHomeProject(page, '雾港来信');
     check('试用启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
-    check('载入的是示例工作区', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+    check('载入的是合成工作区', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
     const marker = JSON.parse(fs.readFileSync(path.join(profile, MARKER_FILE), 'utf8'));
     check('标记记录了兜底目录与隔离目录', samePath(marker.fallback, fallback) && samePath(marker.profile, profile) && samePath(marker.userDataAfter, profile), JSON.stringify(marker));
     check('数据库在隔离目录里', fs.existsSync(path.join(profile, 'writing.sqlite')));
@@ -165,7 +166,7 @@ async function normalTrial() {
     page = await app.firstWindow();
     page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
     page.on('pageerror', (error) => consoleErrors.push(String(error)));
-    await page.waitForSelector('.topbar', { timeout: 30000 });
+    await openHomeProject(page, '桌面验收 · 潮汐档案');
     await rulesButton(page).click();
     await page.waitForSelector('#rules-dialog[open]', { state: 'visible', timeout: 8000 });
     const texts = await page.locator('.rules-card .rules-text').allTextContents();
@@ -208,7 +209,7 @@ async function launcherChecks() {
   child.stderr.on('data', (chunk) => { stderr += chunk; });
   const markerPath = path.join(profile, MARKER_FILE);
   const deadline = Date.now() + 60000;
-  while (!fs.existsSync(markerPath) && Date.now() < deadline) await wait(300);
+  while ((!fs.existsSync(markerPath) || !fs.existsSync(path.join(profile, 'writing.sqlite'))) && Date.now() < deadline) await wait(300);
   check('启动器把应用跑起来了（隔离目录里出现标记）', fs.existsSync(markerPath), `stdout=${stdout} stderr=${stderr}`);
   const pid = Number((stdout.match(/pid=(\d+)/) || [])[1]);
   check('启动器报出了子进程号', Number.isInteger(pid) && pid > 0, stdout);

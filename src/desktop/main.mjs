@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell } from 'electron';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell, clipboard } from 'electron';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runModel } from '../model-access/service.mjs';
@@ -7,11 +7,18 @@ import { lineFor, lines, packyModelConfig } from '../model-access/routes.js';
 import { openStore } from './storage/store.mjs';
 import { desktopDatabasePath } from './storage/data-path.mjs';
 import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
+import { createModelTrace, traceLimits } from './storage/model-trace.mjs';
 import { browserMigration } from '../project-transfer/migrate.mjs';
-import { maxBackup } from '../project-transfer/backup.js';
+import { maxBackup, parseBackup } from '../project-transfer/backup.js';
 import { assetFor } from '../workspace/assets.mjs';
+import { trialDirectory, trialInput, trialTask } from '../project/trial-production.js';
+import { formalBasis, formalInput, formalTask, isFormal, nextFormalBatch } from '../project/formal-production.js';
+import { formalHandoffInput, formalWritingInput, writingFingerprint } from '../project/formal-writing.js';
+import { formalHandoffTransport, formalTransport, formalWritingTransport } from '../model-access/formal-stub.mjs';
+import { trialTransport } from '../model-access/trial-stub.mjs';
+import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
-import { LIVE_TRIAL_FLAG, OFFICIAL_APP_NAME } from './trial/paths.mjs';
+import { LIVE_TRIAL_FLAG, OFFICIAL_APP_NAME, samePath } from './trial/paths.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
@@ -23,9 +30,34 @@ const initialAppName = app.getName();
 app.setName(OFFICIAL_APP_NAME);
 app.setAppUserModelId('app.zhijian.writing');
 const requests = new Map();
+const usedFormalAttempts = new Set();
+const usedWritingAttempts = new Set();
+const usedHandoffAttempts = new Set();
 let store;
+let trialStore;
+let trialTrace;
+
+async function openTrialStore(create = false) {
+  if (trialStore) return trialStore;
+  const root = app.getPath('userData');
+  const directory = join(root, trialDirectory);
+  const before = inspectTrialPath(root, directory);
+  if (!before.ok) fail('试用目录不安全。');
+  if (!samePath(before.existing, directory) && !create) return null;
+  if (create) await mkdir(directory, { recursive: true });
+  if (!inspectTrialPath(root, directory).ok) fail('试用目录不安全。');
+  if (trialStore) return trialStore;
+  trialStore = openStore(join(directory, 'writing.sqlite'));
+  trialTrace = createModelTrace(directory, modelTrace.enabled);
+  return trialStore;
+}
+
+function traceRows() {
+  return [...modelTrace.list(), ...(trialTrace?.list() ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, traceLimits.maxEntries);
+}
 let win;
 let migration;
+let modelTrace;
 
 function credential() {
   if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) return null;
@@ -50,18 +82,38 @@ function fail(publicMessage) { throw Object.assign(new Error(publicMessage), { p
 
 function registerHandlers() {
   handle('workspace:can-clear-data', () => !trial);
-  handle('workspace:clear-data', (confirmation) => {
+  handle('workspace:clear-data', (scope, confirmation) => {
     if (trial || confirmation !== '清除') fail('请从正常桌面入口启动，并输入「清除」。');
-    try { scheduleClearData(app); }
+    if (scope === 'developer' && !modelTrace.enabled()) fail('请先开启开发者模式。');
+    try { scheduleClearData(app, scope); }
     catch (error) { fail('无法登记清除请求：' + error.message); }
     app.relaunch();
     abortAll();
     migration?.abort();
     store.close();
+    trialStore?.close();
     app.exit(0);
   });
-  handle('workspace:load', () => store.getSnapshot());
-  handle('workspace:save', (snapshot) => { store.putSnapshot(snapshot); return true; });
+  handle('workspace:load', async (scope) => scope === trialDirectory && !trial ? (await openTrialStore())?.getSnapshot() ?? null : scope === undefined ? store.getSnapshot() : fail('此入口不支持试用生产。'));
+  handle('developer:status', () => ({ enabled: modelTrace.enabled(), limits: traceLimits, writeFailed: (modelTrace.writeFailed() || trialTrace?.writeFailed() === true) }));
+  handle('developer:set', (enabled) => { if (typeof enabled !== 'boolean') fail('开发者模式设置无效。'); return modelTrace.setEnabled(enabled); });
+  handle('developer:copy-trace', (id) => {
+    const row = modelTrace.enabled() && traceRows().find((entry) => entry.id === id);
+    if (!row) return false;
+    clipboard.writeText(JSON.stringify(row, null, 2));
+    return true;
+  });
+  handle('developer:runtime', () => modelTrace.enabled() ? { directory: app.getPath('userData'), version: app.getVersion(), electron: process.versions.electron, trial: Boolean(trial), offline: Boolean(offlineTrial) } : null);
+  handle('developer:traces', () => modelTrace.enabled() ? traceRows() : []);
+  handle('developer:clear-traces', () => { if (!modelTrace.enabled()) return false; modelTrace.clear(); trialTrace?.clear(); return true; });
+  handle('workspace:save', async (snapshot, expectedRevision, scope) => {
+    if (typeof snapshot !== 'string' || Buffer.byteLength(snapshot) > 64 * 1024 * 1024) fail('工作区快照无效。');
+    const data = JSON.parse(snapshot);
+    const isolated = scope === trialDirectory && !trial;
+    if (scope !== undefined && !isolated) fail('此入口不支持试用生产。');
+    if (!Array.isArray(data?.projects) || data.projects.some((book) => (book?.production?.mode === trialDirectory) !== isolated)) fail('试用作品必须保存在隔离目录。');
+    return (isolated ? await openTrialStore(true) : store).putSnapshot(snapshot, expectedRevision);
+  });
   handle('workspace:import', async () => {
     const choice = await dialog.showOpenDialog(win, { title: '选择纸间 JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
     if (choice.canceled) return null;
@@ -86,6 +138,9 @@ function registerHandlers() {
   handle('workspace:cancel-migration', () => migration?.abort());
   handle('workspace:export', async (format, title, text) => {
     if (!['json', 'txt'].includes(format) || typeof text !== 'string' || Buffer.byteLength(text) > 64 * 1024 * 1024 || typeof title !== 'string') fail('导出内容格式不适用或过长。');
+    if (format === 'json') {
+      try { parseBackup(text); } catch (error) { fail(error.message); }
+    }
     const name = title.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').replace(/[. ]+$/u, '').slice(0, 100) || '作品';
     const result = await dialog.showSaveDialog(win, { title: '导出作品', defaultPath: `${name}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (result.canceled) return false;
@@ -106,14 +161,71 @@ function registerHandlers() {
     return true;
   });
   handle('model:generate', async (requestId, task, input) => {
-    if (offlineTrial) fail('离线试用不调用真实模型；如需真实使用，请运行 npm run trial -- --live。');
+    if (offlineTrial && task !== trialTask) fail('离线试用不调用真实模型；如需真实使用，请运行 npm run trial -- --live。');
     const line = lineFor(task);
     if (!line || typeof requestId !== 'string' || !/^[a-f\d-]{36}$/u.test(requestId) || requests.has(requestId) || requests.size >= 3) fail('模型任务无法启动。');
-    const key = credential();
-    if (!key) fail('请先在「模型线路」中保存 API 密钥。');
+    const stub = task === trialTask;
+    if (stub) {
+      if (trial) fail('此入口不支持试用生产。');
+      const snapshot = JSON.parse(trialStore?.getSnapshot() ?? 'null');
+      const book = snapshot?.projects.find((item) => item.id === input?.projectId);
+      const plan = book?.production;
+      const chapter = book?.chapters[plan?.next];
+      if (!chapter || !plan.cursorChapterId || chapter.id !== input?.chapterId || plan.cursorChapterId !== chapter.id || plan.sessionState !== 'running' || chapter.pendingDraft || chapter.body || [...requests.values()].some((item) => item.trialChapter === chapter.id)) fail('试用任务未到已保存的生成检查点。');
+      input = trialInput(book, chapter);
+    }
+    const formal = task === formalTask;
+    const formalChapter = task === 'formal-chapter';
+    const formalHandoff = task === 'formal-handoff';
+    const inputBookId = input?.projectId;
+    if (formalChapter) {
+      const fields = ['projectId', 'batchId', 'attemptId'];
+      if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式正文输入格式无效。');
+      const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+      const p = book?.production, batch = p?.writingBatch;
+      const attempt = batch?.attempt;
+      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts) || !batch.parts.every(part => typeof part === 'string' && part.trim())) fail('正式正文未到已放行并保存的批次检查点。');
+      const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
+      if (!chapter || chapter.planVersion !== batch.planVersion || !attempt || attempt.id !== input.attemptId || usedWritingAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式正文调用无效或已使用。');
+      const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
+      if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || attempt.used !== usedCalls || batch.parts.length >= chapterUsed) fail('正式正文没有已预留的调用额度。');
+      input = formalWritingInput(book, chapter, batch);
+      if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。');
+      usedWritingAttempts.add(attempt.id);
+    }
+    if (formal) {
+      const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input?.projectId);
+      const p = book?.production, attempt = p?.attempt;
+      const batch = isFormal(book) && nextFormalBatch(book);
+      if (trial || !batch || p.phase !== 'plan' || p.pendingPlan?.basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
+      input = formalInput(book, batch);
+      if (usedFormalAttempts.has(attempt.id)) fail('此批次调用已使用。');
+      usedFormalAttempts.add(attempt.id);
+      if (usedFormalAttempts.size > 1000) usedFormalAttempts.delete(usedFormalAttempts.values().next().value);
+    }
+    if (formalHandoff) {
+      const fields = ['projectId', 'chapterId', 'attemptId'];
+      if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式交接输入格式无效。');
+      const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+      const plan = book?.production?.plan;
+      const chapter = book?.chapters.find(item => item.id === input.chapterId);
+      const attempt = chapter?.handoffAttempt;
+      if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || chapter?.state !== '已完成' || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || usedHandoffAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
+      try { input = formalHandoffInput(book, chapter); } catch (error) { fail(error.message); }
+      if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。');
+      usedHandoffAttempts.add(attempt.id);
+    }
+    const local = stub || formal || formalChapter || formalHandoff;
+    const key = local ? null : credential();
+    if (!local && !key) fail('请先在「模型线路」中保存 API 密钥。');
     const controller = new AbortController();
+    if (stub) controller.trialChapter = input.chapterId;
+    if (formal || formalChapter || formalHandoff) controller.formalBook = inputBookId;
     requests.set(requestId, controller);
-    try { return await runModel(packyModelConfig(line, key), task, input, controller.signal); }
+    const config = stub ? { mode: 'live', model: 'trial20-stub' } : local ? { mode: 'live', model: 'formal-stub' } : packyModelConfig(line, key);
+    // Same record path; the trial archive is owned by the trial directory.
+    const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
+    try { return await runModel(config, task, input, controller.signal, trace, stub ? trialTransport : formalHandoff ? formalHandoffTransport : formalChapter ? formalWritingTransport : formal ? formalTransport : undefined); }
     catch (error) { fail(`${lines[line].name}：${error.message}`); }
     finally { requests.delete(requestId); }
   });
@@ -164,13 +276,15 @@ else {
     dialog.showErrorBox('纸间 · 清除数据未完成', error.message + '\n\n未打开工作台。请解除占用或修正权限后重新启动纸间。');
     app.exit(1);
   }
-  app.whenReady().then(() => {
+  if (cleared !== undefined) app.whenReady().then(async () => {
     // 试用启动：打开数据库之前再核对一次（数据目录没变、路径上没有链接、数据库与旁路文件不是链接或硬链接）。
     if (trial && !verifyTrialStorage(trial, { app }).ok) { app.exit(1); return; }
     const directory = app.getPath('userData');
     try {
-      const database = trial || cleared ? join(directory, 'writing.sqlite') : desktopDatabasePath(directory, app.getPath('appData'), initialAppName);
+      const database = trial || cleared === 'all' || cleared === 'normal' ? join(directory, 'writing.sqlite') : desktopDatabasePath(directory, app.getPath('appData'), initialAppName);
       store = openStore(database);
+      modelTrace = createModelTrace(directory);
+      if (!trial) await openTrialStore();
     } catch (error) {
       dialog.showErrorBox('纸间 · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
       app.exit(1);
@@ -194,5 +308,5 @@ else {
     app.on('activate', () => { if (!win) createWindow(); });
   }).catch(() => { dialog.showErrorBox('纸间', '无法打开本地工作区数据库。'); app.quit(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-  app.on('will-quit', () => { abortAll(); store?.close(); });
+  app.on('will-quit', () => { abortAll(); store?.close(); trialStore?.close(); });
 }

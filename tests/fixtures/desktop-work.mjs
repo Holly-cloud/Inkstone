@@ -1,8 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { seed } from '../../src/project/example-project.js';
+import { openStore } from '../../src/desktop/storage/store.mjs';
 
 export const desktopFixtureId = 'desktop-e2e-novel';
+
+export function seedDesktopFixture(profile) {
+  fs.mkdirSync(profile);
+  const store = openStore(path.join(profile, 'writing.sqlite'));
+  try { store.putSnapshot(JSON.stringify(seed), 0); }
+  finally { store.close(); }
+}
+
+export async function openHomeProject(page, title) {
+  await page.locator('.home button.home-card[data-action="open-project"]').filter({ has: page.getByText(title, { exact: true }) }).click();
+  await page.waitForSelector('.topbar');
+}
 
 // 导入全新作品；使用熟悉的合成段落保留焦点句、伏笔等现有断言。
 export async function importDesktopFixture(app, page, work, prepare = () => {}) {

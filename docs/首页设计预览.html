@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>纸间 · 首页设计预览</title>
+<style>
+:root{color-scheme:light;--ink:#262a3b;--muted:#565e70;--quiet:#626a7d;--accent:#50428b;--accent-strong:#412f7e;--accent-fill:#eadffb;--canvas:#eeecec;--card:#ffffff72;--edge:#ffffffde;--rule:#4d495c20;--control-radius:11px;--card-radius:24px;--shadow:0 12px 40px #35304a0a,0 1px 3px #35304a0a;--sans:"PingFang SC","Microsoft YaHei UI","Segoe UI",sans-serif;font:16px/1.55 var(--sans);color:var(--ink);background:var(--canvas)}
+*,*::before,*::after{box-sizing:border-box}body{margin:0;min-height:100vh}body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(ellipse at 8% 22%,#f7e2df 0%,transparent 49%),radial-gradient(ellipse at 86% -12%,#d8eae3 0%,transparent 53%),radial-gradient(ellipse at 104% 85%,#e2d9ef 0%,transparent 53%),radial-gradient(ellipse at 38% 105%,#dcebe8 0%,transparent 56%),linear-gradient(135deg,#f0e6e2,#eeedf0 50%,#e6e9ee)}
+h1,h2,p,ul{margin:0}ul{padding:0;list-style:none}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.topbar{width:min(calc(100% - 60px),1328px);min-height:58px;margin:18px auto 0;padding:7px 12px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;border:1px solid var(--edge);border-radius:21px;background:#ffffff73;box-shadow:var(--shadow)}.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.13em}.mark{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#e6deed;color:#413663}.current{padding:6px 14px;border-radius:11px;background:#fffc;color:var(--accent-strong);font-size:13px;font-weight:700}.continue{justify-self:end}
+main{width:min(calc(100% - 80px),1160px);margin:auto;padding:50px 0 36px}.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}.kicker{color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.12em}h1{font-size:32px;line-height:1.3;margin:5px 0 7px}.muted{color:var(--muted);font-size:14px}
+.button,input,select{min-height:38px;border:1px solid var(--quiet);border-radius:var(--control-radius);background:#fffc;font-size:13px;padding:7px 12px}.button{display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background-color 150ms,border-color 150ms}.button:hover{background:var(--accent-fill)}.primary{background:var(--accent);border-color:var(--accent);color:white;font-weight:700}.primary:hover{background:var(--accent-strong)}
+.toolbar{margin-top:28px;padding-top:18px;border-top:1px solid var(--rule);display:flex;align-items:center;gap:9px;flex-wrap:wrap}.search{flex:1 1 230px;min-width:0}.search input{width:min(100%,385px)}.toolbar select{max-width:100%}.result{margin:13px 0 11px;color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.grid li{display:flex;min-width:0}.card{width:100%;text-align:left;display:flex;flex-direction:column;gap:12px;min-width:0;padding:19px 20px;border:1px solid var(--edge);border-radius:var(--card-radius);background:var(--card);box-shadow:var(--shadow);transition:background-color 150ms,border-color 150ms}.card:hover{background:#fffdfd;border-color:var(--accent)}.card-top,.card-base{display:flex;justify-content:space-between;align-items:center;gap:9px;width:100%;font-size:13px;color:var(--muted)}.card-top{justify-content:flex-start}.pill{padding:2px 8px;border-radius:999px;background:var(--accent-fill);color:var(--accent-strong);font-size:12px;font-weight:700;white-space:nowrap}.book-name{font-size:18px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.chapter{display:block;width:100%;font-size:13px;color:var(--muted)}.card-base{margin-top:auto;padding-top:11px;border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}.empty{margin-top:27px;padding:60px 20px;text-align:center;border:1px solid var(--edge);border-radius:var(--card-radius);background:var(--card);box-shadow:var(--shadow)}.empty .mark{margin:0 auto 14px;width:48px;height:48px}.empty p{margin:7px auto 18px}.more{margin:18px auto 0;display:flex}.preview{margin-top:30px;padding-top:14px;border-top:1px solid var(--rule);display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:13px}.preview .button{min-height:33px}.preview [aria-pressed=true]{background:var(--accent-fill);color:var(--accent-strong);border-color:var(--accent);font-weight:700}
+.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}dialog{max-width:min(430px,calc(100% - 32px));padding:24px;border:1px solid var(--edge);border-radius:var(--card-radius);background:#f9f6fb;color:var(--ink);box-shadow:var(--shadow)}dialog::backdrop{background:#262a3b42}dialog p{margin:8px 0 18px}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:610px){main,.topbar{width:calc(100% - 30px)}main{padding-top:32px}.grid{grid-template-columns:1fr}.topbar{grid-template-columns:auto auto 1fr}.card-base{flex-wrap:wrap}.intro{align-items:flex-start}.intro .button{flex:none}}@media(prefers-reduced-motion:reduce){.button,.card{transition:none}}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="book-icon" viewBox="0 0 24 24"><path d="M12 7C9 4 5 4 2.5 5.5V19c3-1.5 6.5-1.5 9.5 1 3-2.5 6.5-2.5 9.5-1V5.5C19 4 15 4 12 7v13"/></symbol></svg>
+<header class="topbar"><div class="brand"><span class="mark"><svg aria-hidden="true"><use href="#book-icon"/></svg></span>纸间</div><span class="current" aria-current="page">首页</span><button type="button" class="button continue" id="continue">继续写作 →</button></header>
+<main>
+  <header class="intro"><div><p class="kicker">本机作品库</p><h1>我的作品</h1><p class="muted">所有作品都保存在本机。</p></div><button type="button" class="button primary new" id="new-top">＋ 新建作品</button></header>
+  <section id="shelf" aria-label="作品浏览">
+    <div class="toolbar"><label class="search"><span class="sr">搜索作品</span><input type="search" id="search" placeholder="搜索书名、题材或章节"></label><label><span class="sr">写作状态</span><select id="filter"><option value="">全部状态</option><option>未开始</option><option>写作中</option><option>待审阅</option><option>已完成</option></select></label><label><span class="sr">排序方式</span><select id="sort"><option value="updatedAt">最近编辑</option><option value="words">字数最多</option><option value="createdAt">创建时间</option></select></label></div>
+    <p class="result" id="result" role="status"></p><ul class="grid" id="grid" aria-label="作品"></ul>
+    <div class="empty" id="no-match" hidden><h2>没有匹配的作品</h2><p class="muted">换个关键词，或恢复全部状态。</p><button class="button" id="reset">清除筛选</button></div>
+    <button type="button" class="button more" id="more" hidden>加载更多</button>
+  </section>
+  <section class="empty" id="empty" hidden><div class="mark"><svg aria-hidden="true"><use href="#book-icon"/></svg></div><h2>先创建一本作品</h2><p class="muted">起个书名，就可以开始写。章纲和资料可以稍后补。</p><button type="button" class="button primary new">＋ 新建作品</button></section>
+  <footer class="preview" aria-label="仅预览可见的场景控制"><span>静态预览 · 合成数据</span><button class="button" data-mode="normal" aria-pressed="true">正常态</button><button class="button" data-mode="empty" aria-pressed="false">空状态</button><button class="button" data-mode="many" aria-pressed="false">项目较多</button></footer>
+</main>
+<dialog aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><p id="dialog-copy" class="muted"></p><form method="dialog"><button class="button" autofocus>返回预览</button></form></dialog>
+<script>
+const $ = (selector) => document.querySelector(selector);
+const titles = [['雾港来信','悬疑','雨停之前'],['长夜灯塔','奇幻','灯塔下的名字'],['春山慢','现实','春山有信'],['潮汐档案','科幻','回声舱'],['桂花巷口','家庭','留一盏灯'],['未寄出的信','书信体','']];
+const samples = Array.from({length:72}, (_, i) => {
+  const [name, genre, last] = titles[i % titles.length];
+  const id = 'book-' + i;
+  const chapters = Array.from({length:last ? [12,24,18,7,31][i % 6] + Math.floor(i / 6) : 0}, () => ({}));
+  for (let c = 0; c < chapters.length; c++) {
+    const chapterId = id + '-ch-' + c;
+    const body = '雨后的窗台上，还留着一封信。'.repeat(110 + (i * 13 + c * 7) % 80);
+    Object.assign(chapters[c], {id:chapterId,title:c === chapters.length-1 ? last : '归途 ' + (c+1),body,beat:'',goal:2500,state:i % 6 === 2 ? '已完成' : '写作中',referenceIds:[],history:[],version:1});
+    if (i % 6 === 1 && c === chapters.length-1) Object.assign(chapters[c], {pendingDraft:{kind:'draft',projectId:id,chapterId,revision:1,context:'',after:'灯塔亮了。',body:body+'\n\n灯塔亮了。'}});
+  }
+  return {id,title:name + (i < 6 ? '' : ' · ' + (Math.floor(i / 6) + 1)),genre,intro:'',guide:'',entries:[],relations:[],threads:[],chapters,createdAt:i % 6 === 5 ? undefined : new Date(Date.UTC(2025, i % 12, i % 26 + 1)).toISOString(),updatedAt:i % 6 === 5 ? undefined : new Date(Date.UTC(2026,11,10,4)-i*86400000).toISOString()};
+});
+const snapshot = {schemaVersion:2,revision:1,projects:samples,projectId:samples[0].id,chapterId:samples[0].chapters.at(-1).id};
+const summaries = snapshot.projects.map(book => {
+  const words = book.chapters.reduce((sum, ch) => sum + [...ch.body.replace(/\s/gu,'')].length, 0);
+  const stage = book.chapters.some(ch=>ch.pendingDraft) ? '待审阅' : book.chapters.length && book.chapters.every(ch=>ch.state==='已完成') ? '已完成' : words ? '写作中' : '未开始';
+  const last = book.id === snapshot.projectId ? book.chapters.find(ch=>ch.id===snapshot.chapterId) : book.chapters.findLast(ch=>ch.body.trim());
+  return {...book,words,stage,current:book.id===snapshot.projectId,detail:last ? (book.id===snapshot.projectId ? '继续位置' : '末章正文') + ' · 第 ' + (book.chapters.indexOf(last)+1) + ' 章 ' + last.title : '尚未开始正文'};
+});
+const norm = text => text.trim().normalize('NFKC').toLowerCase();
+const day = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'});
+const number = new Intl.NumberFormat('zh-CN');
+let mode = 'normal', limit = 24;
+function openPreview(book) {
+  $('#dialog-title').textContent = book ? book.title : '新建作品';
+  $('#dialog-copy').textContent = book ? '实际产品会进入这本作品的工作台。当前仅为静态预览。' : '实际产品会打开新建表单。这份预览不会创建作品。';
+  $('dialog').showModal();
+}
+function card(book) {
+  const li = document.createElement('li'), button = document.createElement('button');
+  button.type = 'button'; button.className = 'card';
+  button.setAttribute('aria-label','打开作品：'+book.title+'；'+book.stage+'；'+book.detail);
+  button.innerHTML = '<span class="card-top"><span class="clip"></span><span class="pill"></span></span><span class="book-name"></span><span class="chapter clip"></span><span class="card-base"><span></span><span></span></span>';
+  button.querySelector('.clip').textContent = [book.genre,book.current?'上次打开':''].filter(Boolean).join(' · ');
+  button.querySelector('.pill').textContent = book.stage;
+  button.querySelector('.book-name').textContent = book.title;
+  button.querySelector('.chapter').textContent = book.detail;
+  button.querySelector('.card-base span').textContent = book.chapters.length + ' 章 · ' + number.format(book.words) + ' 字';
+  button.querySelector('.card-base span:last-child').textContent = book.updatedAt ? day.format(new Date(book.updatedAt)) : '编辑时间未知';
+  button.onclick = () => openPreview(book); li.append(button); return li;
+}
+function render(focusIndex) {
+  const source = mode === 'empty' ? [] : mode === 'many' ? summaries : summaries.slice(0,6);
+  $('#empty').hidden = !!source.length; $('#shelf').hidden = !source.length;
+  $('#continue').hidden = !source.length; $('#new-top').hidden = !source.length;
+  const term = norm($('#search').value), filter = $('#filter').value, sort = $('#sort').value;
+  const items = source.filter(book => (!filter || book.stage===filter) && [book.title,book.genre,book.detail].some(x=>norm(x).includes(term)));
+  const value = book => sort==='words' ? book.words : Date.parse(book[sort]) || -Infinity;
+  items.sort((a,b) => value(b)-value(a) || a.title.localeCompare(b.title,'zh-CN') || a.id.localeCompare(b.id));
+  $('#result').textContent = items.length === source.length ? source.length+' 本作品' : items.length+' / '+source.length+' 本作品';
+  $('#grid').replaceChildren(...items.slice(0,limit).map(card));
+  $('#no-match').hidden = !!items.length; $('#more').hidden = items.length <= limit;
+  if (focusIndex !== undefined) $('#grid').querySelectorAll('button')[focusIndex]?.focus();
+}
+const reset = () => {$('#search').value='';$('#filter').value='';limit=24;render()};
+for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => {
+  mode = b.dataset.mode; $('#sort').value='updatedAt';
+  for (const other of document.querySelectorAll('[data-mode]')) other.setAttribute('aria-pressed',String(other===b));
+  reset();
+};
+$('#search').oninput = $('#filter').onchange = $('#sort').onchange = () => {limit=24;render()};
+$('#reset').onclick = () => {reset();$('#search').focus()};
+$('#more').onclick = () => {const first=limit;limit+=24;render(first)};
+$('#continue').onclick = () => openPreview(summaries[0]);
+for(const b of document.querySelectorAll('.new')) b.onclick = () => openPreview();
+render();
+</script>
+</body>
+</html>

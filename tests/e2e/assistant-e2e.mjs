@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import executablePath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
+import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -12,11 +13,13 @@ const profile = path.join(dir, 'profile');
 const fallback = path.join(dir, 'fallback');
 let app;
 try {
+  seedDesktopFixture(profile);
   app = await electron.launch({ executablePath, cwd: root, args: trialArgs({ root, profile, fallback }), env: trialEnv(process.env, fallback) });
   const page = await app.firstWindow();
-  await page.waitForSelector('.ai-button');
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  await openHomeProject(page, '雾港来信');
+  await page.waitForSelector('.ai-button');
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('model:status');

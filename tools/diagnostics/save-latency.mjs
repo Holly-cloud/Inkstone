@@ -94,6 +94,7 @@ const db = { projects: [project], projectId: project.id, chapterId: chapters[0].
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zhijian-measure-'));
 const store = openStore(path.join(dir, 'measure.sqlite'));
+let revision = 0;
 
 const stringify = [];
 const put = [];
@@ -102,7 +103,7 @@ for (let run = 0; run < RUNS; run++) {
   const t0 = performance.now();
   const snapshot = JSON.stringify(db);
   const t1 = performance.now();
-  store.putSnapshot(snapshot);
+  revision = store.putSnapshot(snapshot, revision);
   const t2 = performance.now();
   size = Buffer.byteLength(snapshot);
   stringify.push(t1 - t0);

@@ -17,23 +17,23 @@ export function demoContinuation(project, chapter) {
   return [...setup.map((thread) => thread.clue), ...payoff.map((thread) => thread.secret)].join('\n\n');
 }
 
-export function stageDraft(project, chapter, text) {
+export function stageDraft(project, chapter, text, contextVersion = 2) {
   const separator = chapter.body.trim() ? '\n\n' : '';
-  return { kind: 'draft', projectId: project.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 2,
-    context: JSON.stringify(draftContext(project, chapter)), after: text,
+  return { kind: 'draft', projectId: project.id, chapterId: chapter.id, revision: chapter.version, contextVersion,
+    context: JSON.stringify(draftContext(project, chapter, false, contextVersion === 3)), after: text,
     body: chapter.body + separator + text };
 }
 
-export function draftContext(project, chapter, legacy = false) {
+export function draftContext(project, chapter, legacy = false, plannedOnly = false) {
   const index = chapterNumber(project, chapter.id) - 1;
   const previous = project.chapters[index - 1];
   const context = chapterContext(project, chapter);
   const crop = (text, limit = 2000) => text.slice(0, limit);
   const recent = (text, limit) => text.slice(-limit);
   const secrets = protectedSecrets(project, chapter);
-  const scrub = (text) => secrets.reduce((result, secret) => result.replaceAll(secret, '［未揭晓］'), text);
+  const scrub = (text) => secrets.reduce((result, secret) => result.replaceAll(secret, '［未揭晓］'), text ?? '');
   const references = context.references.slice(0, 16).map(({ group, name, label, description }) => ({ group, name: scrub(name), label: scrub(label), description: crop(scrub(description), 600) }));
-  const approvedPrevious = previous && (legacy || previous.state === '已完成') ? previous : null;
+  const approvedPrevious = !plannedOnly && previous && (legacy || previous.state === '已完成') ? previous : null;
   return {
     book: scrub(context.book), genre: scrub(context.genre), intro: crop(scrub(context.intro)), guide: crop(scrub(context.guide)),
     ...(project.premise ? { premise: crop(scrub(project.premise)) } : {}),
@@ -47,7 +47,7 @@ export function draftContext(project, chapter, legacy = false) {
 
 export function draftIsCurrent(project, chapter, proposal) {
   return Boolean(proposal?.kind === 'draft' && proposal.projectId === project.id && proposal.chapterId === chapter.id &&
-    chapter.version === proposal.revision && JSON.stringify(draftContext(project, chapter, proposal.contextVersion !== 2)) === proposal.context &&
+    chapter.version === proposal.revision && JSON.stringify(draftContext(project, chapter, ![2, 3].includes(proposal.contextVersion), proposal.contextVersion === 3)) === proposal.context &&
     !protectedSecrets(project, chapter).some((secret) => proposal.after.includes(secret)));
 }
 

@@ -1,0 +1,151 @@
+import { id } from '../chapters/chapter-model.js';
+import { formalWritingInput, stageFormalDraft, writingFingerprint, writingParts } from './formal-writing.js';
+
+const eligible = (chapter, rewrite) => chapter.state !== '已完成' &&
+  (rewrite || (!chapter.pendingDraft && !chapter.adoption && !chapter.body.trim()));
+
+export function rangeBudget(book, startId, kind, count) {
+  const start = book.chapters.findIndex(chapter => chapter.id === startId);
+  const span = kind === 'all' ? book.chapters : start < 0 ? [] :
+    kind === 'range' && Number.isSafeInteger(count) && count > 0 ? book.chapters.slice(start, start + count) :
+    ['single', 'rewrite'].includes(kind) ? book.chapters.slice(start, start + 1) : [];
+  const chapterIds = [], skippedIds = [];
+  let estimated = 0, perChapterLimit = 0;
+  for (const chapter of span) {
+    if (!eligible(chapter, kind === 'rewrite')) {
+      skippedIds.push(chapter.id);
+      continue;
+    }
+    chapterIds.push(chapter.id);
+    const parts = writingParts(chapter.goal);
+    estimated += parts;
+    perChapterLimit = Math.max(perChapterLimit, parts + 2);
+  }
+  return { chapterIds, skippedIds, estimated, perChapterLimit, callLimit: estimated + 2 * chapterIds.length };
+}
+
+const retryable = error => [429, 504].includes(error?.status) || /限流|超时|\b429\b|timed?\s*out|timeout/iu.test(error?.message ?? String(error));
+const reason = error => (error?.message || String(error)).slice(0, 2000);
+const stale = '正式正文输入或目标已变化，请重新确认后再试。';
+const stopped = '正文生成已暂停；已发出的调用可能已计费。';
+const activeRuns = new WeakSet();
+
+function backoff(delay, signal) {
+  if (signal?.aborted) return;
+  return new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, delay);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+export async function runFormalWriting(book, batch, { signal, save, generate, onProgress }) {
+  const projectId = book.id, batchId = batch.id;
+  const ownsBatch = () => book.id === projectId && batch.id === batchId && book.production.writingBatch === batch;
+  if (!ownsBatch() || !['running', 'paused'].includes(batch.state) || activeRuns.has(batch)) return batch;
+  activeRuns.add(batch);
+  const checkpoint = async () => {
+    await save();
+    onProgress?.(batch);
+  };
+  const pause = async message => {
+    batch.state = 'paused';
+    batch.reason = message;
+    delete batch.attempt;
+    await checkpoint();
+    return batch;
+  };
+  const planMatches = () => {
+    const p = book.production;
+    return ['ready', 'writing'].includes(p.phase) && p.plan?.status === 'confirmed' &&
+      p.plan.planVersion === p.planVersion && p.planVersion === batch.planVersion;
+  };
+  // Ignore an old response if the batch, target cursor, or attempt was replaced.
+  const ownsAttempt = (cursor, attempt) => ownsBatch() && batch.state === 'running' && batch.cursor === cursor &&
+    batch.attempt?.id === attempt.id && batch.attempt.fingerprint === attempt.fingerprint &&
+    batch.attempt.revision === attempt.revision && batch.attempt.used === attempt.used;
+  try {
+    batch.state = 'running';
+    let retries = 0;
+    while (ownsBatch() && batch.state === 'running' && batch.cursor < batch.chapterIds.length) {
+      if (signal?.aborted) return await pause(stopped);
+      if (!planMatches() || (batch.rewrite && batch.chapterIds.length !== 1)) return await pause(stale);
+      const cursor = batch.cursor;
+      const chapter = book.chapters.find(item => item.id === batch.chapterIds[cursor]);
+      const validTarget = () => chapter && chapter.planVersion === batch.planVersion &&
+        book.chapters.find(item => item.id === batch.chapterIds[cursor]) === chapter && eligible(chapter, batch.rewrite);
+      if (!validTarget()) return await pause(stale);
+      const existingDraft = chapter.pendingDraft;
+      const existingDraftBody = existingDraft?.body;
+      const existingBody = chapter.body;
+      let input, fingerprint, chapterFingerprint;
+      try {
+        input = formalWritingInput(book, chapter, batch);
+        fingerprint = writingFingerprint(input);
+        const base = batch.parts.length ? formalWritingInput(book, chapter, { ...batch, parts: [] }) : input;
+        chapterFingerprint = writingFingerprint({ base, revision: chapter.version, body: existingBody, draft: existingDraft });
+      } catch (error) {
+        return await pause(reason(error));
+      }
+      if ((batch.chapterFingerprint !== undefined && batch.chapterFingerprint !== chapterFingerprint) ||
+          input.part !== batch.parts.length + 1 || !Number.isSafeInteger(input.parts) || input.parts < input.part) return await pause(stale);
+      if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('已达正文调用上限，未自动追加额度。');
+      batch.chapterFingerprint = chapterFingerprint;
+      delete batch.reason;
+      batch.chapterUsed += 1;
+      const attempt = { id: id(), fingerprint, revision: chapter.version, used: ++batch.usedCalls };
+      batch.attempt = { ...attempt };
+      await checkpoint();
+
+      const stillMatches = () => {
+        if (!planMatches() || !validTarget() || chapter.version !== attempt.revision || chapter.pendingDraft !== existingDraft ||
+            chapter.pendingDraft?.body !== existingDraftBody || chapter.body !== existingBody || batch.usedCalls !== attempt.used) return false;
+        try { return writingFingerprint(formalWritingInput(book, chapter, batch)) === attempt.fingerprint; }
+        catch { return false; }
+      };
+      if (!ownsAttempt(cursor, attempt)) return batch;
+      if (signal?.aborted) return await pause(stopped);
+      if (!stillMatches()) return await pause(stale);
+      let result, failure;
+      try { result = await generate({ projectId, batchId, attemptId: attempt.id }, signal); }
+      catch (error) { failure = { error }; }
+      if (!ownsAttempt(cursor, attempt)) return batch;
+      if (signal?.aborted) return await pause(stopped);
+      if (!stillMatches()) return await pause(stale);
+
+      if (failure) {
+        const { error } = failure;
+        if (!retryable(error) || retries >= 2) return await pause(reason(error));
+        if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('已达正文调用上限，未自动追加额度。');
+        await backoff(150 * 2 ** retries++, signal);
+        if (!ownsAttempt(cursor, attempt)) return batch;
+        if (!stillMatches()) return await pause(stale);
+        continue;
+      }
+      if (typeof result?.report === 'string' && result.report.trim()) return await pause(result.report.trim().slice(0, 2000));
+      const text = typeof result?.text === 'string' && result.text.trim();
+      if (!text) return await pause('模型未返回可用正文。');
+      if (input.part === input.parts) {
+        try { chapter.pendingDraft = stageFormalDraft(book, chapter, batch, [...batch.parts, text].join('\n\n'), input.inputs); }
+        catch (error) { return await pause(reason(error)); }
+        batch.cursor += 1;
+        batch.chapterUsed = 0;
+        batch.parts = [];
+        delete batch.chapterFingerprint;
+        if (batch.cursor === batch.chapterIds.length) batch.state = 'done';
+      } else {
+        batch.parts.push(text);
+      }
+      delete batch.attempt;
+      retries = 0;
+      await checkpoint();
+    }
+    return batch;
+  } finally {
+    activeRuns.delete(batch);
+  }
+}

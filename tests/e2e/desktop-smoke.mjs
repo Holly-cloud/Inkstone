@@ -3,6 +3,7 @@
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
+import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,17 +38,19 @@ async function launch() {
   const page = await app.firstWindow();
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
-  await page.waitForSelector('.topbar', { timeout: 30000 });
+  await page.waitForSelector('.home', { timeout: 30000 });
+  await openHomeProject(page, '雾港来信');
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   return { app, page };
 }
 
+seedDesktopFixture(PROFILE);
 let first = await launch();
 let page = first.page;
 
 try {
   check('启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
-  check('载入的是示例工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+  check('载入的是合成工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     const launcher = page.locator('.ai-control').getByRole('button', { name: /^AI 助手\s*实验性$/ });
@@ -147,10 +150,36 @@ try {
   await page.click('dialog[open] [data-action="close-dialog"]');
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-04-imported.png') });
 
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const columns = () => page.locator('.chapter-directory, .editor-pane, .ai-control').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+  const baseline = await columns();
+  check('1440px 三栏宽度在 206/826/344 px 附近', baseline.length === 3 && baseline.every((width, i) => Math.abs(width - [206, 826, 344][i]) < 1), JSON.stringify(baseline));
+  console.log('  开发者模式切换前基准宽度：' + JSON.stringify(baseline));
+  await page.locator('.ai-button').click();
+  await page.locator('[data-action="model-settings"]').click();
+  check('默认关闭且诊断入口不在 DOM', !(await page.locator('#developer-mode').isChecked()) && !(await page.locator('[data-action="model-traces"], [data-action="latest-trace"], [data-action="developer-runtime"], .trace-list').count()));
+  await page.locator('#developer-mode').check();
+  await page.locator('[data-action="model-traces"]').waitFor();
+  check('无需重启，诊断按钮在所属区域且不改变三栏宽度', await page.locator('.dock-bar [data-action="latest-trace"]').count() === 1 && JSON.stringify(await columns()) === JSON.stringify(baseline));
+  await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   await first.app.close();
   await new Promise((resolve) => setTimeout(resolve, 1500));
   first = await launch();
   page = first.page;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('[data-action="model-settings"]').click();
+  check('重启恢复开启状态', await page.locator('#developer-mode').isChecked());
+  await page.locator('[data-action="model-traces"]').click();
+  await page.locator('.trace-list').waitFor();
+  await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+  await page.locator('.trace-list').waitFor({ state: 'detached' });
+  await page.locator('.ai-button').click();
+  await page.locator('[data-action="latest-trace"]').waitFor();
+  await page.locator('[data-action="model-settings"]').click();
+  await page.locator('#developer-mode').uncheck();
+  await page.locator('[data-action="model-traces"]').waitFor({ state: 'detached' });
+  check('关闭即时移除诊断 DOM 且保持三栏宽度', !(await page.locator('[data-action="latest-trace"], [data-action="developer-runtime"], [data-trace-warning], .trace-list').count()) && JSON.stringify(await columns()) === JSON.stringify(baseline));
+  await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   await page.click('[data-action="switcher"]');
   await page.waitForSelector('dialog[open] .switch-list');
   check('重启后 2 部作品仍在', (await page.locator('dialog[open] .switch-list .button').count()) === 2);

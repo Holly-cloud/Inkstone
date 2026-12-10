@@ -2,6 +2,8 @@ import { stages, id } from '../chapters/chapter-model.js';
 import { entryGroups, threadStages } from '../project/project-model.js';
 import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
+import { formalBasis, formalModes, isFormal, validateFormalPlan } from '../project/formal-production.js';
+import { buildPlannedHandoffs } from '../project/formal-writing.js';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -36,10 +38,153 @@ function records(value, path, build, limit) {
   });
 }
 
+// Validate only fields that participate in the stored plan; a candidate may be incomplete.
+function normalizePlan(raw, count, confirmed = false) {
+  const path = '正式计划';
+  const fields = (value, strings, extra = {}) => {
+    const row = object(value, path);
+    return Object.fromEntries([...strings.split(' ').filter(Boolean).map(key => [key, text(row[key], path)]),
+      ...Object.entries(extra).filter(([key]) => Object.hasOwn(row, key)).map(([key, check]) => [key, check(row[key])])]);
+  };
+  const ids = value => array(value, path).map(identifier);
+  const day = value => integer(value, path, 1);
+  const intent = value => pick(value, ['close', 'carry'], path);
+  const actions = value => array(value, path).map(row => fields(row, 'actorId action cause'));
+  const value = object(raw, path);
+  const plan = { id: identifier(value.id), status: pick(value.status, confirmed ? ['confirmed'] : ['draft', 'review'], path), basePlanVersion: integer(value.basePlanVersion, path) };
+  if (confirmed) {
+    plan.planVersion = integer(value.planVersion, path, 1);
+    plan.confirmedAt = text(value.confirmedAt, path, 80, true);
+    if (plan.planVersion !== plan.basePlanVersion + 1 || !Number.isFinite(Date.parse(plan.confirmedAt))) invalid(path);
+  } else plan.basis = text(value.basis, path, maxBackup);
+  const batches = {
+    story: row => fields(row, 'proposition conflict stakes opening turningPoint climax ending', { closed: v => pick(v, [true, false], path), looseEnds: v => array(v, path).map(item => fields(item, 'text', { intent })) }),
+    world: row => ({ entries: records(object(row, path).entries, path, item => fields(item, 'group name description', { label: v => text(v, path), character: v => fields(v, 'anchor voice arc') })), relations: records(row.relations, path, item => fields(item, 'from to label', { description: v => text(v, path) })) }),
+    timeline: row => ({ events: array(object(row, path).events, path).map(item => fields(item, 'chapterId event', { day, subjectIds: ids })), threads: records(row.threads, path, item => fields(item, 'title setupId payoffId clue secret', { closureIntent: intent })) }),
+    segments: rows => records(rows, path, row => fields(row, 'title firstChapterId lastChapterId goal turn entryState exitState', { setupIds: ids, payoffIds: ids }), count / 20),
+    outlines: rows => records(rows, path, row => fields(row, 'title beat povId placeId segmentId writingBrief mustDeliver hold', { day, referenceIds: ids, threadIds: ids, actions }), count)
+  };
+  for (const [key, normalize] of Object.entries(batches)) if (Object.hasOwn(value, key)) plan[key] = normalize(value[key]);
+  return plan;
+}
+
+function normalizeProduction(value, book) {
+  const mode = value.mode, targetCount = formalModes[mode];
+  if (value.targetCount !== targetCount || book.chapters.length !== targetCount) invalid('正式档目标章数');
+  const planVersion = integer(value.planVersion, '计划版本');
+  const plan = value.plan == null ? null : normalizePlan(value.plan, targetCount, true);
+  const pendingPlan = value.pendingPlan == null ? null : normalizePlan(value.pendingPlan, targetCount);
+  const phase = pick(value.phase, ['setup', 'plan', 'ready', 'writing'], '生产阶段');
+  const production = book.production = { mode, targetCount, defaultGoal: integer(value.defaultGoal, '默认目标字数', 1, 1000000),
+    phase, planVersion, sessionState: 'idle', callLimit: integer(value.callLimit, '调用上限', 1, 100000), usedCalls: integer(value.usedCalls, '已用调用数', 0, 100000), pendingPlan, plan };
+  if (production.usedCalls > production.callLimit) invalid('已用调用数');
+  if ((plan?.planVersion ?? 0) !== planVersion || (['ready', 'writing'].includes(phase) && !plan)) invalid('已发布计划版本');
+  const checkConfirmed = snapshot => {
+    if (validateFormalPlan(book, { ...snapshot, basePlanVersion: planVersion, basis: formalBasis(book) }).length) invalid('已发布计划结构');
+    snapshot.handoffs = buildPlannedHandoffs(book, snapshot);
+    return snapshot;
+  };
+  if (plan) {
+    checkConfirmed(plan);
+    if (book.chapters.some((chapter, i) => chapter.planVersion !== planVersion || chapter.segmentId !== plan.outlines[i].segmentId || !chapter.planMeta)) invalid('章节计划版本');
+  }
+  if (value.previousPlans !== undefined) production.previousPlans = array(value.previousPlans, '历史计划').map(item => {
+    const snapshot = normalizePlan(item, targetCount, true);
+    if (snapshot.planVersion >= planVersion) invalid('历史计划版本');
+    return checkConfirmed(snapshot);
+  });
+}
+
+function normalizeWriting(value, book) {
+  const p = book.production;
+  const chapters = new Map(book.chapters.map(chapter => [chapter.id, chapter]));
+  const plans = new Set([p.plan, ...p.previousPlans ?? []].filter(Boolean).map(plan => plan.planVersion));
+  const characters = new Set([...book.entries, ...[p.plan, ...p.previousPlans ?? []].flatMap(plan => plan?.world.entries ?? [])].filter(entry => entry.group === '人物').map(entry => entry.id));
+  const chapterRef = (key, path) => { if (!chapters.has(key)) invalid(path); return key; };
+  const planRef = (version, path) => { if (!plans.has(version)) invalid(path); return version; };
+  const boolean = (v, path) => pick(v, [true, false], path);
+  const unique = (rows, path, key) => {
+    if (new Set(rows.map(key)).size !== rows.length) invalid(path + '：重复标识');
+    return rows;
+  };
+  const inputs = (raw, path) => unique(array(raw, path).map(item => {
+    const { key, chapterId, source, value, hard, revision, day, povIds } = object(item, path);
+    const chapter = chapters.get(chapterRef(chapterId, path));
+    return { key: text(key, path, 1000, true), chapterId, source: text(source, path, 40, true), value: text(value, path), hard: boolean(hard, path),
+      ...(revision !== undefined ? { revision: integer(revision, path, 0, chapter.version) } : {}),
+      ...(day !== undefined ? { day: integer(day, path, 1) } : {}),
+      ...(povIds !== undefined ? { povIds: unique(array(povIds, path).map(id => { if (!characters.has(id)) invalid(path); return id; }), path, id => id) } : {}) };
+  }), path, row => JSON.stringify([row.chapterId, row.key]));
+  const handoff = (raw, chapter, path) => {
+    const row = object(raw, path);
+    const facts = row.facts === undefined ? {} : { facts: unique(array(row.facts, path).map(item => {
+      const { kind, claim, quote } = object(item, path);
+      return { kind: text(kind, path, 40, true), claim: text(claim, path, 400, true), quote: text(quote, path, 400, true) };
+    }), path, item => JSON.stringify([item.kind, item.claim])) };
+    return { revision: integer(row.revision, path, 0, chapter.version), rows: unique(array(row.rows, path).map(item => {
+      const { key, value, quote, status } = object(item, path);
+      return { key: text(key, path, 1000, true), value: text(value, path), quote: text(quote, path), status: pick(status, ['same', 'different', 'missing', 'unknown'], path) };
+    }), path, item => item.key), ...facts };
+  };
+  const draftIds = new Set();
+  for (const [i, chapter] of book.chapters.entries()) {
+    const row = value.chapters[i];
+    if (chapter.pendingDraft?.contextVersion === 4) {
+      const draft = row.pendingDraft, key = identifier(draft.id);
+      if (draftIds.has(key)) invalid('正式待审稿：重复标识');
+      draftIds.add(key);
+      Object.assign(chapter.pendingDraft, { id: key, batchId: identifier(draft.batchId), planVersion: planRef(draft.planVersion, '待审稿计划版本'), inputs: inputs(draft.inputs, '待审稿输入') });
+    }
+    if (row.adoption !== undefined) {
+      const { revision, snapshotId, batchId } = object(row.adoption, '章节采纳记录');
+      if (!chapter.history.some(snapshot => snapshot.id === snapshotId)) invalid('章节采纳快照');
+      chapter.adoption = { revision: integer(revision, '章节采纳版本', 0, chapter.version), snapshotId, batchId: identifier(batchId) };
+    }
+    if (row.writingInputs !== undefined) chapter.writingInputs = inputs(row.writingInputs, '写作输入');
+    if (row.recheck !== undefined) chapter.recheck = unique(array(row.recheck, '重核标记').map(item => {
+      const { key, hard, chapterId, reason } = object(item, '重核标记');
+      return { key: text(key, '重核标记', 1000, true), hard: boolean(hard, '重核标记'), chapterId: chapterRef(chapterId, '重核章节'), reason: text(reason, '重核原因', 2000, true) };
+    }), '重核标记', row => JSON.stringify([row.chapterId, row.key]));
+    if (row.confirmedHandoff !== undefined) chapter.confirmedHandoff = handoff(row.confirmedHandoff, chapter, '确认交接');
+    if (row.handoffReview !== undefined) chapter.handoffReview = handoff(row.handoffReview, chapter, '交接审阅');
+  }
+  if (value.production.writingBatch === undefined) return;
+  const path = '正文批次';
+  const row = object(value.production.writingBatch, path);
+  const chapterIds = unique(array(row.chapterIds, path, chapters.size).map(key => chapterRef(key, path)), path, key => key);
+  const cursor = integer(row.cursor, '正文批次游标', 0, chapterIds.length);
+  const state = pick(row.state, ['running', 'paused', 'done', 'closed'], '正文批次状态');
+  const planVersion = planRef(row.planVersion, '正文批次计划版本');
+  if (!chapterIds.length || (state === 'done' && cursor !== chapterIds.length) || (state === 'running' && (cursor === chapterIds.length || planVersion !== p.planVersion))) invalid(path);
+  const callLimit = integer(row.callLimit, '正文批次调用上限', 1);
+  const usedCalls = integer(row.usedCalls, '正文批次已用调用数', 0, callLimit);
+  const perChapterLimit = integer(row.perChapterLimit, '正文批次单章调用上限', 1);
+  const chapterUsed = integer(row.chapterUsed, '正文批次章节调用数', 0, Math.min(usedCalls, perChapterLimit));
+  p.writingBatch = { id: identifier(row.id), planVersion, chapterIds, cursor, state: state === 'running' ? 'paused' : state,
+    usedCalls, callLimit, chapterUsed, perChapterLimit, parts: array(row.parts, '正文批次分段', chapterUsed).map(part => text(part, '正文批次分段', 4000000, true)),
+    ...(row.reason !== undefined ? { reason: text(row.reason, '正文批次原因', 2000) } : {}), rewrite: boolean(row.rewrite, path),
+    ...(row.chapterFingerprint !== undefined ? { chapterFingerprint: text(row.chapterFingerprint, '正文批次章节指纹', 500000, true) } : {}) };
+}
+
+function remapCandidate(source, book) {
+  const candidate = book.production?.pendingPlan;
+  if (!candidate) return;
+  const original = source.production.pendingPlan;
+  const basis = formalBasis(book);
+  // Only a source-current candidate may follow normalization or a new project ID.
+  if (original.basePlanVersion === source.production.planVersion && original.basis === formalBasis(source)) candidate.basis = basis;
+  else if (candidate.basis === basis) candidate.basis = 'stale:' + candidate.basis;
+}
+
 function normalizeProject(raw) {
   const value = object(raw, '作品');
   const book = { id: identifier(value.id), title: text(value.title, '书名', 1000, true), genre: text(value.genre ?? '', '题材', 1000),
     intro: text(value.intro ?? '', '简介'), guide: text(value.guide ?? '', '创作指导') };
+  if (value.updatedAt !== undefined) {
+    const stamp = text(value.updatedAt, '作品编辑时间', 80, true);
+    if (!Number.isFinite(Date.parse(stamp))) invalid('作品编辑时间');
+    book.updatedAt = stamp;
+  }
   if (value.premise !== undefined) book.premise = text(value.premise, '全书走向');
   book.entries = records(value.entries, '故事资料', (row) => ({ group: pick(row.group, entryGroups.slice(0, 3), '资料分类'),
     name: text(row.name, '资料名称', 1000, true), label: text(row.label ?? '', '资料标签', 1000), description: text(row.description ?? '', '资料详情'),
@@ -62,6 +207,14 @@ function normalizeProject(raw) {
       }, 100),
     };
     if (row.writingBrief !== undefined) chapter.writingBrief = text(row.writingBrief, '写作要求', 10000);
+    if (row.segmentId !== undefined) chapter.segmentId = identifier(row.segmentId);
+    if (row.planVersion !== undefined) chapter.planVersion = integer(row.planVersion, '计划版本');
+    if (isFormal(value) && row.planMeta !== undefined) {
+      const meta = object(row.planMeta, '计划章节资料');
+      chapter.planMeta = { relativeTime: integer(meta.relativeTime, '相对时间', 1), placeId: identifier(meta.placeId),
+        threadIds: array(meta.threadIds, '章节伏笔').map(identifier), mustDeliver: text(meta.mustDeliver, '必交付'), hold: text(meta.hold, '留白'),
+        actions: array(meta.actions, '关键动作').map(item => { const row = object(item, '关键动作'); return { actorId: identifier(row.actorId), action: text(row.action, '动作'), cause: text(row.cause, '因果') }; }) };
+    }
     if (row.povId) {
       if (!characters.has(row.povId)) invalid('章节视角');
       chapter.povId = row.povId;
@@ -69,12 +222,14 @@ function normalizeProject(raw) {
     if (row.pendingDraft != null) {
       const draft = object(row.pendingDraft, '待审稿');
       if (draft.kind !== 'draft' || draft.projectId !== book.id || draft.chapterId !== row.id) invalid('待审稿归属');
-      const after = text(draft.after, '待审稿新增内容', 8000, true);
+      const whole = draft.contextVersion === 4;
+      if (whole && !isFormal(value)) invalid('正式待审稿归属');
+      const after = text(draft.after, '待审稿新增内容', whole ? 4000000 : 8000, true);
       const revision = integer(draft.revision, '待审稿版本');
       const body = text(draft.body, '待审稿正文', 4010000);
-      if (revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
+      if (whole ? body !== after || revision > chapter.version : revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
       chapter.pendingDraft = { kind: 'draft', projectId: book.id, chapterId: row.id, revision,
-        context: text(draft.context, '待审稿上下文', 500000), ...(draft.contextVersion === 2 ? { contextVersion: 2 } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}) };
+        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}) };
     }
     if (row.aiReview != null) {
       const review = object(row.aiReview, '审阅建议');
@@ -87,10 +242,15 @@ function normalizeProject(raw) {
     return chapter;
   });
   const chapterKeys = new Set(['', ...book.chapters.map((item) => item.id)]);
+  if (value.lastChapterId !== undefined) {
+    const key = text(value.lastChapterId, '继续位置', 128);
+    book.lastChapterId = chapterKeys.has(key) ? key : book.chapters[0]?.id ?? '';
+  }
   const chapterRef = (key, path) => { if (!chapterKeys.has(key)) invalid(path); return key; };
   book.threads = records(value.threads, '伏笔', (row) => ({ title: text(row.title, '伏笔名称', 1000, true),
     clue: text(row.clue ?? '', '线索'), secret: text(row.secret ?? '', '真相'), status: pick(row.status, threadStages, '伏笔状态'),
-    setupId: chapterRef(row.setupId ?? '', '埋设章节'), payoffId: chapterRef(row.payoffId ?? '', '计划回收章节'), actualId: chapterRef(row.actualId ?? '', '实际回收章节') }));
+    setupId: chapterRef(row.setupId ?? '', '埋设章节'), payoffId: chapterRef(row.payoffId ?? '', '计划回收章节'), actualId: chapterRef(row.actualId ?? '', '实际回收章节'),
+    ...(isFormal(value) && row.closureIntent !== undefined ? { closureIntent: pick(row.closureIntent, ['close', 'carry'], '伏笔收束方式') } : {}) }));
   if (value.facts !== undefined) {
     const links = new Set(['', ...book.threads.map((item) => item.id)]);
     book.facts = records(value.facts, '事实账本', (row) => {
@@ -105,6 +265,11 @@ function normalizeProject(raw) {
   }
   if (value.review !== undefined) book.review = normalizeReview(value.review);
   if (value.rules !== undefined) book.rules = normalizeRules(value.rules);
+  if (isFormal(value)) {
+    normalizeProduction(value.production, book);
+    normalizeWriting(value, book);
+    remapCandidate(value, book);
+  }
   return book;
 }
 
@@ -225,6 +390,7 @@ export function parseBackup(raw) {
   try { data = JSON.parse(raw.replace(/^\uFEFF/u, '')); }
   catch { throw new Error('不是有效的 JSON 备份。没有导入任何作品。'); }
   object(data, '备份');
+  if (Object.hasOwn(data, 'schemaVersion') && ![1, 2].includes(data.schemaVersion)) invalid('工作区版本');
   if (!Object.hasOwn(data, 'projects')) return { projects: [normalizeProject(data)], projectId: data.id, chapterId: '' };
   const work = records(data.projects, '作品清单', (row) => normalizeProject(row), 250);
   if (!work.length) invalid('作品清单');
@@ -235,6 +401,9 @@ export function parseBackup(raw) {
 function fingerprint(book) {
   const canonical = normalizeProject(book);
   canonical.id = '_';
+  delete canonical.updatedAt;
+  delete canonical.lastChapterId;
+  remapCandidate(book, canonical);
   for (const item of canonical.chapters) if (item.pendingDraft) item.pendingDraft.projectId = '_';
   return JSON.stringify(canonical);
 }
@@ -253,6 +422,7 @@ export function mergeBackup(current, backup, makeId = id) {
     const book = structuredClone(original);
     if (keys.has(book.id)) {
       book.id = makeId();
+      remapCandidate(original, book);
       for (const item of book.chapters) if (item.pendingDraft) item.pendingDraft.projectId = book.id;
       copied++;
     }
@@ -264,5 +434,5 @@ export function mergeBackup(current, backup, makeId = id) {
   }
   const book = projects.find((item) => item.id === active);
   return { added, copied, skipped, db: { projects, projectId: book?.id ?? current.projectId,
-    chapterId: book?.chapters.find((item) => item.id === backup.chapterId)?.id ?? book?.chapters[0]?.id ?? (book ? '' : current.chapterId) } };
+    chapterId: book?.chapters.find((item) => item.id === (book.lastChapterId || backup.chapterId))?.id ?? book?.chapters[0]?.id ?? (book ? '' : current.chapterId) } };
 }

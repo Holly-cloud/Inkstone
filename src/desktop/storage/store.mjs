@@ -4,14 +4,24 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { inspectStoreFiles } from '../trial/files.mjs';
 
-export const storeVersion = 1;
+export const storeVersion = 2;
 
 function stop(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
 
-function validateSnapshot(snapshot) {
+function validRevision(value) { return Number.isSafeInteger(value) && value >= 0; }
+
+function validateSnapshot(snapshot, current = false) {
   if (typeof snapshot !== 'string' || Buffer.byteLength(snapshot) > 64 * 1024 * 1024) throw new Error('工作区数据格式不正确或已达到容量限制。');
   const data = JSON.parse(snapshot);
-  if (!Array.isArray(data?.projects) || !data.projects.some((item) => item?.id === data.projectId)) throw new Error('工作区数据不完整。');
+  if (!Array.isArray(data?.projects) || (data.projects.length
+    ? !data.projects.some((item) => typeof item?.id === 'string' && item.id && item.id === data.projectId)
+    : data.projectId !== '' || data.chapterId !== '')) throw new Error('工作区数据不完整。');
+  for (const book of data.projects) {
+    if (!book || (book.lastChapterId !== undefined && (typeof book.lastChapterId !== 'string' || book.lastChapterId.length > 128)) ||
+      (book.updatedAt !== undefined && (typeof book.updatedAt !== 'string' || book.updatedAt.length > 80 || !Number.isFinite(Date.parse(book.updatedAt))))) throw new Error('作品索引字段无效。');
+  }
+  if (current && (data.schemaVersion !== storeVersion || !validRevision(data.revision))) throw new Error('工作区快照版本或修订号无效。');
+  return data;
 }
 
 function writeNewFile(path, text) {
@@ -22,23 +32,28 @@ function writeNewFile(path, text) {
 
 function upgrade(db, path, existing) {
   let backup;
-  db.exec('BEGIN IMMEDIATE');
   try {
+    db.exec('BEGIN IMMEDIATE');
     const { user_version: version } = db.prepare('PRAGMA user_version').get();
     if (version < 0 || version > storeVersion) stop('数据库版本不受此版纸间支持，请使用对应或更新版本。');
     if (!existing) {
       db.exec(`CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot TEXT NOT NULL CHECK (json_valid(snapshot))) STRICT;
         CREATE TABLE credentials (id INTEGER PRIMARY KEY CHECK (id = 1), encrypted BLOB NOT NULL) STRICT;`);
     }
+    if (existing && db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止打开。');
     const snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
-    db.prepare('SELECT encrypted FROM credentials WHERE id=1');
-    if (snapshot !== null) validateSnapshot(snapshot);
+    if (snapshot !== null) validateSnapshot(snapshot, version === storeVersion);
     if (version < storeVersion) {
       if (existing) {
-        if (db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止升级。');
         const name = path + '.pre-v' + storeVersion + '-' + randomUUID() + '.json';
         writeNewFile(name, snapshot ?? 'null');
         backup = name;
+        if (snapshot !== null) {
+          // Compare the entire legacy payload, including references, without rounding unknown JSON numbers.
+          db.prepare("UPDATE workspace SET snapshot = json_set(snapshot, '$.schemaVersion', 2, '$.revision', 0) WHERE id=1").run();
+          const migrated = db.prepare("SELECT snapshot, json_remove(snapshot, '$.schemaVersion', '$.revision') = json_remove(?, '$.schemaVersion', '$.revision') AS preserved FROM workspace WHERE id=1").get(snapshot);
+          if (!migrated?.preserved || validateSnapshot(migrated.snapshot, true).revision !== 0) throw new Error('旧作品数据未完整保留。');
+        }
       }
       db.exec('PRAGMA user_version = ' + storeVersion);
     }
@@ -46,7 +61,7 @@ function upgrade(db, path, existing) {
   } catch (error) {
     try { db.exec('ROLLBACK'); } catch {}
     if (error.publicMessage) throw error;
-    stop(backup ? '数据库升级未完成。升级前的作品快照：' + backup : '数据库无法验证或升级，未启用工作区。请保留数据库和旁路文件。');
+    stop(backup ? '数据库升级未完成。请保留原库和旁路文件。升级前的作品快照：' + backup : '数据库无法验证或升级，未启用工作区。请保留数据库和旁路文件。');
   }
 }
 
@@ -131,9 +146,25 @@ export function openStore(path) {
   }
   return {
     getSnapshot: () => db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null,
-    putSnapshot(snapshot) {
-      validateSnapshot(snapshot);
-      db.prepare('INSERT INTO workspace VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot').run(snapshot);
+    putSnapshot(snapshot, expectedRevision) {
+      const data = validateSnapshot(snapshot);
+      const expected = expectedRevision === undefined ? data.revision : expectedRevision;
+      if (!validRevision(expected) || expected === Number.MAX_SAFE_INTEGER) stop('工作区修订号无效，请重新读取后重试。');
+      if (data.schemaVersion !== undefined && data.schemaVersion !== storeVersion) stop('工作区快照版本不受支持。');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const current = db.prepare("SELECT json_extract(snapshot, '$.revision') AS revision FROM workspace WHERE id=1").get();
+        if ((current ? current.revision : 0) !== expected) stop('保存冲突：工作区已被更新，请重新读取并核对修改后重试。');
+        const revision = expected + 1;
+        const { next } = db.prepare("SELECT json_set(?, '$.schemaVersion', 2, '$.revision', CAST(? AS INTEGER)) AS next").get(snapshot, revision);
+        if (validateSnapshot(next, true).revision !== revision) stop('工作区修订号无效，请重新读取后重试。');
+        db.prepare('INSERT INTO workspace VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot').run(next);
+        db.exec('COMMIT');
+        return revision;
+      } catch (error) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw error;
+      }
     },
     getCredential: () => db.prepare('SELECT encrypted FROM credentials WHERE id=1').get()?.encrypted ?? null,
     putCredential: (encrypted) => db.prepare('INSERT INTO credentials VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted').run(encrypted),

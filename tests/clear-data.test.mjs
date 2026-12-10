@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { trialTemp } from './fixtures/trial-temp.mjs';
+import { clearPendingData, scheduleClearData } from '../src/desktop/storage/clear-data.mjs';
+
+function fixture(t) {
+  const { dir, cleanup } = trialTemp(import.meta.dirname + '/..', 'clear-data-unit-');
+  t.after(cleanup);
+  const profile = join(dir, '纸间');
+  const appPath = join(dir, 'app');
+  mkdirSync(profile);
+  mkdirSync(appPath);
+  return { profile, appPath, app: { getPath: () => profile, getAppPath: () => appPath, isPackaged: false } };
+}
+
+test('清除失败报告已删与未删路径，保留原范围，重启可重试', (t) => {
+  const { app, appPath, profile } = fixture(t);
+  const database = join(profile, 'writing.sqlite');
+  const blocked = join(appPath, '.env');
+  const diagnostics = join(profile, 'developer');
+  const marker = join(profile, '.clear-data-pending.normal');
+  writeFileSync(database, 'fixture');
+  mkdirSync(blocked);
+  mkdirSync(diagnostics);
+  scheduleClearData(app, 'normal');
+  assert.throws(() => clearPendingData(app), (error) => {
+    const [removed, failed] = error.message.split('以下路径未清除或未能完成：');
+    return removed.includes(database) && failed.includes(blocked);
+  });
+  assert.equal(existsSync(marker), true);
+  assert.equal(existsSync(database), false);
+  assert.throws(() => scheduleClearData(app, 'all'), /已有待完成/);
+  assert.throws(() => clearPendingData(app), /未清除/);
+  rmdirSync(blocked);
+  writeFileSync(blocked, 'fixture');
+  assert.equal(clearPendingData(app), 'normal');
+  assert.equal(existsSync(blocked), false);
+  assert.equal(existsSync(diagnostics), true);
+  assert.equal(clearPendingData(app), null);
+});
+
+test('开发者清除只移除联接本身，不跟随目录外文件', (t) => {
+  const { app, appPath, profile } = fixture(t);
+  const external = join(appPath, 'keep.txt');
+  writeFileSync(external, 'fixture');
+  const link = join(profile, 'developer');
+  symlinkSync(appPath, link, 'junction');
+  scheduleClearData(app, 'developer');
+  assert.equal(clearPendingData(app), 'developer');
+  assert.equal(existsSync(external), true);
+  assert.equal(existsSync(link), false);
+});
