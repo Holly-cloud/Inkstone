@@ -71,9 +71,10 @@ Windows 不会替应用图标裁圆角。图里不画，桌面上就是一块方
 | `inkstone-icon-1024.png` | 主稿 |
 | `inkstone-icon-512.png` | 次稿，开发态窗口图标 |
 | `v1/_build/build.cjs` | 生成脚本（重画各档 + 打包 ico + 自检） |
-
-验收图脚本 `v1/_build/sheet.cjs` 与它出的 `final-sheet.png`、`sizes/` 各尺寸散图、`sketches/` 三轮草图，
-都是可再生的本地记录，不入库：仓库只留构建真正要读的文件。
+| `v1/_build/sheet.cjs` | 验收图脚本 |
+| `v1/_build/final-sheet.png` | 验收图：主稿 + 七档实际大小，浅色与深色桌面各一列 |
+| `v1/_build/sizes/` | 各尺寸散图，验收用 |
+| `sketches/` | 三轮草图的脚本与对比图，只作记录 |
 
 ## 七、怎么改
 
@@ -83,9 +84,10 @@ Windows 不会替应用图标裁圆角。图里不画，桌面上就是一块方
 
 ```bash
 env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron design/icon/v1/_build/build.cjs
+env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron design/icon/v1/_build/sheet.cjs
 ```
 
-会重写 `inkstone.ico` 与两张 PNG，并对每个尺寸做自检：
+会重写 `inkstone.ico`、两张 PNG 与 `v1/_build/sizes/` 下的散图，并对每个尺寸做自检：
 四角必须透明、四边中线必须是墨色、中缝必须比纸暗且两页各自是纸色——图没铺满、偏了，或者缝在某档糊掉，都会直接报错。
 
 ## 八、.ico 为什么是 DIB 条目
