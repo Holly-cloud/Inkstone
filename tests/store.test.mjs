@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { openStore, storeVersion } from '../src/desktop/storage/store.mjs';
+import { openStore, pruneBackups, storeVersion } from '../src/desktop/storage/store.mjs';
 import { legacyStore } from './fixtures/legacy-store.mjs';
 
 const root = fileURLToPath(new URL('./artifacts/', import.meta.url));
@@ -100,7 +100,7 @@ test('阻塞升级提交会回滚原库，保留快照，释放锁后可重试',
   } finally { reader.close(); }
   const store = openStore(path);
   try { assert.equal(store.getSnapshot(), savedSnapshot(0)); } finally { store.close(); }
-  assert.equal(backups(path).length, 2);
+  assert.equal(backups(path).length, 1, '重试提交成功后清掉中断留下的孤儿快照');
 });
 
 test('未来版本、错误旧快照、空文件和孤立 WAL 均不回退为示例库', () => {
@@ -123,6 +123,58 @@ test('未来版本、错误旧快照、空文件和孤立 WAL 均不回退为示
   writeFileSync(missing + '-wal', 'fixture');
   assert.throws(() => openStore(missing), /主数据库缺失/);
   assert.equal(existsSync(missing), false);
+});
+
+test('库已是当前版本时，缺 schemaVersion 的旧快照补齐后打开，字段损坏仍拒绝', () => {
+  const bare = JSON.stringify({ ...JSON.parse(snapshot), revision: 7 });
+  const path = database();
+  legacyStore(path, bare, { version: storeVersion }).close();
+  const store = openStore(path);
+  try { assert.deepEqual(JSON.parse(store.getSnapshot()), { ...JSON.parse(bare), schemaVersion: storeVersion }); }
+  finally { store.close(); }
+  const db = new DatabaseSync(path, { readOnly: true });
+  try { assert.equal(versionOf(db), storeVersion); } finally { db.close(); }
+  assert.equal(backups(path).length, 0, '补齐版本号不是升级，不写旁路快照');
+
+  const normal = database();
+  const first = openStore(normal);
+  try { assert.equal(first.putSnapshot(snapshot, 0), 1); } finally { first.close(); }
+  const again = openStore(normal);
+  try { assert.equal(again.getSnapshot(), savedSnapshot(1)); } finally { again.close(); }
+  assert.equal(backups(normal).length, 0);
+
+  for (const broken of [
+    JSON.stringify({ ...JSON.parse(bare), projects: [{ id: 'test', updatedAt: '上个月' }] }),
+    JSON.stringify({ ...JSON.parse(bare), revision: -1 }),
+  ]) {
+    const rejected = database();
+    legacyStore(rejected, broken, { version: storeVersion }).close();
+    assert.throws(() => openStore(rejected), /无法验证/);
+    const kept = new DatabaseSync(rejected, { readOnly: true });
+    try {
+      assert.equal(versionOf(kept), storeVersion);
+      assert.equal(kept.prepare('SELECT snapshot FROM workspace').get().snapshot, broken, '拒绝时不改动原快照');
+    } finally { kept.close(); }
+  }
+});
+
+test('升级成功后只留最近一份旁路快照，清理失败不阻断启动', () => {
+  const path = database();
+  const dir = dirname(path);
+  const exact = (name) => /^writing\.sqlite\.pre-v\d+-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/u.test(name);
+  const snapshots = () => readdirSync(dir).filter(exact);
+  legacyStore(path, snapshot, { version: 1 }).close();
+  for (const stamp of ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002']) writeFileSync(join(dir, 'writing.sqlite.pre-v2-' + stamp + '.json'), '{}');
+  const decoys = ['writing.sqlite.pre-v2-notes.txt', 'writing.sqlite.pre-v2-00000000-0000-4000-8000-000000000004.json.bak', 'other.sqlite.pre-v2-00000000-0000-4000-8000-000000000005.json'];
+  for (const name of decoys) writeFileSync(join(dir, name), '{}');
+  const store = openStore(path);
+  try { assert.equal(store.getSnapshot(), savedSnapshot(0)); } finally { store.close(); }
+  const left = snapshots();
+  assert.equal(left.length, 1);
+  assert.equal(readFileSync(join(dir, left[0]), 'utf8'), snapshot, '留下的是这次升级写的快照');
+  for (const name of decoys) assert.equal(existsSync(join(dir, name)), true, name);
+
+  assert.doesNotThrow(() => pruneBackups(join(dir, 'missing-dir', 'writing.sqlite')));
 });
 
 const legacy = {

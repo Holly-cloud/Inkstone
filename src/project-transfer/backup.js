@@ -392,7 +392,11 @@ export function parseBackup(raw) {
   catch { throw new Error('不是有效的 JSON 备份。没有导入任何作品。'); }
   object(data, '备份');
   if (Object.hasOwn(data, 'schemaVersion') && ![1, 2].includes(data.schemaVersion)) invalid('工作区版本');
-  if (!Object.hasOwn(data, 'projects')) return { projects: [normalizeProject(data)], projectId: data.id, chapterId: '' };
+  // 单部作品备份没有工作区级的当前章节，回到该作品记录的继续位置。
+  if (!Object.hasOwn(data, 'projects')) {
+    const book = normalizeProject(data);
+    return { projects: [book], projectId: book.id, chapterId: book.lastChapterId ?? '' };
+  }
   const work = records(data.projects, '作品清单', (row) => normalizeProject(row), 250);
   if (!work.length) invalid('作品清单');
   const selected = work.find((item) => item.id === data.projectId) ?? work[0];

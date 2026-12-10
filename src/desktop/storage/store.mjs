@@ -30,6 +30,30 @@ function writeNewFile(path, text) {
   finally { closeSync(fd); }
 }
 
+// 旧版降级后保存的快照带 revision 却没有 schemaVersion：库已是当前版本时补上版本号继续打开，结构与字段仍按原规则校验。
+function adoptUnversioned(db, snapshot) {
+  let data;
+  try { data = JSON.parse(snapshot); } catch { return snapshot; }
+  if (!data || typeof data !== 'object' || Array.isArray(data) || Object.hasOwn(data, 'schemaVersion')) return snapshot;
+  db.prepare("UPDATE workspace SET snapshot = json_set(snapshot, '$.schemaVersion', ?) WHERE id=1").run(storeVersion);
+  return db.prepare('SELECT snapshot FROM workspace WHERE id=1').get().snapshot;
+}
+
+// 升级提交后只留最近一份旁路快照；删除失败只记日志，不阻断启动，也不碰同目录的其它文件。
+export function pruneBackups(path, keep = '') {
+  const dir = dirname(path), prefix = basename(path) + '.pre-v';
+  try {
+    for (const entry of readdirSync(dir)) {
+      if (entry === keep || !entry.startsWith(prefix)) continue;
+      if (!/^\d+-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/u.test(entry.slice(prefix.length))) continue;
+      const file = join(dir, entry);
+      try {
+        if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) unlinkSync(file);
+      } catch (error) { console.warn('Inkstone 未删除旧升级快照 ' + entry + '：' + error.code); }
+    }
+  } catch (error) { console.warn('Inkstone 未清理旧升级快照：' + error.code); }
+}
+
 function upgrade(db, path, existing) {
   let backup;
   try {
@@ -41,8 +65,12 @@ function upgrade(db, path, existing) {
         CREATE TABLE credentials (id INTEGER PRIMARY KEY CHECK (id = 1), encrypted BLOB NOT NULL) STRICT;`);
     }
     if (existing && db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止打开。');
-    const snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
-    if (snapshot !== null) validateSnapshot(snapshot, version === storeVersion);
+    let snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
+    if (snapshot !== null) {
+      const current = version === storeVersion;
+      if (current) snapshot = adoptUnversioned(db, snapshot);
+      validateSnapshot(snapshot, current);
+    }
     if (version < storeVersion) {
       if (existing) {
         const name = path + '.pre-v' + storeVersion + '-' + randomUUID() + '.json';
@@ -58,6 +86,7 @@ function upgrade(db, path, existing) {
       db.exec('PRAGMA user_version = ' + storeVersion);
     }
     db.exec('COMMIT');
+    if (backup) pruneBackups(path, basename(backup));
   } catch (error) {
     try { db.exec('ROLLBACK'); } catch {}
     if (error.publicMessage) throw error;

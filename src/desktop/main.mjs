@@ -17,7 +17,8 @@ import { formalHandoffTransport, formalTransport, formalWritingTransport } from 
 import { trialTransport } from '../model-access/trial-stub.mjs';
 import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
-import { LIVE_TRIAL_FLAG, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
+import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
+import { checkDataLocation, writeLocation } from './storage/data-location.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
@@ -69,6 +70,9 @@ function credential() {
   return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
 }
 
+// 换 Windows 账户、换机或换过数据目录都会让系统解不开旧密文；保留密文，只说明原因。
+const keyUnreadable = '密钥仍保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可清除后重新输入；作品数据不受影响。';
+
 function abortAll() {
   for (const request of requests.values()) request.abort();
   requests.clear();
@@ -83,6 +87,36 @@ function handle(channel, handler) {
 }
 
 function fail(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
+
+// 这次的数据目录名和上次不同就停下来问作者：状态文件在 appData 根下、数据目录之外，跟着目录走就永远看不出变化。
+// 只提示，不搬家、不切换、不删除——旧目录原样留着，怎么处理由作者决定。提示出现在打开数据库与建窗口之前。
+function confirmDataLocation() {
+  const appData = app.getPath('appData');
+  const official = officialDataDir(appData);
+  // 试用与 --user-data-dir 自己管数据目录，这里不插话。
+  if (!official || !samePath(app.getPath('userData'), official)) return;
+  const location = checkDataLocation({ appData, current: DATA_DIR_NAME });
+  if (location.read === 'unreadable' || location.read === 'corrupt') console.error('Inkstone 上次的数据目录记录' + (location.read === 'corrupt' ? '内容无法识别' : '读取失败') + '，按首次启动处理。');
+  if (location.changed && !location.hasData) console.error('Inkstone 数据目录变更（旧目录已无数据）：' + location.previousDir + ' → ' + location.currentDir);
+  if (location.changed && location.hasData) {
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning', title: PRODUCT_NAME, noLink: true,
+      message: '数据目录换了，旧目录里还有作品。',
+      detail: [
+        '上次使用：' + location.previousDir,
+        '这次使用：' + location.currentDir,
+        '',
+        '旧目录里还有作品数据。Inkstone 不会自动搬过来，也不会自动删除；继续就用这次的新目录打开，旧目录原样保留。',
+      ].join('\n'),
+      buttons: ['退出', '用新目录打开'], defaultId: 0, cancelId: 0,
+    });
+    if (choice !== 1) { app.exit(0); return; }
+    console.error('Inkstone 数据目录变更（作者确认继续）：' + location.previousDir + ' → ' + location.currentDir);
+  }
+  if (!location.changed && !location.first) return;
+  const written = writeLocation(location.file, location.current, new Date().toISOString());
+  if (!written.ok) console.error('Inkstone 数据目录记录未能写入（' + (written.error?.code || written.error?.message) + '），下次启动可能再提示一次。');
+}
 
 function registerHandlers() {
   handle('workspace:can-clear-data', () => !trial);
@@ -153,8 +187,10 @@ function registerHandlers() {
   });
   handle('model:status', () => {
     if (offlineTrial) return { mode: 'demo', lines };
-    try { return { mode: credential() ? 'live' : store.getCredential() ? 'invalid' : 'demo', lines }; }
-    catch { return { mode: 'invalid', lines }; }
+    try {
+      if (!store.getCredential()) return { mode: 'demo', lines };
+      return credential() ? { mode: 'live', lines } : { mode: 'invalid', reason: keyUnreadable, lines };
+    } catch { return { mode: 'invalid', reason: keyUnreadable, lines }; }
   });
   handle('model:configure', (action, key) => {
     if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
@@ -281,6 +317,8 @@ else {
     app.exit(1);
   }
   if (cleared !== undefined) app.whenReady().then(async () => {
+    // 数据目录换了先问作者，再碰数据库；只提示，不搬家。
+    confirmDataLocation();
     // 试用启动：打开数据库之前再核对一次（数据目录没变、路径上没有链接、数据库与旁路文件不是链接或硬链接）。
     if (trial && !verifyTrialStorage(trial, { app }).ok) { app.exit(1); return; }
     const directory = app.getPath('userData');
