@@ -23,7 +23,7 @@ test('非正式档没有准备批次',()=>{assert.equal(formalPreparationCalls('
 for (const count of [60,80]) test('正式 '+count+' 章：批次候选至放行',async()=>{
   const book=await prepare(count), p=book.production, c=p.pendingPlan;
   assert.equal(c.segments.length,count/20);
-  assert.equal(p.usedCalls,4+count/5);
+  assert.equal(p.usedCalls,5+count/5);
   // 弹窗里「大约需要几次」必须等于真实批次次数，不是另估。
   assert.equal(formalPreparationCalls('formal'+count),p.usedCalls);
   assert.ok(formalPreparationCalls('formal'+count) <= formalCallLimits['formal'+count]);

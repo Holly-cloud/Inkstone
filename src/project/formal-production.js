@@ -3,7 +3,11 @@ import { buildPlannedHandoffs } from './formal-writing.js';
 
 export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
 export const formalCallLimits = Object.freeze({ formal60: 30, formal80: 40 });
-export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'segments', 'outlines']);
+export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
+// 卷级词汇与段级情绪弧线共用：校验与桩都从这里取，不各写一份。
+export const volumeFunctions = Object.freeze(['开篇', '发展', '高潮', '收尾']);
+export const arcTensions = Object.freeze(['爆发', '推进', '修炼', '感情或关系戏', '日常', '过渡']);
+export const arcEmotions = Object.freeze(['爽', '紧', '虐', '甜', '燃']);
 export function isFormal(book) { return Object.hasOwn(formalModes, book?.production?.mode); }
 export function formalCount(book) { return book?.production?.targetCount ?? formalModes[book?.production?.mode] ?? 0; }
 
@@ -15,12 +19,16 @@ export function formalProject(details, mode = 'formal60') {
 }
 
 export const formalTask = 'formal-prepare';
-export const batchLabels = { story: '故事骨架', world: '人物、关系与世界规则', timeline: '时间线与伏笔', segments: '叙事段', outlines: '章纲与短简报' };
+export const batchLabels = { story: '故事骨架', world: '人物、关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
 export const sendingScope = '书名、题材、创作意图、目标字数、本批章号与必需的前序候选；不含正文、其他作品或密钥。当前仅本地桩，无外发。';
 const outlineBatchSize = 5;
 // 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
 function batchAfter(count, p) {
-  for (const kind of formalPreparationKinds.slice(0, 4)) if (!p?.[kind]) return { kind };
+  for (const kind of formalPreparationKinds.slice(0, 5)) {
+    // 卷是可选的上一层：旧候选已经出过段就不再回头补卷，避免把老作品拦在放行前。
+    if (kind === 'volumes' && p?.segments) continue;
+    if (!p?.[kind]) return { kind };
+  }
   const start = p.outlines?.length ?? 0;
   return start < count ? { kind: 'outlines', start, end: Math.min(start + outlineBatchSize, count) } : null;
 }
@@ -44,8 +52,9 @@ export function formalInput(book, batch) {
   const chapters = book.chapters.map(c => c.id);
   const { kind, start, end } = batch;
   return { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end,
-    chapters: kind === 'outlines' ? chapters.slice(start, end) : chapters,
-    story: p?.story, world: kind !== 'world' ? p?.world : undefined, timeline: ['segments','outlines'].includes(kind) ? p?.timeline : undefined, segments: kind === 'outlines' ? p?.segments : undefined };
+    chapters: kind === 'outlines' ? chapters.slice(start, end) : chapters, allChapters: chapters,
+    story: p?.story, world: kind !== 'world' ? p?.world : undefined, timeline: ['volumes','segments','outlines'].includes(kind) ? p?.timeline : undefined,
+    volumes: ['segments','outlines'].includes(kind) ? p?.volumes : undefined, segments: kind === 'outlines' ? p?.segments : undefined };
 }
 const filled = v => typeof v === 'string' && !!v.trim();
 const list = v => Array.isArray(v) ? v : [];
@@ -75,6 +84,48 @@ export function validatePlanStructure(book, p, ids, errors) {
     if (first >= 0 && last >= first) for (let j = first; j <= last; j++) { fail(!covered.has(j), '叙事段范围重叠。'); covered.set(j, s?.id); }
   });
   if (p.kind !== 'append') fail(segments.length === Math.floor(ids.length / 20) && covered.size === segments.length * 20, '叙事段数量与目标章数不符。');
+  // 卷是可选的上一层：老作品没有 volumes 就整段跳过，读写、校验与放行照旧。
+  const volumes = list(p.volumes);
+  if (volumes.length) {
+    const chapter = at => '第 ' + (at + 1) + ' 章';
+    const owner = new Map();
+    let cursor = 0;
+    volumes.forEach((v, i) => {
+      const first = index(v?.firstChapterId), last = index(v?.lastChapterId), range = v?.wordRange;
+      const label = '第 ' + (i + 1) + ' 卷「' + (v?.title ?? '') + '」';
+      fail(filled(v?.id) && filled(v.title) && volumeFunctions.includes(v.function) && filled(v.coreEvent) && filled(v.entryState) && filled(v.exitState) && filled(v.payoff)
+        && Number.isSafeInteger(range?.min) && Number.isSafeInteger(range?.max) && range.min >= 1 && range.min <= range.max
+        && first >= 0 && last >= first && (!i || v.entryState === volumes[i - 1]?.exitState), label + '缺项、字数区间无效或出入卷状态不接续。');
+      if (first < 0 || last < first) return;
+      fail(first === cursor, label + '与上一卷不连续：' + chapter(cursor) + ' 未覆盖。');
+      for (let j = first; j <= last; j++) {
+        fail(!owner.has(j), label + '与第 ' + ((owner.get(j) ?? 0) + 1) + ' 卷区间重叠：' + chapter(j) + '。');
+        owner.set(j, i);
+      }
+      cursor = Math.max(cursor, last + 1);
+    });
+    const lastSegment = segments.reduce((max, s) => Math.max(max, index(s?.lastChapterId)), -1);
+    fail(cursor > lastSegment, '卷未覆盖全部章：' + chapter(cursor) + ' 不在任何卷内。');
+    const volumeIndex = new Map(volumes.map((v, i) => [v?.id, i]));
+    segments.forEach((s, i) => {
+      const first = index(s?.firstChapterId), last = index(s?.lastChapterId), at = volumeIndex.get(s?.volumeId);
+      const volume = at === undefined ? null : volumes[at];
+      const label = '第 ' + (i + 1) + ' 段「' + (s?.title ?? '') + '」';
+      fail(Boolean(volume) && first >= index(volume.firstChapterId) && last <= index(volume.lastChapterId),
+        label + (volume ? '（' + chapter(first) + '–' + chapter(last) + '）越出第 ' + (at + 1) + ' 卷「' + volume.title + '」（' + chapter(index(volume.firstChapterId)) + '–' + chapter(index(volume.lastChapterId)) + '）的区间。' : '未归属到任何卷。'));
+      const beats = s?.beats ?? {};
+      const beat = key => index(beats[key]);
+      fail(['quarter', 'midpoint', 'threeQuarter', 'climax'].every(key => beat(key) >= first && beat(key) <= last), label + '的 1/4、中点、3/4 或卷末高潮落点不在本段章节内。');
+      fail(filled(s?.readerExpectation) && Array.isArray(s.openNow) && s.openNow.every(filled) && Array.isArray(s.holdNow) && s.holdNow.every(filled)
+        && list(s?.arc).length > 0 && list(s.arc).every(row => index(row?.chapterId) >= first && index(row?.chapterId) <= last && arcTensions.includes(row?.tension) && arcEmotions.includes(row?.emotion) && Number.isSafeInteger(row?.intensity) && row.intensity >= 1 && row.intensity <= 10),
+        label + '缺读者期待、揭与不揭清单，或情绪弧线越界。');
+    });
+    volumes.forEach((v, i) => {
+      const own = segments.filter(s => s?.volumeId === v?.id), label = '第 ' + (i + 1) + ' 卷「' + (v?.title ?? '') + '」';
+      fail(own.some(s => index(s?.beats?.quarter) >= 0), label + '缺少 1/4 落点。');
+      fail(own.some(s => index(s?.beats?.climax) === index(v?.lastChapterId)), label + '缺少卷末高潮落点（' + chapter(index(v?.lastChapterId)) + '）。');
+    });
+  }
   for (const [i,c] of rows.entries()) {
     fail(index(c?.id)>=0 && places.has(c?.placeId) && Array.isArray(c?.referenceIds) && c.referenceIds.every(x => people.has(x) || places.has(x)) && Array.isArray(c?.threadIds) && c.threadIds.every(x=>threadIds.has(x)) && (c?.segmentId ?? '') === (covered.get(i) ?? ''), '章纲引用越界。');
     fail(people.has(c?.povId) && list(c?.actions).length && c.actions.every(a => people.has(a?.actorId) && filled(a.action) && filled(a.cause)), '关键动作缺少有效角色或因果依据。');

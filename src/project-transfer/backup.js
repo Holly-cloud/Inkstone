@@ -64,7 +64,16 @@ function normalizePlan(raw, count, confirmed = false) {
     story: row => fields(row, 'proposition conflict stakes opening turningPoint climax ending', { closed: v => pick(v, [true, false], path), looseEnds: v => array(v, path).map(item => fields(item, 'text', { intent })) }),
     world: row => ({ entries: records(object(row, path).entries, path, item => fields(item, 'group name description', { label: v => text(v, path), character: v => fields(v, 'anchor voice arc') })), relations: records(row.relations, path, item => fields(item, 'from to label', { description: v => text(v, path) })) }),
     timeline: row => ({ events: array(object(row, path).events, path).map(item => fields(item, 'chapterId event', { day, subjectIds: ids })), threads: records(row.threads, path, item => fields(item, 'title setupId payoffId clue secret', { closureIntent: intent })) }),
-    segments: rows => records(rows, path, row => fields(row, 'title firstChapterId lastChapterId goal turn entryState exitState', { setupIds: ids, payoffIds: ids }), count / 20),
+    volumes: rows => records(rows, path, row => fields(row, 'title firstChapterId lastChapterId function coreEvent entryState exitState payoff', {
+      wordRange: value => { const range = object(value, path); return { min: integer(range.min, path, 1), max: integer(range.max, path, 1) }; } }), count),
+    // 卷与段的层级字段漏一个，导出再导入就会掉；段上的新字段同样按「有才收」处理，老作品不受影响。
+    segments: rows => records(rows, path, row => fields(row, 'title firstChapterId lastChapterId goal turn entryState exitState', {
+      setupIds: ids, payoffIds: ids, volumeId: value => text(value, path, 128, true), readerExpectation: value => text(value, path),
+      openNow: value => array(value, path, 1000).map(item => text(item, path, 400, true)),
+      holdNow: value => array(value, path, 1000).map(item => text(item, path, 400, true)),
+      beats: value => { const beats = object(value, path); return Object.fromEntries(['quarter','midpoint','threeQuarter','climax'].filter(key => Object.hasOwn(beats, key)).map(key => [key, text(beats[key], path, 128, true)])); },
+      arc: value => array(value, path, 1000).map(item => fields(item, 'chapterId tension emotion', { intensity: value => integer(value, path, 1, 10) })),
+    }), count / 20),
     outlines: rows => records(rows, path, row => fields(row, 'title beat povId placeId segmentId writingBrief mustDeliver hold', { day, referenceIds: ids, threadIds: ids, actions }), count)
   };
   for (const [key, normalize] of Object.entries(batches)) if (Object.hasOwn(value, key)) plan[key] = normalize(value[key]);

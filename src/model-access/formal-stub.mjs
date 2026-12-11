@@ -50,7 +50,7 @@ export async function formalHandoffTransport(_endpoint, { body, signal }) {
 
 export async function formalTransport(_endpoint, { body, signal }) {
   signal.throwIfAborted();
-  const { kind, chapters, count, start, world, timeline, segments, intent } = JSON.parse(JSON.parse(body).messages[1].content);
+  const { kind, chapters, allChapters, count, start, world, timeline, volumes, segments, intent } = JSON.parse(JSON.parse(body).messages[1].content);
   const lead = { id: 'lead', group: '人物', name: '许灯', description: '港务抄写员，想保住失联船员的交接记录。', character: { anchor: '先验证再作决定', voice: '短句克制', arc: '从守规矩到愿意担责' } };
   const rival = { id: 'rival', group: '人物', name: '宁舟', description: '值班长，想在闭港前避免事故。' };
   const place = { id: 'port', group: '世界观', name: '潮门港', description: '开闸须双人签章；越权即停职，紧急救援可事后复核。' };
@@ -59,7 +59,27 @@ export async function formalTransport(_endpoint, { body, signal }) {
   if (kind === 'story') result = { proposition: intent, conflict: '许灯必须说服宁舟延后闭港。', stakes: '错过潮窗，失联船没有返港机会。', opening: '发现档案里的半枚印章。', turningPoint: '值班长拒绝例外签章。', climax: '两人承担越权责任合开潮门。', ending: '失联船返港，交接完成。', closed: true, looseEnds: [{ intent: 'carry', text: '航标员下一站未定，留作续篇。' }] };
   if (kind === 'world') result = { entries: [lead,rival,place], relations: [{ id: 'duty', from: lead.id, to: rival.id, label: '共同值守', description: '前期依规互相监督。' }] };
   if (kind === 'timeline') result = { events: [{ chapterId: chapters[0], day: 1, event: '发现半枚印章', subjectIds: [lead.id] }, { chapterId: chapters.at(-1), day: count, event: '完成返港交接', subjectIds: [lead.id,rival.id] }], threads: [thread] };
-  if (kind === 'segments') result = Array.from({length: count/20}, (_,i) => ({ id: 'segment-' + i, title: ['疑案开局','追查代价','准备交接','潮门收束'][i], firstChapterId: chapters[i*20], lastChapterId: chapters[i*20+19], goal: '确保第 ' + (i+1) + ' 批港务证据得到核实', turn: '复核结果改变行动权限', entryState: i ? '已核实第' + i + '批证据' : '交接未开始', exitState: i===count/20-1 ? '主线收束' : '已核实第' + (i+1) + '批证据', setupIds: i ? [] : [timeline.threads[0].id], payoffIds: i===count/20-1 ? [timeline.threads[0].id] : [] }));
+  if (kind === 'volumes') {
+    // 续篇卷接在已发布卷之后：编号与出入卷状态都要接着上一卷，不能从第 1 卷重来。
+    const base = volumes?.length ?? 0, prior = volumes?.at(-1);
+    result = Array.from({length: Math.ceil(chapters.length/40)}, (_,i) => {
+      const last = Math.min(i*40+39, chapters.length-1), number = base + i + 1;
+      return { id: 'volume-' + i, title: ['潮门开局','潮门收束','潮门余波','潮门终局'][base + i] ?? '第 ' + number + ' 卷', firstChapterId: chapters[i*40], lastChapterId: chapters[last],
+        wordRange: { min: 50000, max: 100000 }, function: ['开篇','发展','高潮','收尾'][base + i] ?? '发展', coreEvent: '第 ' + number + ' 卷把港务证据链推到下一层。',
+        entryState: i ? '已收束第' + (base + i) + ' 卷' : prior?.exitState ?? '交接未开始', exitState: last === chapters.length-1 ? '全书收束' : '已收束第' + number + ' 卷', payoff: '第 ' + number + ' 卷兑现：证据链补齐一环。' };
+    });
+  }
+  if (kind === 'segments') result = Array.from({length: count/20}, (_,i) => {
+    const at = (start ?? 0) + i*20, first = chapters[i*20], last = chapters[i*20+19];
+    // 老作品没有卷：段照旧出，只是不挂卷。
+    const volume = (volumes ?? []).find(v => allChapters.indexOf(v.firstChapterId) <= at && at <= allChapters.indexOf(v.lastChapterId)) ?? volumes?.[0];
+    return { id: 'segment-' + i, title: ['疑案开局','追查代价','准备交接','潮门收束'][i], firstChapterId: first, lastChapterId: last, ...(volume ? { volumeId: volume.id } : {}),
+      goal: '确保第 ' + (i+1) + ' 批港务证据得到核实', turn: '复核结果改变行动权限', entryState: i ? '已核实第' + i + '批证据' : '交接未开始', exitState: i===count/20-1 ? '主线收束' : '已核实第' + (i+1) + '批证据',
+      setupIds: i ? [] : [timeline.threads[0].id], payoffIds: i===count/20-1 ? [timeline.threads[0].id] : [],
+      readerExpectation: '看许灯在没有签章权的情况下把证据链补齐。', openNow: ['第二枚印章的下落'], holdNow: ['航标员下一站'],
+      beats: { quarter: chapters[i*20+4], midpoint: chapters[i*20+9], threeQuarter: chapters[i*20+14], climax: last },
+      arc: [{ chapterId: first, tension: '推进', emotion: '紧', intensity: 3 }, { chapterId: chapters[i*20+9], tension: '爆发', emotion: '燃', intensity: 7 }, { chapterId: last, tension: '爆发', emotion: '爽', intensity: 9 }] };
+  });
   if (kind === 'outlines') result = chapters.map((id,i) => { const day = start+i+1; const last = day===count; return { id, day, title: last ? '潮门重开' : '核验第 ' + day + ' 份港务记录', povId: world.entries[0].id, placeId: world.entries[2].id, referenceIds: world.entries.map(e=>e.id), segmentId: segments[Math.floor((day-1)/20)]?.id ?? '', threadIds: day===1 || last ? [timeline.threads[0].id] : [], beat: last ? '补齐印章并放行；失联船安全返港。' : '复核签章遇阻，许灯换一个证据来源，章尾锁定下一份记录。', actions: [{ actorId: lead.id, action: last ? '打开潮门' : '核验证据', cause: '闭港前必须确认返港手续' }], writingBrief: '跟随许灯在潮门港核查记录，写清阻力、行动和章尾结果。', mustDeliver: last ? '失联船返港' : '确认一个可复查的证据', hold: last ? '不解释航标员下一站' : '不揭晓第二枚印章去向' }; });
   return Response.json({ choices: [{ message: { content: JSON.stringify({ result }) } }] });
 }

@@ -56,7 +56,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await page.check('#developer-mode');
     await page.locator('[data-action="model-traces"]').waitFor();
     await page.click('#dialog .dialog-head [data-action="close-dialog"]');
-    const n=4+count/5;
+    const n=5+count/5;
     for(let i=0;i<n;i++){
       await page.locator('[data-action="production-run"]').click();
       const dialog=page.locator('#dialog');
@@ -72,7 +72,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
       assert.equal(load().production.attempt,undefined);
-      if(i===4){
+      if(i===5){
         const exit=once(app.process(),'exit');
         const killed = spawnSync('taskkill', ['/PID', String(app.process().pid), '/T', '/F'], { encoding: 'utf8' });
         assert.equal(killed.status, 0, killed.stderr);

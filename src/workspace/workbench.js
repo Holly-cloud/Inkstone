@@ -481,7 +481,7 @@ function confirmFormal(action) {
         const snapshot = context();
         const { result } = parsePlan(await generate(formalTask, { projectId:book.id, attemptId }, controller.signal));
         if (project() !== book || context() !== snapshot) throw new Error('准备依据已变化，未接收迟到结果。');
-        if (!result || (['segments','outlines'].includes(batch.kind) ? !Array.isArray(result) : typeof result !== 'object' || Array.isArray(result)) || (batch.kind === 'outlines' && result.length !== batch.end-batch.start)) throw new Error('模型没有返回完整批次。');
+        if (!result || (['volumes','segments','outlines'].includes(batch.kind) ? !Array.isArray(result) : typeof result !== 'object' || Array.isArray(result)) || (batch.kind === 'outlines' && result.length !== batch.end-batch.start)) throw new Error('模型没有返回完整批次。');
         const previousCandidate = structuredClone(p.pendingPlan);
         p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
         if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';

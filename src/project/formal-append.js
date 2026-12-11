@@ -40,7 +40,7 @@ export function beginAppend(book, count, purpose = '') {
   p.append = {
     id: id(), kind: 'append', baseTailId: tail.id, baseTailVersion: tail.version, basePlanVersion: p.planVersion,
     requestedCount: count, baseline, baselineConfirmedAt: new Date().toISOString(), status: 'draft', basis: formalBasis(book),
-    chapterIds: chapters.map(chapter => chapter.id), outlines: [], segments: [],
+    chapterIds: chapters.map(chapter => chapter.id), outlines: [], volumes: [], segments: [],
   };
   return p.append;
 }
@@ -48,21 +48,27 @@ export function beginAppend(book, count, purpose = '') {
 export function nextAppendBatch(book) {
   const append = book.production?.append;
   if (!append || append.status !== 'draft') return null;
-  if (append.requestedCount >= 20 && !append.segments.length) return { kind: 'segments' };
+  // 续篇段挂在卷下：原计划分了卷，就先给追加章定卷，再出段，段不会落到卷外。
+  if (append.requestedCount >= 20) {
+    if (book.production.plan.volumes?.length && !append.volumes?.length) return { kind: 'volumes' };
+    if (!append.segments.length) return { kind: 'segments' };
+  }
   const start = append.outlines.length;
   return start < append.requestedCount ? { kind: 'outlines', start, end: Math.min(start + 5, append.requestedCount) } : null;
 }
 
 export function appendInput(book, batch) {
   const p = book.production, append = p.append, plan = p.plan;
-  const offset = batch.kind === 'segments' ? 0 : batch.start;
+  const whole = ['volumes', 'segments'].includes(batch.kind);
+  const offset = whole ? 0 : batch.start;
   const start = plan.outlines.length + offset;
-  const chapters = batch.kind === 'segments' ? append.chapterIds : append.chapterIds.slice(batch.start, batch.end);
+  const chapters = whole ? append.chapterIds : append.chapterIds.slice(batch.start, batch.end);
   return {
     kind: batch.kind, title: book.title, genre: book.genre, intent: append.baseline.purpose || book.premise || '', goal: p.defaultGoal,
-    count: batch.kind === 'segments' ? append.requestedCount : p.targetCount, start,
-    end: start + (batch.kind === 'segments' ? append.requestedCount : batch.end - batch.start),
-    chapters, world: plan.world, timeline: plan.timeline, segments: [...plan.segments, ...append.segments],
+    count: whole ? append.requestedCount : p.targetCount, start,
+    end: start + (whole ? append.requestedCount : batch.end - batch.start),
+    chapters, allChapters: [...plan.outlines.map(outline => outline.id), ...append.chapterIds],
+    world: plan.world, timeline: plan.timeline, volumes: [...(plan.volumes ?? []), ...(append.volumes ?? [])], segments: [...plan.segments, ...append.segments],
   };
 }
 
@@ -75,7 +81,10 @@ export function stageAppendBatch(book, batch, result) {
   const p = book.production, append = p.append;
   if (!append || append.status !== 'draft') throw new Error('追加候选已结束。');
   if (!Array.isArray(result)) throw new Error('模型没有返回完整批次。');
-  if (batch.kind === 'segments') {
+  if (batch.kind === 'volumes') {
+    if (!result.length) throw new Error('模型没有返回完整续篇卷。');
+    append.volumes = result.map(volume => ({ ...volume, id: id() }));
+  } else if (batch.kind === 'segments') {
     const expected = Math.max(1, Math.floor(append.requestedCount / 20));
     if (result.length !== expected) throw new Error('模型没有返回完整续篇段。');
     const previous = p.plan.segments.at(-1);
@@ -106,7 +115,7 @@ export function validateAppendPlan(book) {
     const chapter = book.chapters.find(item => item.id === chapterId);
     return chapter && chapter.state === '已规划' && !chapter.body.trim() && !chapter.pendingDraft && !chapter.history.length && !chapter.adoption;
   }), '追加章节已被改动，请取消后重新开始。');
-  const merged = { ...p.plan, kind: 'append', outlines: [...p.plan.outlines, ...append.outlines], segments: [...p.plan.segments, ...append.segments] };
+  const merged = { ...p.plan, kind: 'append', outlines: [...p.plan.outlines, ...append.outlines], segments: [...p.plan.segments, ...append.segments], volumes: [...(p.plan.volumes ?? []), ...(append.volumes ?? [])] };
   validatePlanStructure(book, merged, book.chapters.map(chapter => chapter.id), errors);
   const oldCount = p.plan.outlines.length;
   const textOf = outline => [outline.beat, outline.mustDeliver, outline.hold, outline.writingBrief, ...list(outline.actions).map(action => action.action + action.cause)].join(' ');
@@ -141,6 +150,7 @@ export function releaseAppendPlan(book, fingerprint) {
     ...previous, planVersion, kind: 'append', status: 'confirmed', confirmedAt: new Date().toISOString(),
     outlines: [...previous.outlines, ...append.outlines],
     segments: [...previous.segments, ...append.segments],
+    ...(append.volumes?.length ? { volumes: [...(previous.volumes ?? []), ...append.volumes] } : {}),
     timeline: { events: [...previous.timeline.events, ...list(append.timeline?.events)], threads: [...previous.timeline.threads, ...list(append.timeline?.threads)] },
   };
   plan.handoffs = buildPlannedHandoffs(book, plan);
