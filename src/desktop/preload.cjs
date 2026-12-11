@@ -26,6 +26,10 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
     return result;
   }),
   canClearData: () => ipcRenderer.invoke('workspace:can-clear-data'),
+  updateStatus: () => ipcRenderer.invoke('update:status'),
+  updateDownload: () => ipcRenderer.invoke('update:download'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  onUpdate: (callback) => { ipcRenderer.removeAllListeners('update:state'); ipcRenderer.on('update:state', (_event, state) => callback(state)); },
   clearData: (scope, confirmation) => ipcRenderer.invoke('workspace:clear-data', scope, confirmation),
   onPrepareClose: (callback) => { prepareClose = callback; },
   save: (snapshot, expectedRevision, scope) => inOrder(async () => {
@@ -45,6 +49,9 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   copyModelTrace: (id) => ipcRenderer.invoke('developer:copy-trace', id),
   developerRuntime: () => ipcRenderer.invoke('developer:runtime'),
   modelStatus: () => ipcRenderer.invoke('model:status'),
+  modelCatalog: () => ipcRenderer.invoke('model:catalog'),
+  cloudLogin: (baseUrl, username, password) => ipcRenderer.invoke('model:login', baseUrl, username, password),
+  cloudLogout: () => ipcRenderer.invoke('model:logout'),
   configure: (action, key) => ipcRenderer.invoke('model:configure', action, key),
   generate: (requestId, task, input) => ipcRenderer.invoke('model:generate', requestId, task, input),
   cancel: (requestId) => ipcRenderer.invoke('model:cancel', requestId),

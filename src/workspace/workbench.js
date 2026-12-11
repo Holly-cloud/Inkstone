@@ -18,8 +18,7 @@ import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, ch
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { demoContinuation, stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
-import { modelStatus, generate, parsePlan, projectInput, assistantInput } from '../model-access/client.js';
-import { gateway, lines } from '../model-access/routes.js';
+import { modelStatus, modelCatalog, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool } from '../assistant/tools.js';
@@ -85,6 +84,7 @@ let modelConnection = { mode: 'loading' };
 let developerMode = false;
 let developerStatus = { limits: {} };
 let modelConsent = false;
+let updateState = null;   // 更新检查的视图状态：available / downloading / ready / failed / none
 if (desktop) { try { const status = await desktop.developerStatus(); if (status.ok) { developerMode = status.value.enabled; developerStatus = status.value; } } catch {} }
 let reviewMode = false;        // 写作台是否处在「审阅」视图
 let reviewUi = createReviewUi();
@@ -217,7 +217,55 @@ function dockPanel(entering, inlineAssistant = false) {
 
 function statusBar() {
   const current = chapter();
-  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}</div></footer>`;
+  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}<span class="update-slot" data-update-slot>${updateChip()}</span></div></footer>`;
+}
+
+const humanSize = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' 字节';
+
+// 发现新版本只在客户端里给这一处提示：不弹系统对话框、不自动下载、不打断写作。
+function updateChip() {
+  const { state, version, progress } = updateState ?? {};
+  if (state === 'available') return button('有新版本 ' + version, 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
+  if (state === 'downloading') return `<span class="update-chip is-busy">正在下载更新 ${progress ?? 0}%</span>`;
+  if (state === 'ready') return button('新版本已就绪 · 打开安装包', 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
+  if (state === 'failed') return button('更新未完成 · 重试', 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
+  return '';
+}
+
+function applyUpdateState(next) {
+  if (!next) return;
+  const previous = updateState?.state;
+  updateState = next;
+  const slot = document.querySelector('[data-update-slot]');
+  if (slot) slot.innerHTML = updateChip();
+  if (!dialog.open || dialog.dataset.update !== '1') return;
+  if (next.state === 'downloading') {
+    const line = dialog.querySelector('[data-update-progress]');
+    if (line) line.textContent = (next.progress ?? 0) + '%';
+    return;
+  }
+  if (next.state !== previous) showUpdatePanel();
+}
+
+function showUpdatePanel() {
+  const { state, version, size, notes, reason, progress, currentVersion, fileName } = updateState ?? {};
+  if (!version) { notice('暂时没有可用的更新。'); return; }
+  const facts = '<p>当前 ' + escape(currentVersion ?? '') + ' → 新版本 ' + escape(version) + '</p>'
+    + (fileName ? '<p>' + escape(fileName) + (size ? ' · ' + humanSize(size) : '') + '</p>' : '');
+  const body = state === 'ready' ? facts + '<p>安装包已下载，SHA-256 与发布清单一致。</p><p>点「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。</p>'
+    : state === 'downloading' ? facts + '<p>正在下载 <span data-update-progress>' + (progress ?? 0) + '%</span>，完成后校验 SHA-256。</p>'
+    : state === 'failed' ? facts + '<p class="form-error">' + escape(reason || '下载没有完成。') + '</p>'
+    : facts + (notes ? '<p class="update-notes">' + escape(notes) + '</p>' : '') + '<p>只在你点击「下载」后开始；纸间不会自动下载，也不会自动安装。</p>';
+  const actions = state === 'ready' ? button('关闭', 'close-dialog', { style: 'ghost' }) + button('打开安装包', 'update-install', { style: 'primary' })
+    : state === 'downloading' ? button('关闭', 'close-dialog', { style: 'ghost' })
+    : button('稍后', 'close-dialog', { style: 'ghost' }) + button(state === 'failed' ? '重新下载' : '下载更新包', 'update-download', { style: 'primary' });
+  modalSubmit = null;
+  delete dialog.dataset.trace;
+  dialog.dataset.update = '1';
+  dialog.innerHTML = '<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">更新纸间</h2>' + button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) + '</div><div class="dialog-body">' + body + '</div><div class="dialog-actions">' + actions + '</div></form>';
+  dialog.setAttribute('aria-labelledby', 'dialog-title');
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('.dialog-actions .button')?.focus();
 }
 
 function rememberEditor() {
@@ -243,6 +291,7 @@ function render({ restoreFocus = false } = {}) {
   if (view === 'home') {
     home ??= mountHome(app);
     home.update(normalDb, workspaceInitialized);
+    home.setUpdate(updateChip());
     return;
   }
   if (composer) closeComposer();
@@ -325,6 +374,7 @@ function showDialog(title, contents, submit = null, submitLabel = '保存') {
   modalSubmit = submit;
   dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' })}</div><div class="dialog-body">${contents}<p class="form-error" role="alert" hidden></p></div>${submit ? `<div class="dialog-actions">${button('取消', 'close-dialog', { style: 'ghost' })}${button(submitLabel, '', { style: 'primary', type: 'submit' })}</div>` : ''}</form>`;
   delete dialog.dataset.trace;
+  delete dialog.dataset.update;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   if (!dialog.open) dialog.showModal();
   // 确认类弹窗没有输入框，默认焦点落在「取消」（无取消时落在「关闭」），不停在页面上或确认按钮上。
@@ -828,10 +878,18 @@ const clearScopes = {
   developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，并恢复为关闭开发者模式。手工作品、其规则、密钥和线路配置不受影响。'],
 };
 
-function modelSettings() {
+async function modelSettings() {
   if (!desktop) return;
-  const configured = modelConnection.mode === 'live';
-  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${Object.values(lines).map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div><label>${configured ? '替换 API 密钥' : 'API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${configured ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>密钥由系统加密保存。此处不会自动发起模型请求。</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${configured || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
+  const { gateway, lines, models = [], service = '', source, account } = await modelCatalog();
+  const localReady = modelConnection.localMode === 'live' || (modelConnection.source === 'local' && modelConnection.mode === 'live');
+  const cloudProblem = modelConnection.cloud && modelConnection.cloud.mode !== 'live' ? modelConnection.cloud.reason : '';
+  const modelList = models.length
+    ? `<div class="route-settings">${models.map((item) => `<div><strong>${escape(item.name)} · ${escape(item.model)}</strong><p>服务端模型 ${escape(item.id)}${item.service ? ' · ' + escape(item.service) : ''}</p></div>`).join('')}</div>`
+    : '';
+  const accountBlock = account
+    ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
+    : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
+  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${lines.map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div>${accountBlock}<label>${localReady ? '替换本机 API 密钥' : '本机 API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${localReady ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>本机密钥由系统加密保存，云端不可用时自动回落到它。</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${localReady || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
     const key = requireText(values, 'key', 'API 密钥');
     dialog.querySelector('input[name="key"]').value = '';
     const result = await desktop.configure('save', key);
@@ -840,6 +898,11 @@ function modelSettings() {
     modelConsent = false;
     return '密钥已加密保存，尚未验证服务商。';
   }, '保存密钥');
+  for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
+    dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }
+    });
+  }
   if (developerMode) {
     const form = dialog.firstElementChild;
     void desktop.developerStatus().then((result) => {
@@ -1279,6 +1342,20 @@ const actions = {
     if (candidate && project().chapters.some((chapter) => chapter.id === batch.chapterId && chapter.version === batch.revision)) showFactEditor(batch.chapterId, null, candidate);
   },
   'edit-project': () => showProjectEditor(project()),
+  'update-panel': () => showUpdatePanel(),
+  'update-download': async () => {
+    if (!desktop) return;
+    const result = await desktop.updateDownload();
+    if (!result.ok && dialog.dataset.update !== '1') notice(result.error);
+  },
+  'update-install': async () => {
+    if (!desktop) return;
+    if (latestSave) await latestSave.catch(() => {});
+    const result = await desktop.updateInstall();
+    if (!result.ok) { notice(result.error); return; }
+    dialog.close();
+    notice('安装程序已启动。按它的提示退出纸间即可完成更新；正文已保存。');
+  },
   'model-settings': modelSettings,
   'model-traces': () => developerTraces(),
   'latest-trace': () => developerTraces(true),
@@ -1302,8 +1379,43 @@ const actions = {
     submit.disabled = true;
     input.addEventListener('input', () => { submit.disabled = input.value !== '清除'; });
   },
+  'cloud-login': async () => {
+    if (!desktop) return;
+    const form = dialog.querySelector('.dialog-form');
+    if (!form) return;
+    const field = (name) => form.querySelector(`[name="${name}"]`);
+    const showError = (message) => { const line = form.querySelector('.form-error'); if (line) { line.textContent = message; line.hidden = false; } };
+    const server = field('cloud-server')?.value.trim() ?? '';
+    const username = field('cloud-username')?.value.trim() ?? '';
+    const password = field('cloud-password')?.value ?? '';
+    if (!username || !password) { showError('请填写用户名和密码。'); return; }
+    const trigger = form.querySelector('[data-action="cloud-login"]');
+    if (trigger) trigger.disabled = true;
+    try {
+      const result = await cloudLogin(server, username, password);
+      if (!result.ok) { showError(result.error || '登录没有完成。'); return; }
+      modelConnection = await modelStatus();
+      modelConsent = false;
+      render();
+      await modelSettings();
+      notice('已登录云端线路：' + result.value.username);
+    } catch (error) { showError(error.message || '登录没有完成。'); }
+    finally { const again = dialog.querySelector('[data-action="cloud-login"]'); if (again) again.disabled = false; }
+  },
+  'cloud-logout': async () => {
+    if (!desktop) return;
+    try {
+      const result = await cloudLogout();
+      if (!result.ok) { notice(result.error || '退出没有完成。'); return; }
+      modelConnection = await modelStatus();
+      modelConsent = false;
+      render();
+      await modelSettings();
+      notice('已退出云端账号，改用本机线路。');
+    } catch (error) { notice(error.message || '退出没有完成。'); }
+  },
   'clear-model-key': () => {
-    showDialog('清除本机密钥？', '<p>工作台将回到离线演示。作品和待审稿不受影响。</p>', async () => {
+    showDialog('清除本机密钥？', '<p>工作台将在没有云端线路时回到离线演示。作品和待审稿不受影响。</p>', async () => {
       const result = await desktop.configure('clear');
       if (!result.ok) throw new Error(result.error);
       modelConnection = await modelStatus();
@@ -1730,7 +1842,7 @@ document.addEventListener('pointerdown', (event) => {
 
 function dispatchAction(name, value, data) {
   if (switching || closing) return;
-  if (view === 'home' && !['new-project', 'open-project', 'close-dialog'].includes(name)) return;
+  if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-download', 'update-install'].includes(name)) return;
   if (formalJob && !['production-pause','production-write-pause','production-status','production-check','close-dialog'].includes(name)) { notice('请先暂停或等准备批次完成。'); return; }
   if (isFormal(project()) && ['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-toggle','review-ai','review-accept','review-undo','apply-plan','apply-proposal','specialist','edit-entry','edit-thread'].includes(name)) { notice('正式档请使用正式正文的采纳、定稿和改写入口。'); return; }
   if (project()?.production?.mode === trialDirectory && ['continue', 'add-chapter', 'edit-chapter', 'reorder-up', 'reorder-down', 'return-draft', 'ai-intro', 'ai-bootstrap'].includes(name)) { notice('试用档固定生成范围，不另行起稿或改章纲。'); return; }
@@ -1768,8 +1880,9 @@ dialog.addEventListener('change', async (event) => {
       render();
       if (dialog.open && input.isConnected) {
         const key = dialog.querySelector('[name="key"]').value;
-        modelSettings();
-        dialog.querySelector('[name="key"]').value = key;
+        await modelSettings();
+        const field = dialog.querySelector('[name="key"]');
+        if (field) field.value = key;
         dialog.querySelector('#developer-mode').focus();
       }
     } catch (error) { input.checked = developerMode; notice(error.message); }
@@ -1898,6 +2011,12 @@ desktop?.onPrepareClose(async () => {
   return saved;
 });
 
+// 静默检查的结果可能比页面先到：先取一次当前状态，再订阅后续变化。
+if (desktop?.onUpdate) desktop.onUpdate(applyUpdateState);
+if (desktop?.updateStatus) {
+  const current = await desktop.updateStatus().catch(() => null);
+  if (current?.ok && current.value) updateState = current.value;
+}
 render();
 void modelStatus().then((status) => {
   modelConnection = status;

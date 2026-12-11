@@ -11,7 +11,7 @@ const counts = new WeakMap();
 export function mountHome(app) {
   const root = document.createElement('div');
   root.className = 'home';
-  root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><button type="button" class="button home-continue" data-action="open-project">继续写作 →</button></div></header>' +
+  root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span><button type="button" class="button home-continue" data-action="open-project">继续写作 →</button></div></header>' +
     '<main class="home-scroll"><div class="home-content"><header class="home-intro"><button class="button primary home-new" type="button" data-action="new-project">＋ 新建作品</button></header>' +
     '<section class="home-shelf" aria-label="作品浏览"><ul class="home-grid" aria-label="作品"></ul><button type="button" class="button home-more" data-action="home-more">加载更多</button></section>' +
     '<section class="home-empty home-first" hidden><div class="home-empty-mark brand-mark">' + icon('book') + '</div><h2>先创建一本作品</h2><p><strong></strong> · 章纲和资料可以稍后补。</p><button class="button primary" type="button" data-action="new-project">＋ 新建作品</button></section></div></main>';
@@ -75,7 +75,10 @@ export function mountHome(app) {
     offset = scroll.scrollTop;
     focus = trigger === continuation ? 'continue' : trigger.dataset.value;
   });
-  return { update(workspace, initialized) {
+  return {
+    // 更新提示只有这一处：首页顶栏与状态栏共用同一段标记。
+    setUpdate(html) { find('[data-update-slot]').innerHTML = html; },
+    update(workspace, initialized) {
     const detached = !root.isConnected;
     if (detached) app.replaceChildren(root);
     books = workspace.projects.map((book) => {

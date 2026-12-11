@@ -3,7 +3,10 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runModel } from '../model-access/service.mjs';
-import { lineFor, lines, packyModelConfig } from '../model-access/routes.js';
+import { lineFor } from '../model-access/routes.js';
+import * as credentials from '../model-access/credentials/index.mjs';
+import { createAppConfig } from './config/app-config.mjs';
+import { openCloudSession } from './storage/cloud-session.mjs';
 import { openStore } from './storage/store.mjs';
 import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
 import { createModelTrace, traceLimits } from './storage/model-trace.mjs';
@@ -19,6 +22,8 @@ import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
 import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_DISPLAY_NAME, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
 import { checkDataLocation, writeLocation } from './storage/data-location.mjs';
+import { resolveUpdateBaseUrl, updateApp, updateChannel } from './update/config.mjs';
+import { createUpdateManager } from './update/manager.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
@@ -39,8 +44,10 @@ const usedFormalAttempts = new Set();
 const usedWritingAttempts = new Set();
 const usedHandoffAttempts = new Set();
 let store;
+let appConfig;
 let trialStore;
 let trialTrace;
+let updates;
 
 async function openTrialStore(create = false) {
   if (trialStore) return trialStore;
@@ -63,15 +70,6 @@ function traceRows() {
 let win;
 let migration;
 let modelTrace;
-
-function credential() {
-  if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) return null;
-  const encrypted = store.getCredential();
-  return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
-}
-
-// 换 Windows 账户、换机或换过数据目录都会让系统解不开旧密文；保留密文，只说明原因。
-const keyUnreadable = '密钥仍保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可清除后重新输入；作品数据不受影响。';
 
 function abortAll() {
   for (const request of requests.values()) request.abort();
@@ -185,16 +183,21 @@ function registerHandlers() {
     await writeFile(result.filePath, text, 'utf8');
     return true;
   });
-  handle('model:status', () => {
-    if (offlineTrial) return { mode: 'demo', lines };
-    try {
-      if (!store.getCredential()) return { mode: 'demo', lines };
-      return credential() ? { mode: 'live', lines } : { mode: 'invalid', reason: keyUnreadable, lines };
-    } catch { return { mode: 'invalid', reason: keyUnreadable, lines }; }
+  handle('update:status', () => updates?.status() ?? null);
+  handle('update:download', () => updates ? updates.download() : fail('此入口不下载更新。'));
+  handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
+  handle('model:status', () => offlineTrial ? { mode: 'demo' } : credentials.status());
+  handle('model:catalog', () => credentials.catalog());
+  handle('model:login', async (baseUrl, username, password) => {
+    if (offlineTrial) fail('离线试用不登录云端线路；如需真实使用，请运行 npm run trial -- --live。');
+    if (trial) fail('试用入口不登录云端线路。');
+    if (typeof baseUrl !== 'string' || typeof username !== 'string' || typeof password !== 'string') fail('登录信息不完整。');
+    return credentials.login(baseUrl.slice(0, 200), username.slice(0, 64), password.slice(0, 200));
   });
-  handle('model:configure', (action, key) => {
+  handle('model:logout', async () => { await credentials.logout(); return true; });
+  handle('model:configure', async (action, key) => {
     if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
-    if (action === 'clear') { abortAll(); store.removeCredential(); return true; }
+    if (action === 'clear') { abortAll(); await credentials.clear('local'); return true; }
     if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
     store.putCredential(safeStorage.encryptString(key));
@@ -256,17 +259,29 @@ function registerHandlers() {
       usedHandoffAttempts.add(attempt.id);
     }
     const local = stub || formal || formalChapter || formalHandoff;
-    const key = local ? null : credential();
-    if (!local && !key) fail('请先在「模型线路」中保存 API 密钥。');
+    // 端点与请求头由凭据边界给出；试用与正式桩不需要凭据。
+    const connection = local ? null : await credentials.resolve(task);
     const controller = new AbortController();
     if (stub) controller.trialChapter = input.chapterId;
     if (formal || formalChapter || formalHandoff) controller.formalBook = inputBookId;
     requests.set(requestId, controller);
-    const config = stub ? { mode: 'live', model: 'trial20-stub' } : local ? { mode: 'live', model: 'formal-stub' } : packyModelConfig(line, key);
+    const config = stub ? { mode: 'live', model: 'trial20-stub' } : local ? { mode: 'live', model: 'formal-stub' } : connection;
     // Same record path; the trial archive is owned by the trial directory.
     const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
     try { return await runModel(config, task, input, controller.signal, trace, stub ? trialTransport : formalHandoff ? formalHandoffTransport : formalChapter ? formalWritingTransport : formal ? formalTransport : undefined); }
-    catch (error) { fail(`${lines[line].name}：${error.message}`); }
+    catch (error) {
+      let failure = error;
+      // 凭据过期或服务端轮换后，换一次新密钥重试，不要求作者重新登录。
+      if (connection?.source === 'cloud' && [401, 403].includes(error?.upstreamStatus) && !controller.signal.aborted) {
+        try {
+          credentials.invalidate();
+          const retry = await credentials.resolve(task);
+          return await runModel(retry, task, input, controller.signal, trace);
+        } catch (retryError) { failure = retryError; }
+      }
+      const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
+      fail(name ? `${name}：${failure.message}` : failure.message);
+    }
     finally { requests.delete(requestId); }
   });
   handle('model:cancel', (requestId) => requests.get(requestId)?.abort());
@@ -327,7 +342,22 @@ else {
     try {
       const database = join(directory, 'writing.sqlite');
       store = openStore(database);
+      appConfig = createAppConfig(directory);
+      credentials.attach({
+        config: appConfig,
+        local: { store, safeStorage },
+        cloud: {
+          secrets: openCloudSession({ file: join(directory, 'account.bin'), safeStorage }),
+          fetch: globalThis.fetch,
+        },
+      });
       modelTrace = createModelTrace(directory);
+      // 更新管理器：地址来自配置（默认本机服务端），离线试用不查。只检查，下载与安装由作者点击触发。
+      updates = offlineTrial ? null : createUpdateManager({
+        version: app.getVersion(), baseUrl: resolveUpdateBaseUrl(process.env), app: updateApp, channel: updateChannel,
+        directory: join(directory, 'updates'), openPath: (path) => shell.openPath(path),
+        notify: (state) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', state); },
+      });
       if (!trial) await openTrialStore();
     } catch (error) {
       dialog.showErrorBox(PRODUCT_DISPLAY_NAME + ' · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
@@ -349,6 +379,9 @@ else {
     });
     registerHandlers();
     createWindow();
+    // 启动后静默检查一次：不弹窗、不阻塞窗口，失败只在日志里留一条。
+    void updates?.check();
+    if (!offlineTrial && appConfig.get().modelSource === 'cloud') void credentials.refresh();
     app.on('activate', () => { if (!win) createWindow(); });
   }).catch(() => { dialog.showErrorBox(PRODUCT_DISPLAY_NAME, '无法打开本地工作区数据库。'); app.quit(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

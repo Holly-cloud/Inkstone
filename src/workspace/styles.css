@@ -668,3 +668,10 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 @media (prefers-reduced-motion: reduce) {
   .home-card, .home .button { transition: none; }
 }
+/* ── 更新提示：首页顶栏与状态栏共用同一处；只提示，下载与安装由作者点击 ── */
+.update-slot { display: inline-flex; min-width: 0; }
+.statusbar .update-slot { margin-left: auto; }
+.button.update-chip { min-height: 27px; padding: 0 10px; border-color: #d8cdf0; background: var(--accent-fill); color: var(--accent-strong); }
+.button.update-chip:hover { background: #e2d5f8; }
+.update-chip.is-busy { display: inline-flex; align-items: center; padding: 0 9px; border-radius: 999px; background: #ffffffb8; color: var(--muted); font-size: 11px; }
+.update-notes { white-space: pre-wrap; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
