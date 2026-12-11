@@ -4,7 +4,7 @@ import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, rel
 import { formalView } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateFormalPlan, releaseFormalPlan } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
-import { projectPage, editProject, modeHint } from '../project/project-view.js';
+import { projectPage, editProject, modeHint, formalCallHint } from '../project/project-view.js';
 import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
@@ -382,9 +382,11 @@ function render({ restoreFocus = false } = {}) {
   if (returnPara) document.querySelector(`[data-para-id="${CSS.escape(returnPara)}"] [data-review="text"]`)?.focus({ preventScroll: true });
 }
 
-function showDialog(title, contents, submit = null, submitLabel = '保存') {
+function showDialog(title, contents, submit = null, submitLabel = '保存', foot = '') {
   modalSubmit = submit;
-  dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' })}</div><div class="dialog-body">${contents}<p class="form-error" role="alert" hidden></p></div>${submit ? `<div class="dialog-actions">${button('取消', 'close-dialog', { style: 'ghost' })}${button(submitLabel, '', { style: 'primary', type: 'submit' })}</div>` : ''}</form>`;
+  const error = '<p class="form-error" role="alert" hidden></p>';
+  // 有 foot 时把必填确认项和错误提示固定在按钮上方，内容区滚动不影响它们。
+  dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' })}</div><div class="dialog-body">${contents}${foot ? '' : error}</div>${foot ? `<div class="dialog-foot">${error}${foot}</div>` : ''}${submit ? `<div class="dialog-actions">${button('取消', 'close-dialog', { style: 'ghost' })}${button(submitLabel, '', { style: 'primary', type: 'submit' })}</div>` : ''}</form>`;
   delete dialog.dataset.trace;
   delete dialog.dataset.update;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
@@ -423,17 +425,22 @@ function showProjectEditor(book) {
     } finally { switching = false; }
   } });
   const mode = dialog.querySelector('[name="mode"]');
+  const callLimitInput = dialog.querySelector('[name="callLimit"]');
+  const syncCallHint = () => {
+    const line = dialog.querySelector('[data-call-hint]');
+    if (line && Object.hasOwn(formalCallLimits, mode.value)) line.textContent = formalCallHint(mode.value, Number(callLimitInput.value));
+  };
   mode?.addEventListener('change', () => {
     const formal = Object.hasOwn(formalCallLimits, mode.value);
     const hint = dialog.querySelector('[data-mode-hint]');
     if (hint) { const text = modeHint(mode.value); hint.textContent = text; hint.hidden = !text; }
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
     if (!formal) return;
-    // 正式档的必填项收在「更多设置」里，切到正式档时展开，别让作者找不到确认项。
-    dialog.querySelector('details.dialog-more')?.setAttribute('open', '');
-    dialog.querySelector('[name="callLimit"]').value = formalCallLimits[mode.value];
+    callLimitInput.value = formalCallLimits[mode.value];
     dialog.querySelector('[name="formalConsent"]').checked = false;
+    syncCallHint();
   });
+  callLimitInput?.addEventListener('input', syncCallHint);
 }
 
 function confirmFormal(action) {

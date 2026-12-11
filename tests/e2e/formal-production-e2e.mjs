@@ -39,6 +39,11 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await page.fill('[name="title"]','潮门 '+count);
     await page.fill('[name="genre"]','悬疑');
     await page.fill('[name="premise"]','选择的代价');
+    // 切到计划写作不再自动展开「更多设置」，参数要作者自己展开。
+    assert.equal(await page.locator('[data-call-hint]').isVisible(),false);
+    assert.equal(await page.locator('details.dialog-more').evaluate(node=>node.open),false);
+    assert.equal(await page.locator('[name="formalConsent"]').isVisible(),true);
+    await page.click('details.dialog-more > summary');
     assert.equal(await page.inputValue('[name="defaultGoal"]'),'2500');
     await page.fill('[name="defaultGoal"]','2600');
     await page.check('[name="formalConsent"]');

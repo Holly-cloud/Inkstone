@@ -335,11 +335,12 @@ dialog::backdrop { background: #312c4654; }
 .dialog-head h2 { font-size: var(--size-medium); }
 .dialog-body { padding: 14px 18px 17px; display: grid; gap: 11px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dialog-actions { border-top: 1px solid var(--rule); justify-content: flex-end; }
+.dialog-foot { display: grid; flex: none; gap: 6px; padding: 0 18px 12px; }
 .dialog-body > .button { justify-self: start; }
 .dialog-body label { display: grid; gap: 5px; font-size: var(--size-small); }
 .dialog-body input:not([type="checkbox"]), .dialog-body textarea, .dialog-body select { width: 100%; min-width: 0; border: 1px solid var(--rule); padding: 8px; background: #fff; color: var(--ink); border-radius: var(--control-radius); }
 .dialog-body textarea { resize: vertical; }
-.dialog-body label.consent { display: flex; align-items: center; gap: 6px; }
+label.consent { display: flex; align-items: center; gap: 6px; font-size: var(--size-small); }
 .dialog-more { border-top: 1px solid var(--rule); padding-top: 11px; }
 .dialog-more > summary { color: var(--accent-strong); }
 .dialog-more-body { display: grid; gap: 11px; margin-top: 11px; }

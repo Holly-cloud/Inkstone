@@ -17,11 +17,24 @@ export function formalProject(details, mode = 'formal60') {
 export const formalTask = 'formal-prepare';
 export const batchLabels = { story: '故事骨架', world: '人物、关系与世界规则', timeline: '时间线与伏笔', segments: '叙事段', outlines: '章纲与短简报' };
 export const sendingScope = '书名、题材、创作意图、目标字数、本批章号与必需的前序候选；不含正文、其他作品或密钥。当前仅本地桩，无外发。';
-export function nextFormalBatch(book) {
-  const p = book.production.pendingPlan;
+const outlineBatchSize = 5;
+// 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
+function batchAfter(count, p) {
   for (const kind of formalPreparationKinds.slice(0, 4)) if (!p?.[kind]) return { kind };
   const start = p.outlines?.length ?? 0;
-  return start < formalCount(book) ? { kind: 'outlines', start, end: Math.min(start + 5, formalCount(book)) } : null;
+  return start < count ? { kind: 'outlines', start, end: Math.min(start + outlineBatchSize, count) } : null;
+}
+export function nextFormalBatch(book) { return batchAfter(formalCount(book), book.production.pendingPlan); }
+// 按真实批次序列走到准备完：整体批次加每 5 章一批的章纲，不另估。
+export function formalPreparationCalls(mode) {
+  if (!Object.hasOwn(formalModes, mode)) return 0;
+  const count = formalModes[mode], progress = {};
+  let calls = 0;
+  for (let batch; (batch = batchAfter(count, progress)); calls++) {
+    if (batch.kind === 'outlines') progress.outlines = Array.from({ length: batch.end });
+    else progress[batch.kind] = true;
+  }
+  return calls;
 }
 export function formalBasis(book) {
   return JSON.stringify([book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(c => [c.id,c.title,c.goal,c.beat,c.writingBrief]), book.entries, book.relations, book.threads]);
