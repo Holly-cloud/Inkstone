@@ -3,8 +3,8 @@ import { toolGuide } from '../assistant/tools.js';
 
 const instructions = {
   'formal-prepare': '只为指定批次生成计划候选，不写正文。返回 JSON 对象 result，不发布计划。',
-  'formal-chapter': '仅根据已放行的写作简报写本章第 part 段（共 parts 段），目标约 goal 字。没有可靠依据时不要补写已发生的事实或揭示未到期的伏笔；返回 JSON 对象 {"text":"正文"}；遇到必须由作者裁决的冲突时仅返回 {"report":"需立即汇报的原因"}。',
-  'formal-handoff': '根据 excerpt 核对 keys 中的计划交接，同时提取可供作者核对的已发生事实。只返回 JSON 对象 {"handoffs":[{"key":"输入原键","status":"same|different|missing|unknown","value":"实际值","quote":"连续逐字原文"}],"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果","claim":"可核对的事实","quote":"连续逐字原文"}]}。计划不等于事实，证据不足标为 unknown；不确认或写入任何资料。',
+  'formal-chapter': '「本章在场角色当前状态」里标为回溯值或听来的说法的条目，是来源章的当时记载，不是本章的现状：按本章场景、章纲与前情推断他现在可能如何，可能延续也可能已经改变，不要当成已确认的事实陈述。仅根据已放行的写作简报写本章第 part 段（共 parts 段），目标约 goal 字。没有可靠依据时不要补写已发生的事实或揭示未到期的伏笔；返回 JSON 对象 {"text":"正文"}；遇到必须由作者裁决的冲突时仅返回 {"report":"需立即汇报的原因"}。',
+  'formal-handoff': '根据 excerpt 核对 keys 中的计划交接，同时提取可供作者核对的已发生事实。只返回 JSON 对象 {"handoffs":[{"key":"输入原键","status":"same|different|missing|unknown","value":"实际值","quote":"连续逐字原文"}],"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果","claim":"可核对的事实","quote":"连续逐字原文"}]}，"characters":[{"name":"在场角色名","location":"位置","goal":"本章目标","state":"当前状态","abilities":"能力或伤势","relationships":"与谁是什么关系","knowledge":"知道什么","openThreads":"未了结的线","quote":"连续逐字原文"}]}。characters 只写 present 名单里的角色，没有依据的字段留空串，quote 必须是 excerpt 里的连续逐字原文，否则不要报这一条。同时在 mentions 里列本章没在场、却被台词或叙述提到动向、处境、情绪、计划的角色：{"mentions":[{"name":"被提到的角色名","by":"提到他的人","clue":"关于他的处境或动向","quote":"连续逐字原文"}]}，只写确实提到状态线索的，不写只是名字出现。计划不等于事实，证据不足标为 unknown；不确认或写入任何资料。',
   'trial-chapter': '按合成种子及本章简纲写一个完整的试用章节，只输出正文。',
   facts: '从 excerpt 中提取少量可能影响后文的可核对事实。只输出 JSON 对象 {"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果 中的一项", "claim":"谨慎表述", "quote":"excerpt 中逐字相同的连续原文"}]}，最多 12 项。传闻、撒谎、猜测、将来计划及省略内容不当作现实事实；信息不足就省略。你只提议候选，不决定可见范围或是否确认。',
   outline: '你负责整理中文长篇小说大纲。根据提供的全书走向、创作指导、本章及相邻章节梗概，整理目标章的核心内容。保留因果、人物动机、冲突和章末推进，只输出可替换目标章章纲的纯文本，不写正文，不剧透尚未回收的伏笔。',

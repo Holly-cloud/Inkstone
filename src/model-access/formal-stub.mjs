@@ -42,7 +42,10 @@ export async function formalHandoffTransport(_endpoint, { body, signal }) {
     { kind: '物品', claim: '许灯用细麻线系好凭证。', quote: evidence.出段状态 },
     { kind: '时间地点', claim: '许灯收好登记簿时，船铃响了一下。', quote: evidence.出段状态 + evidence.前章时间地点 },
   ].filter(({ quote }) => excerpt.includes(quote));
-  return Response.json({ choices: [{ message: { content: JSON.stringify({ handoffs, facts }) }, finish_reason: 'stop' }] });
+  const characters = [
+    { name: '许灯', location: '潮门港登记处', goal: '核对签章与旧门牌', state: '疲惫但仍在核对', abilities: '抄写与查档，无权签章', relationships: '与宁舟共同值守，互相监督', knowledge: '印痕只剩半边，旧门牌位置已问到', openThreads: '第二枚印章在谁手里', quote: evidence.出段状态 },
+  ].filter(({ quote }) => excerpt.includes(quote));
+  return Response.json({ choices: [{ message: { content: JSON.stringify({ handoffs, facts, characters }) }, finish_reason: 'stop' }] });
 }
 
 export async function formalTransport(_endpoint, { body, signal }) {

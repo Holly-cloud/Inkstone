@@ -3,7 +3,7 @@ import { entryGroups, threadStages } from '../project/project-model.js';
 import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
 import { formalBasis, formalModes, isFormal, validateFormalPlan, validateReleasedPlan } from '../project/formal-production.js';
-import { buildPlannedHandoffs } from '../project/formal-writing.js';
+import { buildPlannedHandoffs, characterStateFields } from '../project/formal-writing.js';
 import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
 
 export const maxBackup = 32 * 1024 * 1024;
@@ -155,9 +155,9 @@ function normalizeWriting(value, book) {
     return rows;
   };
   const inputs = (raw, path) => unique(array(raw, path).map(item => {
-    const { key, chapterId, source, value, hard, revision, day, povIds } = object(item, path);
+    const { key, name, chapterId, source, value, hard, revision, day, povIds } = object(item, path);
     const chapter = chapters.get(chapterRef(chapterId, path));
-    return { key: text(key, path, 1000, true), chapterId, source: text(source, path, 40, true), value: text(value, path), hard: boolean(hard, path),
+    return { key: text(key, path, 1000, true), ...(name !== undefined ? { name: text(name, path, 80, true) } : {}), chapterId, source: text(source, path, 40, true), value: text(value, path), hard: boolean(hard, path),
       ...(revision !== undefined ? { revision: integer(revision, path, 0, chapter.version) } : {}),
       ...(day !== undefined ? { day: integer(day, path, 1) } : {}),
       ...(povIds !== undefined ? { povIds: unique(array(povIds, path).map(id => { if (!characters.has(id)) invalid(path); return id; }), path, id => id) } : {}) };
@@ -291,6 +291,23 @@ function normalizeProject(raw) {
     }
     if (row.paragraphs !== undefined) {
       chapter.paragraphs = records(row.paragraphs, '审阅段落', (item) => ({ text: text(item.text, '段落文本', 4000000, true), finalized: item.finalized === true }), 50000);
+    }
+    if (row.characterStates !== undefined) {
+      const stored = object(row.characterStates, '角色状态');
+      chapter.characterStates = { revision: integer(stored.revision, '角色状态版本', 0, chapter.version),
+        entries: array(stored.entries ?? [], '角色状态', 20).map(item => {
+          const line = object(item, '角色状态');
+          return { name: text(line.name, '角色状态', 80, true),
+            ...Object.fromEntries(characterStateFields.map(key => [key, text(line[key] ?? '', '角色状态', 240)])), quote: text(line.quote, '角色状态', 400, true) };
+        }) };
+    }
+    if (row.characterMentions !== undefined) {
+      const stored = object(row.characterMentions, '他人转述');
+      chapter.characterMentions = { revision: integer(stored.revision, '他人转述版本', 0, chapter.version),
+        entries: array(stored.entries ?? [], '他人转述', 20).map(item => {
+          const line = object(item, '他人转述');
+          return { name: text(line.name, '他人转述', 80, true), by: text(line.by ?? '', '他人转述', 80), clue: text(line.clue ?? '', '他人转述', 240), quote: text(line.quote, '他人转述', 400, true) };
+        }) };
     }
     if (row.paragraphsBodyHash !== undefined) chapter.paragraphsBodyHash = text(row.paragraphsBodyHash, '段落指纹', 80, true);
     return chapter;

@@ -105,6 +105,10 @@ async function formalBook() {
   first.paragraphsBodyHash = 'hash-1';
   first.aiReview = { key: '审阅依据', text: '这里可以再慢一点。' };
   first.writingInputs = [{ key: '章尾预定结果', chapterId: first.id, source: 'plan', value: '找到证据', hard: true, revision: 3, day: 1, povIds: [person] }];
+  // 角色状态曾经是白名单漏项的那一类字段：往返测试必须带着它。
+  first.characterStates = { revision: 3, entries: [{ name: '许灯', location: '潮门港登记处', goal: '核对签章', state: '疲惫', abilities: '抄写与查档', relationships: '与宁舟共同值守', knowledge: '印痕只剩半边', openThreads: '第二枚印章', quote: '她把两处记号分别抄下来。' }] };
+  first.characterMentions = { revision: 3, entries: [{ name: '航标员', by: '许灯', clue: '航标员保留了另一半印章', quote: '她把两处记号分别抄下来。' }] };
+  first.writingInputs.push({ key: 'characterState:c0:许灯', name: '许灯', chapterId: first.id, source: 'character-state', revision: 3, value: '{"name":"许灯","source":"回溯值"}', hard: false });
   first.recheck = [{ key: '章尾预定结果', hard: true, chapterId: second.id, reason: '上游交接变了' }];
   first.confirmedHandoff = { revision: 3,
     rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'same' }],

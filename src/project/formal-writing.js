@@ -12,6 +12,95 @@ const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
 const protectedChapter = c => c.state === '已完成';
 const handoffs = book => book.production.plan.handoffs ?? buildPlannedHandoffs(book, book.production.plan);
 const activeHandoff = (chapter, key) => protectedChapter(chapter) && chapter.confirmedHandoff?.revision === chapter.version ? chapter.confirmedHandoff.rows.find(item => item.key === key && item.status !== 'unknown' && chapter.body.includes(item.quote)) : null;
+export const characterStateFields = Object.freeze(['location', 'goal', 'state', 'abilities', 'relationships', 'knowledge', 'openThreads']);
+const stateText = value => (Array.isArray(value) ? value.map(item => String(item).trim()).filter(Boolean).join('；') : typeof value === 'string' ? value.trim() : '');
+const scrubText = (text, secrets, limit) => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text).slice(0, limit);
+
+// 资料层面的在场：视角、引用与计划动作。转述过滤只认这一层，避免把「别人提到」当成在场。
+function castNames(book, chapter) {
+  const people = new Map(book.entries.filter(item => item.group === '人物' && item.name?.trim()).map(item => [item.id, item.name.trim()]));
+  const names = new Set();
+  const add = name => { if (name) names.add(name); };
+  add(people.get(chapter.povId));
+  for (const key of chapter.referenceIds ?? []) add(people.get(key));
+  for (const action of chapter.planMeta?.actions ?? []) add(people.get(action?.actorId));
+  return names;
+}
+
+// 起稿输入要覆盖的角色：资料层面先定，再用章纲与章尾文本兜一次。
+function presentNames(book, chapter) {
+  const names = castNames(book, chapter);
+  const sample = [chapter.beat, chapter.writingBrief ?? '', chapter.body?.slice(-1600)].join('\n');
+  for (const entry of book.entries) if (entry.group === '人物' && entry.name?.trim() && sample.includes(entry.name)) names.add(entry.name.trim());
+  return names;
+}
+
+// 正文里含该角色名的第一句：没有提取数据时的兜底证据，分不清在场与转述。
+function lineWith(body, name) {
+  for (const piece of body.split(/(?<=[。！？…\n])/u)) {
+    const line = piece.trim();
+    if (line.includes(name)) return line.slice(0, 400);
+  }
+  return '';
+}
+
+const confirmedRow = (source, key, name) => {
+  const stored = source?.[key];
+  return stored && stored.revision === source.version ? stored.entries?.find(row => row.name === name) ?? null : null;
+};
+
+// 按角色回溯：本人出场（已确认状态，其次正文原句）先于他人转述；从最近一章往前找，先找到的即最后一次已知。
+function lastKnown(book, chapter, name) {
+  const index = book.chapters.findIndex(item => item.id === chapter.id);
+  for (let at = index - 1; at >= 0; at--) {
+    const source = book.chapters[at];
+    if (!source) continue;
+    const state = protectedChapter(source) ? confirmedRow(source, 'characterStates', name) : null;
+    if (state) return { source, at, state };
+    const mention = protectedChapter(source) ? confirmedRow(source, 'characterMentions', name) : null;
+    if (mention) return { source, at, mention };
+    const quote = source.body?.trim() ? lineWith(source.body, name) : '';
+    if (quote) return { source, at, quote };
+  }
+  return null;
+}
+
+const whenFields = (entry, secrets) => {
+  const when = {};
+  for (const key of characterStateFields) { const value = stateText(entry[key]); if (value) when[key] = scrubText(value, secrets, 240); }
+  return when;
+};
+
+// 章纲里的相对时间只用来补「隔了多久」，缺就只说章数，不估。
+function timeGap(source, chapter) {
+  const first = source.planMeta?.relativeTime, second = chapter.planMeta?.relativeTime;
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(second) || second < first) return null;
+  return '第 ' + first + ' 天 → 第 ' + second + ' 天（相隔 ' + (second - first) + ' 天）';
+}
+
+// 一个角色在本章起稿输入里的那一条：说明它是哪一章的记载、隔了几章，以及「当时」的样子。
+function characterStateRow(book, chapter, name, secrets) {
+  const index = book.chapters.findIndex(item => item.id === chapter.id);
+  const found = lastKnown(book, chapter, name);
+  if (!found) return { name, source: '本章首次登场', note: '全书此前没有关于他的记录，没有可依据的状态；不要编造他的处境、伤势或知情。' };
+  const number = chapterNumber(book, found.source.id), gap = index - found.at, time = timeGap(found.source, chapter);
+  const quote = scrubText(found.state?.quote ?? found.mention?.quote ?? found.quote, secrets, 400);
+  if (found.mention) return { name, source: '听来的说法', chapter: number, gap, ...(time ? { time } : {}), quote,
+    ...(found.mention.by ? { by: scrubText(found.mention.by, secrets, 80) } : {}),
+    ...(found.mention.clue ? { clue: scrubText(found.mention.clue, secrets, 240) } : {}),
+    note: '第 ' + number + ' 章听来的说法（当时；距本章 ' + gap + ' 章），可能不准、过时或转述有误；请按本章场景推断他现在可能如何，不要当成已确认的现状。' };
+  const adjacent = gap === 1;
+  return { name, source: found.state && adjacent ? '上一章确认值' : '回溯值', chapter: number, gap, ...(time ? { time } : {}), quote,
+    ...(found.state ? { when: whenFields(found.state, secrets) } : {}),
+    note: found.state && adjacent
+      ? '上一章刚确认，作为本章起点；本章发生的事仍会改变他。'
+      : '第 ' + number + ' 章的记载（当时的样子，距本章 ' + gap + ' 章）；请按本章场景与前情推断他现在可能如何，可能延续也可能已经改变，不要当成已确认的现状。' };
+}
+
+export function characterStateSection(book, chapter, secrets = []) {
+  const rows = [...presentNames(book, chapter)].slice(0, 8).map(name => characterStateRow(book, chapter, name, secrets));
+  return rows.length ? rows : null;
+}
 
 export function buildPlannedHandoffs(book, plan) {
   return plan.outlines.flatMap((from, i) => {
@@ -54,8 +143,16 @@ export function formalWritingInput(book, chapter, batch) {
     const match = book.facts?.find(row => row.chapterId === source.id && row.kind === fact.kind && row.claim.slice(0, 280) === fact.claim && factStatus(book, row) === '已确认');
     if (match && !inputs.some(row => row.key === 'fact:' + match.id)) inputs.push({ key: 'fact:' + match.id, chapterId: source.id, source: 'fact', revision: source.version, value: fact.claim, hard: false, ...(match.scope === '指定视角' ? { povIds: [...match.knownBy] } : {}) });
   }
+  // 本章在场角色的状态按角色回溯：确认值、回溯值或听来的说法都要标来源，推测留给写正文那次调用。
+  const characterStates = characterStateSection(book, chapter, secrets);
+  for (const row of characterStates ?? []) {
+    const from = row.chapter ? book.chapters[row.chapter - 1] : null;
+    if (!from) continue;
+    inputs.push({ key: 'characterState:' + from.id + ':' + row.name, name: row.name, chapterId: from.id, source: 'character-state', revision: from.version, value: JSON.stringify(row), hard: false });
+  }
   const parts = writingParts(chapter.goal);
   const input = { ...brief, chapterId: chapter.id, planVersion: batch.planVersion, part: batch.parts.length + 1, parts, goal: Math.ceil(chapter.goal / parts),
+    ...(characterStates ? { '本章在场角色当前状态': characterStates } : {}),
     required: scrub(outline.mustDeliver), hold: scrub(outline.hold), actions: outline.actions.map(a => ({ actorId: a.actorId, action: scrub(a.action), cause: scrub(a.cause) })),
     writingRules: enabledRuleTexts(book).map(scrub), inputs,
     '计划假设，未确认实现': inputs.filter(row => row.source === 'plan').map(({key,value}) => ({key,value})),
@@ -91,6 +188,10 @@ export function refreshWritingChecks(book) {
       } else if (ref.source === 'fact') {
         const fact = book.facts?.find(row => 'fact:' + row.id === ref.key);
         if (!fact || factStatus(book, fact) !== '已确认' || ref.value !== fact.claim.slice(0,280) || JSON.stringify(ref.povIds ?? []) !== JSON.stringify(fact.knownBy) || fact.scope === '仅作者可见') reason = '曾引用的事实或其可见范围已变化。';
+      } else if (ref.source === 'character-state') {
+        // 按角色重算那条依据：来源章改版、改稿、重新确认或更近的记载出现，都算变。
+        const current = ref.name ? characterStateRow(book, chapter, ref.name, secrets) : null;
+        if (!current || !source || source.version !== ref.revision || JSON.stringify(current) !== ref.value) reason = '曾引用的角色状态已变化。';
       } else if (!plan || ref.day !== plan.day || JSON.stringify(ref.povIds) !== JSON.stringify(plan.povIds)) {
         reason = '交接时序、来源或视角已变。'; hard = ref.hard;
       } else if (actual?.status === 'missing' || canonical(actual?.value ?? plan.value) !== canonical(ref.value)) {
@@ -106,6 +207,19 @@ export function refreshWritingChecks(book) {
       if (reason) {
         const key = JSON.stringify([ref.chapterId, ref.key]);
         if (!flags.get(key)?.hard) flags.set(key, {key: ref.key, chapterId: ref.chapterId, hard, reason});
+      }
+    }
+    // 本章已确认的角色状态与正文、计划对不上时一并标重核，与其他项同路；只提醒，不阻塞、不改正文。
+    const stored = chapter.characterStates;
+    if (stored?.entries?.length) {
+      const flag = reason => flags.set(JSON.stringify([chapter.id, '角色状态']), { key: '角色状态', chapterId: chapter.id, hard: false, reason });
+      if (!protectedChapter(chapter) || stored.revision !== chapter.version) flag('角色状态对应正文已改版或本章已重开，需复核。');
+      else if (stored.entries.some(row => !chapter.body.includes(row.quote))) flag('角色状态引用的原句已不在正文中，需复核。');
+      else {
+        const names = new Set(stored.entries.map(row => row.name));
+        const people = new Map(book.entries.filter(item => item.group === '人物').map(item => [item.id, item.name]));
+        const planned = [chapter.povId, ...(chapter.planMeta?.actions ?? []).map(row => row?.actorId)].map(key => people.get(key)).filter(Boolean);
+        if (planned.some(name => !names.has(name))) flag('计划中的本章角色未出现在角色状态里，需补全或确认。');
       }
     }
     if (flags.size) chapter.recheck = [...flags.values()]; else delete chapter.recheck;
@@ -160,7 +274,38 @@ export function formalHandoffInput(book, chapter) {
   if (!protectedChapter(chapter) || chapter.pendingDraft || chapter.recheck?.some(row => row.hard)) throw new Error('本章未定稿或存在硬冲突，不能提取交接。');
   const { excerpt, scrub } = handoffExcerpt(book, chapter);
   const keys = outgoingHandoffs(book, chapter).map(({ key, category, value }) => ({ key, category, value: scrub(value) }));
-  return { chapterId: chapter.id, revision: chapter.version, planVersion: book.production.planVersion, excerpt, keys };
+  // 在场角色名单随输入一起给模型：只按这份名单报状态，不自己圈人。
+  return { chapterId: chapter.id, revision: chapter.version, planVersion: book.production.planVersion, excerpt, keys, present: [...presentNames(book, chapter)] };
+}
+
+// 角色状态候选：每条必须命中本章正文原句，否则不进候选，避免把模型自报的状态当成实际发生。
+function characterCandidates(result, body) {
+  const seen = new Set();
+  return (Array.isArray(result?.characters) ? result.characters : []).slice(0, 16).flatMap(item => {
+    const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 80) : '';
+    const raw = typeof item?.quote === 'string' ? item.quote.trim() : '';
+    const quote = raw && raw.length <= 400 && body.includes(raw) ? raw : '';
+    const state = Object.fromEntries(characterStateFields.map(key => [key, stateText(item?.[key]).slice(0, 240)]));
+    if (!name || seen.has(name) || !quote || !Object.values(state).some(Boolean)) return [];
+    seen.add(name);
+    return [{ name, ...state, quote }];
+  });
+}
+
+// 他人转述候选：本章没在场、却被别人提到动向或处境的角色；同样必须命中正文原句。
+function mentionCandidates(result, body, present) {
+  const seen = new Set();
+  return (Array.isArray(result?.mentions) ? result.mentions : []).slice(0, 8).flatMap(item => {
+    const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 80) : '';
+    const raw = typeof item?.quote === 'string' ? item.quote.trim() : '';
+    const quote = raw && raw.length <= 400 && body.includes(raw) ? raw : '';
+    const by = typeof item?.by === 'string' ? item.by.trim().slice(0, 80) : '';
+    const clue = typeof item?.clue === 'string' ? item.clue.trim().slice(0, 240) : '';
+    // 本人在场时以在场为准，转述不再单独入账。
+    if (!name || seen.has(name) || present.has(name) || !quote) return [];
+    seen.add(name);
+    return [{ name, ...(by ? { by } : {}), ...(clue ? { clue } : {}), quote }];
+  });
 }
 
 export function stageHandoff(book, chapter, result) {
@@ -179,10 +324,13 @@ export function stageHandoff(book, chapter, result) {
   });
   const facts = factCandidates({ facts: Array.isArray(result.facts) ? result.facts : [] }, excerpt)
     .filter(fact => chapter.body.includes(fact.quote) && !(book.facts ?? []).some(row => row.chapterId === chapter.id && row.kind === fact.kind && row.claim === fact.claim));
-  return { revision: chapter.version, rows, facts };
+  // 本人出场以资料为准，并采信模型自己在本章报了状态的角色；两者都不算转述。
+  const present = castNames(book, chapter);
+  for (const item of Array.isArray(result.characters) ? result.characters : []) if (item?.name?.trim()) present.add(item.name.trim());
+  return { revision: chapter.version, rows, facts, characters: characterCandidates(result, chapter.body), mentions: mentionCandidates(result, chapter.body, present) };
 }
 
-export function confirmHandoff(book, chapter, rowIndexes, factIndexes) {
+export function confirmHandoff(book, chapter, rowIndexes, factIndexes, characterIndexes, mentionIndexes) {
   const review = chapter.handoffReview;
   if (!protectedChapter(chapter) || chapter.pendingDraft || !review || review.revision !== chapter.version) throw new Error('交接候选已变化，请重新提取。');
   const pick = (rows, indexes) => [...new Set((indexes ?? []).filter(Number.isSafeInteger))].sort((first, second) => first - second).map(index => rows[index]).filter(Boolean);
@@ -198,7 +346,23 @@ export function confirmHandoff(book, chapter, rowIndexes, factIndexes) {
     if ((book.facts ?? []).some(row => row.chapterId === chapter.id && row.kind === candidate.kind && row.claim === candidate.claim)) continue;
     facts.push(confirmFact(book, { kind: candidate.kind, claim: candidate.claim, quote: candidate.quote, chapterId: chapter.id, revision: chapter.version, subjectIds: [], scope: '不限视角' }));
   }
+  // 角色状态同样要作者逐条勾选才生效；这次提取没给候选就不动已确认的，勾空则清掉。
+  const offered = Array.isArray(review.characters) ? review.characters : [];
+  const states = pick(offered, characterIndexes);
+  if (states.some(row => !row.name?.trim() || !row.quote || !chapter.body.includes(row.quote))) throw new Error('确认的角色状态与本章正文不符。');
   chapter.confirmedHandoff = { revision: chapter.version, rows, ...(facts.length ? { facts: facts.map(({ kind, claim, quote }) => ({ kind, claim, quote })) } : {}) };
+  if (offered.length) {
+    if (states.length) chapter.characterStates = { revision: chapter.version, entries: states.map(row => ({ name: row.name.trim(), ...Object.fromEntries(characterStateFields.map(key => [key, stateText(row[key]).slice(0, 240)])), quote: row.quote })) };
+    else delete chapter.characterStates;
+  }
+  // 他人转述也一样：只有这次提取给出了候选，才由勾选决定；账本里不许出现未经确认的转述。
+  const offeredMentions = Array.isArray(review.mentions) ? review.mentions : [];
+  const mentions = pick(offeredMentions, mentionIndexes);
+  if (mentions.some(row => !row.name?.trim() || !row.quote || !chapter.body.includes(row.quote))) throw new Error('确认的他人转述与本章正文不符。');
+  if (offeredMentions.length) {
+    if (mentions.length) chapter.characterMentions = { revision: chapter.version, entries: mentions.map(row => ({ name: row.name.trim(), by: (row.by ?? '').trim().slice(0, 80), clue: (row.clue ?? '').trim().slice(0, 240), quote: row.quote })) };
+    else delete chapter.characterMentions;
+  }
   if (facts.length) book.facts = [...(book.facts ?? []), ...facts];
   delete chapter.handoffReview;
   delete chapter.handoffAttempt;

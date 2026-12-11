@@ -8,7 +8,7 @@ import { projectPage, editProject, modeHint, formalCallHint } from '../project/p
 import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
-import { contextDock } from '../manuscript/chapter-context-view.js';
+import { contextDock, editCharacterState, editCharacterMention } from '../manuscript/chapter-context-view.js';
 import { editor, writingWorkflow } from '../manuscript/manuscript-view.js';
 import { assistantDock } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
@@ -665,7 +665,7 @@ function confirmWriting(action, key, data) {
     modal('定稿本章？', details + '<p>只定稿正文，之后可提取并确认交接及事实。</p>', () => { guard(); return save(() => finalizeFormal(book,current)); }, '确认定稿');
   } else if (action === 'handoff' && finalized && !current.recheck?.some(row => row.hard) && current.confirmedHandoff?.revision !== current.version && current.handoffReview?.revision !== current.version) {
     const input = formalHandoffInput(book,current);
-    modal('提取定稿交接候选？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 本地桩 · 1 次调用。仅发送实际章尾与计划键，不自动确认任何交接或事实。</p>', async () => {
+    modal('提取定稿交接、事实与角色状态？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 本地桩 · 1 次调用。仅发送实际章尾、计划键与在场角色名单，不自动确认任何交接、事实或角色状态。</p>', async () => {
       guard();
       const controller = new AbortController();
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
@@ -684,8 +684,8 @@ function confirmWriting(action, key, data) {
   } else if (action === 'confirm-handoff' && finalized && current.handoffReview?.revision === current.version) {
     const review = current.handoffReview;
     const checks = (rows,name,label) => rows.map((row,i) => '<label><input type="checkbox" name="' + name + '" value="' + i + '">' + escape(label(row)) + ' · 原文：' + escape(row.quote || '无') + '</label>').join('');
-    modal('确认交接及事实？', details + '<p>只使用勾选项；未勾选不入账，可确认空列表。</p><fieldset><legend>交接候选</legend>' + checks(review.rows,'handoff',row => row.key + ' · ' + row.status + ' · ' + row.value) + '</fieldset><fieldset><legend>事实候选（不限视角）</legend>' + checks(review.facts,'fact',row => row.kind + ' · ' + row.claim) + '</fieldset>', values => {
-      guard(); return save(() => confirmHandoff(book,current,values.getAll('handoff').map(Number),values.getAll('fact').map(Number)));
+    modal('确认交接、事实与角色状态？', details + '<p>只使用勾选项；未勾选不入账，可确认空列表。角色状态不勾选就不生效，也不会进入下一章起稿输入。</p><fieldset><legend>交接候选</legend>' + checks(review.rows,'handoff',row => row.key + ' · ' + row.status + ' · ' + row.value) + '</fieldset><fieldset><legend>事实候选（不限视角）</legend>' + checks(review.facts,'fact',row => row.kind + ' · ' + row.claim) + '</fieldset>' + (review.characters?.length ? '<fieldset><legend>角色状态候选（每条须有原句）</legend>' + checks(review.characters,'character',row => row.name + ' · ' + [row.location, row.state, row.knowledge].filter(Boolean).join(' / ')) + '</fieldset>' : '') + (review.mentions?.length ? '<fieldset><legend>他人转述候选（听来的说法，不是已确认状态）</legend>' + checks(review.mentions,'mention',row => row.name + (row.by ? ' · ' + row.by + ' 提到' : '') + (row.clue ? ' · ' + row.clue : '')) + '</fieldset>' : ''), values => {
+      guard(); return save(() => confirmHandoff(book,current,values.getAll('handoff').map(Number),values.getAll('fact').map(Number),values.getAll('character').map(Number),values.getAll('mention').map(Number)));
     }, '确认所选');
   }
 }
@@ -1426,6 +1426,8 @@ const actions = {
   'add-chapter': () => showChapterEditor(),
   'edit-chapter': (key) => showChapterEditor(project().chapters.find((item) => item.id === key)),
   'edit-thread': (key) => showThreadEditor(project().threads.find((item) => item.id === key)),
+  'edit-character-state': (index) => editCharacterState(chapter(), Number(index), { showDialog }),
+  'edit-character-mention': (index) => editCharacterMention(chapter(), Number(index), { showDialog }),
   'edit-entry': showEntryEditor,
   ledger: () => { view = 'library'; group = '事实账本'; factChapterId = db.chapterId; dock = ''; render(); },
   'add-fact': (key) => showFactEditor(key),
