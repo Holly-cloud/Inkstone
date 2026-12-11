@@ -5,7 +5,18 @@ import { approveChapter } from '../src/manuscript/draft-workflow.js';
 import { lineFor } from '../src/model-access/routes.js';
 
 const fresh = () => trialProject({ title: '合成', genre: '', intro: '', guide: '' }, 3);
-const body = '许灯核对完登记资料，才作出决定。'.repeat(10);
+const body = [
+  '许灯核对完登记资料，才作出决定。',
+  '她把旧船票折成两半，塞回口袋。',
+  '窗外的雨敲在铁皮棚上，一声比一声低。',
+  '登记处的灯管闪了两下，又暗下去。',
+  '值班的人抬起头，问她要不要再等一等。',
+  '她摇头，说今晚必须把手续办完。',
+  '桌上的印章已经凉了，印泥却还没干。',
+  '许灯把最后一页翻过去，在落款处停住。',
+  '走廊尽头传来拖椅子的声音，很轻。',
+  '她签下名字，把笔放回原处。',
+].join('');
 const signal = () => new AbortController().signal;
 
 test('试用按配置逐章备简纲，不读未审正文，重启不再请求已落盘章节', async () => {

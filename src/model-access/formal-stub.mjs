@@ -7,9 +7,18 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
   await setTimeout(mode === 'slow' ? 1500 : 120, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
   const opening = part === 1 ? '潮水退到了第二级石阶。许灯把登记簿摊开，重新核对搁在一旁的纸条。' : '许灯压平前一页卷起的纸角，又从柜里取出一个信封。';
-  const middle = '她把两处记号分别抄下来，又请守门人指出旧门牌曾经挂的位置。对方伸手比了比，没有接她递过去的笔。她没有把推测写进册子，只把那一格空着。';
+  const middle = '她把两处记号分别抄下来，又请守门人指出旧门牌曾经挂的位置。';
   const ending = part === parts ? '她用细麻线系好凭证，合上登记簿。船铃在这时候响了一下。' : '门外响起脚步声。她按住散开的纸页，等来人走近。';
-  const text = opening + '\n\n' + ((middle + '\n\n').repeat(Math.ceil(goal / middle.length))).slice(0, Math.max(0, goal - opening.length - ending.length)).trim() + '\n\n' + ending;
+  // 桩文本每句只出现一次：整句复读会被正文形态预检判为复读硬项，采纳就被挡住。
+  // 编号按 part 分段，跨 part 也不重；结尾固定接 middle，交接桩靠它取章尾证据。
+  const target = Math.max(0, goal - opening.length - ending.length - middle.length);
+  const filler = [];
+  for (let filled = 0, index = 0; filled < target; index += 1) {
+    const sentence = '她把第' + (part * 1000 + index + 1) + '号存根抽出来，对着灯把边角看了一遍。';
+    filler.push(sentence);
+    filled += sentence.length + 2;
+  }
+  const text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending;
   const result = mode === 'report' ? { report: '请立即汇报：现有记录互相矛盾，需要作者裁决。' } : { text };
   return Response.json({ choices: [{ message: { content: JSON.stringify(result) }, finish_reason: 'stop' }] });
 }

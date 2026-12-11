@@ -18,6 +18,7 @@ import { entryGroups, stageMove, applyPlanProposal, assistantSnapshot, stageBatc
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { demoContinuation, stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
+import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
 import { modelPage } from '../model-access/model-view.js';
@@ -628,7 +629,7 @@ function confirmWriting(action, key, data) {
     const accepted = candidates.filter(c => c && canAdoptFormal(book,c)), excluded = candidates.filter(c => !accepted.includes(c));
     const lock = JSON.stringify(accepted.map(c => c.pendingDraft));
     const candidateLock = JSON.stringify(candidates.map(c => c?.pendingDraft));
-    if (!accepted.length) { notice('没有可采纳的候选。请先处理硬冲突或过期稿。'); return; }
+    if (!accepted.length) { notice('没有可采纳的候选。请先处理硬冲突、形态硬项或过期稿。'); return; }
     modal(action === 'adopt-all' ? '整批采纳候选？' : '采纳本章候选？', '<p>只写入正文，不定稿，不确认事实；调用 0 次。</p><ul>' + accepted.map(target).join('') + '</ul>' + (excluded.length ? '<p>以下候选不会写入（阻塞或已过期）：</p><ul>' + excluded.map(target).join('') + '</ul>' : ''), () => {
       guard();
       if (candidateLock !== JSON.stringify(candidates.map(c => c?.pendingDraft))) throw new Error('批次候选已变化。');
@@ -645,7 +646,7 @@ function confirmWriting(action, key, data) {
     modal(action === 'edit' ? '编辑待审候选' : '编辑正文', details + memo('全文', 'text', action === 'edit' ? pending.body : current.body), values => {
       guard(); const text = requireText(values,'text','正文'); validateFormalText(book,current,text);
       return save(() => {
-        if (action === 'edit') current.pendingDraft = { ...pending, id:id(), after:text, body:text, edited:true };
+        if (action === 'edit') current.pendingDraft = { ...pending, id:id(), after:text, body:text, edited:true, proseCheck: checkChapter(text, pending.proseCheck) };
         else {
           updateManuscript(current, text, '编辑正式正文前');
           delete current.handoffReview;
@@ -1302,7 +1303,7 @@ function generateChapter() {
 function approveCurrent() {
   const current = chapter();
   if (!current || session().job?.targetId === current.id) return;
-  if (!approveChapter(project(), current)) { notice('稿件内容为空或依据已更新，未通过审阅。'); return; }
+  if (!approveChapter(project(), current)) { notice('稿件内容为空、依据已更新，或还有未处理的形态硬项，未通过审阅。'); return; }
   delete current.aiReview;
   editingChapter = '';
   session().chapterFeedback.delete(current.id);
@@ -1330,7 +1331,7 @@ function tweakCurrent() {
     if (current.pendingDraft !== pending || !draftIsCurrent(project(), current, pending)) throw new Error('待审稿依据已有更新，请退回重写。');
     const adjusted = stageDraft(project(), current, text, pending.contextVersion);
     if (!draftIsCurrent(project(), current, adjusted)) throw new Error('新增稿包含尚未到回收时点的伏笔真相。');
-    current.pendingDraft = { ...adjusted, edited: true };
+    current.pendingDraft = { ...adjusted, edited: true, proseCheck: checkChapter(text, pending.proseCheck) };
     delete current.aiReview;
     return '微调已保存，仍待人工审阅。';
   });
@@ -1393,6 +1394,18 @@ const actions = {
   'approve-chapter': approveCurrent,
   'return-draft': returnCurrent,
   'tweak-draft': tweakCurrent,
+  'prose-ack': (key) => {
+    const current = chapter();
+    const pending = current?.pendingDraft;
+    const item = pending?.proseCheck?.findings.find((row) => row.key === key);
+    if (!item) return;
+    showDialog('保留这条提示', `<p>第 ${item.paragraph} 段：${escape(item.excerpt)}</p><p>${escape(item.message)}</p><label>保留理由<textarea name="reason" rows="3" maxlength="400" required></textarea></label>`, (values) => {
+      const reason = requireText(values, 'reason', '保留理由');
+      if (current.pendingDraft !== pending) throw new Error('待审稿已变化，请重新打开。');
+      current.pendingDraft = { ...pending, proseCheck: ackFinding(pending.proseCheck, key, reason) };
+      return '已记录保留理由。';
+    }, '保存理由');
+  },
   'review-ai': requestReview,
   specialist: runSpecialist,
   focus: () => { focused = !focused; dock = ''; render({ restoreFocus: true }); },

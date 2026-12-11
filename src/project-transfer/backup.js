@@ -4,6 +4,7 @@ import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
 import { formalBasis, formalModes, isFormal, validateFormalPlan, validateReleasedPlan } from '../project/formal-production.js';
 import { buildPlannedHandoffs } from '../project/formal-writing.js';
+import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -126,6 +127,19 @@ function normalizeProduction(value, book) {
     if (snapshot.planVersion >= planVersion) invalid('历史计划版本');
     return checkConfirmed(snapshot);
   });
+}
+
+// 形态提示与作者保留理由：漏了这里，导出再导入就丢（spineColors 当年就是这么漏的）。
+function normalizeProseCheck(raw, path) {
+  const value = object(raw, path);
+  const findings = array(value.findings ?? [], path, 500).map((item) => {
+    const row = object(item, path);
+    return { rule: text(row.rule, path, 60, true), level: pick(row.level, PROSE_LEVELS, path), paragraph: integer(row.paragraph, path, 1),
+      excerpt: text(row.excerpt ?? '', path, 400), message: text(row.message ?? '', path, 800), key: text(row.key, path, 500, true) };
+  });
+  const acks = Object.fromEntries(Object.entries(object(value.acks ?? {}, path))
+    .map(([key, reason]) => [text(key, path, 500, true), text(reason, path, 400, true)]));
+  return { version: integer(value.version ?? 1, path, 1, 100), chars: integer(value.chars ?? 0, path, 0), findings, acks };
 }
 
 function normalizeWriting(value, book) {
@@ -268,7 +282,8 @@ function normalizeProject(raw) {
       const body = text(draft.body, '待审稿正文', 4010000);
       if (whole ? body !== after || revision > chapter.version : revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
       chapter.pendingDraft = { kind: 'draft', projectId: book.id, chapterId: row.id, revision,
-        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}) };
+        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}),
+        ...(draft.proseCheck != null ? { proseCheck: normalizeProseCheck(draft.proseCheck, '待审稿形态提示') } : {}) };
     }
     if (row.aiReview != null) {
       const review = object(row.aiReview, '审阅建议');

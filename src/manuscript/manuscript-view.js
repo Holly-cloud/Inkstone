@@ -8,6 +8,7 @@ import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views
 import { isFormal } from '../project/formal-production.js';
 import { appendOpenThreads, validateAppendPlan } from '../project/formal-append.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
+import { PROSE_LEVEL_LABELS } from './prose-check/index.mjs';
 
 export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, rulesOpen, dock, focused, state, review, proposals, assistantPanel, reviewPanel, trialRunning }) {
   if (!current) return page('写作', '从第一章开始', '创建一个章节，便可在这里写正文。', button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
@@ -29,7 +30,7 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
         <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
         ${formal ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
         <div class="paper-rule"></div>
-        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p><p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '还没有正文。先从 AI 控制区生成全文候选。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
+        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '还没有正文。先从 AI 控制区生成全文候选。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
 ${escape(current.body)}</textarea>`}
       </div>
       <div class="paper-foot"><button class="context-link" data-action="dock" data-value="context">${icon('link')}<span>引用 ${context.references.length} 条资料、${context.threads.length} 条伏笔</span></button></div>
@@ -41,6 +42,17 @@ ${escape(current.body)}</textarea>`}
     </aside>
     ${reviewPanel ?? ''}
   </div>`;
+}
+
+// 待审区的形态提示：只列出哪条、什么级别、在哪一段，作者要改仍走退回重写或编辑候选。
+// 需说明项给一个写保留理由的入口，理由随候选落库。
+function proseCheckPanel(check) {
+  const findings = check?.findings ?? [];
+  if (!findings.length) return '';
+  const order = { hard: 0, ack: 1, density: 2 };
+  const rows = [...findings].sort((first, second) => order[first.level] - order[second.level] || first.paragraph - second.paragraph);
+  const blocked = rows.some((item) => item.level === 'hard' || (item.level === 'ack' && !check.acks?.[item.key]));
+  return `<details class="prose-check"${blocked ? ' open' : ''}><summary>形态提示 ${rows.length} 条${blocked ? ' · 未处理完，暂不能采纳' : ''}</summary><ul>${rows.map((item) => `<li><strong>${escape(PROSE_LEVEL_LABELS[item.level])}</strong> · 第 ${item.paragraph} 段 · ${escape(item.message)}${item.level === 'ack' ? (check.acks?.[item.key] ? ` · 已保留：${escape(check.acks[item.key])}` : button('写保留理由', 'prose-ack', { value: item.key, style: 'ghost subtle' })) : ''}</li>`).join('')}</ul></details>`;
 }
 
 const formalDraft = chapter => chapter?.pendingDraft?.contextVersion === 4;

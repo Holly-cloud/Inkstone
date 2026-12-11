@@ -4,6 +4,7 @@ import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { fingerprint } from '../review/core/ids.mjs';
 import { confirmFact, factCandidates, factStatus } from '../story-library/continuity.js';
 import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
+import { checkChapter, proseCheckBlocked } from '../manuscript/prose-check/index.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
 export const writingFingerprint = input => fingerprint(JSON.stringify(input));
@@ -65,7 +66,7 @@ export function formalWritingInput(book, chapter, batch) {
 
 export function stageFormalDraft(book, chapter, batch, text, inputs) {
   validateFormalText(book, chapter, text);
-  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, after: text, body: text };
+  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, after: text, body: text, proseCheck: checkChapter(text) };
 }
 
 export function validateFormalText(book, chapter, text) {
@@ -114,6 +115,8 @@ export function refreshWritingChecks(book) {
 export function canAdoptFormal(book, chapter) {
   const draft = chapter.pendingDraft;
   if (protectedChapter(chapter) || draft?.contextVersion !== 4 || draft.planVersion !== book.production.planVersion || draft.projectId !== book.id || draft.chapterId !== chapter.id || draft.revision !== chapter.version || chapter.recheck?.some(row => row.hard)) return false;
+  // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能采纳，也就不能定稿。
+  if (!draft.edited && proseCheckBlocked(draft.proseCheck)) return false;
   try { validateFormalText(book, chapter, draft.body); return true; } catch { return false; }
 }
 

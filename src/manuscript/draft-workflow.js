@@ -2,6 +2,7 @@ import { chapterNumber, writeBody } from '../chapters/chapter-model.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
+import { checkChapter, proseCheckBlocked } from './prose-check/index.mjs';
 
 export function demoContinuation(project, chapter) {
   const context = chapterContext(project, chapter);
@@ -53,12 +54,15 @@ export function draftIsCurrent(project, chapter, proposal) {
 
 export function queueDraft(project, chapter, proposal) {
   if (chapter.pendingDraft || !proposal?.after?.trim() || !draftIsCurrent(project, chapter, proposal)) return false;
-  chapter.pendingDraft = proposal;
+  // 形态预检落在「候选进待审区」这一步：只标注，不改正文、不生成提案，命中也不丢候选。
+  chapter.pendingDraft = { ...proposal, proseCheck: checkChapter(proposal.after) };
   return true;
 }
 
 export function approveChapter(project, chapter) {
   if (chapter.pendingDraft) {
+    // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能通过审阅。
+    if (!chapter.pendingDraft.edited && proseCheckBlocked(chapter.pendingDraft.proseCheck)) return false;
     if (!applyDraft(project, chapter.pendingDraft)) return false;
     delete chapter.pendingDraft;
   }
