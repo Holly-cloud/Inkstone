@@ -16,6 +16,7 @@ const files = new Map([
     'project/project-model.js',
     'project/trial-production.js',
     'project/formal-production.js',
+    'project/formal-append.js',
     'project/formal-writing.js',
     'project/formal-writing-queue.js',
     'project/formal-view.js',

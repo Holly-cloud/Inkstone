@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { _electron as electron } from 'playwright-core';
+import { trialTemp } from '../fixtures/trial-temp.mjs';
+import { openHomeProject } from '../fixtures/desktop-work.mjs';
+
+const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const artifacts = join(root, 'tests', 'artifacts', 'formal-append-e2e');
+mkdirSync(artifacts, { recursive: true });
+const { dir, cleanup } = trialTemp(root, 'formal-append-e2e-');
+const profile = join(dir, 'Inkstone');
+const executablePath = (await import('electron')).default;
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(key)));
+let app;
+let page;
+
+function load() {
+  const db = new DatabaseSync(join(profile, 'writing.sqlite'), { readOnly: true });
+  try {
+    const snapshot = JSON.parse(db.prepare('SELECT snapshot FROM workspace WHERE id=1').get().snapshot);
+    return snapshot.projects.find((book) => book.id === snapshot.projectId);
+  } finally { db.close(); }
+}
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const action = (name) => page.locator('[data-action="' + name + '"]');
+const dialog = () => page.locator('#dialog');
+const submit = () => page.locator('#dialog button[type="submit"]');
+const saved = () => page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
+
+async function until(what, done, timeout = 120000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    let book = null;
+    try { book = load(); } catch { /* 读写撞车：下一轮再读 */ }
+    if (book && done(book)) return book;
+    if (Date.now() > deadline) throw new Error('等待超时：' + what + ' · ' + JSON.stringify(book?.production?.append ?? null));
+    await sleep(40);
+  }
+}
+async function openChapter(index) {
+  await page.locator('.chapter-nav .chapter-tab').nth(index).click();
+}
+async function confirmAction(name, fields = {}) {
+  await action(name).click();
+  const open = dialog();
+  for (const [field, value] of Object.entries(fields)) await open.locator('[name="' + field + '"]').fill(String(value));
+  await open.locator('[data-action="production-writing-confirm"]').click();
+}
+async function launch() {
+  app = await electron.launch({ executablePath, args: [root, '--user-data-dir=' + profile], env, cwd: root });
+  assert.equal(await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData')), profile);
+  await app.evaluate(() => { globalThis.fetch = () => { throw new Error('续篇专项禁止联网'); }; });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(5000);
+}
+
+try {
+  await launch();
+  await page.click('.home [data-action="new-project"]');
+  await page.selectOption('[name="mode"]', 'formal80');
+  await page.fill('[name="title"]', '潮门续篇专项');
+  await page.fill('[name="genre"]', '悬疑');
+  await page.fill('[name="premise"]', '选择的代价');
+  await page.check('[name="formalConsent"]');
+  await page.getByRole('button', { name: '创建作品', exact: true }).click();
+  await saved();
+
+  for (let batch = 0; batch < 20; batch++) {
+    await action('production-run').click();
+    await dialog().getByRole('button', { name: '确认执行', exact: true }).click();
+    await until('准备批次 ' + (batch + 1) + ' 已保存', (book) => book.production.usedCalls === batch + 1 && !book.production.attempt);
+    await dialog().waitFor({ state: 'hidden' });
+  }
+  await action('production-release').click();
+  await page.getByRole('button', { name: '确认放行', exact: true }).click();
+  await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
+  const released = await until('计划 v1 已放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  const originalIds = released.chapters.map((chapter) => chapter.id);
+
+  // 尾章定稿：续写基线只读取最后定稿章及版本。
+  await openChapter(79);
+  await confirmAction('production-single');
+  await until('第 80 章候选已保存', (book) => book.chapters[79].pendingDraft);
+  await action('production-adopt').click();
+  await submit().click();
+  await until('第 80 章已采纳', (book) => book.chapters[79].body && !book.chapters[79].pendingDraft);
+  await action('production-finalize').click();
+  await submit().click();
+  const tail = await until('第 80 章已定稿', (book) => book.chapters[79].state === '已完成');
+  const tailBody = tail.chapters[79].body;
+  const tailVersion = tail.chapters[79].version;
+
+  // 追加 20 章：先确认基线，再生成续篇段与章纲，最后发布新计划版。
+  await action('production-append').click();
+  assert.match(await dialog().innerText(), /尾章：第 80 章 · 潮门重开 · 已定稿 · 正文 v\d+/u);
+  assert.match(await dialog().innerText(), /开放伏笔 1 条/u);
+  await dialog().locator('[name="count"]').fill('20');
+  await dialog().locator('[name="purpose"]').fill('续篇段：航标员的下落与旧印章的收束。');
+  await dialog().getByRole('button', { name: '确认追加', exact: true }).click();
+  const staged = await until('20 章续篇候选已保存', (book) => book.production.append?.status === 'review' && book.production.append.outlines.length === 20, 120000);
+  assert.equal(staged.production.append.segments.length, 1);
+  assert.equal(staged.production.append.baseline.relativeTime, 80);
+  assert.equal(staged.production.append.baseTailVersion, tailVersion);
+  assert.equal(staged.chapters.length, 100);
+  assert.deepEqual(staged.chapters.slice(0, 80).map((chapter) => chapter.id), originalIds);
+  assert.equal(staged.chapters[79].body, tailBody);
+  assert.ok(staged.chapters.slice(80).every((chapter) => !chapter.body && chapter.state === '已规划'));
+
+  await action('production-append-release').click();
+  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  const published = await until('计划 v2 已发布', (book) => book.production.planVersion === 2 && !book.production.append);
+  assert.equal(published.production.plan.kind, 'append');
+  assert.equal(published.production.plan.outlines.length, 100);
+  assert.equal(published.production.plan.segments.length, 5);
+  assert.equal(published.production.targetCount, 100);
+  assert.deepEqual(published.chapters.slice(0, 80).map((chapter) => chapter.id), originalIds);
+  assert.equal(published.chapters[79].body, tailBody);
+  assert.ok(published.chapters.slice(80).every((chapter) => chapter.planVersion === 2 && chapter.planMeta && !chapter.body));
+  await saved();
+  await page.screenshot({ path: join(artifacts, 'append-20-release.png') });
+
+  // 续篇段末章定稿后，再追加 1 章：不新建续篇段。
+  await openChapter(99);
+  await confirmAction('production-single');
+  await until('第 100 章候选已保存', (book) => book.chapters[99].pendingDraft);
+  await action('production-adopt').click();
+  await submit().click();
+  await until('第 100 章已采纳', (book) => book.chapters[99].body && !book.chapters[99].pendingDraft);
+  await action('production-finalize').click();
+  await submit().click();
+  await until('第 100 章已定稿', (book) => book.chapters[99].state === '已完成');
+
+  await action('production-append').click();
+  await dialog().locator('[name="count"]').fill('1');
+  await dialog().getByRole('button', { name: '确认追加', exact: true }).click();
+  const single = await until('追加 1 章候选已保存', (book) => book.production.append?.status === 'review' && book.production.append.outlines.length === 1);
+  assert.equal(single.production.append.segments.length, 0);
+  assert.equal(single.chapters.length, 101);
+  await action('production-append-release').click();
+  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  const final = await until('计划 v3 已发布', (book) => book.production.planVersion === 3 && !book.production.append);
+  assert.equal(final.production.plan.outlines.length, 101);
+  assert.equal(final.production.plan.segments.length, 5);
+  assert.equal(final.production.targetCount, 101);
+  assert.deepEqual(final.chapters.slice(0, 80).map((chapter) => chapter.id), originalIds);
+  assert.equal(final.chapters[79].body, tailBody);
+  assert.ok(final.chapters[100].planVersion === 3 && final.chapters[100].planMeta && !final.chapters[100].body);
+  await saved();
+  await page.screenshot({ path: join(artifacts, 'append-1-release.png') });
+} catch (error) {
+  if (page && !page.isClosed()) console.error((await page.locator('.workflow-card, #toast, #dialog .form-error').allTextContents()).join(' / '));
+  throw error;
+} finally {
+  if (app?.process().exitCode === null) {
+    const exit = once(app.process(), 'exit');
+    await app.evaluate(({ app: electronApp }) => { setTimeout(() => electronApp.exit(0), 0); });
+    await exit;
+  }
+  cleanup();
+}

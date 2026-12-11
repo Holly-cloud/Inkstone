@@ -5,7 +5,7 @@ export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
 export const formalCallLimits = Object.freeze({ formal60: 30, formal80: 40 });
 export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'segments', 'outlines']);
 export function isFormal(book) { return Object.hasOwn(formalModes, book?.production?.mode); }
-export function formalCount(book) { return formalModes[book?.production?.mode] ?? 0; }
+export function formalCount(book) { return book?.production?.targetCount ?? formalModes[book?.production?.mode] ?? 0; }
 
 export function formalProject(details, mode = 'formal60') {
   const targetCount = formalModes[mode];
@@ -36,16 +36,14 @@ export function formalInput(book, batch) {
 }
 const filled = v => typeof v === 'string' && !!v.trim();
 const list = v => Array.isArray(v) ? v : [];
-export function validateFormalPlan(book, p = book.production.pendingPlan) {
-  if (!p) return ['尚未生成候选准备包。'];
-  const errors = new Set();
+
+// 计划结构校验：初始计划与续篇合并计划共用；段按连续章区间核对，续篇段可追加。
+export function validatePlanStructure(book, p, ids, errors) {
   const fail = (ok, message) => { if (!ok) errors.add(message); };
-  const ids = book.chapters.map(c => c.id), index = id => ids.indexOf(id);
+  const index = id => ids.indexOf(id);
   const rows = list(p.outlines), people = new Set(list(p.world?.entries).filter(c => c?.group === '人物').map(c => c.id));
   const places = new Set(list(p.world?.entries).filter(c => c?.group === '世界观').map(c => c.id));
   const threads = list(p.timeline?.threads), threadIds = new Set(threads.map(t => t?.id));
-  fail(p.basePlanVersion === book.production.planVersion && p.basis === formalBasis(book), '候选依据已变化，旧候选不可发布。');
-  fail(ids.length === formalCount(book) && rows.length === ids.length && rows.every((c,i) => c?.id === ids[i]), '目标章数与一章一纲不匹配。');
   fail(['proposition','conflict','stakes','opening','turningPoint','climax','ending'].every(k => filled(p.story?.[k])) && p.story?.closed === true && Array.isArray(p.story?.looseEnds) && p.story.looseEnds.every(x => x?.intent === 'carry' && filled(x.text)), '故事骨架不全、主线未收束或留白未明确标记。');
   fail(people.size && places.size && Array.isArray(p.world?.relations) && list(p.world?.entries).every(c => filled(c?.id) && filled(c.name) && filled(c.description)) && people.size + places.size === list(p.world?.entries).length, '缺人物或世界规则，或资料 ID 重复。');
   fail(list(p.world?.relations).every(r => people.has(r?.from) && people.has(r?.to) && r.from !== r.to && filled(r.id) && filled(r.label)), '人物关系引用越界。');
@@ -56,16 +54,39 @@ export function validateFormalPlan(book, p = book.production.pendingPlan) {
     fail(filled(t?.id) && filled(t.title) && filled(t.clue) && filled(t.secret) && setup >= 0 && (t.closureIntent === 'carry' ? t.payoffId === '' : t.closureIntent === 'close' && payoff >= 0), '伏笔引用越界或未标记收束方式。');
     fail(!(setup >= 0 && payoff >= 0 && payoff < setup), '伏笔回收早于埋设。');
   }
-  const segments = list(p.segments);
-  fail(segments.length === formalCount(book)/20 && new Set(segments.map(s=>s?.id)).size === segments.length && segments.every((s,i) => filled(s?.id) && s.firstChapterId === ids[i*20] && s.lastChapterId === ids[i*20+19] && ['title','goal','turn','entryState','exitState'].every(k => filled(s[k])) && (!i || s.entryState === segments[i-1]?.exitState) && [['setupIds','setupId'],['payoffIds','payoffId']].every(([k,field]) => Array.isArray(s[k]) && JSON.stringify([...s[k]].sort()) === JSON.stringify(threads.filter(t=>index(t?.[field])>=i*20 && index(t?.[field])<i*20+20).map(t=>t.id).sort()))), '叙事段范围、出入段状态或伏笔安排不符。');
+  const segments = list(p.segments), covered = new Map();
+  segments.forEach((s, i) => {
+    const first = index(s?.firstChapterId), last = index(s?.lastChapterId);
+    const inRange = key => { const at = index(key); return at >= first && at <= last; };
+    fail(filled(s?.id) && first >= 0 && last >= first && last - first < 20 && ['title','goal','turn','entryState','exitState'].every(k => filled(s[k])) && (!i || s.entryState === segments[i-1]?.exitState) && [['setupIds','setupId'],['payoffIds','payoffId']].every(([k,field]) => Array.isArray(s[k]) && JSON.stringify([...s[k]].sort()) === JSON.stringify(threads.filter(t => inRange(t?.[field])).map(t => t.id).sort())), '叙事段范围、出入段状态或伏笔安排不符。');
+    if (first >= 0 && last >= first) for (let j = first; j <= last; j++) { fail(!covered.has(j), '叙事段范围重叠。'); covered.set(j, s?.id); }
+  });
+  if (p.kind !== 'append') fail(segments.length === Math.floor(ids.length / 20) && covered.size === segments.length * 20, '叙事段数量与目标章数不符。');
   for (const [i,c] of rows.entries()) {
-    fail(index(c?.id)>=0 && places.has(c?.placeId) && Array.isArray(c?.referenceIds) && c.referenceIds.every(x => people.has(x) || places.has(x)) && Array.isArray(c?.threadIds) && c.threadIds.every(x=>threadIds.has(x)) && c?.segmentId === segments[Math.floor(i/20)]?.id, '章纲引用越界。');
+    fail(index(c?.id)>=0 && places.has(c?.placeId) && Array.isArray(c?.referenceIds) && c.referenceIds.every(x => people.has(x) || places.has(x)) && Array.isArray(c?.threadIds) && c.threadIds.every(x=>threadIds.has(x)) && (c?.segmentId ?? '') === (covered.get(i) ?? ''), '章纲引用越界。');
     fail(people.has(c?.povId) && list(c?.actions).length && c.actions.every(a => people.has(a?.actorId) && filled(a.action) && filled(a.cause)), '关键动作缺少有效角色或因果依据。');
     fail(Number.isSafeInteger(c?.day) && c.day >= 1 && (!i || c.day >= rows[i-1]?.day), '章纲时间冲突。');
     fail(['title','beat','writingBrief','mustDeliver','hold'].every(k => filled(c?.[k])), '章纲或可执行短简报缺项。');
   }
+}
+
+export function validateFormalPlan(book, p = book.production.pendingPlan) {
+  if (!p) return ['尚未生成候选准备包。'];
+  const errors = new Set();
+  const ids = book.chapters.map(c => c.id), rows = list(p.outlines);
+  if (!(p.basePlanVersion === book.production.planVersion && p.basis === formalBasis(book))) errors.add('候选依据已变化，旧候选不可发布。');
+  if (!(ids.length === formalCount(book) && rows.length === ids.length && rows.every((c,i) => c?.id === ids[i]))) errors.add('目标章数与一章一纲不匹配。');
+  validatePlanStructure(book, p, ids, errors);
   return [...errors];
 }
+
+// 已发布计划只核对结构；依据与版本已随发布冻结，续篇追加后不再重算。
+export function validateReleasedPlan(book, p) {
+  const errors = new Set();
+  validatePlanStructure(book, p, book.chapters.slice(0, list(p.outlines).length).map(c => c.id), errors);
+  return [...errors];
+}
+
 export function releaseFormalPlan(book, fingerprint) {
   const p = book.production, candidate = p.pendingPlan;
   if (JSON.stringify(candidate) !== fingerprint) throw new Error('候选已变化，请重新检查。');
@@ -73,7 +94,7 @@ export function releaseFormalPlan(book, fingerprint) {
   if (errors.length) throw new Error(errors.join('；'));
   if (p.plan) (p.previousPlans ??= []).push(p.plan);
   const planVersion = ++p.planVersion;
-  p.plan = { ...candidate, planVersion, status: 'confirmed', confirmedAt: new Date().toISOString() };
+  p.plan = { ...candidate, planVersion, kind: 'initial', status: 'confirmed', confirmedAt: new Date().toISOString() };
   delete p.plan.basis;
   p.plan.handoffs = buildPlannedHandoffs(book, p.plan);
   book.entries = structuredClone(candidate.world.entries);
@@ -81,7 +102,7 @@ export function releaseFormalPlan(book, fingerprint) {
   book.threads = candidate.timeline.threads.map(t => ({ ...t, actualId: '', status: '待埋设' }));
   book.chapters.forEach((chapter,i) => {
     const { title, beat, povId, referenceIds, writingBrief, segmentId, day, placeId, threadIds, mustDeliver, hold, actions } = candidate.outlines[i];
-    Object.assign(chapter, { title, beat, povId, referenceIds, writingBrief, segmentId, planVersion, planMeta: { relativeTime: day, placeId, threadIds, mustDeliver, hold, actions } });
+    Object.assign(chapter, { title, beat, povId, referenceIds, writingBrief, ...(segmentId ? { segmentId } : {}), planVersion, planMeta: { relativeTime: day, placeId, threadIds, mustDeliver, hold, actions } });
   });
   p.pendingPlan = null;
   p.phase = 'ready';

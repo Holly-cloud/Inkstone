@@ -1,0 +1,166 @@
+import { id, makeChapter } from '../chapters/chapter-model.js';
+import { buildPlannedHandoffs } from './formal-writing.js';
+import { formalBasis, validatePlanStructure } from './formal-production.js';
+
+const filled = value => typeof value === 'string' && !!value.trim();
+const list = value => Array.isArray(value) ? value : [];
+const canonical = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/gu, ' ');
+
+// 开放伏笔：尚未实际回收（actualId 为空）的线索仍可被续篇计划承接。
+export const appendOpenThreads = book => book.threads.filter(thread => thread.status !== '已回收');
+
+const tailOf = book => book.chapters.at(-1);
+const tailReady = tail => Boolean(tail) && tail.state === '已完成' && !tail.pendingDraft && !tail.recheck?.some(row => row.hard);
+
+export function appendBaseline(book, purpose = '') {
+  const tail = tailOf(book);
+  if (!tailReady(tail)) throw new Error('尾章尚未定稿或存在硬冲突，请先处理后再追加。');
+  const open = appendOpenThreads(book);
+  return {
+    summary: tail.body.slice(-600),
+    relativeTime: tail.planMeta?.relativeTime ?? null,
+    activeFactIds: (book.facts ?? []).filter(fact => fact.chapterId === tail.id).map(fact => fact.id),
+    openThreadIds: open.map(thread => thread.id),
+    carryDecisions: open.map(thread => ({ threadId: thread.id, intent: thread.closureIntent ?? 'carry' })),
+    purpose: String(purpose ?? '').trim().slice(0, 2000),
+  };
+}
+
+export function beginAppend(book, count, purpose = '') {
+  const p = book.production;
+  if (!p?.plan || !['ready', 'writing'].includes(p.phase)) throw new Error('请先放行正式计划。');
+  if (p.append) throw new Error('已有未发布的追加计划，请先发布或取消。');
+  if (!Number.isSafeInteger(count) || count < 1 || count > 80) throw new Error('追加章数需为 1–80。');
+  const baseline = appendBaseline(book, purpose);
+  const tail = tailOf(book);
+  const start = book.chapters.length;
+  const chapters = Array.from({ length: count }, (_, index) => ({ ...makeChapter('第 ' + (start + index + 1) + ' 章'), goal: p.defaultGoal }));
+  book.chapters.push(...chapters);
+  p.targetCount = book.chapters.length;
+  p.append = {
+    id: id(), kind: 'append', baseTailId: tail.id, baseTailVersion: tail.version, basePlanVersion: p.planVersion,
+    requestedCount: count, baseline, baselineConfirmedAt: new Date().toISOString(), status: 'draft', basis: formalBasis(book),
+    chapterIds: chapters.map(chapter => chapter.id), outlines: [], segments: [],
+  };
+  return p.append;
+}
+
+export function nextAppendBatch(book) {
+  const append = book.production?.append;
+  if (!append || append.status !== 'draft') return null;
+  if (append.requestedCount >= 20 && !append.segments.length) return { kind: 'segments' };
+  const start = append.outlines.length;
+  return start < append.requestedCount ? { kind: 'outlines', start, end: Math.min(start + 5, append.requestedCount) } : null;
+}
+
+export function appendInput(book, batch) {
+  const p = book.production, append = p.append, plan = p.plan;
+  const offset = batch.kind === 'segments' ? 0 : batch.start;
+  const start = plan.outlines.length + offset;
+  const chapters = batch.kind === 'segments' ? append.chapterIds : append.chapterIds.slice(batch.start, batch.end);
+  return {
+    kind: batch.kind, title: book.title, genre: book.genre, intent: append.baseline.purpose || book.premise || '', goal: p.defaultGoal,
+    count: batch.kind === 'segments' ? append.requestedCount : p.targetCount, start,
+    end: start + (batch.kind === 'segments' ? append.requestedCount : batch.end - batch.start),
+    chapters, world: plan.world, timeline: plan.timeline, segments: [...plan.segments, ...append.segments],
+  };
+}
+
+const withinAppend = (book, append, chapterId) => {
+  const at = book.chapters.findIndex(chapter => chapter.id === chapterId);
+  return at >= book.chapters.length - append.requestedCount;
+};
+
+export function stageAppendBatch(book, batch, result) {
+  const p = book.production, append = p.append;
+  if (!append || append.status !== 'draft') throw new Error('追加候选已结束。');
+  if (!Array.isArray(result)) throw new Error('模型没有返回完整批次。');
+  if (batch.kind === 'segments') {
+    const expected = Math.max(1, Math.floor(append.requestedCount / 20));
+    if (result.length !== expected) throw new Error('模型没有返回完整续篇段。');
+    const previous = p.plan.segments.at(-1);
+    append.segments = result.map((segment, index) => ({
+      ...segment, id: id(),
+      entryState: index === 0 ? (previous?.exitState ?? segment.entryState) : result[index - 1].exitState,
+      setupIds: list(segment.setupIds).filter(key => withinAppend(book, append, book.threads.find(thread => thread.id === key)?.setupId)),
+      payoffIds: list(segment.payoffIds).filter(key => withinAppend(book, append, book.threads.find(thread => thread.id === key)?.payoffId)),
+    }));
+  } else {
+    if (result.length !== batch.end - batch.start) throw new Error('模型没有返回完整批次。');
+    append.outlines.push(...result.map((outline, index) => ({ ...outline, id: append.chapterIds[batch.start + index] })));
+  }
+  if (!nextAppendBatch(book)) append.status = 'review';
+  return append;
+}
+
+export function validateAppendPlan(book) {
+  const p = book.production, append = p?.append;
+  if (!append) return ['尚未生成追加候选。'];
+  const errors = new Set();
+  const fail = (ok, message) => { if (!ok) errors.add(message); };
+  const tail = book.chapters.find(chapter => chapter.id === append.baseTailId);
+  fail(append.basePlanVersion === p.planVersion, '追加基线计划版本已变化，请重新计算基线。');
+  fail(Boolean(tail) && tail.state === '已完成' && tail.version === append.baseTailVersion && !tail.recheck?.some(row => row.hard), '尾章版本已变化或未定稿，基线失效，请重新计算。');
+  fail(append.outlines.length === append.requestedCount && append.chapterIds.length === append.requestedCount && append.outlines.every((outline, index) => outline?.id === append.chapterIds[index]), '追加章数与章纲不匹配。');
+  fail(append.chapterIds.every(chapterId => {
+    const chapter = book.chapters.find(item => item.id === chapterId);
+    return chapter && chapter.state === '已规划' && !chapter.body.trim() && !chapter.pendingDraft && !chapter.history.length && !chapter.adoption;
+  }), '追加章节已被改动，请取消后重新开始。');
+  const merged = { ...p.plan, kind: 'append', outlines: [...p.plan.outlines, ...append.outlines], segments: [...p.plan.segments, ...append.segments] };
+  validatePlanStructure(book, merged, book.chapters.map(chapter => chapter.id), errors);
+  const oldCount = p.plan.outlines.length;
+  const textOf = outline => [outline.beat, outline.mustDeliver, outline.hold, outline.writingBrief, ...list(outline.actions).map(action => action.action + action.cause)].join(' ');
+  for (const thread of book.threads.filter(item => item.status === '已回收')) {
+    for (const outline of append.outlines) {
+      if (list(outline.threadIds).includes(thread.id) || canonical(textOf(outline)).includes(canonical(thread.secret))) {
+        fail(false, '已关闭伏笔「' + thread.title + '」不能在续篇中重新作为未揭晓计划。');
+        break;
+      }
+    }
+  }
+  for (const thread of book.threads) {
+    const payoff = book.chapters.findIndex(chapter => chapter.id === thread.payoffId);
+    if (payoff < oldCount) continue;
+    for (const [index, outline] of append.outlines.entries()) {
+      if (oldCount + index >= payoff) continue;
+      if (canonical(textOf(outline)).includes(canonical(thread.secret))) { fail(false, '伏笔「' + thread.title + '」不得早于回收章揭示。'); break; }
+    }
+  }
+  return [...errors];
+}
+
+export function releaseAppendPlan(book, fingerprint) {
+  const p = book.production, append = p.append;
+  if (!append || JSON.stringify(append) !== fingerprint) throw new Error('追加候选已变化，请重新检查。');
+  const errors = validateAppendPlan(book);
+  if (errors.length) throw new Error(errors.join('；'));
+  const planVersion = ++p.planVersion;
+  const previous = p.plan;
+  (p.previousPlans ??= []).push(previous);
+  const plan = {
+    ...previous, planVersion, kind: 'append', status: 'confirmed', confirmedAt: new Date().toISOString(),
+    outlines: [...previous.outlines, ...append.outlines],
+    segments: [...previous.segments, ...append.segments],
+    timeline: { events: [...previous.timeline.events, ...list(append.timeline?.events)], threads: [...previous.timeline.threads, ...list(append.timeline?.threads)] },
+  };
+  plan.handoffs = buildPlannedHandoffs(book, plan);
+  for (const [index, chapterId] of append.chapterIds.entries()) {
+    const chapter = book.chapters.find(item => item.id === chapterId);
+    const { title, beat, povId, referenceIds, writingBrief, segmentId, day, placeId, threadIds, mustDeliver, hold, actions } = append.outlines[index];
+    Object.assign(chapter, { title, beat, povId, referenceIds, writingBrief, ...(segmentId ? { segmentId } : {}), planVersion, planMeta: { relativeTime: day, placeId, threadIds, mustDeliver, hold, actions } });
+  }
+  p.plan = plan;
+  p.append = null;
+  return planVersion;
+}
+
+export function cancelAppend(book) {
+  const p = book.production, append = p?.append;
+  if (!append) return false;
+  const removable = new Set(append.chapterIds);
+  if (book.chapters.some(chapter => removable.has(chapter.id) && (chapter.body.trim() || chapter.pendingDraft || chapter.history.length || chapter.adoption))) throw new Error('追加章节已有正文或候选，不能直接取消。');
+  book.chapters = book.chapters.filter(chapter => !removable.has(chapter.id));
+  p.targetCount = book.chapters.length;
+  p.append = null;
+  return true;
+}

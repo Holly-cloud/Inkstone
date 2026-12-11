@@ -6,6 +6,7 @@ import { chapterLabel, chapterNumber, chapterStatus, countWords } from '../chapt
 import { draftIsCurrent } from './draft-workflow.js';
 import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views.js';
 import { isFormal } from '../project/formal-production.js';
+import { appendOpenThreads, validateAppendPlan } from '../project/formal-append.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
 
 export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, rulesOpen, dock, focused, state, review, proposals, assistantPanel, reviewPanel, trialRunning }) {
@@ -61,7 +62,23 @@ export function productionBatchControls(book, current) {
     <div class="workflow-actions">
       ${running ? action('暂停正文生成', 'write-pause', book.id) : resumable ? action('继续正文生成', 'resume', book.id) : `${current ? action('生成本章', 'single', current.id, !canStart(current)) + action('从本章起连续生成', 'range', current.id) : ''}${action('生成全部未生成章', 'all', book.id, !book.chapters.some(canStart))}`}
       ${hasPending && !running ? action('全部采纳', 'adopt-all', book.id) : ''}${batch && !running && batch.state !== 'closed' ? action('收口本批审阅', 'close', book.id) : ''}
-    </div></section>`;
+    </div>
+    ${appendCard(book, p, running)}</section>`;
+}
+
+function appendCard(book, p, running) {
+  if (!p.plan) return '';
+  const append = p.append;
+  const tail = book.chapters.at(-1);
+  const open = appendOpenThreads(book);
+  const ready = append?.status === 'review' && !validateAppendPlan(book).length;
+  const action = (label, name, disabled = false) => button(label, 'production-' + name, { value: book.id, style: 'toolbar', disabled });
+  return `<section class="workflow-card" aria-label="追加章节">
+    <div class="workflow-heading"><div><h3>追加章节 · 续篇段</h3><p>尾章：${tail ? escape(chapterLabel(book, tail.id)) + ' · ' + (tail.state === '已完成' ? '已定稿 · 正文 v' + tail.version : '未定稿，需先定稿') : '无'}</p><p>开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>${append ? `<p>已追加 ${append.requestedCount} 章 · 章纲 ${append.outlines.length}/${append.requestedCount}${append.segments.length ? ' · 续篇段 ' + append.segments.length : ''}</p>` : '<p>追加 1 章只需一条章纲；约 20 章作为续篇段准备。只扩大目标，旧正文与 ID 不变。</p>'}</div></div>
+    <div class="workflow-actions">
+      ${append ? `${append.status === 'review' ? action('发布新计划版 v' + (p.planVersion + 1), 'append-release', running || !ready) : ''}${action('取消追加', 'append-cancel', running)}` : action('追加章节', 'append', running)}
+    </div>
+  </section>`;
 }
 
 function formalWorkflow(book, current, feedback) {

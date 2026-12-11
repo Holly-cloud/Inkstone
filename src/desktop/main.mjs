@@ -16,6 +16,7 @@ import { assetFor } from '../workspace/assets.mjs';
 import { trialDirectory, trialInput, trialTask } from '../project/trial-production.js';
 import { formalBasis, formalInput, formalTask, isFormal, nextFormalBatch } from '../project/formal-production.js';
 import { formalHandoffInput, formalWritingInput, writingFingerprint } from '../project/formal-writing.js';
+import { appendInput, nextAppendBatch } from '../project/formal-append.js';
 import { formalHandoffTransport, formalTransport, formalWritingTransport } from '../model-access/formal-stub.mjs';
 import { trialTransport } from '../model-access/trial-stub.mjs';
 import { inspectTrialPath } from './trial/files.mjs';
@@ -239,9 +240,11 @@ function registerHandlers() {
     if (formal) {
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input?.projectId);
       const p = book?.production, attempt = p?.attempt;
-      const batch = isFormal(book) && nextFormalBatch(book);
-      if (trial || !batch || p.phase !== 'plan' || p.pendingPlan?.basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
-      input = formalInput(book, batch);
+      const appendBatch = isFormal(book) && p?.append ? nextAppendBatch(book) : null;
+      const batch = appendBatch ?? (p?.phase === 'plan' ? nextFormalBatch(book) : null);
+      const basis = appendBatch ? p?.append?.basis : p?.pendingPlan?.basis;
+      if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
+      input = appendBatch ? appendInput(book, appendBatch) : formalInput(book, batch);
       if (usedFormalAttempts.has(attempt.id)) fail('此批次调用已使用。');
       usedFormalAttempts.add(attempt.id);
       if (usedFormalAttempts.size > 1000) usedFormalAttempts.delete(usedFormalAttempts.values().next().value);
@@ -265,7 +268,7 @@ function registerHandlers() {
     if (stub) controller.trialChapter = input.chapterId;
     if (formal || formalChapter || formalHandoff) controller.formalBook = inputBookId;
     requests.set(requestId, controller);
-    const config = stub ? { mode: 'live', model: 'trial20-stub' } : local ? { mode: 'live', model: 'formal-stub' } : connection;
+    const config = stub ? { mode: 'live', model: 'trial20-stub' } : local ? { mode: 'live', model: 'formal-stub', line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
     const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
     try { return await runModel(config, task, input, controller.signal, trace, stub ? trialTransport : formalHandoff ? formalHandoffTransport : formalChapter ? formalWritingTransport : formal ? formalTransport : undefined); }

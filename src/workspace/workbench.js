@@ -1,5 +1,6 @@
 import { formalWritingInput, adoptFormal, canAdoptFormal, finalizeFormal, formalHandoffInput, stageHandoff, confirmHandoff, writingFingerprint, refreshWritingChecks, rollbackFormal, validateFormalText } from '../project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
+import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateFormalPlan, releaseFormalPlan } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
@@ -472,6 +473,70 @@ function confirmFormal(action) {
     return false;
   }, releasing ? '确认放行' : '确认执行');
   dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
+}
+
+function confirmAppend(action, key, data) {
+  const book = project(), p = book?.production;
+  if (!isFormal(book) || !p?.plan || closing || formalJob) return;
+  const header = '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + ' · 计划 v' + p.planVersion + ' · 目标 ' + p.targetCount + ' 章</p>';
+  const save = async (mutate) => {
+    const previous = structuredClone(book);
+    mutate();
+    persist(() => Object.assign(book, previous));
+    if (!await latestSave) { render(); throw new Error('保存失败，未提交此次改动。'); }
+    render();
+    return false;
+  };
+  if (action === 'append') {
+    const tail = book.chapters.at(-1);
+    const open = book.threads.filter(thread => thread.status !== '已回收');
+    showDialog('追加章节到原作品？', header + '<p>尾章：' + (tail ? escape(chapterLabel(book, tail.id)) + ' · ' + (tail.state === '已完成' ? '已定稿 · 正文 v' + tail.version : '未定稿，需先定稿') : '无') + '</p><p>开放伏笔 ' + open.length + ' 条 · 已确认事实 ' + (book.facts ?? []).length + ' 条</p><label>追加章数<input name="count" type="number" min="1" max="80" value="1" required></label><label>续篇目的<textarea name="purpose" rows="2" maxlength="2000" placeholder="例如：接住航标员的下落，收束旧线索。"></textarea></label><p>只扩大目标并生成新章 ID 与新计划版；旧正文、ID 与已发布计划不变。取消不影响旧作。</p><p>调用上限：全作 ' + p.callLimit + ' 次，已用 ' + p.usedCalls + ' 次；触顶暂停，不自动扩额。</p>', async (values) => {
+      if (project() !== book || formalJob || closing) throw new Error('作品已变化，请重新确认。');
+      const count = Number(values.get('count'));
+      const purpose = String(values.get('purpose') || '').trim();
+      dialog.close();
+      const controller = new AbortController();
+      formalJob = { controller };
+      try {
+        beginAppend(book, count, purpose);
+        await save(() => {});
+        let batch;
+        while ((batch = nextAppendBatch(book))) {
+          const attempt = { id: id(), batch, used: ++p.usedCalls };
+          p.attempt = attempt;
+          await save(() => {});
+          const { result } = parsePlan(await generate(formalTask, { projectId: book.id, attemptId: attempt.id }, controller.signal));
+          if (project() !== book || closing) throw new Error('作品已变化，未接收迟到结果。');
+          stageAppendBatch(book, batch, result);
+          delete p.attempt;
+          await save(() => {});
+        }
+        notice('追加章纲候选已保存，请检查后发布新计划版。');
+      } catch (error) {
+        if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
+        notice(controller.signal.aborted ? '已暂停，保留已保存的追加章纲。' : error.message);
+      } finally { formalJob = null; view = 'project'; render(); }
+      return false;
+    }, '确认追加');
+    return;
+  }
+  if (action === 'append-release') {
+    const errors = validateAppendPlan(book);
+    if (errors.length) { notice(errors.join('；')); return; }
+    const lock = JSON.stringify(p.append);
+    showDialog('发布新计划版？', header + '<p>新增 ' + p.append.requestedCount + ' 章 · 续篇段 ' + p.append.segments.length + ' 个 · 章纲 ' + p.append.outlines.length + ' 条</p><p>旧正文、ID 与历史计划不变；发布后计划版本 v' + (p.planVersion + 1) + '。</p>', () => {
+      if (project() !== book || JSON.stringify(p.append) !== lock) throw new Error('追加候选已变化，请重新检查。');
+      return save(() => releaseAppendPlan(book, lock));
+    }, '确认发布');
+    return;
+  }
+  if (action === 'append-cancel') {
+    const lock = JSON.stringify(p.append);
+    showDialog('取消追加？', header + '<p>移除尚未发布的 ' + p.append.requestedCount + ' 个新章与候选；旧正文、ID 与已发布计划不变。</p>', () => {
+      if (project() !== book || JSON.stringify(p.append) !== lock) throw new Error('追加候选已变化。');
+      return save(() => cancelAppend(book));
+    }, '确认取消');
+  }
 }
 
 function confirmWriting(action, key, data) {
@@ -1435,6 +1500,9 @@ const actions = {
   'production-release': () => confirmFormal('release'),
   'production-restart': () => confirmFormal('restart'),
   'production-pause': () => formalJob?.controller.abort(),
+  'production-append': (key, data) => confirmAppend('append', key, data),
+  'production-append-release': (key, data) => confirmAppend('append-release', key, data),
+  'production-append-cancel': (key, data) => confirmAppend('append-cancel', key, data),
   ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','adopt','adopt-all','handoff','confirm-handoff','finalize','reopen','rollback','close','edit','body','recheck'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
   switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),

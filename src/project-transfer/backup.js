@@ -2,7 +2,7 @@ import { stages, id } from '../chapters/chapter-model.js';
 import { entryGroups, threadStages } from '../project/project-model.js';
 import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
-import { formalBasis, formalModes, isFormal, validateFormalPlan } from '../project/formal-production.js';
+import { formalBasis, formalModes, isFormal, validateFormalPlan, validateReleasedPlan } from '../project/formal-production.js';
 import { buildPlannedHandoffs } from '../project/formal-writing.js';
 
 export const maxBackup = 32 * 1024 * 1024;
@@ -53,6 +53,7 @@ function normalizePlan(raw, count, confirmed = false) {
   const actions = value => array(value, path).map(row => fields(row, 'actorId action cause'));
   const value = object(raw, path);
   const plan = { id: identifier(value.id), status: pick(value.status, confirmed ? ['confirmed'] : ['draft', 'review'], path), basePlanVersion: integer(value.basePlanVersion, path) };
+  if (value.kind !== undefined) plan.kind = pick(value.kind, ['initial', 'append'], path);
   if (confirmed) {
     plan.planVersion = integer(value.planVersion, path, 1);
     plan.confirmedAt = text(value.confirmedAt, path, 80, true);
@@ -69,9 +70,38 @@ function normalizePlan(raw, count, confirmed = false) {
   return plan;
 }
 
+function normalizeAppend(raw, book, planVersion) {
+  const p = book.production;
+  const value = object(raw, '追加计划');
+  const plan = normalizePlan(value, p.targetCount, false);
+  if (plan.basePlanVersion !== planVersion) invalid('追加基线计划版本');
+  const chapters = new Map(book.chapters.map(chapter => [chapter.id, chapter]));
+  const chapterIds = array(value.chapterIds, '追加章节', p.targetCount).map(key => {
+    const id = text(key, '追加章节', 128, true);
+    if (!chapters.has(id)) invalid('追加章节');
+    return id;
+  });
+  if (new Set(chapterIds).size !== chapterIds.length) invalid('追加章节：重复标识');
+  const tail = chapters.get(text(value.baseTailId, '追加基线尾章', 128, true));
+  if (!tail) invalid('追加基线尾章');
+  const baseline = object(value.baseline, '追加基线');
+  const ids = (rows, path) => array(rows, path, 10000).map(key => text(key, path, 128, true));
+  const append = { ...plan, kind: 'append', baseTailId: tail.id, baseTailVersion: integer(value.baseTailVersion, '追加基线版本', 0, tail.version),
+    requestedCount: integer(value.requestedCount, '追加章数', 1, 80), chapterIds,
+    baseline: { summary: text(baseline.summary, '追加基线摘要', 4000), relativeTime: baseline.relativeTime == null ? null : integer(baseline.relativeTime, '追加基线时间', 1),
+      activeFactIds: ids(baseline.activeFactIds ?? [], '追加基线事实'), openThreadIds: ids(baseline.openThreadIds ?? [], '追加基线伏笔'),
+      carryDecisions: array(baseline.carryDecisions ?? [], '追加基线收束').map(item => { const row = object(item, '追加基线收束'); return { threadId: text(row.threadId, '追加基线伏笔', 128, true), intent: pick(row.intent, ['close', 'carry'], '追加基线收束') }; }),
+      purpose: text(baseline.purpose ?? '', '续篇目的', 2000) },
+    baselineConfirmedAt: text(value.baselineConfirmedAt, '追加基线确认时间', 80, true) };
+  if (append.outlines.length !== append.requestedCount || append.chapterIds.length !== append.requestedCount) invalid('追加章数');
+  return append;
+}
+
 function normalizeProduction(value, book) {
-  const mode = value.mode, targetCount = formalModes[mode];
-  if (value.targetCount !== targetCount || book.chapters.length !== targetCount) invalid('正式档目标章数');
+  const mode = value.mode, initial = formalModes[mode];
+  if (!initial) invalid('正式档目标章数');
+  const targetCount = integer(value.targetCount, '目标章数', initial, 100000);
+  if (book.chapters.length !== targetCount) invalid('正式档目标章数');
   const planVersion = integer(value.planVersion, '计划版本');
   const plan = value.plan == null ? null : normalizePlan(value.plan, targetCount, true);
   const pendingPlan = value.pendingPlan == null ? null : normalizePlan(value.pendingPlan, targetCount);
@@ -80,14 +110,16 @@ function normalizeProduction(value, book) {
     phase, planVersion, sessionState: 'idle', callLimit: integer(value.callLimit, '调用上限', 1, 100000), usedCalls: integer(value.usedCalls, '已用调用数', 0, 100000), pendingPlan, plan };
   if (production.usedCalls > production.callLimit) invalid('已用调用数');
   if ((plan?.planVersion ?? 0) !== planVersion || (['ready', 'writing'].includes(phase) && !plan)) invalid('已发布计划版本');
+  if (value.append != null) production.append = normalizeAppend(value.append, book, planVersion);
   const checkConfirmed = snapshot => {
-    if (validateFormalPlan(book, { ...snapshot, basePlanVersion: planVersion, basis: formalBasis(book) }).length) invalid('已发布计划结构');
+    if (validateReleasedPlan(book, snapshot).length) invalid('已发布计划结构');
     snapshot.handoffs = buildPlannedHandoffs(book, snapshot);
     return snapshot;
   };
   if (plan) {
     checkConfirmed(plan);
-    if (book.chapters.some((chapter, i) => chapter.planVersion !== planVersion || chapter.segmentId !== plan.outlines[i].segmentId || !chapter.planMeta)) invalid('章节计划版本');
+    const pendingAppend = new Set(production.append?.chapterIds ?? []);
+    if (book.chapters.some((chapter, i) => !pendingAppend.has(chapter.id) && (chapter.planVersion !== planVersion || (chapter.segmentId ?? '') !== (plan.outlines[i]?.segmentId ?? '') || !chapter.planMeta))) invalid('章节计划版本');
   }
   if (value.previousPlans !== undefined) production.previousPlans = array(value.previousPlans, '历史计划').map(item => {
     const snapshot = normalizePlan(item, targetCount, true);
@@ -168,13 +200,19 @@ function normalizeWriting(value, book) {
 }
 
 function remapCandidate(source, book) {
-  const candidate = book.production?.pendingPlan;
-  if (!candidate) return;
-  const original = source.production.pendingPlan;
+  if (!book.production) return;
   const basis = formalBasis(book);
+  const candidate = book.production.pendingPlan, original = source.production?.pendingPlan;
   // Only a source-current candidate may follow normalization or a new project ID.
-  if (original.basePlanVersion === source.production.planVersion && original.basis === formalBasis(source)) candidate.basis = basis;
-  else if (candidate.basis === basis) candidate.basis = 'stale:' + candidate.basis;
+  if (candidate && original) {
+    if (original.basePlanVersion === source.production.planVersion && original.basis === formalBasis(source)) candidate.basis = basis;
+    else if (candidate.basis === basis) candidate.basis = 'stale:' + candidate.basis;
+  }
+  const append = book.production?.append, originalAppend = source.production?.append;
+  if (append && originalAppend) {
+    if (originalAppend.basePlanVersion === source.production.planVersion && originalAppend.basis === formalBasis(source)) append.basis = basis;
+    else if (append.basis === basis) append.basis = 'stale:' + append.basis;
+  }
 }
 
 function normalizeProject(raw) {
@@ -208,7 +246,7 @@ function normalizeProject(raw) {
       }, 100),
     };
     if (row.writingBrief !== undefined) chapter.writingBrief = text(row.writingBrief, '写作要求', 10000);
-    if (row.segmentId !== undefined) chapter.segmentId = identifier(row.segmentId);
+    if (row.segmentId !== undefined) chapter.segmentId = row.segmentId === '' ? '' : identifier(row.segmentId);
     if (row.planVersion !== undefined) chapter.planVersion = integer(row.planVersion, '计划版本');
     if (isFormal(value) && row.planMeta !== undefined) {
       const meta = object(row.planMeta, '计划章节资料');
