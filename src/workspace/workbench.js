@@ -413,13 +413,13 @@ function showProjectEditor(book) {
   } });
   const mode = dialog.querySelector('[name="mode"]');
   mode?.addEventListener('change', () => {
-    const fields = dialog.querySelector('#formal-fields');
-    if (!fields) return;
-    fields.hidden = !Object.hasOwn(formalCallLimits, mode.value);
-    if (!fields.hidden) {
-      fields.querySelector('[name="callLimit"]').value = formalCallLimits[mode.value];
-      fields.querySelector('[name="formalConsent"]').checked = false;
-    }
+    const formal = Object.hasOwn(formalCallLimits, mode.value);
+    dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
+    if (!formal) return;
+    // 正式档的必填项收在「更多设置」里，切到正式档时展开，别让作者找不到确认项。
+    dialog.querySelector('details.dialog-more')?.setAttribute('open', '');
+    dialog.querySelector('[name="callLimit"]').value = formalCallLimits[mode.value];
+    dialog.querySelector('[name="formalConsent"]').checked = false;
   });
 }
 
