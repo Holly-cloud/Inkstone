@@ -6,6 +6,9 @@ import { formalProject, formalModes, formalCallLimits, sendingScope } from './fo
 import { canBootstrap } from './project-model.js';
 import { countWords, id } from '../chapters/chapter-model.js';
 
+// 选项名的标准是只看名字就知道会得到什么，所以按「会发生什么」而不是实现方式取名。
+export const modeHint = (mode) => Object.hasOwn(formalModes, mode) ? '先准备章纲再写正文，全部准备完、你放行后才开始生成。' : mode === 'manual' ? '直接建一本空书，章节随时加，AI 帮你写正文。' : '';
+
 export function projectPage(book) {
   return page('作品', book.title, escape(book.genre || '未设置题材'), button('编辑作品', 'edit-project', { graphic: 'pen', style: 'primary' }),
     `<div class="stats"><div><strong>${book.chapters.length}</strong><span>章节</span></div><div><strong>${fmt(book.chapters.reduce((sum, item) => sum + countWords(item.body), 0))}</strong><span>正文字数</span></div><div><strong>${book.threads.length}</strong><span>伏笔</span></div></div>
@@ -17,7 +20,7 @@ export function projectPage(book) {
 
 export function editProject(book, { showDialog, addProject, allowTrial, allowFormal }) {
   showDialog(book ? '编辑作品' : '新建作品',
-    `${field('书名', 'title', book?.title, 'required maxlength="80"')}${field('题材', 'genre', book?.genre, 'maxlength="60"')}${!book && (allowFormal || allowTrial) ? select('建项方式', 'mode', [['manual', '手工建项'], ...(allowFormal ? [['formal60','正式档 · 60 章'], ['formal80','正式档 · 80 章']] : []), ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : [])], 'manual') : ''}${!book && allowFormal ? `<div data-formal hidden>${memo('核心冲突或创作意图', 'premise', '')}</div>` : ''}${book ? `${memo('内容简介', 'intro', book.intro)}${book.premise ? memo('全书走向', 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}` : `<details class="dialog-more"><summary>更多设置</summary><div class="dialog-more-body">${allowFormal ? `<div data-formal hidden>${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', '30', 'type="number" min="1" max="40"')}<label class="consent"><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限</label><p class="dialog-hint">${escape(sendingScope)}</p></div>` : ''}${memo('内容简介', 'intro', '')}${memo('全书创作指导', 'guide', '')}</div></details>`}`,
+    `${field('书名', 'title', book?.title, 'required maxlength="80"')}${field('题材', 'genre', book?.genre, 'maxlength="60"')}${!book && (allowFormal || allowTrial) ? select('建项方式', 'mode', [['manual', '自由写作（章节自己加）'], ...(allowFormal ? [['formal60','计划写作 · 60 章'], ['formal80','计划写作 · 80 章']] : []), ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : [])], 'manual') : ''}${!book && (allowFormal || allowTrial) ? `<p class="dialog-hint" data-mode-hint>${escape(modeHint('manual'))}</p>` : ''}${!book && allowFormal ? `<div data-formal hidden>${memo('核心冲突或创作意图', 'premise', '')}</div>` : ''}${book ? `${memo('内容简介', 'intro', book.intro)}${book.premise ? memo('全书走向', 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}` : `<details class="dialog-more"><summary>更多设置</summary><div class="dialog-more-body">${allowFormal ? `<div data-formal hidden>${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', '30', 'type="number" min="1" max="40"')}<label class="consent"><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限</label><p class="dialog-hint">${escape(sendingScope)}</p></div>` : ''}${memo('内容简介', 'intro', '')}${memo('全书创作指导', 'guide', '')}</div></details>`}`,
     (values) => {
       const details = { title: requireText(values, 'title', '书名'), genre: values.get('genre').trim(), intro: values.get('intro').trim(), guide: values.get('guide').trim() };
       if (book && values.has('premise')) details.premise = values.get('premise').trim();

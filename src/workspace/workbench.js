@@ -4,7 +4,7 @@ import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, rel
 import { formalView } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateFormalPlan, releaseFormalPlan } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
-import { projectPage, editProject } from '../project/project-view.js';
+import { projectPage, editProject, modeHint } from '../project/project-view.js';
 import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
@@ -414,6 +414,8 @@ function showProjectEditor(book) {
   const mode = dialog.querySelector('[name="mode"]');
   mode?.addEventListener('change', () => {
     const formal = Object.hasOwn(formalCallLimits, mode.value);
+    const hint = dialog.querySelector('[data-mode-hint]');
+    if (hint) { const text = modeHint(mode.value); hint.textContent = text; hint.hidden = !text; }
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
     if (!formal) return;
     // 正式档的必填项收在「更多设置」里，切到正式档时展开，别让作者找不到确认项。
