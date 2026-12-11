@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as credentials from '../src/model-access/credentials/index.mjs';
+import { attach } from '../src/model-access/credentials/local-source.mjs';
+import { gateway } from '../src/model-access/routes.js';
+
+const secret = 'synthetic-boundary-key';
+let cipher = null;
+let locked = false;
+attach({
+  store: {
+    getCredential: () => cipher,
+    removeCredential: () => { cipher = null; },
+  },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    decryptString: () => { if (locked) throw new Error('无法解开'); return secret; },
+  },
+});
+
+const unknownLine = (error) => error.publicMessage === '找不到这个账号的模型线路。';
+
+test('没有保存密钥时是演示模式；目录给出网关与三条线路', () => {
+  cipher = null;
+  const status = credentials.status();
+  assert.equal(status.mode, 'demo');
+  assert.equal(status.source, 'local');
+  const catalog = credentials.catalog();
+  assert.equal(catalog.gateway, gateway);
+  assert.deepEqual(catalog.lines.map(({ lineId, model }) => [lineId, model]), [
+    ['gpt', 'gpt-6.2-sol'], ['gemini', 'gemini-4-neon'], ['deepseek', 'deepseek-flash'],
+  ]);
+  assert.ok(catalog.lines.every(({ available }) => available === true));
+  assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'lineId', 'model', 'name', 'purpose']);
+  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === '请先在「模型线路」中保存 API 密钥。');
+});
+
+test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原映射', async () => {
+  cipher = Buffer.from('cipher');
+  const deepseek = await credentials.resolve('draft');
+  assert.equal(deepseek.mode, 'live');
+  assert.equal(deepseek.line, 'deepseek');
+  assert.equal(deepseek.name, 'DeepSeek');
+  assert.equal(deepseek.model, 'deepseek-flash');
+  assert.equal(deepseek.endpoint, gateway + '/v1/chat/completions');
+  assert.equal(deepseek.protocol, 'chat-completions');
+  assert.equal(deepseek.headers.Authorization, 'Bearer ' + secret);
+  assert.equal(Object.hasOwn(deepseek, 'key'), false, '调用方拿不到可打日志的裸值');
+  assert.deepEqual(Object.keys(deepseek).sort(), ['endpoint', 'headers', 'line', 'mode', 'model', 'name', 'protocol', 'redaction']);
+
+  const gemini = await credentials.resolve('dialogue');
+  assert.equal(gemini.protocol, 'gemini');
+  assert.equal(gemini.endpoint, gateway + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
+  assert.equal(gemini.headers['x-goog-api-key'], secret);
+  assert.equal(gemini.redaction.redact('Authorization: Bearer ' + secret), 'Authorization: ［已隐藏］');
+
+  assert.equal((await credentials.resolve('rule-complete')).line, 'deepseek');
+  await assert.rejects(credentials.resolve('nope'), (error) => error.publicMessage === '模型任务无法启动。');
+});
+
+test('状态：能解开是可用，解不开说明原因，不假装演示', () => {
+  cipher = Buffer.from('cipher');
+  assert.equal(credentials.status().mode, 'live');
+  locked = true;
+  const broken = credentials.status();
+  assert.equal(broken.mode, 'invalid');
+  assert.match(broken.reason, /解不开/);
+  locked = false;
+});
+
+test('按主体取凭据：本机只接受 local，账号主体转到云端实现', async () => {
+  cipher = Buffer.from('cipher');
+  assert.equal((await credentials.resolve('draft', 'local')).line, 'deepseek');
+  assert.equal(credentials.status(undefined).mode, 'live');
+
+  assert.throws(() => credentials.status('account-2'), unknownLine);
+  await assert.rejects(credentials.resolve('draft', 'account-2'), unknownLine);
+  await assert.rejects(credentials.resolve('draft', 'account:acc_other'), unknownLine);
+  assert.throws(() => credentials.catalog('account-2'), unknownLine);
+  assert.throws(() => credentials.status('device'), unknownLine, '来源仍是本机时不认设备主体');
+  await assert.rejects(credentials.clear('account-2'), unknownLine);
+  assert.equal(credentials.status().mode, 'live', '被拒的主体不动本机凭据');
+});
+
+test('清除后回到演示模式', async () => {
+  await credentials.clear();
+  assert.equal(credentials.status().mode, 'demo');
+});

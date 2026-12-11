@@ -19,10 +19,12 @@ test('线路配置：Gemini 走原生接口，其余走 Chat Completions', () =>
   const gemini = packyModelConfig('gemini', 'test-key');
   assert.equal(gemini.protocol, 'gemini');
   assert.equal(gemini.endpoint, gateway + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
+  assert.equal(gemini.headers['x-goog-api-key'], 'test-key');
   const deepseek = packyModelConfig('deepseek', 'test-key');
   assert.equal(deepseek.protocol, 'chat-completions');
   assert.equal(deepseek.endpoint, gateway + '/v1/chat/completions');
-  assert.equal(deepseek.key, 'test-key');
+  assert.equal(deepseek.headers.Authorization, 'Bearer test-key');
+  assert.equal(deepseek.key, undefined, '边界只给出请求头，不给出可打日志的裸值');
 });
 
 test('aiConfig：没有配置是演示模式，非法配置被拒，本机 HTTP 可用', () => {
@@ -52,7 +54,7 @@ test('runModel：定点修订任务带着提示词发到模拟网关，并取回
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  const config = { mode: 'live', model: 'mock-model', endpoint: 'http://127.0.0.1:' + port + '/v1/chat/completions', key: 'test-key' };
+  const config = { mode: 'live', model: 'mock-model', endpoint: 'http://127.0.0.1:' + port + '/v1/chat/completions', headers: { Authorization: 'Bearer test-key' } };
   try {
     const text = await runModel(config, 'revise', { target: [{ id: 'p-1', text: '原文' }], sceneBrief: { pov: '林岚' } });
     assert.equal(text, '{"changes":[]}');
@@ -78,7 +80,7 @@ test('runModel：带写作规则的续写与修订请求追加规则约束，没
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const config = { mode: 'live', model: 'mock-model', endpoint: 'http://127.0.0.1:' + server.address().port + '/v1/chat/completions', key: 'test-key' };
+  const config = { mode: 'live', model: 'mock-model', endpoint: 'http://127.0.0.1:' + server.address().port + '/v1/chat/completions', headers: { Authorization: 'Bearer test-key' } };
   try {
     await runModel(config, 'draft', { bodyEnding: '原文', writingRules: ['对话里不写心理活动'] });
     await runModel(config, 'revise', { target: [{ id: 'p-1', text: '原文' }], writingRules: ['对话里不写心理活动'] });

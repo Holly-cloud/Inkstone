@@ -1,4 +1,3 @@
-import { lineFor } from './routes.js';
 import { formalHandoffTransport, formalWritingTransport } from './formal-stub.mjs';
 import { toolGuide } from '../assistant/tools.js';
 
@@ -65,12 +64,11 @@ export async function runModel(config, task, input, signal, trace, transport = f
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: 'user', parts: [{ text: content }] }],
     } : { model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content }], stream: false };
-    const authentication = !config.key ? {} : native ? { 'x-goog-api-key': config.key } : { Authorization: `Bearer ${config.key}` };
     signal?.throwIfAborted();
     if (trace?.enabled()) {
       try {
-        ({ sanitize, redact } = traceRedaction(config.key));
-        traceId = trace.start({ task, line: lineFor(task) ?? null, model: redact(config.model), parameters: { protocol: native ? 'gemini' : 'chat-completions', temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
+        ({ sanitize, redact } = config.redaction ?? createRedaction(null));
+        traceId = trace.start({ task, line: config.line ?? null, model: redact(config.model), parameters: { protocol: native ? 'gemini' : 'chat-completions', temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
       } catch {
         console.warn('纸间：本次未能写入模型调用记录。');
         trace.warn?.();
@@ -78,7 +76,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
     }
     const upstream = await transport(config.endpoint, {
       method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-      headers: { 'Content-Type': 'application/json', ...authentication },
+      headers: { 'Content-Type': 'application/json', ...(config.headers ?? {}) },
       body: JSON.stringify(payload),
     });
     httpStatus = upstream.status;
@@ -99,7 +97,12 @@ export async function runModel(config, task, input, signal, trace, transport = f
       }
     } else void upstream.body?.cancel().catch(() => {});
     if (!upstream.ok) {
-      if ([401, 403].includes(upstream.status)) throw new RequestError(502, '模型服务拒绝了凭据或模型权限。');
+      if ([401, 403].includes(upstream.status)) {
+        // 上层据此重取一次凭据；只加标记，不改变原有失败处理。
+        const failure = new RequestError(502, '模型服务拒绝了凭据或模型权限。');
+        failure.upstreamStatus = upstream.status;
+        throw failure;
+      }
       if (['formal-chapter', 'formal-handoff'].includes(task) && upstream.status === 504) throw new RequestError(504, '等待模型超时，请重试。');
       if (upstream.status === 429) throw new RequestError(429, '模型服务限流或额度不足。');
       throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`);
@@ -137,7 +140,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   }
 }
 
-function traceRedaction(key) {
+export function createRedaction(key) {
   const hidden = '［已隐藏］';
   const sensitive = /^(?:(?:proxy)?authorization|(?:x(?:goog|auth)?)?apikey|(?:access|refresh|auth|bearer|session|security|id)?token|key|sig|signature|(?:client)?secret|(?:private|signing|subscription)key|password|passwd|credentials?|(?:set)?cookie)$/iu;
   const secretField = (name) => sensitive.test(name.replace(/[-_]/gu, ''));

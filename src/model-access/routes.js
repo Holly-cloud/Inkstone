@@ -17,7 +17,6 @@ export const lineFor = (task) => taskRouting.get(task);
 
 export function packyModelConfig(line, key) {
   const model = lines[line].model;
-  return line === 'gemini'
-    ? { mode: 'live', protocol: 'gemini', model, key, endpoint: `${gateway}/v1beta/models/${encodeURIComponent(model)}:generateContent` }
-    : { mode: 'live', protocol: 'chat-completions', model, key, endpoint: `${gateway}/v1/chat/completions` };
+  if (line === 'gemini') return { mode: 'live', line, protocol: 'gemini', model, endpoint: `${gateway}/v1beta/models/${encodeURIComponent(model)}:generateContent`, headers: { 'x-goog-api-key': key } };
+  return { mode: 'live', line, protocol: 'chat-completions', model, endpoint: `${gateway}/v1/chat/completions`, headers: { Authorization: `Bearer ${key}` } };
 }

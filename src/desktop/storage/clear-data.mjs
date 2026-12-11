@@ -12,6 +12,7 @@ const normalFiles = [
   'writing.sqlite', 'writing.sqlite-wal', 'writing.sqlite-shm', 'writing.sqlite-journal', 'writing.sqlite.initialized',
   'Preferences', 'Local State', 'DIPS', 'DIPS-wal', 'DIPS-shm', 'DIPS-journal', 'DevToolsActivePort',
   'declarative_performance_observer.db', 'declarative_performance_observer.db-journal',
+  'app-config.json', 'account.bin',
 ];
 const normalDirectories = [
   'blob_storage', 'Cache', 'Code Cache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Dictionaries', 'Extension State',

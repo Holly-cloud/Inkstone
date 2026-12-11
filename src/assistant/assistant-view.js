@@ -21,7 +21,12 @@ function proposalCard(book, proposal) {
 }
 
 export function assistantDock(book, currentSession, desktop, modelConnection) {
-  const connection = { live: desktop ? '已配置 · 三条任务线路' : `已配置 · ${modelConnection.model}`, demo: '本地演示 · 未配置模型', invalid: '模型配置有误', unavailable: '模型服务状态不可用', loading: '正在检查模型设置' }[modelConnection.mode];
+  const configured = modelConnection.mode === 'live'
+    ? modelConnection.source === 'cloud'
+      ? `云端 · ${modelConnection.account?.username ?? '匿名设备'}`
+      : modelConnection.cloud ? '本机线路 · 云端未连接' : desktop ? '已配置 · 三条任务线路' : `已配置 · ${modelConnection.model}`
+    : null;
+  const connection = configured ?? { demo: '本地演示 · 未配置模型', invalid: '模型配置有误', unavailable: '模型服务状态不可用', loading: '正在检查模型设置' }[modelConnection.mode];
   return `<div class="assistant-scroll" id="assistant-scroll"><div class="dock-intro"><span class="assistant-symbol">${icon('sparkle')}</span><p class="eyebrow model-status">${escape(connection)}</p><h3>你的写作助手</h3><p>${modelConnection.mode === 'live' ? '执行 AI 任务时，所需的作品片段会发送给配置的模型服务。所有写入都由你确认。' : '未配置模型时可体验示例续写、章节资料与伏笔回收流程。'}</p></div>
     ${currentSession.messages.length ? `<div class="messages" aria-live="polite">${currentSession.messages.map(([role, text]) => `<p class="message ${role}">${escape(text)}</p>`).join('')}</div>` : `<div class="suggestions">${button('本章会参考哪些资料？', 'prompt', { value: '本章资料', graphic: 'arrow', style: 'suggestion' })}${button('预览本章续写', 'continue', { graphic: 'arrow', style: 'suggestion' })}${book.id === 'fog' ? button('把三号栈桥伏笔移到第 4 章回收', 'prompt', { value: '把三号栈桥伏笔移到第 4 章回收', graphic: 'arrow', style: 'suggestion' }) : ''}</div>`}
     ${currentSession.job ? `<div class="job-row" role="status"><span>正在${escape(currentSession.job.label)}…</span>${button('取消请求', 'cancel-ai', { style: 'ghost' })}</div>` : ''}${proposalCard(book, currentSession.proposal)}</div>

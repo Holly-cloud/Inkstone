@@ -1,5 +1,5 @@
 import { gateway, lines, packyModelConfig } from '../../src/model-access/routes.js';
-import { maxInput, RequestError, runModel } from '../../src/model-access/service.mjs';
+import { createRedaction, maxInput, RequestError, runModel } from '../../src/model-access/service.mjs';
 
 export function aiConfig(env = process.env) {
   if (![env.WRITING_AI_BASE_URL, env.WRITING_AI_MODEL, env.WRITING_AI_API_KEY].some(Boolean)) return { mode: 'demo' };
@@ -8,10 +8,11 @@ export function aiConfig(env = process.env) {
     const base = new URL(env.WRITING_AI_BASE_URL);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
     if (!model || base.username || base.password || base.search || base.hash || !(base.protocol === 'https:' || (base.protocol === 'http:' && local))) throw new Error();
-    if (base.origin === gateway && model === lines.gemini.model) return packyModelConfig('gemini', env.WRITING_AI_API_KEY?.trim() ?? '');
+    const key = env.WRITING_AI_API_KEY?.trim() ?? '';
+    if (base.origin === gateway && model === lines.gemini.model) return { ...packyModelConfig('gemini', key), redaction: createRedaction(key) };
     base.pathname = base.pathname.replace(/\/+$/u, '');
     if (!base.pathname.endsWith('/chat/completions')) base.pathname += '/chat/completions';
-    return { mode: 'live', model, endpoint: base.href, key: env.WRITING_AI_API_KEY?.trim() ?? '' };
+    return { mode: 'live', model, endpoint: base.href, headers: key ? { Authorization: `Bearer ${key}` } : {}, redaction: createRedaction(key) };
   } catch {
     return { mode: 'invalid' };
   }

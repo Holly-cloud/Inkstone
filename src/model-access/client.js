@@ -12,6 +12,26 @@ export async function modelStatus() {
   return { mode: 'unavailable' };
 }
 
+export async function modelCatalog() {
+  try {
+    if (globalThis.zhijianDesktop) {
+      const catalog = await globalThis.zhijianDesktop.modelCatalog();
+      return catalog.ok ? catalog.value : { gateway: '', lines: [] };
+    }
+  } catch {}
+  return { gateway: '', lines: [] };
+}
+
+export async function cloudLogin(baseUrl, username, password) {
+  if (!globalThis.zhijianDesktop?.cloudLogin) return { ok: false, error: '此入口不支持云端账号。' };
+  return globalThis.zhijianDesktop.cloudLogin(baseUrl, username, password);
+}
+
+export async function cloudLogout() {
+  if (!globalThis.zhijianDesktop?.cloudLogout) return { ok: false, error: '此入口不支持云端账号。' };
+  return globalThis.zhijianDesktop.cloudLogout();
+}
+
 export async function generate(task, input, signal) {
   if (globalThis.zhijianDesktop) {
     signal?.throwIfAborted();

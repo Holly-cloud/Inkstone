@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { trialTemp } from './fixtures/trial-temp.mjs';
 import { createModelTrace, traceLimits } from '../src/desktop/storage/model-trace.mjs';
 import { packyModelConfig } from '../src/model-access/routes.js';
-import { runModel } from '../src/model-access/service.mjs';
+import { createRedaction, runModel } from '../src/model-access/service.mjs';
+
+// 调用方只拿到端点、请求头与脱敏能力，拿不到密钥本身。
+const liveConfig = (line, key) => ({ ...packyModelConfig(line, key), redaction: createRedaction(key) });
 
 const root = import.meta.dirname + '/..';
 
@@ -29,13 +32,13 @@ test('追踪默认关闭；两种协议均在发送前落盘，返回后补全�
     } else assert.equal(existsSync(file), false);
     return Response.json({ ...(native ? { candidates: [{ content: { parts: [{ text: '桩回包' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 10 } } : { choices: [{ message: { content: '桩回包' } }], usage: { total_tokens: 10 } }), authorization: options.headers.Authorization, diagnostic: key });
   });
-  const config = packyModelConfig('deepseek', key);
+  const config = liveConfig('deepseek', key);
   await runModel(config, 'intro', input, undefined, trace);
   assert.equal(existsSync(file), false);
   trace.setEnabled(true);
   assert.equal(createModelTrace(dir).enabled(), true);
   for (const [task, line] of [['intro', 'deepseek'], ['dialogue', 'gemini']]) {
-    assert.equal(await runModel(packyModelConfig(line, key), task, input, undefined, trace), '桩回包');
+    assert.equal(await runModel(liveConfig(line, key), task, input, undefined, trace), '桩回包');
     const row = trace.list()[0];
     assert.equal(row.line, line);
     assert.equal(row.status, 'ok');
@@ -82,7 +85,7 @@ test('调用记录过滤编码密钥、任意认证方案、查询参数及 usag
   t.after(cleanup);
   const trace = createModelTrace(dir);
   trace.setEnabled(true);
-  const config = packyModelConfig('deepseek', 'fixture+token with space');
+  const config = liveConfig('deepseek', 'fixture+token with space');
   const variants = ['fixture%2btoken%20with%20space', 'fixture%2Btoken+with+space', '%66ixture%2btoken+with%20space'];
   const diagnostics = [
     'https://example.invalid/?key=fixture%2btoken&token=query-credential&chapter=7&%61pi_key=encoded-name-secret',
@@ -103,7 +106,7 @@ test('调用记录过滤编码密钥、任意认证方案、查询参数及 usag
   assert.equal(success.usage.total_tokens, 42);
   for (const field of ['access_token', 'apiKey', 'key', 'client_secret']) assert.equal(success.usage[field], '［已隐藏］');
   const disk = readFileSync(join(dir, 'developer', 'model-traces.json'), 'utf8');
-  for (const secret of [config.key, ...variants, 'fixture%2btoken', 'query-credential', 'encoded-name-secret', 'dXNlcjpwYXNz', 'proxy-credential', 'another-credential', 'arbitrary-scheme-credential', ...Object.values(usage).slice(1)]) assert.ok(!disk.includes(secret), '记录未过滤合成凭据：' + secret);
+  for (const secret of ['fixture+token with space', ...variants, 'fixture%2btoken', 'query-credential', 'encoded-name-secret', 'dXNlcjpwYXNz', 'proxy-credential', 'another-credential', 'arbitrary-scheme-credential', ...Object.values(usage).slice(1)]) assert.ok(!disk.includes(secret), '记录未过滤合成凭据：' + secret);
 });
 
 test('旧设置与记录迁移后仍可读；冲突时不覆盖或写入任一副本', (t) => {
