@@ -19,7 +19,8 @@ import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, ch
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { demoContinuation, stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
-import { modelStatus, modelCatalog, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
+import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
+import { modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool } from '../assistant/tools.js';
@@ -82,6 +83,7 @@ let toastTimer;
 let modalSubmit;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
+let roleSettings = null;        // 岗位与线路目录，来自主进程；改岗位后直接换成新返回的目录
 let developerMode = false;
 let developerStatus = { limits: {} };
 let modelConsent = false;
@@ -95,7 +97,7 @@ let composer = null;           // 划词新建的小窗：{ el, range, startId, 
 const sessions = new WeakMap();
 const nav = [
   ['write', 'pen', '写作台'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
-  ['library', 'users', '资料'], ['threads', 'flag', '伏笔'],
+  ['library', 'users', '资料'], ['threads', 'flag', '伏笔'], ['models', 'sparkle', '模型'],
 ];
 const project = () => db.projects.find((item) => item.id === db.projectId);
 const rulesEditor = createRulesEditor({
@@ -288,6 +290,14 @@ function workflowState(book, current) {
   };
 }
 
+// 模型页先说清现在能不能调用：没密钥时所有岗位都只会走本地演示。
+function modelStatusText() {
+  if (modelConnection.mode === 'live') return '已保存模型密钥，可以调用模型。';
+  if (modelConnection.mode === 'demo') return '还没有保存密钥：AI 操作会走本地演示，不会调用模型。';
+  if (modelConnection.mode === 'loading') return '正在检查模型设置…';
+  return '模型设置不可用，请检查密钥或云端连接。';
+}
+
 function render({ restoreFocus = false } = {}) {
   if (view === 'home') {
     home ??= mountHome(app);
@@ -309,6 +319,7 @@ function render({ restoreFocus = false } = {}) {
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, session()),
     threads: () => threadsPage(book),
+    models: () => modelPage({ ...(roleSettings ?? {}), status: modelStatusText() }),
   };
   // 审阅表单里的输入框在重绘后要保住焦点与光标。
   const active = document.activeElement;
@@ -774,7 +785,7 @@ async function beginSwitch() {
 function bookmarkWorkbench() {
   if (view === 'home' || !project()) return;
   rememberEditor();
-  bookmarks.set(project(), { view, editor: editorMemory, offsets: ['.main-scroll', '.chapter-nav', '.paper-content'].map((selector) => app.querySelector(selector)?.scrollTop ?? 0) });
+  bookmarks.set(project(), { view: view === 'models' ? 'write' : view, editor: editorMemory, offsets: ['.main-scroll', '.chapter-nav', '.paper-content'].map((selector) => app.querySelector(selector)?.scrollTop ?? 0) });
 }
 
 async function openProject(key, target) {
@@ -947,7 +958,7 @@ const clearScopes = {
 
 async function modelSettings() {
   if (!desktop) return;
-  const { gateway, lines, models = [], service = '', source, account } = await modelCatalog();
+  const { gateway, models = [], service = '', source, account } = await modelCatalog();
   const localReady = modelConnection.localMode === 'live' || (modelConnection.source === 'local' && modelConnection.mode === 'live');
   const cloudProblem = modelConnection.cloud && modelConnection.cloud.mode !== 'live' ? modelConnection.cloud.reason : '';
   const modelList = models.length
@@ -956,7 +967,7 @@ async function modelSettings() {
   const accountBlock = account
     ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
     : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
-  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><div class="route-settings">${lines.map(({ name, model, purpose }) => `<div><strong>${name} · ${model}</strong><p>${purpose}</p></div>`).join('')}</div>${accountBlock}<label>${localReady ? '替换本机 API 密钥' : '本机 API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${localReady ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>本机密钥由系统加密保存，云端不可用时自动回落到它。</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${localReady || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
+  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><p>这类活该用哪条线路，请到「模型」页按岗位选。</p>${accountBlock}<label>${localReady ? '替换本机 API 密钥' : '本机 API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${localReady ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>本机密钥由系统加密保存，云端不可用时自动回落到它。</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${localReady || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
     const key = requireText(values, 'key', 'API 密钥');
     dialog.querySelector('input[name="key"]').value = '';
     const result = await desktop.configure('save', key);
@@ -1962,7 +1973,19 @@ dialog.addEventListener('change', async (event) => {
   if (event.target.id === 'backup-file') await importBrowserFile(event.target);
 });
 
-app.addEventListener('change', (event) => {
+app.addEventListener('change', async (event) => {
+  if (event.target.dataset.roleLine) {
+    const select = event.target;
+    const roleId = select.dataset.roleLine;
+    select.disabled = true;
+    const result = await setRoleLine(roleId, select.value);
+    if (result.ok) roleSettings = result.value;
+    render();
+    if (!result.ok) { notice(result.error); return; }
+    const line = result.value.lines.find((item) => item.lineId === result.value.roles.find((item) => item.id === roleId)?.line);
+    notice('已保存：' + (line ? line.name : '新线路'));
+    return;
+  }
   if (event.target.id === 'review-provider') { void reviewOp('setProvider', { providerId: event.target.value }, '已切换修订模型'); return; }
   if (event.target.closest('#review-edit-form')) {
     syncEditDraft();
@@ -2088,6 +2111,10 @@ if (desktop?.updateStatus) {
   if (current?.ok && current.value) updateState = current.value;
 }
 render();
+void modelRoles().then((value) => {
+  roleSettings = value;
+  if (view === 'models') render();
+});
 void modelStatus().then((status) => {
   modelConnection = status;
   if (view !== 'home') refreshAi(project());

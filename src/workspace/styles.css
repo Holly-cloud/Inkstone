@@ -181,6 +181,24 @@ button svg, .brand-mark svg, .paper-label svg, .save-dot svg, .dock-bar svg, .as
 .route-settings { display: grid; gap: 7px; }
 .route-settings > div { border: 1px solid var(--rule); border-radius: 8px; padding: 8px; font-size: var(--size-small); }
 .route-settings p { color: var(--muted); }
+
+/* 岗位行：岗位名与一句话职能在左，选用的线路居中，行尾「i」悬停才展开实际职能。 */
+.role-list { display: grid; gap: 8px; margin-top: 12px; }
+.role-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; border: 1px solid var(--rule); border-radius: 8px; padding: 9px 11px; }
+.role-about strong { display: block; font-size: var(--size-small); }
+.role-about small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--size-small); }
+.role-row select { max-width: 15rem; min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 6px 7px; background: #ffffffb8; color: var(--ink); font-size: var(--size-small); }
+.role-info { position: relative; display: inline-grid; place-items: center; width: 17px; height: 17px; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: transparent; color: var(--quiet); font: 11px/1 var(--serif); font-style: italic; cursor: help; }
+.role-info:hover, .role-info:focus-visible { border-color: var(--accent); color: var(--accent-strong); }
+.role-info-pop { display: none; position: absolute; z-index: 4; top: calc(100% + 8px); right: -6px; width: min(19rem, 62vw); padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--control-radius); background: #fff; box-shadow: var(--shadow); color: var(--muted); font: var(--size-small)/1.6 var(--sans); font-style: normal; text-align: left; white-space: normal; }
+.role-info:hover .role-info-pop, .role-info:focus-visible .role-info-pop { display: block; }
+@media (max-width: 620px) {
+  /* 窄窗：岗位名与「i」占第一行，下拉框单独一行铺满。 */
+  .role-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .role-about { grid-area: 1 / 1; }
+  .role-info { grid-area: 1 / 2; }
+  .role-row select { grid-area: 2 / 1 / 3 / 3; max-width: none; }
+}
 .manuscript-tools { display: flex; flex-wrap: wrap; gap: 3px; margin-left: -8px; }
 .manuscript-tools .button { min-height: 31px; padding-inline: 7px; }
 .candidate-preview { font: 400 var(--size-medium)/1.95 var(--serif); }

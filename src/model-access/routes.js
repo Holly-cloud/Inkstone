@@ -1,3 +1,5 @@
+import { roles } from './roles.js';
+
 export const gateway = 'https://cf.api.fan';
 
 export const lines = Object.freeze({
@@ -6,14 +8,34 @@ export const lines = Object.freeze({
   deepseek: { name: 'DeepSeek', model: 'deepseek-flash', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
 });
 
-const taskRouting = new Map([
-  ['formal-prepare', 'gpt'], ['bootstrap', 'gpt'], ['outline', 'gpt'], ['extract', 'gpt'], ['facts', 'gpt'], ['formal-handoff', 'gpt'],
-  ['brainstorm', 'gemini'], ['dialogue', 'gemini'],
-  ['draft', 'deepseek'], ['formal-chapter', 'deepseek'], ['trial-chapter', 'deepseek'], ['intro', 'deepseek'], ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'],
-  ['rule-complete', 'deepseek'], ['rule-polish', 'deepseek'],
-]);
+// 任务归哪个岗位是固定的，岗位用哪条线路由作者在「按岗位选模型」里选；默认沿用改造前的分工。
+const taskRole = new Map(Object.entries(roles).flatMap(([role, { tasks }]) => tasks.map((task) => [task, role])));
+let roleLines = {};
 
-export const lineFor = (task) => taskRouting.get(task);
+export const isRoleLine = (role, line) => Object.hasOwn(roles, role) && Object.hasOwn(lines, line);
+
+// 只接受已知岗位与已知线路；文件里改坏的键值在这里被丢掉，不会影响别的岗位。
+export function setRoleLines(next) {
+  const picked = {};
+  if (next && typeof next === 'object') for (const [role, line] of Object.entries(next)) if (isRoleLine(role, line)) picked[role] = line;
+  roleLines = picked;
+  return picked;
+}
+
+const lineOfRole = (role) => roleLines[role] ?? roles[role].line;
+
+export function lineFor(task) {
+  const role = taskRole.get(task);
+  return role ? lineOfRole(role) : undefined;
+}
+
+export function roleCatalog() {
+  return {
+    roles: Object.entries(roles).map(([id, { name, summary, detail }]) => ({ id, name, summary, detail, line: lineOfRole(id) })),
+    lines: Object.entries(lines).map(([lineId, { name, model }]) => ({ lineId, name, model })),
+    gateway,
+  };
+}
 
 export function packyModelConfig(line, key) {
   const model = lines[line].model;

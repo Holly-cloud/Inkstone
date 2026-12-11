@@ -3,7 +3,7 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runModel } from '../model-access/service.mjs';
-import { lineFor } from '../model-access/routes.js';
+import { isRoleLine, lineFor, roleCatalog, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
 import { createAppConfig } from './config/app-config.mjs';
 import { openCloudSession } from './storage/cloud-session.mjs';
@@ -189,6 +189,14 @@ function registerHandlers() {
   handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
   handle('model:status', () => offlineTrial ? { mode: 'demo' } : credentials.status());
   handle('model:catalog', () => credentials.catalog());
+  handle('model:roles', () => roleCatalog());
+  handle('model:set-role-line', (roleId, lineId) => {
+    if (!isRoleLine(roleId, lineId)) fail('模型岗位或线路不存在。');
+    // 只记作者明确选过的岗位，其余沿用默认，默认以后改动也不会被旧文件钉住。
+    const roleLines = setRoleLines({ ...appConfig.get().roleLines, [roleId]: lineId });
+    appConfig.update({ roleLines });
+    return roleCatalog();
+  });
   handle('model:login', async (baseUrl, username, password) => {
     if (offlineTrial) fail('离线试用不登录云端线路；如需真实使用，请运行 npm run trial -- --live。');
     if (trial) fail('试用入口不登录云端线路。');
@@ -346,6 +354,8 @@ else {
       const database = join(directory, 'writing.sqlite');
       store = openStore(database);
       appConfig = createAppConfig(directory);
+      // 岗位选用的线路只从本机配置来；文件里不认识的键值在 setRoleLines 里被丢掉。
+      setRoleLines(appConfig.get().roleLines);
       credentials.attach({
         config: appConfig,
         local: { store, safeStorage },

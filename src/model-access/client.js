@@ -22,6 +22,21 @@ export async function modelCatalog() {
   return { gateway: '', lines: [] };
 }
 
+export async function modelRoles() {
+  try {
+    if (globalThis.zhijianDesktop?.modelRoles) {
+      const catalog = await globalThis.zhijianDesktop.modelRoles();
+      if (catalog.ok) return catalog.value;
+    }
+  } catch {}
+  return { roles: [], lines: [], gateway: '' };
+}
+
+export async function setRoleLine(roleId, lineId) {
+  if (!globalThis.zhijianDesktop?.setRoleLine) return { ok: false, error: '此入口不支持模型岗位设置。' };
+  return globalThis.zhijianDesktop.setRoleLine(roleId, lineId);
+}
+
 export async function cloudLogin(baseUrl, username, password) {
   if (!globalThis.zhijianDesktop?.cloudLogin) return { ok: false, error: '此入口不支持云端账号。' };
   return globalThis.zhijianDesktop.cloudLogin(baseUrl, username, password);
