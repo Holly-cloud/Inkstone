@@ -154,10 +154,12 @@ async function normalTrial() {
     await page.click('[data-action="rule-new"]');
     await page.fill('#rule-draft', '不能从离线模式直接保存');
     await page.click('[data-action="rule-polish"]');
-    await page.click('#dialog[open] button[type="submit"]');
+    check('点理解直接发送，不再弹同意框', (await page.locator('#dialog[open]').count()) === 0);
     await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('助手未能理解'));
+    check('离线试用不产出建议：草稿逐字保留，没有可采用的建议', (await page.inputValue('#rule-draft')) === '不能从离线模式直接保存' && (await page.locator('.rules-polish').count()) === 0);
     check('离线模式不能解锁保存', await page.locator('[data-action="rule-save"]').isDisabled());
     await page.click('[data-action="rule-cancel"]');
+    check('润色失败后作品没有变化：仍只有原来一条规则', (await page.locator('.rules-card').count()) === 1 && (await page.textContent('.rules-card .rules-text')) === '备份中的旧规则');
     await page.screenshot({ path: path.join(ARTIFACTS, 'trial-01-normal.png') });
     await app.close();
     app = null;
