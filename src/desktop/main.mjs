@@ -10,6 +10,7 @@ import { openCloudSession } from './storage/cloud-session.mjs';
 import { openStore } from './storage/store.mjs';
 import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
 import { createModelTrace, traceLimits } from './storage/model-trace.mjs';
+import { readAssistantSession, removeAssistantSession, writeAssistantSession } from './storage/assistant-session.mjs';
 import { browserMigration } from '../project-transfer/migrate.mjs';
 import { maxBackup, parseBackup } from '../project-transfer/backup.js';
 import { assetFor } from '../workspace/assets.mjs';
@@ -49,6 +50,9 @@ let appConfig;
 let trialStore;
 let trialTrace;
 let updates;
+// 本机已知的作品 ID，用来在保存时发现「作品没了」并删掉它的助手会话。
+const knownProjects = { normal: null, trial: null };
+const projectIds = (snapshot) => { try { return new Set((JSON.parse(snapshot ?? 'null')?.projects ?? []).map((item) => item.id)); } catch { return new Set(); } };
 
 async function openTrialStore(create = false) {
   if (trialStore) return trialStore;
@@ -141,6 +145,12 @@ function registerHandlers() {
     return true;
   });
   handle('developer:runtime', () => modelTrace.enabled() ? { directory: app.getPath('userData'), version: app.getVersion(), electron: process.versions.electron, trial: Boolean(trial), offline: Boolean(offlineTrial) } : null);
+  handle('assistant:session', (projectId) => readAssistantSession(app.getPath('userData'), projectId));
+  handle('assistant:session-save', (projectId, session) => {
+    if (typeof session !== 'string' || Buffer.byteLength(session) > 4 * 1024 * 1024) fail('助手会话格式无效。');
+    writeAssistantSession(app.getPath('userData'), projectId, JSON.parse(session));
+    return true;
+  });
   handle('developer:traces', () => modelTrace.enabled() ? traceRows() : []);
   handle('developer:clear-traces', () => { if (!modelTrace.enabled()) return false; modelTrace.clear(); trialTrace?.clear(); return true; });
   handle('workspace:save', async (snapshot, expectedRevision, scope) => {
@@ -149,7 +159,15 @@ function registerHandlers() {
     const isolated = scope === trialDirectory && !trial;
     if (scope !== undefined && !isolated) fail('此入口不支持试用生产。');
     if (!Array.isArray(data?.projects) || data.projects.some((book) => (book?.production?.mode === trialDirectory) !== isolated)) fail('试用作品必须保存在隔离目录。');
-    return (isolated ? await openTrialStore(true) : store).putSnapshot(snapshot, expectedRevision);
+    const target = isolated ? await openTrialStore(true) : store;
+    const key = isolated ? 'trial' : 'normal';
+    if (!knownProjects[key]) knownProjects[key] = projectIds(target.getSnapshot());
+    const before = knownProjects[key];
+    const revision = target.putSnapshot(snapshot, expectedRevision);
+    // 作品从保存里消失就一并删掉它的助手会话；保存失败时不动会话文件。
+    knownProjects[key] = projectIds(snapshot);
+    for (const id of before) if (!knownProjects[key].has(id)) removeAssistantSession(app.getPath('userData'), id);
+    return revision;
   });
   handle('workspace:import', async () => {
     const choice = await dialog.showOpenDialog(win, { title: '选择纸间 JSON 备份', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });

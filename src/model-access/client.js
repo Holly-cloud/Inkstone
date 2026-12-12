@@ -82,7 +82,9 @@ export function projectInput(project) {
   return { title: project.title, genre: project.genre, intro: project.intro.slice(0, 4000), guide: project.guide.slice(0, 3000), ...(project.premise ? { premise: project.premise.slice(0, 2000) } : {}) };
 }
 
-export function assistantInput(book, current, view, request, projects = []) {
+// history 是本会话前几轮（见 assistant/session-model.js），发出去时放进 sessionHistory 字段；
+// 不能用 history：输入里已有章节版本历史，同名会把两者混在一起。没有历史时不加字段，请求体与改动前一致。
+export function assistantInput(book, current, view, request, projects = [], history = []) {
   const index = book.chapters.findIndex((item) => item.id === current?.id);
   const start = book.chapters.length <= 100 ? 0 : Math.max(0, index - 50);
   const visible = book.chapters.slice(start, start + 100);
@@ -98,5 +100,6 @@ export function assistantInput(book, current, view, request, projects = []) {
     history: current?.history?.slice(0, 20).map(({ id, label, at }) => ({ id, label, at })),
     chapters: visible.map(({ id, title, beat }, offset) => ({ id, title, number: start + offset + 1, ...(Math.abs(start + offset - index) <= 4 ? { beat: beat.slice(0, 800) } : {}) })),
     threads: book.threads.slice(0, 100).map(({ id, title, setupId, payoffId, status }) => ({ id, title, setupId, payoffId, status })),
+    ...(history.length ? { sessionHistory: history } : {}),
   };
 }

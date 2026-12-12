@@ -310,6 +310,7 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .dock-thread .secret { color: var(--accent); }
 .assistant-symbol { width: 35px; height: 35px; display: grid; place-items: center; border-radius: var(--control-radius); background: var(--accent-fill); color: var(--accent); margin-bottom: 9px; }
 .suggestions, .messages { display: grid; gap: 6px; margin: 0 16px 10px; }
+.assistant-session { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 16px 6px; color: var(--muted); font-size: var(--size-small); }
 .button.suggestion { justify-content: flex-start; white-space: normal; text-align: left; padding: 6px 8px; border-color: var(--rule); background: #ffffffb8; color: var(--muted); }
 .button.suggestion:hover { border-color: #ab9ec5; color: var(--accent-strong); }
 .message { font-size: var(--size-small); padding: 8px 9px; border-radius: var(--control-radius); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   clearModelTraces: () => ipcRenderer.invoke('developer:clear-traces'),
   copyModelTrace: (id) => ipcRenderer.invoke('developer:copy-trace', id),
   developerRuntime: () => ipcRenderer.invoke('developer:runtime'),
+  assistantSession: (projectId) => ipcRenderer.invoke('assistant:session', projectId),
+  saveAssistantSession: (projectId, session) => ipcRenderer.invoke('assistant:session-save', projectId, session),
   modelStatus: () => ipcRenderer.invoke('model:status'),
   modelCatalog: () => ipcRenderer.invoke('model:catalog'),
   modelRoles: () => ipcRenderer.invoke('model:roles'),

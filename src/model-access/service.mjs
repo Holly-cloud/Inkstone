@@ -1,5 +1,6 @@
 import { formalHandoffTransport, formalWritingTransport } from './formal-stub.mjs';
 import { toolGuide } from '../assistant/tools.js';
+import { historyTurns } from '../assistant/session-model.js';
 
 const instructions = {
   'formal-prepare': '只为指定批次生成计划候选，不写正文。返回 JSON 对象 result，不发布计划。',
@@ -43,8 +44,12 @@ export async function runModel(config, task, input, signal, trace, transport = f
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
   if (task === 'formal-chapter' && transport !== formalWritingTransport) throw new RequestError(400, '正式正文只能从桌面已保存的批次启动。');
   if (task === 'formal-handoff' && transport !== formalHandoffTransport) throw new RequestError(400, '正式交接只能从桌面已保存的定稿启动。');
-  const content = JSON.stringify(input);
-  if (Buffer.byteLength(content) > maxInput) throw new RequestError(413, '发送给模型的内容过长。');
+  // 历史作为独立的对话轮次发送，不塞进当前这句的内容里；没有历史时请求体与改动前逐字一致。
+  const turns = historyTurns(input);
+  const author = turns.length ? Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'sessionHistory')) : input;
+  const content = JSON.stringify(author);
+  const bytes = Buffer.byteLength(content) + turns.reduce((sum, turn) => sum + Buffer.byteLength(turn.text), 0);
+  if (bytes > maxInput) throw new RequestError(413, '发送给模型的内容过长。');
   const timeoutMs = 90000;
   const timeout = AbortSignal.timeout(timeoutMs);
   const started = performance.now();
@@ -60,10 +65,13 @@ export async function runModel(config, task, input, signal, trace, transport = f
     if (['draft', 'revise'].includes(task) && Array.isArray(input.writingRules) && input.writingRules.length) systemBlocks.push({ label: '写作规则提示', text: writingRulesNote });
     const system = systemBlocks.map((block) => block.text).join('\n');
     const native = config.protocol === 'gemini';
+    const prior = turns.map((turn) => native
+      ? { role: turn.role === 'user' ? 'user' : 'model', parts: [{ text: turn.text }] }
+      : { role: turn.role, content: turn.text });
     const payload = native ? {
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: content }] }],
-    } : { model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content }], stream: false };
+      contents: [...prior, { role: 'user', parts: [{ text: content }] }],
+    } : { model: config.model, messages: [{ role: 'system', content: system }, ...prior, { role: 'user', content }], stream: false };
     signal?.throwIfAborted();
     if (trace?.enabled()) {
       try {

@@ -25,6 +25,7 @@ import { modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool } from '../assistant/tools.js';
+import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
 import { openReview, runReviewOp, pendingProposals } from '../review/bridge.mjs';
@@ -88,6 +89,8 @@ let roleSettings = null;        // 岗位与线路目录，来自主进程；改
 let developerMode = false;
 let developerStatus = { limits: {} };
 let modelConsent = false;
+// 两处同意框共用这句话：作者要知道后续轮次会带上本会话前面几句，不是每次都只发当前这一句。
+const consentText = '<p>继续后，本次页面会话中的 AI 操作会把所需的作品资料和手稿片段发送给你在本地配置的模型服务。后续轮次会带上本会话前面几句，让助手记得你说过的要求；手动写作不会发送资料，模型也不能直接改稿。</p>';
 let updateState = null;   // 更新检查的视图状态：available / downloading / ready / failed / none
 if (desktop) { try { const status = await desktop.developerStatus(); if (status.ok) { developerMode = status.value.enabled; developerStatus = status.value; } } catch {} }
 let reviewMode = false;        // 写作台是否处在「审阅」视图
@@ -108,9 +111,36 @@ const rulesEditor = createRulesEditor({
 const chapter = () => project()?.chapters.find((item) => item.id === db.chapterId);
 const session = () => {
   const book = project();
-  if (!sessions.has(book)) sessions.set(book, { messages: [], proposal: null, draft: '', job: null, chapterFeedback: new Map() });
-  return sessions.get(book);
+  let state = sessions.get(book);
+  if (!state) {
+    state = { messages: [], proposal: null, draft: '', job: null, chapterFeedback: new Map() };
+    sessions.set(book, state);
+    void restoreSession(state, book.id);
+  }
+  return state;
 };
+
+// 会话按作品存在数据目录外的旁路文件里；读到之前先按空会话渲染，读到后只在作者还没聊起来时补上。
+async function restoreSession(state, projectId) {
+  if (!projectId || !desktop?.assistantSession) return;
+  let restored = null;
+  try {
+    const result = await desktop.assistantSession(projectId);
+    if (result.ok) restored = result.value;
+  } catch {}
+  if (!restored?.messages?.length || state.messages.length) return;
+  state.messages = restored.messages;
+  if (dock === 'assistant' && project()?.id === projectId) refreshAi(project());
+}
+
+// 写会话按顺序排队，避免同一轮里两次落盘互相覆盖。
+let sessionWrite = Promise.resolve();
+function saveSession(state) {
+  const book = project();
+  if (!desktop?.saveAssistantSession || !book) return;
+  const body = JSON.stringify({ messages: state.messages });
+  sessionWrite = sessionWrite.then(() => desktop.saveAssistantSession(book.id, body)).catch(() => {});
+}
 
 function hasValidSelection(data) {
   return Array.isArray(data?.projects) && (data.projects.length ? data.projects.some((book) => book.id === data.projectId) : data.projectId === '' && data.chapterId === '');
@@ -853,7 +883,7 @@ function demoSend(text) {
   const state = session();
   dock = 'assistant';
   state.draft = '';
-  state.messages.push(['human', text]);
+  appendMessage(state, 'human', text);
   let response;
   if (/(?:续写|初稿)/u.test(text) && !/(?:不要|不需要|别|取消).*(?:续写|初稿)/u.test(text)) {
     const sample = current && demoContinuation(book, current);
@@ -877,8 +907,7 @@ function demoSend(text) {
     const context = current ? chapterContext(book, current) : null;
     response = context ? `本章资料：${context.references.map((item) => item.name).join('、') || '无'}。\n伏笔：${context.threads.map((item) => `${item.title}（${item.position}）`).join('、') || '无'}。可打开「章节资料」查看详情。` : '先选择一个章节，我才能查看本章资料。';
   } else response = '当前是本地演示，尚未接入模型。可以试试「本章资料」「预览本章续写」或「把〈伏笔全名〉移到第 4 章回收」。';
-  state.messages.push(['system', response]);
-  state.messages.splice(0, Math.max(0, state.messages.length - 30));
+  appendMessage(state, 'system', response);
   render();
 }
 
@@ -1001,9 +1030,10 @@ async function modelSettings() {
   }
 }
 
-function appendMessage(state, role, text) {
-  state.messages.push([role, text]);
-  if (state.messages.length > 30) state.messages.splice(0, state.messages.length - 30);
+function appendMessage(state, role, text, proposal) {
+  state.messages.push({ role, text, at: new Date().toISOString(), ...(proposal ? { proposal } : {}) });
+  if (state.messages.length > historyLimits.keep) state.messages.splice(0, state.messages.length - historyLimits.keep);
+  saveSession(state);
 }
 
 function refreshAi(book) {
@@ -1023,7 +1053,7 @@ function startModel(book, label, text, task, targetId = '') {
     return;
   }
   if (!modelConsent) {
-    showDialog('允许发送创作资料？', '<p>继续后，本次页面会话中的 AI 操作会把所需的作品资料和手稿片段发送给你在本地配置的模型服务。手动写作不会发送资料，模型也不能直接改稿。</p>', () => {
+    showDialog('允许发送创作资料？', consentText, () => {
       modelConsent = true;
       queueMicrotask(() => startModel(book, label, text, task, targetId));
     }, '允许并继续');
@@ -1061,7 +1091,7 @@ function startModel(book, label, text, task, targetId = '') {
         try { runAssistantTool(result.tool.plan); } catch (error) { appendMessage(state, 'system', error.message); refreshAi(book); }
         return;
       }
-      appendMessage(state, 'system', result.message);
+      appendMessage(state, 'system', result.message, result.proposal ? { kind: result.proposal.kind, chapterId: result.proposal.chapterId ?? '' } : null);
     } catch (error) {
       if (state.job !== job) return;
       const message = error instanceof Error && error.message !== 'Failed to fetch' ? error.message : '无法调用模型，请检查本地服务。';
@@ -1198,7 +1228,7 @@ function assistantSend(text, mode = '') {
   if (text.length > 2000) { notice('指令过长，请控制在 2000 字以内。'); return; }
   const fromView = view;
   const fromChapter = db.chapterId;
-  const input = assistantInput(book, current, view, text, db.projects);
+  const input = assistantInput(book, current, view, text, db.projects, toHistory(session().messages).turns);
   startModel(book, '处理指令', text, async (signal) => {
     const plan = parsePlan(await generate('assistant', input, signal));
     if (plan.kind === 'message' && typeof plan.text === 'string' && plan.text.trim()) return { message: plan.text.slice(0, 2500) };
@@ -1574,6 +1604,16 @@ const actions = {
     }, '恢复正文');
   },
   prompt: assistantSend,
+  'new-assistant-session': () => {
+    const state = session();
+    if (state.job) { notice('先取消正在进行的请求，再开新会话。'); return; }
+    if (!state.messages.length) return;
+    showDialog('开始新会话？', '<p>本会话的对话会从界面和本机记录里清掉；待审的修改与作品内容不受影响。</p>', () => {
+      state.messages = [];
+      saveSession(state);
+      return '已开始新会话';
+    }, '开始新会话');
+  },
   continue: generateChapter,
   'cancel-ai': () => {
     const state = session();
@@ -1592,7 +1632,7 @@ const actions = {
     const apply = proposal.kind === 'draft' ? applyDraft : applyPlanProposal;
     if (!apply(project(), proposal)) {
       session().proposal = null;
-      session().messages.push(['system', '正文、相关资料或计划已更新。旧建议没有应用，请重新生成。']);
+      appendMessage(session(), 'system', '正文、相关资料或计划已更新。旧建议没有应用，请重新生成。');
       render();
       notice('检测到版本冲突，未覆盖现有内容');
       return;
@@ -1633,7 +1673,7 @@ async function reviewOp(op, payload, message) {
 }
 
 function ensureModelConsent(next) {
-  showDialog('允许发送创作资料？', '<p>继续后，本次页面会话中的 AI 操作会把所需的作品资料和手稿片段发送给你在本地配置的模型服务。手动写作不会发送资料，模型也不能直接改稿。</p>', () => {
+  showDialog('允许发送创作资料？', consentText, () => {
     modelConsent = true;
     queueMicrotask(next);
   }, '允许并继续');

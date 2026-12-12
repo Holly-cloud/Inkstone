@@ -42,6 +42,16 @@ test('清除失败报告已删与未删路径，保留原范围，重启可重�
   assert.equal(clearPendingData(app), null);
 });
 
+test('正常范围清除带上助手会话目录', (t) => {
+  const { app, profile } = fixture(t);
+  const assistant = join(profile, 'assistant');
+  mkdirSync(assistant);
+  writeFileSync(join(assistant, 'fog.json'), '{"messages":[]}');
+  scheduleClearData(app, 'normal');
+  assert.equal(clearPendingData(app), 'normal');
+  assert.equal(existsSync(assistant), false);
+});
+
 test('数据目录名只认 DATA_DIR_NAME，旧应用名目录不是清除目标', (t) => {
   const { dir, cleanup } = trialTemp(import.meta.dirname + '/..', 'clear-data-legacy-');
   t.after(cleanup);
