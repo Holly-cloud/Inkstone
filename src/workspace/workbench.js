@@ -639,7 +639,7 @@ function confirmWriting(action, key, data) {
         const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
         assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
       } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
-      modal(resume ? '从检查点继续？' : action === 'rewrite' ? '确认重写本章全文？' : '确认正文生成范围', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 固定路线 · 本地桩；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送上一待审稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。只写候选。</p>', async () => {
+      modal(resume ? '从检查点继续？' : action === 'rewrite' ? '确认重写本章全文？' : '确认正文生成范围', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 固定路线；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送上一待审稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。只写候选。</p>', async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
@@ -699,7 +699,7 @@ function confirmWriting(action, key, data) {
     modal('定稿本章？', details + '<p>只定稿正文，之后可提取并确认交接及事实。</p>', () => { guard(); return save(() => finalizeFormal(book,current)); }, '确认定稿');
   } else if (action === 'handoff' && finalized && !current.recheck?.some(row => row.hard) && current.confirmedHandoff?.revision !== current.version && current.handoffReview?.revision !== current.version) {
     const input = formalHandoffInput(book,current);
-    modal('提取定稿交接、事实与角色状态？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 本地桩 · 1 次调用。仅发送实际章尾、计划键与在场角色名单，不自动确认任何交接、事实或角色状态。</p>', async () => {
+    modal('提取定稿交接、事实与角色状态？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 1 次调用。仅发送实际章尾、计划键与在场角色名单，不自动确认任何交接、事实或角色状态。</p>', async () => {
       guard();
       const controller = new AbortController();
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };

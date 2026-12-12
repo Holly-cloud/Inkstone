@@ -20,7 +20,7 @@ export function formalProject(details, mode = 'formal60') {
 
 export const formalTask = 'formal-prepare';
 export const batchLabels = { story: '故事骨架', world: '人物、关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
-export const sendingScope = '书名、题材、创作意图、目标字数、本批章号与必需的前序候选；不含正文、其他作品或密钥。当前仅本地桩，无外发。';
+export const sendingScope = '书名、题材、创作意图、目标字数、本批章号与必需的前序候选；不含正文、其他作品或密钥。';
 const outlineBatchSize = 5;
 // 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
 function batchAfter(count, p) {
