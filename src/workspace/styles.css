@@ -681,6 +681,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .home-grid li { display: flex; min-width: 0; }
 .home-card { width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 19px 20px; text-align: left; border: 1px solid var(--edge); border-radius: var(--card-radius); background: var(--card); box-shadow: var(--shadow); }
 .home-card:hover { background: #fffdfd; border-color: var(--accent); }
+.home-card[data-selected="true"] { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
 .home-card-top, .home-card-base { display: flex; justify-content: space-between; align-items: center; gap: 9px; width: 100%; color: var(--muted); font-size: var(--size-small); }
 .home-card-top { justify-content: flex-start; min-height: 22px; }
 .home-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

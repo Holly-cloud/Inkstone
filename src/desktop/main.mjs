@@ -137,6 +137,7 @@ function registerHandlers() {
     app.exit(0);
   });
   handle('workspace:load', async (scope) => scope === trialDirectory && !trial ? (await openTrialStore())?.getSnapshot() ?? null : scope === undefined ? store.getSnapshot() : fail('此入口不支持试用生产。'));
+  handle('workspace:data-path', () => join(app.getPath('userData'), 'writing.sqlite'));
   handle('developer:status', () => ({ enabled: modelTrace.enabled(), limits: traceLimits, writeFailed: (modelTrace.writeFailed() || trialTrace?.writeFailed() === true) }));
   handle('developer:set', (enabled) => { if (typeof enabled !== 'boolean') fail('开发者模式设置无效。'); return modelTrace.setEnabled(enabled); });
   handle('developer:copy-trace', (id) => {

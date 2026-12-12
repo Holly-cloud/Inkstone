@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
     return result;
   }),
   canClearData: () => ipcRenderer.invoke('workspace:can-clear-data'),
+  dataPath: () => ipcRenderer.invoke('workspace:data-path'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   updateDownload: () => ipcRenderer.invoke('update:download'),
   updateInstall: () => ipcRenderer.invoke('update:install'),

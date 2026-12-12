@@ -8,7 +8,7 @@ const stamp = (value) => typeof value === 'string' && Number.isFinite(Date.parse
 const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' });
 const counts = new WeakMap();
 
-export function mountHome(app) {
+export function mountHome(app, { onDelete = null } = {}) {
   const root = document.createElement('div');
   root.className = 'home';
   root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span><button type="button" class="button home-continue" data-action="open-project">继续写作 →</button></div></header>' +
@@ -18,7 +18,15 @@ export function mountHome(app) {
   const find = (selector) => root.querySelector(selector);
   const grid = find('.home-grid'), more = find('.home-more'), scroll = find('.home-scroll');
   const continuation = find('.home-continue');
-  let books = [], limit = PAGE, calculation = 0, offset = 0, focus = '';
+  let books = [], limit = PAGE, calculation = 0, offset = 0, focus = '', selected = '', focusIndex = null;
+
+  const cardAt = (index) => grid.children[index]?.querySelector('.home-card') ?? null;
+  const columns = () => getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+  // 选中态不靠 :focus-visible：鼠标点过或方向键移过来都要看得见。
+  function mark(card) {
+    selected = card?.dataset.value ?? '';
+    for (const node of grid.querySelectorAll('.home-card')) node.dataset.selected = String(node === card);
+  }
 
   function cards(slice) {
     return slice.map(({ book, current, stage, detail, words }) => {
@@ -32,6 +40,18 @@ export function mountHome(app) {
     if (append) grid.insertAdjacentHTML('beforeend', cards(books.slice(grid.children.length, limit)));
     else grid.innerHTML = cards(books.slice(0, limit));
     more.hidden = books.length <= limit;
+    mark(selected ? grid.querySelector('[data-value="' + CSS.escape(selected) + '"]') : null);
+    if (focusIndex !== null) {
+      const index = focusIndex;
+      focusIndex = null;
+      // 等确认弹窗关掉再落焦点：原生弹窗关闭时会把焦点还给已经删掉的那张卡。
+      requestAnimationFrame(() => {
+        if (!root.isConnected) return;
+        const target = cardAt(index) ?? cardAt(grid.children.length - 1);
+        if (target) { target.focus({ preventScroll: true }); mark(target); }
+        else find('.home-first button')?.focus({ preventScroll: true });
+      });
+    }
   }
 
   async function calculate() {
@@ -69,6 +89,26 @@ export function mountHome(app) {
     grid.children[index]?.firstElementChild.focus();
     void calculate();
   };
+  root.addEventListener('focusin', (event) => {
+    const card = event.target.closest?.('.home-card');
+    if (card && grid.contains(card)) mark(card);
+  });
+  // Delete 只接在卡片的焦点上；输入框、弹窗和非卡片按钮都走它们自己的按键。
+  grid.addEventListener('keydown', (event) => {
+    const card = event.target.closest?.('.home-card');
+    if (!card || !grid.contains(card) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'Delete') {
+      if (!onDelete) return;
+      event.preventDefault();
+      void onDelete(card.dataset.value);
+      return;
+    }
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowDown' ? columns() : event.key === 'ArrowUp' ? -columns() : 0;
+    if (!step) return;
+    const index = [...grid.children].indexOf(card.closest('li'));
+    const next = cardAt(Math.max(0, Math.min(grid.children.length - 1, index + step)));
+    if (next) { event.preventDefault(); next.focus({ preventScroll: true }); }
+  });
   root.addEventListener('click', (event) => {
     const trigger = event.target.closest('[data-action="open-project"]');
     if (!trigger) return;
@@ -76,6 +116,13 @@ export function mountHome(app) {
     focus = trigger === continuation ? 'continue' : trigger.dataset.value;
   });
   return {
+    // 删除成功后把选中停回原位置；保存失败时调用返回值取消这个位置。
+    remove(id) {
+      const index = [...grid.children].findIndex((li) => li.querySelector('.home-card')?.dataset.value === id);
+      if (index < 0) return () => {};
+      focusIndex = index;
+      return () => { focusIndex = null; };
+    },
     // 更新提示只有这一处：首页顶栏与状态栏共用同一段标记。
     setUpdate(html) { find('[data-update-slot]').innerHTML = html; },
     update(workspace, initialized) {
@@ -107,6 +154,7 @@ export function mountHome(app) {
       scroll.scrollTop = offset;
       const target = focus === 'continue' ? continuation : grid.querySelector('[data-value="' + CSS.escape(focus) + '"]');
       if (focus) (target ?? find('.home-new')).focus({ preventScroll: true });
+      if (target?.classList.contains('home-card')) mark(target);
     }
     if (books.length) void calculate();
   } };

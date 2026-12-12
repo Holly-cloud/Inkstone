@@ -351,7 +351,7 @@ function modelStatusText() {
 
 function render({ restoreFocus = false } = {}) {
   if (view === 'home') {
-    home ??= mountHome(app);
+    home ??= mountHome(app, { onDelete: requestDeleteProject });
     home.update(normalDb, workspaceInitialized);
     home.setUpdate(updateChip());
     return;
@@ -495,6 +495,60 @@ function showProjectEditor(book) {
     syncCallHint();
   });
   callLimitInput?.addEventListener('input', syncCallHint);
+}
+
+// 首页卡片按 Delete 的唯一入口：确认后从整库快照里移除这本书；助手会话由主进程按消失的作品 ID 一并清掉。
+async function requestDeleteProject(id) {
+  const book = normalDb.projects.find((item) => item.id === id);
+  if (!book || view !== 'home' || db !== normalDb || switching || closing) return;
+  if (trialJob || formalJob || reviewing) { notice('正在生成，请等任务完成后再删除。'); return; }
+  let where = '';
+  try { const result = await desktop?.dataPath?.(); if (result?.ok) where = result.value; } catch {}
+  showDialog('删除作品？', '<p>要删除的作品：<strong>' + escape(book.title) + '</strong>，共 ' + book.chapters.length + ' 章。</p>'
+    + '<p>会一并删掉这本书的正文、资料、伏笔、审阅与版本历史、写作规则，以及它在磁盘上的助手会话。纸间没有撤销或回收站，删掉后不能在这里找回；需要留底请先用「导出作品」保存备份。</p>'
+    + '<p>这些数据保存在本机：' + escape(where || '纸间数据目录') + '</p>',
+    async () => {
+      if (view !== 'home' || db !== normalDb || !normalDb.projects.includes(book)) throw new Error('作品已变化，请回到首页重试。');
+      await removeProject(book);
+      return false;
+    }, '删除作品');
+}
+
+async function removeProject(book) {
+  if (!home) return false;
+  const index = normalDb.projects.indexOf(book);
+  const undoFocus = home.remove(book.id);
+  const pointers = { projectId: normalDb.projectId, chapterId: normalDb.chapterId };
+  const priorSaved = saved;
+  normalDb.projects.splice(index, 1);
+  if (pointers.projectId === book.id) {
+    const next = normalDb.projects[index] ?? normalDb.projects[index - 1] ?? normalDb.projects[0];
+    normalDb.projectId = next?.id ?? '';
+    normalDb.chapterId = next ? (next.chapters.find((item) => item.id === next.lastChapterId)?.id ?? next.chapters[0]?.id ?? '') : '';
+  }
+  const snapshot = JSON.stringify(normalDb);
+  saving = true;
+  latestSave = desktop ? desktop.save(snapshot).then((result) => result.ok, () => false) : Promise.resolve().then(() => {
+    try { localStorage.setItem(storageKey, snapshot); return true; } catch { return false; }
+  });
+  const ok = await latestSave;
+  saving = false;
+  if (!ok) {
+    normalDb.projects.splice(index, 0, book);
+    Object.assign(normalDb, pointers);
+    undoFocus();
+    saved = priorSaved;
+    updateSaveIndicator();
+    notice('未能保存，作品没有删除。');
+    return false;
+  }
+  saved = true;
+  const current = project();
+  committedContent = current ? { book: current, content: contentOf(current) } : undefined;
+  updateSaveIndicator();
+  render();
+  notice('已删除《' + book.title + '》。');
+  return true;
 }
 
 function confirmFormal(action) {

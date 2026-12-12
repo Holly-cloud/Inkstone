@@ -174,6 +174,87 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
   });
 });
 
+test('首页卡片选中后按 Delete：取消不删，确认才删，列表与库同步', timeout, async () => {
+  await desktop('delete-card', small, async (page, _app, dir) => {
+    const guards = page.locator('.home button.home-card');
+    const ids = () => guards.evaluateAll((nodes) => nodes.map((node) => node.dataset.value));
+    const [firstId, secondId] = await ids();
+    const firstTitle = await guards.first().locator('.home-book-name').innerText();
+    mkdirSync(join(dir, 'assistant'));
+    writeFileSync(join(dir, 'assistant', firstId + '.json'), JSON.stringify({ messages: [] }));
+    await page.locator('.home-new').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await guards.first().evaluate((node) => node === document.activeElement), true);
+    assert.deepEqual(await guards.first().evaluate((node) => [node.dataset.selected, getComputedStyle(node).outlineWidth, getComputedStyle(node).outlineStyle]), ['true', '2px', 'solid']);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await guards.nth(1).evaluate((node) => node === document.activeElement), true);
+    assert.equal(await guards.nth(1).getAttribute('data-selected'), 'true');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await guards.first().evaluate((node) => node === document.activeElement), true);
+    await page.locator('.home-continue').focus();
+    await page.keyboard.press('Delete');
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    assert.deepEqual(await ids(), [firstId, secondId]);
+    await guards.first().focus();
+    await page.keyboard.press('Delete');
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByRole('heading', { name: '删除作品？' }).waitFor();
+    const text = await dialog.innerText();
+    assert.ok(text.includes(firstTitle), text);
+    assert.match(text, /没有撤销或回收站/);
+    assert.match(text, /writing\.sqlite/);
+    assert.equal(await dialog.evaluate((node) => node.querySelector('.dialog-actions button') === document.activeElement), true);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    assert.deepEqual(await ids(), [firstId, secondId]);
+    assert.equal((snapshot(dir)).projects.length, 2);
+    assert.equal(existsSync(join(dir, 'assistant', firstId + '.json')), true);
+    await page.waitForFunction((id) => document.activeElement?.dataset?.value === id, firstId);
+    await page.keyboard.press('Delete');
+    await page.locator('dialog[open]').getByRole('button', { name: '删除作品' }).click();
+    await page.locator('#toast', { hasText: '已删除' }).waitFor();
+    assert.deepEqual(await ids(), [secondId]);
+    assert.equal(await page.locator('.home [data-value="' + firstId + '"]').count(), 0);
+    const saved = snapshot(dir);
+    assert.deepEqual(saved.projects.map((item) => item.id), [secondId]);
+    assert.ok(saved.projectId === '' || saved.projects.some((item) => item.id === saved.projectId));
+    assert.equal(existsSync(join(dir, 'assistant', firstId + '.json')), false);
+    await page.waitForFunction((id) => document.activeElement?.closest?.('.home-card')?.dataset.value === id, secondId);
+    await page.keyboard.press('Delete');
+    await page.locator('dialog[open]').getByRole('button', { name: '删除作品' }).click();
+    await page.locator('.home-first').getByText('暂无作品', { exact: true }).waitFor();
+    assert.equal(await guards.count(), 0);
+    const cleared = snapshot(dir);
+    assert.deepEqual({ projects: cleared.projects, projectId: cleared.projectId, chapterId: cleared.chapterId }, empty);
+  });
+});
+
+test('焦点在输入框或弹窗里时 Delete 只删字，不会删作品', timeout, async () => {
+  await desktop('delete-guard', small, async (page, _app, dir) => {
+    const before = snapshot(dir);
+    await page.locator('.home button.home-card').first().focus();
+    await page.locator('.home-new').click();
+    const dialog = page.locator('dialog[open]');
+    const title = dialog.getByLabel('书名');
+    await title.fill('临时书稿');
+    await title.press('End');
+    await page.keyboard.press('Delete');
+    assert.equal(await title.inputValue(), '临时书稿');
+    await page.keyboard.press('Backspace');
+    assert.equal(await title.inputValue(), '临时书');
+    await title.press('Control+a');
+    await page.keyboard.press('Delete');
+    assert.equal(await title.inputValue(), '');
+    await dialog.getByRole('button', { name: '取消' }).focus();
+    await page.keyboard.press('Delete');
+    assert.equal(await dialog.count(), 1);
+    assert.equal(await page.locator('.home-card').count(), 2);
+    assert.deepEqual(snapshot(dir), before);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    assert.equal(await page.locator('.home-card').count(), 2);
+    assert.deepEqual(snapshot(dir), before);
+  });
+});
+
 test('现有切换器导入真实备份文件，保留可选字段', timeout, async () => {
   await desktop('export', small, async (page, app, dir) => {
     const file = join(dir, 'round-trip.json');
