@@ -1,3 +1,5 @@
+import { isFormal, nextFormalBatch } from '../project/formal-production.js';
+
 export async function modelStatus() {
   try {
     if (globalThis.zhijianDesktop) {
@@ -88,8 +90,12 @@ export function assistantInput(book, current, view, request, projects = [], hist
   const index = book.chapters.findIndex((item) => item.id === current?.id);
   const start = book.chapters.length <= 100 ? 0 : Math.max(0, index - 50);
   const visible = book.chapters.slice(start, start + 100);
+  const formal = isFormal(book);
   return {
-    request, view, project: projectInput(book), currentChapter: current?.id, totalChapters: book.chapters.length,
+    request, view, project: projectInput(book), projectId: book.id, currentChapter: current?.id, totalChapters: book.chapters.length,
+    // 正式档：给作品 id 与当前批次，助手才能用 production-* 操作，而不是猜目标或改走 changes。
+    ...(formal ? { production: { mode: book.production.mode, phase: book.production.phase, planVersion: book.production.planVersion,
+      planReleased: Boolean(book.production.plan), nextBatch: ['ready', 'writing'].includes(book.production.phase) ? null : nextFormalBatch(book) } } : {}),
     hasPendingDraft: Boolean(current?.pendingDraft),
     rules: book.rules?.items?.map(({ id, enabled }) => ({ id, enabled })),
     reviewProposals: book.review?.proposals?.filter((item) => item.chapterId === current?.id && !item.invalidated).slice(-20).map(({ id, changes }) => ({ id, changes: changes.filter((item) => item.decision === 'pending').map(({ id, paraId }) => ({ id, paraId })) })),

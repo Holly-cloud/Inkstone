@@ -6,6 +6,7 @@ import executablePath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
+import { formalProject } from '../../src/project/formal-production.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { dir, cleanup } = trialTemp(root, 'trial-assistant-e2e-');
@@ -13,7 +14,9 @@ const profile = path.join(dir, 'profile');
 const fallback = path.join(dir, 'fallback');
 let app;
 try {
-  seedDesktopFixture(profile);
+  // 正式档：与截图里那次一样处于 setup、0/60 已准备；用来验证助手不再撞兜底句。
+  const formal = formalProject({ title: '合成正式档', genre: '悬疑', premise: '合成前提：选择的代价', intro: '', guide: '' });
+  seedDesktopFixture(profile, [formal]);
   app = await electron.launch({ executablePath, cwd: root, args: trialArgs({ root, profile, fallback }), env: trialEnv(process.env, fallback) });
   const page = await app.firstWindow();
   const errors = [];
@@ -51,6 +54,13 @@ try {
       if (input.request === '多查') return reply({ kind: 'tool', tool: 'get-chapter', id: 'arrive' });
       if (input.request === '写') return reply({ kind: 'tool', tool: 'save-manuscript', id: input.currentChapter, fields: { body: '合成夹具：确认后写入的新稿。' } });
       if (input.request === '危险') return reply({ kind: 'tool', tool: 'clear-data' });
+      // 正式档：模型按旧习惯回 changes，正是截图那次的回包形状。
+      if (input.request === '安排') return reply({ kind: 'changes', items: [{ action: 'intro', text: '合成夹具：模型擅自改写的简介。' }] });
+      // 拿到作品 id 与准备批次后，模型可以直接提议准备批次，而不是猜。
+      if (input.request === '安排二') {
+        if (!input.projectId || input.production?.phase !== 'setup') throw new Error('正式档输入缺少作品 id 或阶段');
+        return reply({ kind: 'tool', tool: 'production-prepare', id: input.projectId });
+      }
       throw new Error('Unexpected request');
     });
   });
@@ -130,6 +140,29 @@ try {
   assert.equal(await snapshot(), JSON.stringify(data));
   assert.deepEqual(errors, []);
   console.log('✓ destructive：拒绝且不落库');
+
+  // 正式档（截图里的形态）：作者说「你来安排」，模型若回 changes，要给可执行下一步，不能只给兜底句。
+  await page.reload();
+  await openHomeProject(page, '合成正式档');
+  // 正式档准备度页的助手入口是 AI 控制区里的「AI 助手」按钮，不是写作台的 .ai-button。
+  if (!(await page.locator('#assistant-input').isVisible())) await page.click('[data-action="dock"][data-value="assistant"]');
+  await page.locator('#assistant-input').waitFor();
+  const beforeFormal = await snapshot();
+  await send('安排');
+  await page.getByText('正式档作品的简介、全书指导与章纲由「准备」批次生成', { exact: false }).waitFor();
+  assert.equal(await page.getByText('模型建议使用未支持的操作', { exact: false }).count(), 0, '不再是看不懂的兜底句');
+  assert.ok(await page.getByText('作品没有改动', { exact: false }).count(), '仍明确说作品没有改动');
+  assert.equal(await snapshot(), beforeFormal, '被拦下的改动没有落库');
+  console.log('✓ 正式档：changes 被拦时说明下一步，不落库');
+
+  await send('安排二');
+  // 准备批次走它自己的确认框：作品、阶段、批次、影响范围、发送范围、调用上限。
+  const batchDialog = page.getByRole('dialog', { name: '确认准备批次' });
+  await batchDialog.getByText('批次：故事骨架', { exact: false }).waitFor();
+  assert.match(await batchDialog.innerText(), /影响范围：仅保存本批候选，不改正典。/u);
+  await batchDialog.getByRole('button', { name: '取消' }).click();
+  assert.equal(await snapshot(), beforeFormal);
+  console.log('✓ 正式档：输入带作品 id 后，模型可直接提议准备批次');
 } finally {
   try { await app?.close(); } finally { cleanup(); }
 }

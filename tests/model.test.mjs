@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
 import { stages, workflowStages, chapterNumber, chapterLabel, chapterStatus, chapterMatches, makeChapter, writeBody, saveVersion } from '../src/chapters/chapter-model.js';
-import { threadStages, entryGroups, stageMove, stageBatch, stageBootstrap, canBootstrap, applyPlanProposal, payoffConflict, assistantSnapshot } from '../src/project/project-model.js';
+import { threadStages, entryGroups, stageMove, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap, applyPlanProposal, payoffConflict, assistantSnapshot } from '../src/project/project-model.js';
 import { stageDraft, draftIsCurrent, queueDraft, approveChapter, draftContext, applyDraft } from '../src/manuscript/draft-workflow.js';
 import { protectedSecrets, activePosition } from '../src/foreshadowing/thread-context.js';
 
@@ -144,6 +144,19 @@ test('stageBatch：简介、指导、章纲、伏笔回收；快照不一致时�
   const fresh = stageBatch(project, [{ action: 'intro', text: '新的简介' }]);
   assert.equal(applyPlanProposal(project, fresh), true);
   assert.equal(project.intro, '新的简介');
+});
+
+test('改动校验失败时说明第几项、为什么，判定不变', () => {
+  const project = book();
+  assert.equal(stageBatchProblem(project, []), '改动项为空或超过 8 项（1 至 8 项）。');
+  const title = stageBatchProblem(project, [{ action: 'outline', chapterId: '第 1 章', text: '新章纲' }]);
+  assert.match(title, /第 1 项：章节 id 「第 1 章」 不在本作品/);
+  assert.match(title, /不要用章节标题/);
+  assert.equal(stageBatch(project, [{ action: 'outline', chapterId: '第 1 章', text: '新章纲' }]), null, '仍然不放行');
+  assert.match(stageBatchProblem(project, [{ action: 'intro', text: project.intro }]), /与现有内容相同/);
+  assert.match(stageBatchProblem(project, [{ action: 'intro', text: 'a' }, { action: 'intro', text: 'b' }]), /重复修改同一目标/);
+  assert.match(stageBatchProblem(project, [{ action: 'unknown', text: 'a' }]), /不在允许范围/);
+  assert.equal(stageBatchProblem(project, [{ action: 'intro', text: '新的简介' }]), '');
 });
 
 test('起步方案只给空白作品', () => {

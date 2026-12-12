@@ -4,12 +4,18 @@ import { dataToolNames, toolMap } from './tools.js';
 // 本段只开只读多步，步数上限 K=2；写在执行并确认后立即结束本轮，不续跑。
 export const maxSteps = 2;
 
-export function nextAction(plan, { used = 0, limit = maxSteps } = {}) {
+// 正式档不走 changes：简介、指导与章纲由「准备」批次生成，这里直接说下一步，不让作者停在兜底句。
+export function formalChangesText() {
+  return '正式档作品的简介、全书指导与章纲由「准备」批次生成，助手不能直接替你改。下一步：按 AI 控制区里「现在先做」那一条继续。作品没有改动。';
+}
+
+export function nextAction(plan, { used = 0, limit = maxSteps, formal = false } = {}) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return { kind: 'invalid', message: '模型返回的方案格式不正确。未应用任何修改。' };
   if (plan.kind === 'message') {
     return typeof plan.text === 'string' && plan.text.trim() ? { kind: 'message', text: plan.text.trim().slice(0, 2500) } : { kind: 'invalid', message: '模型返回了空消息。' };
   }
-  if (plan.kind !== 'tool') return { kind: 'changes' };
+  if (plan.kind === 'changes') return formal ? { kind: 'invalid', message: formalChangesText() } : { kind: 'changes' };
+  if (plan.kind !== 'tool') return { kind: 'invalid', message: '模型的回包格式无法识别' + (typeof plan.kind === 'string' ? '（类型「' + plan.kind.slice(0, 20) + '」）' : '') + '，这一轮没有执行任何操作。可以再说一次要做什么，或换个说法。作品没有改动。' };
   if (Array.isArray(plan.tools) || Array.isArray(plan.tool) || typeof plan.tool !== 'string') return { kind: 'invalid', message: '一次只能给一个工具，模型给了多个。本轮不做任何修改。' };
   const spec = toolMap.get(plan.tool);
   if (!spec) return { kind: 'invalid', message: '操作不在助手白名单中。' };

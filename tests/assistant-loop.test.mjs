@@ -92,6 +92,25 @@ test('回喂消息有固定结构，界面文案分开写', () => {
   assert.match(suggestText('打开页面'), /助手建议：打开页面/);
 });
 
+test('正式档：模型回 changes 时直接说明该走准备批次，不落进兜底句', () => {
+  const action = nextAction({ kind: 'changes', items: [{ action: 'intro', text: '合成简介' }] }, { formal: true });
+  assert.equal(action.kind, 'invalid');
+  assert.match(action.message, /正式档/);
+  assert.match(action.message, /准备/);
+  assert.match(action.message, /作品没有改动/);
+  assert.equal(action.message.includes('未支持的操作'), false, '不再给看不懂的兜底句');
+  assert.equal(nextAction({ kind: 'changes', items: [] }).kind, 'changes', '非正式档仍进待审阅');
+});
+
+test('无法识别的方案类型点名类型，不静默当成 changes', () => {
+  const action = nextAction({ kind: 'tool_call', tool: 'get-chapter' });
+  assert.equal(action.kind, 'invalid');
+  assert.match(action.message, /tool_call/);
+  assert.match(nextAction({ kind: 'proposal' }).message, /proposal/);
+  assert.match(nextAction({}).message, /回包格式无法识别/);
+  assert.match(nextAction({}).message, /作品没有改动/);
+});
+
 test('取数工具出现在给模型的工具清单里', () => {
   for (const name of ['get-chapter', 'get-thread', 'get-entry', 'search-text']) {
     assert.equal(toolGuide.split('\n').some((line) => line.startsWith(name + ' ·')), true, name);

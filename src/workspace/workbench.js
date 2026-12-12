@@ -14,7 +14,7 @@ import { assistantDock } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
 import { icon } from '../shared/ui/icons.js';
-import { entryGroups, stageMove, applyPlanProposal, assistantSnapshot, stageBatch, stageBootstrap, canBootstrap } from '../project/project-model.js';
+import { entryGroups, stageMove, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { demoContinuation, stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
@@ -26,7 +26,7 @@ import { modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool, readData } from '../assistant/tools.js';
-import { nextAction, maxSteps, stepText, toolFeed, suggestText } from '../assistant/agent-loop.js';
+import { nextAction, maxSteps, stepText, toolFeed, suggestText, formalChangesText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
@@ -1323,7 +1323,7 @@ function assistantSend(text, mode = '') {
     for (;;) {
       const request = feeds.length ? { ...input, sessionHistory: [...(input.sessionHistory ?? []), ...feeds] } : input;
       const plan = parsePlan(await generate('assistant', request, signal));
-      const action = nextAction(plan, { used });
+      const action = nextAction(plan, { used, formal: isFormal(book) });
       if (action.kind === 'message') return { message: action.text };
       if (action.kind === 'invalid') {
         // 未知工具交给白名单校验给出准确原因（破坏性操作与拼写错误不同）。
@@ -1350,11 +1350,13 @@ function assistantSend(text, mode = '') {
         validateTool(plan, { db, book, chapter: current });
         return { tool: { plan, view: fromView, chapterId: fromChapter }, message: '已核对助手操作。' };
       }
-      if (action.kind === 'changes' && !isFormal(book)) {
+      if (action.kind === 'changes') {
+        if (isFormal(book)) throw new Error(formalChangesText());
         const proposal = stageBatch(book, plan.items);
         if (proposal) return { proposal, message: '已整理待审阅的变更。尚未写入作品。' };
+        throw new Error('模型提交的改动没有通过校验：' + stageBatchProblem(book, plan.items) + '作品没有改动。');
       }
-      throw new Error('模型建议使用未支持的操作，或引用了无效目标。作品没有改动。');
+      throw new Error('模型返回的方案无法执行。作品没有改动。');
     }
   });
 }

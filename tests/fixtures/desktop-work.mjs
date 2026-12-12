@@ -5,10 +5,10 @@ import { openStore } from '../../src/desktop/storage/store.mjs';
 
 export const desktopFixtureId = 'desktop-e2e-novel';
 
-export function seedDesktopFixture(profile) {
+export function seedDesktopFixture(profile, extraProjects = []) {
   fs.mkdirSync(profile);
   const store = openStore(path.join(profile, 'writing.sqlite'));
-  try { store.putSnapshot(JSON.stringify(seed), 0); }
+  try { store.putSnapshot(JSON.stringify({ ...seed, projects: [...seed.projects, ...extraProjects] }), 0); }
   finally { store.close(); }
 }
 

@@ -7,6 +7,7 @@ import { historyLimits, normalizeSession, toHistory } from '../src/assistant/ses
 import { pruneAssistantSessions, readAssistantSession, writeAssistantSession } from '../src/desktop/storage/assistant-session.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 import { assistantInput } from '../src/model-access/client.js';
+import { formalProject } from '../src/project/formal-production.js';
 
 const book = { id: 'p1', title: '测试作品', genre: '', intro: '', guide: '', premise: '', chapters: [], entries: [], relations: [], threads: [], rules: { items: [] } };
 const config = { mode: 'live', model: 'stub-model', endpoint: 'https://example.test/v1/chat/completions', headers: {} };
@@ -106,6 +107,29 @@ test('会话按作品存在旁路目录，重开后仍在；作品消失时一�
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('正式档输入带作品 id 与准备批次，助手不用猜目标', () => {
+  const formal = formalProject({ title: '合成正式档', genre: '悬疑', premise: '合成前提', intro: '', guide: '' });
+  const input = assistantInput(formal, formal.chapters[0], 'home', '你来安排', []);
+  assert.equal(input.projectId, formal.id);
+  assert.equal(input.production.phase, 'setup');
+  assert.equal(input.production.planReleased, false);
+  assert.deepEqual(input.production.nextBatch, { kind: 'story' }, '当前该做第一批准备');
+  const manual = assistantInput(book, null, 'home', '你好', []);
+  assert.equal(manual.projectId, 'p1');
+  assert.equal(Object.hasOwn(manual, 'production'), false, '普通作品不带正式档字段');
+});
+
+test('正式档的系统说明写明 changes 不可用、该用准备批次', async () => {
+  const { seen, transport } = stub();
+  const formal = formalProject({ title: '合成正式档', genre: '悬疑', premise: '合成前提', intro: '', guide: '' });
+  await runModel(config, 'assistant', assistantInput(formal, formal.chapters[0], 'home', '你来安排'), undefined, undefined, transport);
+  const system = seen[0].messages[0].content;
+  assert.match(system, /正式档/);
+  assert.match(system, /不要返回 changes/);
+  assert.match(system, /production-prepare/);
+  assert.match(system, /production-outline/);
 });
 
 test('作品 ID 不合规时不落到目录外', () => {
