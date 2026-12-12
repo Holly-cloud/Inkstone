@@ -324,7 +324,7 @@ function workflowState(book, current) {
 
 // 模型页先说清现在能不能调用：没密钥时所有岗位都只会走本地演示。
 function modelStatusText() {
-  if (modelConnection.mode === 'live') return '已保存模型密钥，可以调用模型。';
+  if (modelConnection.mode === 'live') return modelConnection.credential === 'builtin' ? '可以调用模型：当前用软件内置密钥，填入自己的密钥会优先用它。' : '已保存模型密钥，可以调用模型。';
   if (modelConnection.mode === 'demo') return '还没有保存密钥：AI 操作会走本地演示，不会调用模型。';
   if (modelConnection.mode === 'loading') return '正在检查模型设置…';
   return '模型设置不可用，请检查密钥或云端连接。';
@@ -991,6 +991,9 @@ async function developerTraces(latest = false) {
   apply();
 }
 
+// 内置密钥不回显：输入框用这句话表示「正在用内置密钥」，保存时按占位处理，不写进本机密钥。
+const builtinKeyMark = '软件内置密钥';
+
 const clearScopes = {
   all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
   normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，请另用「清除开发者模式数据」。建议先导出备份。'],
@@ -1001,6 +1004,9 @@ async function modelSettings() {
   if (!desktop) return;
   const { gateway, models = [], service = '', source, account } = await modelCatalog();
   const localReady = modelConnection.localMode === 'live' || (modelConnection.source === 'local' && modelConnection.mode === 'live');
+  const builtinKey = modelConnection.credential === 'builtin';
+  const ownKey = modelConnection.credential === 'user' || modelConnection.mode === 'invalid';
+  const keySource = builtinKey ? '软件内置密钥' : ownKey ? '自己填的本机密钥' : '未配置';
   const cloudProblem = modelConnection.cloud && modelConnection.cloud.mode !== 'live' ? modelConnection.cloud.reason : '';
   const modelList = models.length
     ? `<div class="route-settings">${models.map((item) => `<div><strong>${escape(item.name)} · ${escape(item.model)}</strong><p>服务端模型 ${escape(item.id)}${item.service ? ' · ' + escape(item.service) : ''}</p></div>`).join('')}</div>`
@@ -1008,8 +1014,9 @@ async function modelSettings() {
   const accountBlock = account
     ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
     : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
-  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><p>这类活该用哪条线路，请到「模型」页按岗位选。</p>${accountBlock}<label>${localReady ? '替换本机 API 密钥' : '本机 API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" placeholder="${localReady ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>本机密钥由系统加密保存，云端不可用时自动回落到它。</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${localReady || modelConnection.mode === 'invalid' ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
+  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><p>这类活该用哪条线路，请到「模型」页按岗位选。</p>${accountBlock}<label>${builtinKey ? '本机 API 密钥 · 当前用软件内置密钥' : localReady ? '替换本机 API 密钥' : '本机 API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" value="${builtinKey ? builtinKeyMark : ''}" placeholder="${localReady ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>当前密钥来源：${escape(keySource)}。${builtinKey ? '内置密钥随软件分发，「清除数据」不会删掉它；填入自己的密钥后优先用自己的，清空后回到内置。' : '本机密钥由系统加密保存，云端不可用时自动回落到它。'}</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${ownKey ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
     const key = requireText(values, 'key', 'API 密钥');
+    if (key === builtinKeyMark) return '仍在用软件内置密钥；要替换就输入自己的密钥。';
     dialog.querySelector('input[name="key"]').value = '';
     const result = await desktop.configure('save', key);
     if (!result.ok) throw new Error(result.error);
@@ -1017,6 +1024,7 @@ async function modelSettings() {
     modelConsent = false;
     return '密钥已加密保存，尚未验证服务商。';
   }, '保存密钥');
+  if (builtinKey) dialog.querySelector('input[name="key"]')?.addEventListener('focus', (event) => event.target.select());
   for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
     dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }

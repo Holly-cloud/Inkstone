@@ -20,7 +20,7 @@
     "test:e2e:home": "node tests/e2e/home-e2e.mjs",
     "smoke": "node tests/e2e/desktop-smoke.mjs",
     "measure:save": "node tools/diagnostics/save-latency.mjs",
-    "dist:win": "install-electron && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist"
+    "dist:win": "node tools/build/check-builtin-key.mjs && install-electron && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -32,6 +32,12 @@
     "productName": "Inkstone",
     "artifactName": "Inkstone-Setup-${version}-${arch}.${ext}",
     "asar": true,
+    "extraResources": [
+      {
+        "from": "builtin-key.json",
+        "to": "builtin-key.json"
+      }
+    ],
     "files": [
       "src/**/*",
       "package.json"

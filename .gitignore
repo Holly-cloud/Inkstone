@@ -1,6 +1,8 @@
 .env
 .env.*
 !.env.example
+# 安装包内置的模型密钥：只存在于本机，不进 git。
+/builtin-key.json
 node_modules/
 dist/
 tests/artifacts/

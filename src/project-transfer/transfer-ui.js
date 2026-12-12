@@ -1,4 +1,4 @@
-import { legacyStorageKey, maxBackup, mergeBackup, parseBackup } from './backup.js';
+import { exportText, legacyStorageKey, maxBackup, mergeBackup, parseBackup } from './backup.js';
 import { escape, button } from '../shared/ui/dom.js';
 import { field, select } from '../shared/ui/fields.js';
 
@@ -67,8 +67,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
 
   async function download(format) {
     const book = project();
-    const plain = format === 'txt';
-    const text = plain ? `${book.title}\n\n${book.chapters.map((item, index) => `第 ${index + 1} 章 ${item.title}\n\n${item.body}`).join('\n\n')}` : JSON.stringify(book, null, 2);
+    const text = exportText(book, format);
     if (desktop) {
       dialog.close();
       try {

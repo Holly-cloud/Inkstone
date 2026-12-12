@@ -464,6 +464,13 @@ function normalizeRules(raw) {
   return rules;
 }
 
+// 导出正文与备份都从这里出，界面只负责触发；测试才对得上界面同一段文本。
+export function exportText(book, format) {
+  return format === 'txt'
+    ? `${book.title}\n\n${book.chapters.map((item, index) => `第 ${index + 1} 章 ${item.title}\n\n${item.body}`).join('\n\n')}`
+    : JSON.stringify(book, null, 2);
+}
+
 export function parseBackup(raw) {
   if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > maxBackup) throw new Error('备份过大，最多支持 32 MB。');
   let data;

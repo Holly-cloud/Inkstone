@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { runModel } from '../model-access/service.mjs';
 import { isRoleLine, lineFor, roleCatalog, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
+import { readBuiltinKey } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
 import { openCloudSession } from './storage/cloud-session.mjs';
 import { openStore } from './storage/store.mjs';
@@ -374,9 +375,14 @@ else {
       appConfig = createAppConfig(directory);
       // 岗位选用的线路只从本机配置来；文件里不认识的键值在 setRoleLines 里被丢掉。
       setRoleLines(appConfig.get().roleLines);
+      // 安装包自带的模型密钥：在数据目录之外，清除数据不会删它；作者填过自己的密钥就以自己的为准。
+      // 试用与自动化用 --user-data-dir 指向隔离目录：那里只跑合成数据、不调真实模型，因此不注入内置密钥。
+      const isolated = process.argv.some((arg) => arg.startsWith('--user-data-dir'));
+      const builtinKey = isolated ? null : readBuiltinKey({ packaged: app.isPackaged, appPath: app.getAppPath(), resourcesPath: process.resourcesPath });
+      if (app.isPackaged && !builtinKey && !isolated) console.error('纸间：安装包里没有内置密钥，需要作者自己填密钥。');
       credentials.attach({
         config: appConfig,
-        local: { store, safeStorage },
+        local: { store, safeStorage, builtin: builtinKey },
         cloud: {
           secrets: openCloudSession({ file: join(directory, 'account.bin'), safeStorage }),
           fetch: globalThis.fetch,
