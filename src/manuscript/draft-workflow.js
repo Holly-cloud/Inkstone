@@ -1,4 +1,5 @@
-import { chapterNumber, writeBody } from '../chapters/chapter-model.js';
+import { chapterNumber } from '../chapters/chapter-model.js';
+import { recordBodyWrite } from './change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
@@ -75,6 +76,6 @@ export function applyDraft(project, proposal) {
   if (proposal?.kind !== 'draft' || project.id !== proposal.projectId) return false;
   const chapter = project.chapters.find((item) => item.id === proposal.chapterId);
   if (!chapter || !draftIsCurrent(project, chapter, proposal)) return false;
-  writeBody(chapter, proposal.body, '采纳 AI 稿件前');
+  recordBodyWrite(project.id, chapter, proposal.body, { op: 'adopt', source: 'ai', batchId: proposal.batchId ?? '', label: '采纳 AI 稿件', snapshot: '采纳 AI 稿件前' });
   return true;
 }

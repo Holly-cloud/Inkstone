@@ -32,16 +32,17 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   onUpdate: (callback) => { ipcRenderer.removeAllListeners('update:state'); ipcRenderer.on('update:state', (_event, state) => callback(state)); },
   clearData: (scope, confirmation) => ipcRenderer.invoke('workspace:clear-data', scope, confirmation),
   onPrepareClose: (callback) => { prepareClose = callback; },
-  save: (snapshot, expectedRevision, scope) => inOrder(async () => {
+  save: (snapshot, expectedRevision, scope, changes) => inOrder(async () => {
     const embedded = JSON.parse(snapshot)?.revision;
     const tracked = revisions.get(scope);
     const expected = expectedRevision ?? (embedded === undefined || embedded === tracked?.loaded ? tracked?.current : embedded);
     if (expected === undefined) return { ok: false, error: '请先读取工作区，再保存修改。' };
-    const result = await ipcRenderer.invoke('workspace:save', snapshot, expected, scope);
+    const result = await ipcRenderer.invoke('workspace:save', snapshot, expected, scope, changes);
     if (!result.ok) return result;
     revisions.set(scope, { loaded: tracked?.loaded, current: result.value });
     return { ok: true, value: true };
   }),
+  changes: (projectId, chapterId, limit, scope) => ipcRenderer.invoke('workspace:changes', projectId, chapterId, limit, scope),
   developerStatus: () => ipcRenderer.invoke('developer:status'),
   setDeveloperMode: (enabled) => ipcRenderer.invoke('developer:set', enabled),
   modelTraces: () => ipcRenderer.invoke('developer:traces'),

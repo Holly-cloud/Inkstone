@@ -9,7 +9,7 @@ import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-vie
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
 import { contextDock, editCharacterState, editCharacterMention } from '../manuscript/chapter-context-view.js';
-import { editor, writingWorkflow } from '../manuscript/manuscript-view.js';
+import { editor, writingWorkflow, changeLogBody, changeLine } from '../manuscript/manuscript-view.js';
 import { assistantDock } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
@@ -18,6 +18,7 @@ import { entryGroups, stageMove, applyPlanProposal, assistantSnapshot, stageBatc
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { demoContinuation, stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
+import { recordBodyWrite, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
@@ -185,9 +186,13 @@ function persist(rollback, navigation = false) {
   const lastChapterId = chapter()?.id ?? '';
   const candidate = { book, content, updatedAt };
   const snapshot = JSON.stringify({ ...workspace, projects: workspace.projects.map((item) => item === book ? { ...item, lastChapterId, updatedAt } : item) });
+  // 这一批改动记录跟着同一个快照走，由主进程在同一个事务里追加；浏览器预览没有库，直接丢弃。
+  const changes = takeChanges();
+  if (!desktop) changes.length = 0;
   const ticket = ++saveTicket;
   const finish = (ok) => {
     if (pendingContent === candidate) pendingContent = undefined;
+    if (!ok) restoreChanges(changes);
     if (ok) {
       book.lastChapterId = lastChapterId;
       if (updatedAt !== undefined) book.updatedAt = updatedAt;
@@ -205,7 +210,7 @@ function persist(rollback, navigation = false) {
   if (desktop) {
     pendingContent = candidate;
     saving = true;
-    latestSave = desktop.save(snapshot, undefined, workspace === trialDb ? trialDirectory : undefined).then((result) => finish(result.ok), () => finish(false));
+    latestSave = desktop.save(snapshot, undefined, workspace === trialDb ? trialDirectory : undefined, changes).then((result) => finish(result.ok), () => finish(false));
     return true;
   }
   try { localStorage.setItem(storageKey, snapshot); }
@@ -214,6 +219,22 @@ function persist(rollback, navigation = false) {
 }
 
 function saveCaption() { return saving ? '正在保存…' : saved ? '已保存到本地' : '未能保存到本地'; }
+
+async function changeRows(projectId, chapterId, limit) {
+  if (!desktop?.changes || !projectId) return [];
+  try {
+    const result = await desktop.changes(projectId, chapterId, limit, db === trialDb ? trialDirectory : undefined);
+    return result.ok ? result.value : [];
+  } catch { return []; }
+}
+
+// 撤回只写这一个字段；下游重核走现有级联，批注指纹按正文 hash 自然失效。
+function revertOnce(book, current, target) {
+  if (!revertBody(book.id, current, target)) throw new Error('正文已变化，没有撤回。');
+  delete current.aiReview;
+  refreshWritingChecks(book);
+  return '已撤回这次 AI 改动，正文恢复到改动前。';
+}
 
 function notice(message) {
   clearTimeout(toastTimer);
@@ -682,7 +703,7 @@ function confirmWriting(action, key, data) {
       return save(() => {
         if (action === 'edit') current.pendingDraft = { ...pending, id:id(), after:text, body:text, edited:true, proseCheck: checkChapter(text, pending.proseCheck) };
         else {
-          updateManuscript(current, text, '编辑正式正文前');
+          updateManuscript(current, text, { op: 'hand-edit', source: 'author', label: '编辑正文', snapshot: '编辑正式正文前' });
           delete current.handoffReview;
           refreshWritingChecks(book);
         }
@@ -1403,6 +1424,7 @@ function reorder(key, direction) {
 
 const { exportProject, importMenu, chooseBackup, migrationOptions, download, importBrowserFile } = createProjectTransfer({
   desktop, dialog, project, workspace: () => normalDb, activateImportedWorkspace, showDialog, notice,
+  loadChanges: (projectId) => changeRows(projectId, '', 2000),
 });
 
 const actions = {
@@ -1429,7 +1451,7 @@ const actions = {
     const current = chapter();
     if (!current || current.pendingDraft || current.body === body) return;
     if (protectedSecrets(project(), current).some((secret) => body.includes(secret) && !current.body.includes(secret))) throw new Error('正文包含尚未到回收时点的伏笔真相。');
-    updateManuscript(current, body, '助手改写前');
+    updateManuscript(current, body, { op: 'rewrite', source: 'ai', batchId: session().proposal?.id ?? '', label: '助手改写整章', snapshot: '助手改写前' });
     saveAndRender('正文已更新，改写前版本可在版本历史恢复。');
   },
   directory: () => { directoryOpen = !directoryOpen; render(); if (directoryOpen) document.getElementById('directory-search')?.focus({ preventScroll: true }); else document.querySelector('.mobile-directory button')?.focus(); },
@@ -1614,14 +1636,31 @@ const actions = {
     const current = chapter();
     const item = current.history.find((candidate) => candidate.id === key);
     if (item && data?.assistantConfirmed === true) {
-      updateManuscript(current, item.body, '恢复版本前');
+      updateManuscript(current, item.body, { op: 'restore', source: 'author', label: '恢复历史版本', snapshot: '恢复版本前' });
       saveAndRender('正文已恢复');
       return;
     }
     if (item) showDialog('恢复此版本？', '<p>恢复前会先保存当前正文，你可以随时切换回来。</p>', () => {
-      updateManuscript(current, item.body, '恢复版本前');
+      updateManuscript(current, item.body, { op: 'restore', source: 'author', label: '恢复历史版本', snapshot: '恢复版本前' });
       return '正文已恢复';
     }, '恢复正文');
+  },
+  // 撤回最近一次 AI 改动：判据与界面按钮同一处（change-log 的 revertCheck），这里只负责确认与落盘。
+  'revert-change': async () => {
+    const book = project(), current = chapter();
+    if (!book || !current) return;
+    const check = revertCheck(current, await changeRows(book.id, current.id, 200));
+    if (check.status === 'protected') { showDialog('本章已定稿', '<p>已定稿章不自动改正文。请先「重开本章」，再撤回这次改动。</p>'); return; }
+    if (check.status === 'none') { notice('本章还没有可以撤回的 AI 改动。'); return; }
+    if (check.status === 'reverted') { notice('最近一次 AI 改动已经撤回过了。'); return; }
+    if (check.status === 'stale') { notice('正文此后又被改过，和这次改动的结果对不上，没有撤回。'); return; }
+    if (check.status === 'successors') {
+      const rows = check.successors.slice(0, 5).map((row) => '<li>' + escape(changeLine(row)) + '</li>').join('');
+      if (!check.current) { showDialog('这次改动之后还有改动', '<p>撤回会盖掉后面的改动，所以不自动做。请逐条对照下面的记录。</p><ul class="change-log-list">' + rows + '</ul>'); return; }
+      showDialog('这次改动之后还有改动', '<p>当前正文仍等于这次改动的结果，可以只撤回这一次；后面的记录不会删。</p><ul class="change-log-list">' + rows + '</ul>', () => revertOnce(book, current, check.target), '只撤回这一次');
+      return;
+    }
+    showDialog('撤回这次 AI 改动？', '<p>' + escape(changeLine(check.target)) + '：正文写回改动前，并记一条撤回记录，原记录保留。</p>', () => revertOnce(book, current, check.target), '撤回这次改动');
   },
   prompt: assistantSend,
   'new-assistant-session': () => {
@@ -2136,18 +2175,29 @@ app.addEventListener('input', (event) => {
   saveManuscript(element);
 });
 
-function updateManuscript(current, body, snapshot) {
+function updateManuscript(current, body, change = null) {
   const changed = current.body !== body;
-  writeBody(current, body, snapshot);
+  if (change) recordBodyWrite(project().id, current, body, change);
+  else writeBody(current, body);
   if (changed) delete current.aiReview;
   return changed;
+}
+
+// 手改合并：同一章 5 秒内的连续输入算同一次手改；换章或停手超过 5 秒另起一条。
+let handBurst = { chapterId: '', batchId: '', at: 0 };
+function handBurstId(current) {
+  const now = Date.now();
+  handBurst = handBurst.chapterId === current.id && now - handBurst.at <= 5000
+    ? { chapterId: current.id, batchId: handBurst.batchId, at: now }
+    : { chapterId: current.id, batchId: id(), at: now };
+  return handBurst.batchId;
 }
 
 function saveManuscript(element) {
   if (switching || closing) return;
   const current = chapter();
   if (element.readOnly || !current || current.pendingDraft || trialJob) return;
-  const changed = updateManuscript(current, element.value);
+  const changed = updateManuscript(current, element.value, { op: 'save-manuscript', source: 'author', batchId: handBurstId(current), label: '作者手改正文' });
   if (changed) document.querySelector('.review-feedback')?.remove();
   persist();
   const words = document.querySelector('[data-count]');
@@ -2166,6 +2216,16 @@ function updateSaveIndicator() {
   const indicator = document.querySelector('[data-saved]');
   if (indicator) indicator.innerHTML = `<span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}`;
 }
+
+app.addEventListener('toggle', async (event) => {
+  const node = event.target;
+  if (!(node instanceof HTMLDetailsElement) || node.id !== 'change-log' || !node.open) return;
+  const current = chapter();
+  const body = document.getElementById('change-log-body');
+  if (!current || !body || node.dataset.chapter !== current.id) return;
+  const rows = await changeRows(project().id, current.id, 20);
+  if (body.isConnected && node.open) body.innerHTML = changeLogBody(rows, chapter());
+}, true);
 
 app.addEventListener('compositionend', (event) => {
   if (event.target.id === 'manuscript') saveManuscript(event.target);

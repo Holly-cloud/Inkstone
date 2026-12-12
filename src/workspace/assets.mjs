@@ -27,6 +27,7 @@ const files = new Map([
     'foreshadowing/thread-context.js',
     'manuscript/chapter-context.js',
     'manuscript/draft-workflow.js',
+    'manuscript/change-log.js',
     'manuscript/prose-check/metrics.mjs',
     'manuscript/prose-check/detect.mjs',
     'manuscript/prose-check/index.mjs',

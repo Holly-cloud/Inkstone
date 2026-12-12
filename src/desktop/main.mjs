@@ -154,7 +154,15 @@ function registerHandlers() {
   });
   handle('developer:traces', () => modelTrace.enabled() ? traceRows() : []);
   handle('developer:clear-traces', () => { if (!modelTrace.enabled()) return false; modelTrace.clear(); trialTrace?.clear(); return true; });
-  handle('workspace:save', async (snapshot, expectedRevision, scope) => {
+  // 改动日志只读：读的是同一张表，试用作品的记录也只从试用库出。
+  handle('workspace:changes', async (projectId, chapterId, limit, scope) => {
+    if (typeof projectId !== 'string' || typeof chapterId !== 'string' || typeof limit !== 'number') fail('改动记录查询无效。');
+    const isolated = scope === trialDirectory && !trial;
+    if (scope !== undefined && !isolated) fail('此入口不支持试用生产。');
+    const target = isolated ? await openTrialStore(false) : store;
+    return target?.listChanges(projectId, chapterId, limit) ?? [];
+  });
+  handle('workspace:save', async (snapshot, expectedRevision, scope, changes) => {
     if (typeof snapshot !== 'string' || Buffer.byteLength(snapshot) > 64 * 1024 * 1024) fail('工作区快照无效。');
     const data = JSON.parse(snapshot);
     const isolated = scope === trialDirectory && !trial;
@@ -164,7 +172,7 @@ function registerHandlers() {
     const key = isolated ? 'trial' : 'normal';
     if (!knownProjects[key]) knownProjects[key] = projectIds(target.getSnapshot());
     const before = knownProjects[key];
-    const revision = target.putSnapshot(snapshot, expectedRevision);
+    const revision = target.putSnapshot(snapshot, expectedRevision, changes);
     // 作品从保存里消失就一并删掉它的助手会话；保存失败时不动会话文件。
     knownProjects[key] = projectIds(snapshot);
     for (const id of before) if (!knownProjects[key].has(id)) removeAssistantSession(app.getPath('userData'), id);

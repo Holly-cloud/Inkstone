@@ -6,6 +6,49 @@ import { inspectStoreFiles } from '../trial/files.mjs';
 
 export const storeVersion = 2;
 
+// 改动日志只追加，不进快照：换机靠整库备份带出去，崩溃时与快照同一事务，不会「正文写了、历史没写」。
+export const changeLimit = 20000;
+const changeColumns = 'seq, id, chapter_id, at, source, op, target_kind, target_id, field, before, after, before_hash, after_hash, batch_id, chapter_version, label, reverted_by, superseded_by';
+const changeSchema = `CREATE TABLE IF NOT EXISTS change_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  project_id TEXT NOT NULL,
+  chapter_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  source TEXT NOT NULL,
+  op TEXT NOT NULL,
+  target_kind TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  field TEXT NOT NULL,
+  before TEXT NOT NULL,
+  after TEXT NOT NULL,
+  before_hash TEXT NOT NULL,
+  after_hash TEXT NOT NULL,
+  batch_id TEXT NOT NULL DEFAULT '',
+  chapter_version INTEGER NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  reverted_by TEXT NOT NULL DEFAULT '',
+  superseded_by TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX IF NOT EXISTS change_log_chapter ON change_log (project_id, chapter_id, seq);`;
+
+function changeFields(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('改动记录格式无效。');
+  const text = (value, limit, required = false) => {
+    if (value === undefined || value === null || value === '') { if (required) throw new Error('改动记录格式无效。'); return ''; }
+    if (typeof value !== 'string' || value.length > limit) throw new Error('改动记录格式无效。');
+    return value;
+  };
+  const at = text(raw.at, 80, true);
+  if (!Number.isFinite(Date.parse(at))) throw new Error('改动记录格式无效。');
+  if (!Number.isSafeInteger(raw.chapterVersion) || raw.chapterVersion < 0) throw new Error('改动记录格式无效。');
+  return { id: text(raw.id, 64, true), projectId: text(raw.projectId, 128, true), chapterId: text(raw.chapterId, 128, true), at,
+    source: text(raw.source, 20, true), op: text(raw.op, 40, true), targetKind: text(raw.targetKind, 40, true), targetId: text(raw.targetId, 128, true),
+    field: text(raw.field, 40, true), before: text(raw.before, 4000000), after: text(raw.after, 4000000),
+    beforeHash: text(raw.beforeHash, 64, true), afterHash: text(raw.afterHash, 64, true), batchId: text(raw.batchId, 128),
+    chapterVersion: raw.chapterVersion, label: text(raw.label, 200), revertOf: text(raw.revertOf, 64) };
+}
+
 function stop(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
 
 function validRevision(value) { return Number.isSafeInteger(value) && value >= 0; }
@@ -64,6 +107,8 @@ function upgrade(db, path, existing) {
       db.exec(`CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot TEXT NOT NULL CHECK (json_valid(snapshot))) STRICT;
         CREATE TABLE credentials (id INTEGER PRIMARY KEY CHECK (id = 1), encrypted BLOB NOT NULL) STRICT;`);
     }
+    // 只追加的表用幂等建表，不抬 user_version：旧版纸间打开这个库只会忽略它，不必为一次加表逼所有作品走升级快照。
+    db.exec(changeSchema);
     if (existing && db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止打开。');
     let snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
     if (snapshot !== null) {
@@ -173,9 +218,39 @@ export function openStore(path) {
     db.close();
     throw error;
   }
+  const listChanges = (projectId, chapterId = '', limit = 20) => {
+    if (typeof projectId !== 'string' || !projectId) return [];
+    const size = Number.isSafeInteger(limit) && limit > 0 && limit <= changeLimit ? limit : 20;
+    const rows = chapterId
+      ? db.prepare('SELECT ' + changeColumns + ' FROM change_log WHERE project_id=? AND chapter_id=? ORDER BY seq DESC LIMIT ?').all(projectId, chapterId, size)
+      : db.prepare('SELECT ' + changeColumns + ' FROM change_log WHERE project_id=? ORDER BY seq DESC LIMIT ?').all(projectId, size);
+    return rows.map((row) => ({ seq: row.seq, id: row.id, chapterId: row.chapter_id, at: row.at, source: row.source, op: row.op,
+      targetKind: row.target_kind, targetId: row.target_id, field: row.field, before: row.before, after: row.after,
+      beforeHash: row.before_hash, afterHash: row.after_hash, batchId: row.batch_id, chapterVersion: row.chapter_version,
+      label: row.label, revertedBy: row.reverted_by, supersededBy: row.superseded_by }));
+  };
+  // 一行一条操作；撤回不改旧行，只把原记录标成被谁撤回（revertOf → reverted_by）。
+  const appendChange = (raw) => {
+    const row = changeFields(raw);
+    // 手改合并：界面把一个输入时段编成一个批次号，这里只续写「上一段改后值 = 这一段改前值」的那一条。
+    if (row.batchId && row.op === 'save-manuscript') {
+      const merged = db.prepare("UPDATE change_log SET after=?, after_hash=?, at=?, chapter_version=? WHERE seq=("
+        + "SELECT seq FROM change_log WHERE project_id=? AND chapter_id=? AND batch_id=? AND op=? AND reverted_by='' AND after=? ORDER BY seq DESC LIMIT 1)")
+        .run(row.after, row.afterHash, row.at, row.chapterVersion, row.projectId, row.chapterId, row.batchId, row.op, row.before);
+      if (merged.changes) return;
+    }
+    db.prepare('INSERT INTO change_log (id, project_id, chapter_id, at, source, op, target_kind, target_id, field, before, after, before_hash, after_hash, batch_id, chapter_version, label)'
+      + ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
+      .run(row.id, row.projectId, row.chapterId, row.at, row.source, row.op, row.targetKind, row.targetId, row.field, row.before, row.after, row.beforeHash, row.afterHash, row.batchId, row.chapterVersion, row.label);
+    if (row.revertOf) db.prepare('UPDATE change_log SET reverted_by=? WHERE id=? AND project_id=?').run(row.id, row.revertOf, row.projectId);
+    // 封顶只删最旧且没被撤回引用的记录；被 revert 引用的原记录是撤回的依据，删了就没依据。
+    const excess = db.prepare('SELECT count(*) AS n FROM change_log WHERE project_id=?').get(row.projectId).n - changeLimit;
+    if (excess > 0) db.prepare("DELETE FROM change_log WHERE seq IN (SELECT seq FROM change_log WHERE project_id=? AND reverted_by='' ORDER BY seq ASC LIMIT ?)").run(row.projectId, excess);
+  };
   return {
     getSnapshot: () => db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null,
-    putSnapshot(snapshot, expectedRevision) {
+    listChanges,
+    putSnapshot(snapshot, expectedRevision, changes = []) {
       const data = validateSnapshot(snapshot);
       const expected = expectedRevision === undefined ? data.revision : expectedRevision;
       if (!validRevision(expected) || expected === Number.MAX_SAFE_INTEGER) stop('工作区修订号无效，请重新读取后重试。');
@@ -188,6 +263,8 @@ export function openStore(path) {
         const { next } = db.prepare("SELECT json_set(?, '$.schemaVersion', 2, '$.revision', CAST(? AS INTEGER)) AS next").get(snapshot, revision);
         if (validateSnapshot(next, true).revision !== revision) stop('工作区修订号无效，请重新读取后重试。');
         db.prepare('INSERT INTO workspace VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot').run(next);
+        if (!Array.isArray(changes) || changes.length > 5000) throw new Error('改动记录格式无效。');
+        for (const change of changes) appendChange(change);
         db.exec('COMMIT');
         return revision;
       } catch (error) {

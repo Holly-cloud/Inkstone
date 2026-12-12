@@ -465,10 +465,30 @@ function normalizeRules(raw) {
 }
 
 // 导出正文与备份都从这里出，界面只负责触发；测试才对得上界面同一段文本。
-export function exportText(book, format) {
+// 改动记录随完整 JSON 备份走（换机不丢历史），按时间正序排列，导入时原记录先入、撤回记录后到。
+export function exportText(book, format, changes = []) {
   return format === 'txt'
     ? `${book.title}\n\n${book.chapters.map((item, index) => `第 ${index + 1} 章 ${item.title}\n\n${item.body}`).join('\n\n')}`
-    : JSON.stringify(book, null, 2);
+    : JSON.stringify(changes.length ? { ...book, changes: [...changes].reverse() } : book, null, 2);
+}
+
+const changeSources = ['ai', 'author', 'batch', 'system'];
+const changeOps = ['adopt', 'rewrite', 'rollback', 'restore', 'save-manuscript', 'review-accept', 'hand-edit', 'revert'];
+
+// 可选字段：不认识就丢（与现有白名单同一风格），老备份没有这一段也照常导入。
+function normalizeChanges(raw) {
+  return array(raw ?? [], '改动记录', 20000).map((item) => {
+    const row = object(item, '改动记录');
+    const at = text(row.at, '改动记录时间', 80, true);
+    if (!Number.isFinite(Date.parse(at))) invalid('改动记录时间');
+    return { id: identifier(row.id), projectId: text(row.projectId, '改动记录作品', 128, true), chapterId: text(row.chapterId, '改动记录章节', 128, true), at,
+      source: pick(row.source, changeSources, '改动来源'), op: pick(row.op, changeOps, '改动操作'), targetKind: pick(row.targetKind, ['chapter.body'], '改动目标'),
+      targetId: text(row.targetId, '改动目标', 128, true), field: pick(row.field, ['body'], '改动字段'),
+      before: text(row.before ?? '', '改动前文本', 4000000), after: text(row.after ?? '', '改动后文本', 4000000),
+      beforeHash: text(row.beforeHash, '改动前指纹', 64, true), afterHash: text(row.afterHash, '改动后指纹', 64, true),
+      batchId: text(row.batchId ?? '', '改动批次', 128), chapterVersion: integer(row.chapterVersion, '改动版本'), label: text(row.label ?? '', '改动说明', 200),
+      ...(row.revertOf ? { revertOf: identifier(row.revertOf) } : {}) };
+  });
 }
 
 export function parseBackup(raw) {
@@ -481,12 +501,15 @@ export function parseBackup(raw) {
   // 单部作品备份没有工作区级的当前章节，回到该作品记录的继续位置。
   if (!Object.hasOwn(data, 'projects')) {
     const book = normalizeProject(data);
-    return { projects: [book], projectId: book.id, chapterId: book.lastChapterId ?? '' };
+    const changes = normalizeChanges(data.changes);
+    return { projects: [book], projectId: book.id, chapterId: book.lastChapterId ?? '', ...(changes.length ? { changes } : {}) };
   }
   const work = records(data.projects, '作品清单', (row) => normalizeProject(row), 250);
   if (!work.length) invalid('作品清单');
   const selected = work.find((item) => item.id === data.projectId) ?? work[0];
-  return { projects: work, projectId: selected.id, chapterId: selected.chapters.some((item) => item.id === data.chapterId) ? data.chapterId : '' };
+  const changes = normalizeChanges(data.changes);
+  return { projects: work, projectId: selected.id, chapterId: selected.chapters.some((item) => item.id === data.chapterId) ? data.chapterId : '',
+    ...(changes.length ? { changes } : {}) };
 }
 
 function fingerprint(book) {
@@ -503,6 +526,7 @@ export function mergeBackup(current, backup, makeId = id) {
   const projects = [...current.projects];
   const keys = new Set(projects.map((item) => item.id));
   const signatures = new Set(projects.map(fingerprint));
+  const renamed = new Map();
   let added = 0;
   let copied = 0;
   let skipped = 0;
@@ -513,6 +537,7 @@ export function mergeBackup(current, backup, makeId = id) {
     const book = structuredClone(original);
     if (keys.has(book.id)) {
       book.id = makeId();
+      renamed.set(original.id, book.id);
       remapCandidate(original, book);
       for (const item of book.chapters) if (item.pendingDraft) item.pendingDraft.projectId = book.id;
       copied++;
@@ -524,6 +549,9 @@ export function mergeBackup(current, backup, makeId = id) {
     added++;
   }
   const book = projects.find((item) => item.id === active);
-  return { added, copied, skipped, db: { projects, projectId: book?.id ?? current.projectId,
+  // 改动记录跟着作品走：换了新 id 的副本一起改归属，没导进来的作品的行不带。
+  const known = new Set(projects.map((item) => item.id));
+  const changes = (backup.changes ?? []).map((row) => ({ ...row, projectId: renamed.get(row.projectId) ?? row.projectId })).filter((row) => known.has(row.projectId));
+  return { added, copied, skipped, ...(changes.length ? { changes } : {}), db: { projects, projectId: book?.id ?? current.projectId,
     chapterId: book?.chapters.find((item) => item.id === (book.lastChapterId || backup.chapterId))?.id ?? book?.chapters[0]?.id ?? (book ? '' : current.chapterId) } };
 }

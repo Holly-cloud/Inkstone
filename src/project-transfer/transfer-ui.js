@@ -2,7 +2,7 @@ import { exportText, legacyStorageKey, maxBackup, mergeBackup, parseBackup } fro
 import { escape, button } from '../shared/ui/dom.js';
 import { field, select } from '../shared/ui/fields.js';
 
-export function createProjectTransfer({ desktop, dialog, project, workspace, activateImportedWorkspace, showDialog, notice }) {
+export function createProjectTransfer({ desktop, dialog, project, workspace, activateImportedWorkspace, showDialog, notice, loadChanges }) {
   function exportProject() {
     showDialog('导出作品', `<p class="empty">导出正文，或保留包含设定与版本的完整 JSON 备份。</p><div class="row-actions">${button('导出正文 TXT', 'download', { value: 'txt', style: 'primary' })}${button('导出备份 JSON', 'download', { value: 'json', style: 'toolbar' })}</div>`);
   }
@@ -21,7 +21,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
       if (!result.added) return '作品已存在，没有重复导入。';
       const snapshot = JSON.stringify(result.db);
       if (desktop) {
-        const saved = await desktop.save(snapshot);
+        const saved = await desktop.save(snapshot, undefined, undefined, result.changes);
         if (!saved.ok) throw new Error(saved.error);
       } else {
         try { localStorage.setItem(legacyStorageKey, snapshot); }
@@ -67,7 +67,9 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
 
   async function download(format) {
     const book = project();
-    const text = exportText(book, format);
+    // 完整 JSON 备份带上改动记录；上限 2000 条，再多要走专门的日志导出（段 3 起才需要）。
+    const changes = format === 'json' && desktop ? await loadChanges(book.id) : [];
+    const text = exportText(book, format, changes);
     if (desktop) {
       dialog.close();
       try {
