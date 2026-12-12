@@ -712,5 +712,8 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .statusbar .update-slot { margin-left: auto; }
 .button.update-chip { min-height: 27px; padding: 0 10px; border-color: #d8cdf0; background: var(--accent-fill); color: var(--accent-strong); }
 .button.update-chip:hover { background: #e2d5f8; }
+/* 开发者模式默认开启：状态栏常驻一枚提示，点开就是关闭它的地方。 */
+.button.dev-mode-chip { min-height: 27px; padding: 0 10px; border-style: dashed; border-color: #bfb2d8; background: #fffdfa; color: var(--accent-strong); }
+.button.dev-mode-chip:hover { background: var(--accent-fill); }
 .update-chip.is-busy { display: inline-flex; align-items: center; padding: 0 9px; border-radius: 999px; background: #ffffffb8; color: var(--muted); font-size: 11px; }
 .update-notes { white-space: pre-wrap; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }

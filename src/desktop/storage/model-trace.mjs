@@ -69,7 +69,8 @@ export function createModelTrace(directory, recording) {
   }
   let enabled = false;
   let writeFailed = false;
-  try { prepare(legacySettingName, settingName); enabled = read(setting, false) === true; } catch { writeFailed = true; }
+  // 开发者模式默认开启；只有本机明确存过 false（作者关过）才按关闭处理。
+  try { prepare(legacySettingName, settingName); enabled = read(setting, true) !== false; } catch { writeFailed = true; }
   try { prepare(traceName, traceName); } catch { writeFailed = true; }
   const entries = () => { prepare(traceName, traceName); return read(path, []); };
   function save(rows) {

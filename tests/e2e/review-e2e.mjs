@@ -639,6 +639,10 @@ await run('拒绝并填理由，再生成一次', async () => {
   await cardOf(page, emotionAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.review-proposals .review-proposal');
   const next = proposalOf(page, emotionAnn);
+  // 开发者模式默认开启：先显式关掉，确认正常模式不显示输入摘要，再打开。
+  await page.locator('[data-action="model-settings"]').click();
+  await page.locator('#developer-mode').uncheck();
+  await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   if (await next.locator('[data-action="review-toggle-input"]').count()) throw new Error('正常模式不应显示输入摘要');
   await page.locator('[data-action="model-settings"]').click();
   await page.locator('#developer-mode').check();

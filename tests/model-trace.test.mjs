@@ -12,11 +12,24 @@ const liveConfig = (line, key) => ({ ...packyModelConfig(line, key), redaction: 
 
 const root = import.meta.dirname + '/..';
 
-test('追踪默认关闭；两种协议均在发送前落盘，返回后补全，不落凭据', async (t) => {
+test('开发者模式默认开启；本机明确关闭后重新读取仍是关闭', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-default-');
+  t.after(cleanup);
+  assert.equal(createModelTrace(dir).enabled(), true);
+  const trace = createModelTrace(dir);
+  trace.setEnabled(false);
+  assert.equal(readFileSync(join(dir, 'developer', 'settings.json'), 'utf8'), 'false');
+  assert.equal(createModelTrace(dir).enabled(), false, '显式关闭后重启不应回到默认开启');
+  trace.setEnabled(true);
+  assert.equal(createModelTrace(dir).enabled(), true);
+});
+
+test('关闭开发者模式后不落盘；开启后两种协议均在发送前落盘，返回后补全，不落凭据', async (t) => {
   const { dir, cleanup } = trialTemp(root, 'trace-unit-');
   t.after(cleanup);
   const file = join(dir, 'developer', 'model-traces.json');
   const trace = createModelTrace(dir);
+  trace.setEnabled(false);
   const key = 'synthetic-trace-credential';
   const input = { text: '第一行\n另起一行，保留原文。' };
   t.mock.method(globalThis, 'fetch', async (_url, options) => {

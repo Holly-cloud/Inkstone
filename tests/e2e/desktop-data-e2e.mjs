@@ -251,7 +251,8 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
       };
     });
     await page.click('[data-action="model-settings"]');
-    await page.locator('#developer-mode').check();
+    // 开发者模式默认开启，这里显式落一份 true，验证正常范围清除不动开发者设置。
+    assert.deepEqual(await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(true)), { ok: true, value: true });
     await page.locator('[data-action="model-traces"]').waitFor();
     assert.deepEqual(await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'intro', { text: '完整的桩调用上下文' })), { ok: true, value: '桩回包：完整的桩调用上下文' });
     const traceFile = join(isolated, 'developer', 'model-traces.json');
@@ -391,10 +392,12 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     assert.deepEqual(await afterDeveloper.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting')]), [restored, 'live', 'persisted']);
     await openHomeProject(afterDeveloper, updated.projects[0].title);
     await afterDeveloper.click('[data-action="model-settings"]');
-    assert.equal(await afterDeveloper.getByRole('button', { name: '清除开发者模式数据', exact: true }).count(), 0);
-    await afterDeveloper.locator('#developer-mode').check();
+    // 开发者数据清空后回到默认（开启），所以清除入口仍在，不需要再手动打开。
+    assert.equal(await afterDeveloper.getByRole('button', { name: '清除开发者模式数据', exact: true }).count(), 1);
+    assert.equal(await afterDeveloper.locator('#developer-mode').isChecked(), true);
     await afterDeveloper.locator('[data-action="model-traces"]').waitFor();
     await afterDeveloper.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+    mkdirSync(join(isolated, 'developer'), { recursive: true });
     writeFileSync(traceFile, traceBefore);
     assert.equal(existsSync(extra), true);
 

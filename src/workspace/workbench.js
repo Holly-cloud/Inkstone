@@ -271,7 +271,7 @@ function dockPanel(entering, inlineAssistant = false) {
 
 function statusBar() {
   const current = chapter();
-  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}<span class="update-slot" data-update-slot>${updateChip()}</span></div></footer>`;
+  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}<span class="update-slot" data-update-slot>${updateChip()}</span>${view !== 'home' && developerMode ? button('开发者模式', 'dev-mode', { style: 'subtle dev-mode-chip', title: '开发者模式已开启：模型调用记录与运行环境会保存在本机。点这里打开「模型线路」关闭。' }) : ''}</div></footer>`;
 }
 
 const humanSize = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' 字节';
@@ -1070,7 +1070,7 @@ const builtinKeyMark = '软件内置密钥';
 const clearScopes = {
   all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
   normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，请另用「清除开发者模式数据」。建议先导出备份。'],
-  developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，并恢复为关闭开发者模式。手工作品、其规则、密钥和线路配置不受影响。'],
+  developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，开发者模式回到默认开启。手工作品、其规则、密钥和线路配置不受影响。'],
 };
 
 async function modelSettings() {
@@ -1605,6 +1605,7 @@ const actions = {
     notice('安装程序已启动。按它的提示退出纸间即可完成更新；正文已保存。');
   },
   'model-settings': modelSettings,
+  'dev-mode': modelSettings,
   'model-traces': () => developerTraces(),
   'latest-trace': () => developerTraces(true),
   'developer-runtime': async () => {
