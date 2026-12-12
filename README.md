@@ -16,7 +16,11 @@ Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台，两
 
 源码按使用场景组织在 `src/`：写作台先看 `workspace/` 和 `manuscript/`，大纲与章节看 `chapters/`，故事资料与事实账本看 `story-library/`，伏笔看 `foreshadowing/`。
 
-建议使用 Node.js 24 LTS 的 Windows x64 环境。`npm ci` 安装依赖；`npm run dist:win` 构建安装包。`npm run desktop` 从当前源码正常启动 Inkstone，也是开发时的人工验收入口。
+建议使用 Node.js 24 LTS 的 Windows x64 环境。先 `npm ci` 安装依赖：装完时项目自己的 `postinstall` 会调 Electron 自带的 `install.js`，把 Electron 二进制放进 `node_modules/electron/dist` 并写好 `path.txt`。Electron 45 起官方包不再自带安装脚本，npm 11 的 `allowScripts` 只审查依赖包、不覆盖根项目，所以这一步由本项目的 `postinstall` 承担（二进制已就位时直接跳过，不重复下载）。依赖装好后 `npm run desktop` 从当前源码正常启动 Inkstone，也是开发时的人工验收入口；`npm run dist:win` 构建安装包。
+
+若启动报找不到 Electron 二进制（例如安装时加过 `--ignore-scripts`，或沿用了加 `postinstall` 之前的旧 `node_modules`），补跑一次 `npm run postinstall` 即可，不必手工执行 `install.js`。
+
+PowerShell 侧注意执行策略：默认策略可能挡住 `npm.ps1`，报「无法加载文件……因为在此系统上禁止运行脚本」。此时用 `npm.cmd ci`、`npm.cmd run desktop` 这类 `npm.cmd` 写法，或先确认 `Get-ExecutionPolicy` 的取值再决定是否放宽。
 
 Electron 渲染层通过白名单 IPC 访问主进程，桌面不启动 HTTP 服务。保留 `npm start` 作为浏览器单模型调试预览，入口为 `http://127.0.0.1:4173`。
 

@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env tools/preview/server.mjs",
     "desktop": "electron .",
+    "postinstall": "install-electron",
     "trial": "node tools/trial.mjs",
     "test:trial:probe": "node tools/diagnostics/trial-probe/run.mjs",
     "test:trial": "node tests/e2e/trial-e2e.mjs",
