@@ -25,6 +25,7 @@ import { modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool } from '../assistant/tools.js';
+import { guideStep, announceGuide } from '../assistant/guide.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
@@ -340,6 +341,7 @@ function render({ restoreFocus = false } = {}) {
   refreshReview();
   const book = project();
   const current = chapter();
+  syncGuide(book);
   const reviewPanel = view === 'write' && dock === 'review' && current ? dockPanel(false) : '';
   const flow = workflowState(book, current);
   const inlineAssistant = (view === 'write' && current || view === 'project' && isFormal(book)) && dock === 'assistant';
@@ -448,6 +450,8 @@ function showProjectEditor(book) {
         throw new Error('作品未能保存，请重试。');
       }
       selectProject(newBook.id);
+      // 刚建好书就把助手打开一次：向导说清第一步，不自动做任何操作。
+      if (target !== trialDb) dock = 'assistant';
       dialog.close();
       render();
       if (target === trialDb) void startTrial();
@@ -1034,6 +1038,14 @@ function appendMessage(state, role, text, proposal) {
   state.messages.push({ role, text, at: new Date().toISOString(), ...(proposal ? { proposal } : {}) });
   if (state.messages.length > historyLimits.keep) state.messages.splice(0, state.messages.length - historyLimits.keep);
   saveSession(state);
+}
+
+// 向导：打开助手时按真实状态说一次当前该走的步；同一步不重复念，也不动作品数据。
+function syncGuide(book) {
+  if (!book || dock !== 'assistant' || session().job || formalJob || trialJob) return;
+  const text = announceGuide(session(), guideStep(book, modelConnection, { desktop: Boolean(desktop) }));
+  // 重启后恢复的会话里已经有同一条向导语，不重复念一遍。
+  if (text && !session().messages.some((item) => item.text === text)) appendMessage(session(), 'system', text);
 }
 
 function refreshAi(book) {
