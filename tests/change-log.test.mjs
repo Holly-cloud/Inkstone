@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -13,6 +13,7 @@ import { exportText, parseBackup, mergeBackup } from '../src/project-transfer/ba
 import { makeChapter, writeBody } from '../src/chapters/chapter-model.js';
 
 const root = fileURLToPath(new URL('./artifacts/', import.meta.url));
+mkdirSync(root, { recursive: true });
 const database = () => join(mkdtempSync(join(root, 'change-log-')), 'writing.sqlite');
 const minimalBook = (chapter) => ({ id: 'change-book', title: '潮门', genre: '', intro: '', guide: '', entries: [], relations: [], chapters: [chapter], threads: [] });
 
