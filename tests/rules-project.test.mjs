@@ -37,7 +37,7 @@ test('同 ID 跨作品编辑、晚到补全/润色及旧请求清理不会污染
     const extra = `export { actions };
       export const complete = rulesEditor.complete, polish = rulesEditor.polish;
       export const editorState = () => rulesEditor.state();
-      export function showRulesForTest() { rulesEditor.show(); modelConsent = true; }`;
+      export function showRulesForTest() { rulesEditor.show(); }`;
     const runtime = 'const setTimeout = () => 1; const clearTimeout = () => {};\n';
     const app = await import('data:text/javascript;base64,' + Buffer.from(runtime + source.replace(editorUrl.href, editorModule).replace("let view = 'home';", "let view = 'write';") + '\n' + extra).toString('base64'));
     const edit = (text) => { app.showRulesForTest(); app.actions['rule-cancel'](); app.actions['rule-edit']('rule-1'); app.editorState().draft = text; };

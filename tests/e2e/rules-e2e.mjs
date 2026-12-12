@@ -177,10 +177,7 @@ await run('规则册布局与新建保存门槛', async () => {
   await page.selectOption('#rules-provider', 'fake');
   await page.uncheck('#rules-auto');
   await action('rule-polish').click();
-  const consent = page.locator('#dialog[open]');
-  await consent.waitFor();
-  check('首次理解先明确征求发送同意', (await consent.innerText()).includes('允许发送创作资料') && (await sent()).length === 0);
-  await consent.locator('button[type="submit"]').click();
+  check('点理解直接发送，不再弹同意框', (await page.locator('#dialog[open]').count()) === 0);
   await waitFor(page, '.rules-polish');
   check('即使补全选离线，理解也经真实 provider 接到 IPC 桩', same((await sent()).at(-1).input, { text: originalRule }));
   check('有建议但不自动保存；可以明确保留原文', await box().inputValue() === originalRule && (await saveButton().innerText()) === '保留原文并保存');

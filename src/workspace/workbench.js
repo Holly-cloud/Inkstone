@@ -90,9 +90,6 @@ let modelConnection = { mode: 'loading' };
 let roleSettings = null;        // 岗位与线路目录，来自主进程；改岗位后直接换成新返回的目录
 let developerMode = false;
 let developerStatus = { limits: {} };
-let modelConsent = false;
-// 两处同意框共用这句话：作者要知道后续轮次会带上本会话前面几句，不是每次都只发当前这一句。
-const consentText = '<p>继续后，本次页面会话中的 AI 操作会把所需的作品资料和手稿片段发送给你在本地配置的模型服务。后续轮次会带上本会话前面几句，让助手记得你说过的要求；手动写作不会发送资料，模型也不能直接改稿。</p>';
 let updateState = null;   // 更新检查的视图状态：available / downloading / ready / failed / none
 if (desktop) { try { const status = await desktop.developerStatus(); if (status.ok) { developerMode = status.value.enabled; developerStatus = status.value; } } catch {} }
 let reviewMode = false;        // 写作台是否处在「审阅」视图
@@ -107,7 +104,7 @@ const nav = [
 ];
 const project = () => db.projects.find((item) => item.id === db.projectId);
 const rulesEditor = createRulesEditor({
-  rulesDialog, project, hasModelConsent: () => modelConsent, ensureModelConsent, saveAndRender, notice,
+  rulesDialog, project, saveAndRender, notice,
   persistRulePreference() { persist(); updateSaveIndicator(); },
 });
 const chapter = () => project()?.chapters.find((item) => item.id === db.chapterId);
@@ -1042,7 +1039,6 @@ async function modelSettings() {
     const result = await desktop.configure('save', key);
     if (!result.ok) throw new Error(result.error);
     modelConnection = await modelStatus();
-    modelConsent = false;
     return '密钥已加密保存，尚未验证服务商。';
   }, '保存密钥');
   if (builtinKey) dialog.querySelector('input[name="key"]')?.addEventListener('focus', (event) => event.target.select());
@@ -1091,13 +1087,6 @@ function startModel(book, label, text, task, targetId = '') {
     dock = 'assistant';
     refreshAi(book);
     notice(state.job ? '已有模型任务在运行。' : '请先采纳或舍弃待审阅方案。');
-    return;
-  }
-  if (!modelConsent) {
-    showDialog('允许发送创作资料？', consentText, () => {
-      modelConsent = true;
-      queueMicrotask(() => startModel(book, label, text, task, targetId));
-    }, '允许并继续');
     return;
   }
   if (!targetId) dock = 'assistant';
@@ -1567,7 +1556,6 @@ const actions = {
       const result = await cloudLogin(server, username, password);
       if (!result.ok) { showError(result.error || '登录没有完成。'); return; }
       modelConnection = await modelStatus();
-      modelConsent = false;
       render();
       await modelSettings();
       notice('已登录云端线路：' + result.value.username);
@@ -1580,7 +1568,6 @@ const actions = {
       const result = await cloudLogout();
       if (!result.ok) { notice(result.error || '退出没有完成。'); return; }
       modelConnection = await modelStatus();
-      modelConsent = false;
       render();
       await modelSettings();
       notice('已退出云端账号，改用本机线路。');
@@ -1591,7 +1578,6 @@ const actions = {
       const result = await desktop.configure('clear');
       if (!result.ok) throw new Error(result.error);
       modelConnection = await modelStatus();
-      modelConsent = false;
       return '本机密钥已清除。';
     }, '清除');
   },
@@ -1729,13 +1715,6 @@ async function reviewOp(op, payload, message) {
     notice(error.message);
     return null;
   } finally { reviewing--; }
-}
-
-function ensureModelConsent(next) {
-  showDialog('允许发送创作资料？', consentText, () => {
-    modelConsent = true;
-    queueMicrotask(next);
-  }, '允许并继续');
 }
 
 // ── 划词新建批注：小窗贴着选区，回车保存、Esc 取消。 ──
@@ -1953,10 +1932,7 @@ const reviewActions = {
     render();
   },
   'review-generate': (annotationId) => {
-    if (reviewState?.settings?.provider === 'zhijian') {
-      if (!modelAvailable()) return;
-      if (!modelConsent) { ensureModelConsent(() => actions['review-generate'](annotationId)); return; }
-    }
+    if (reviewState?.settings?.provider === 'zhijian' && !modelAvailable()) return;
     reviewUi.busy = annotationId;
     render();
     void reviewOp('generateProposal', { annotationId }, '修订提案已生成（正文未改动）').then((result) => {

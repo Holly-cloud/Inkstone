@@ -44,7 +44,7 @@ try {
   const body = page.locator('#manuscript');
   const original = await body.inputValue();
   await send('读');
-  await page.getByRole('button', { name: '允许并继续' }).click();
+  assert.equal(await page.getByRole('button', { name: '允许并继续' }).count(), 0);
   await page.waitForFunction(() => document.querySelector('#directory-search')?.value === '地图');
   assert.equal(await page.getByRole('dialog', { name: '将要执行的操作' }).count(), 0);
   console.log('✓ read：直接执行章节搜索');

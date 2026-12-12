@@ -3,7 +3,7 @@ import { createRulesUi, canSuggest, isFreshCandidate, applyCandidate, dropStaleC
 import { rulesWorkspace } from './rules-view.js';
 import { rulesProviders, rulesProviderFor, rulesUnderstandingProvider, setRulesProvider } from './bridge.mjs';
 
-export function createRulesEditor({ rulesDialog, project, hasModelConsent, ensureModelConsent, saveAndRender, persistRulePreference, notice }) {
+export function createRulesEditor({ rulesDialog, project, saveAndRender, persistRulePreference, notice }) {
   let rulesOpen = false;
   let rulesUi = createRulesUi();
   let rulesCompletion;
@@ -33,11 +33,6 @@ export function createRulesEditor({ rulesDialog, project, hasModelConsent, ensur
   function hideRuleCandidate() {
     const box = document.getElementById('rules-candidate');
     if (box) box.hidden = true;
-  }
-
-  // 离线假实现不发送任何内容，不需要授权；真实线路要先得到作者同意。
-  function rulesNeedConsent(provider) {
-    return provider.id !== 'fake';
   }
 
   function resetRuleEditor() {
@@ -121,10 +116,6 @@ export function createRulesEditor({ rulesDialog, project, hasModelConsent, ensur
     const owner = rulesUi;
     const draft = owner.draft;
     if (!rulesOpen || !rulesUi.editing || !canSuggest(rulesUi, rulesOf(book).settings)) return;
-    if (rulesNeedConsent(provider) && !hasModelConsent()) {
-      setRuleHint('自动建议要先允许发送创作资料：点一次「发送给助手理解」，或在写作台发起一次 AI 操作。');
-      return;
-    }
     const ticket = {};
     rulesCompletion = ticket;
     rulesUi.pending = 'complete';
@@ -163,7 +154,6 @@ export function createRulesEditor({ rulesDialog, project, hasModelConsent, ensur
     const text = draft.trim();
     const isCurrent = () => rulesOpen && project() === book && owner === rulesUi && owner.revision === revision && owner.draft === draft && !owner.composing;
     if (!isCurrent() || !canUnderstandRule(owner)) return;
-    if (!hasModelConsent()) { ensureModelConsent(() => { if (isCurrent()) void requestRulePolish(); }); return; }
     clearTimeout(rulesTimer);
     owner.candidate = null;
     hideRuleCandidate();
