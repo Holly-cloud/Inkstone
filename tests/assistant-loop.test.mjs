@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { clipStep, readData, toolGuide } from '../src/assistant/tools.js';
+import { budgetText, maxSteps, nextAction, stepText, suggestText, toolFeed } from '../src/assistant/agent-loop.js';
+
+// 合成夹具：章节、人物与伏笔都是单测假数据，不对应任何真实作品。
+const secret = '合成秘密：钥匙能开档案馆。';
+const book = {
+  chapters: [
+    { id: 'one', title: '合成第一章', state: '已完成', goal: 2000, beat: '合成章纲：主角发现线索。', body: '合成正文开头。' + secret + '\n\n第二段提到旧钥匙。' },
+    { id: 'two', title: '合成第二章', state: '写作中', goal: 2400, beat: '合成章纲：追踪旧钥匙。', body: '合成第二章正文：旧钥匙在钟楼下。'.repeat(200) },
+  ],
+  entries: [{ id: 'hero', group: '人物', name: '合成主角', label: '测试用', description: '合成人物描述，仅用于单测。' }],
+  threads: [{ id: 'key', title: '合成伏笔', status: '已埋设', setupId: 'one', payoffId: 'two', actualId: '', clue: '合成线索：旧钥匙。', secret }],
+};
+
+test('循环只认单个取数工具，写与导航分开处理', () => {
+  assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }).kind, 'read');
+  assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }).step, 1);
+  assert.equal(nextAction({ kind: 'tool', tool: 'save-manuscript', id: 'one' }).kind, 'write');
+  assert.equal(nextAction({ kind: 'tool', tool: 'navigate', id: 'chapters' }).kind, 'suggest');
+  assert.equal(nextAction({ kind: 'message', text: '先查一下。' }).kind, 'message');
+  assert.equal(nextAction({ kind: 'changes', items: [] }).kind, 'changes');
+});
+
+test('模型一次给多个工具、或坏格式都被拒绝', () => {
+  for (const plan of [{ kind: 'tool', tools: [{ tool: 'get-chapter' }] }, { kind: 'tool', tool: ['get-chapter'] }, { kind: 'tool' }, [], null]) {
+    assert.equal(nextAction(plan).kind, 'invalid');
+  }
+  assert.match(nextAction({ kind: 'tool', tools: [] }).message, /一次只能给一个工具/);
+});
+
+test('步数上限 K=2：第三步取数停下并说明还需要 1 步', () => {
+  assert.equal(maxSteps, 2);
+  assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { used: 1 }).step, 2);
+  const action = nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { used: 2 });
+  assert.equal(action.kind, 'budget');
+  assert.match(action.text, /还需要 1 步，是否继续/);
+  assert.equal(action.text, budgetText(2, 2));
+});
+
+test('取数结果脱敏、限长，超出标明截断', () => {
+  const chapter = readData({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { book });
+  assert.match(chapter.text, /合成第一章/);
+  assert.match(chapter.text, /已完成/);
+  assert.match(chapter.text, /合成章纲/);
+  assert.match(chapter.text, /合成正文开头/);
+  assert.equal(chapter.text.includes(secret), false, '未揭晓的秘密不返回');
+  assert.match(chapter.text, /［未揭晓］/);
+
+  const long = clipStep('长'.repeat(900));
+  assert.equal(long.startsWith('长'.repeat(800)), true);
+  assert.match(long, /已截断，原文共 900 字/);
+  assert.ok(long.length < 900);
+});
+
+test('伏笔、人物卡：字段齐全且不带秘密', () => {
+  const thread = readData({ kind: 'tool', tool: 'get-thread', id: 'key' }, { book });
+  assert.match(thread.text, /合成伏笔/);
+  assert.match(thread.text, /已埋设/);
+  assert.match(thread.text, /埋设：第 1 章《合成第一章》/);
+  assert.match(thread.text, /回收：第 2 章《合成第二章》/);
+  assert.match(thread.text, /合成线索/);
+  assert.equal(thread.text.includes('档案馆'), false);
+
+  const entry = readData({ kind: 'tool', tool: 'get-entry', id: 'hero' }, { book });
+  assert.match(entry.text, /人物 · 合成主角/);
+  assert.match(entry.text, /合成人物描述/);
+});
+
+test('正文检索：带章序号与前后文，命中条数有上限', () => {
+  const hit = readData({ kind: 'tool', tool: 'search-text', fields: { query: '旧钥匙' } }, { book });
+  assert.ok(book.chapters[1].body.split('旧钥匙').length - 1 > 5, '夹具里命中数要多于上限，上限才算真的生效');
+  const lines = hit.text.split('\n').filter((line) => line.startsWith('第 '));
+  assert.equal(lines.length, 5);
+  assert.match(lines[0], /第 1 章《合成第一章》/);
+  assert.match(lines[1], /第 2 章《合成第二章》/);
+  assert.match(lines[1], /【旧钥匙】/);
+  assert.ok(hit.text.includes('…'), '片段带前后省略号');
+});
+
+test('检索无命中时明说，不返回空串', () => {
+  const miss = readData({ kind: 'tool', tool: 'search-text', fields: { query: '不存在的字' } }, { book });
+  assert.equal(miss.text.includes('未在正文中找到'), true);
+});
+
+test('回喂消息有固定结构，界面文案分开写', () => {
+  const feed = toolFeed('get-chapter', true, '合成摘要');
+  assert.equal(feed.role, 'user');
+  assert.deepEqual(JSON.parse(feed.text), { tool: 'get-chapter', ok: true, summary: '合成摘要' });
+  assert.match(stepText(1, 2, '读取章节资料', '合成摘要'), /^第 1\/2 步 · 读取章节资料\n合成摘要$/);
+  assert.match(suggestText('打开页面'), /助手建议：打开页面/);
+});
+
+test('取数工具出现在给模型的工具清单里', () => {
+  for (const name of ['get-chapter', 'get-thread', 'get-entry', 'search-text']) {
+    assert.equal(toolGuide.split('\n').some((line) => line.startsWith(name + ' ·')), true, name);
+  }
+});

@@ -1,6 +1,7 @@
 import { validRuleText, MAX_RULES } from '../writing-rules/rules-model.mjs';
 
 import { isFormal, nextFormalBatch, formalCanDraft } from '../project/formal-production.js';
+import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { formalChapterFilters } from '../chapters/chapter-views.js';
 
 const formal = (id, { book }) => isFormal(book) && id === book.id;
@@ -26,6 +27,10 @@ const definitions = {
   filter: ['read', '按状态筛选章节', '筛选状态', (value, { book }) => value === '全部' || (isFormal(book) ? formalChapterFilters : ['已规划', '写作中', '待审阅', '已完成']).includes(value)],
   group: ['read', '浏览故事资料', '资料类别', oneOf('人物', '世界观', '组织', '关系')],
   'chapter-context': ['read', '打开章节资料与伏笔', '当前章节 ID', current],
+  'get-chapter': ['read', '读取章节资料（标题、章纲、状态、正文开头）', '章节 ID', (id, { book }) => member(book.chapters, id)],
+  'get-thread': ['read', '读取伏笔线索（埋设、回收、现状）', '伏笔 ID', (id, { book }) => member(book.threads, id)],
+  'get-entry': ['read', '读取人物卡与设定', '人物卡 ID', (id, { book }) => member(book.entries, id)],
+  'search-text': ['read', '在当前作品正文中检索一段文字', '', null, { query: (value) => text(100)(value) && !!value.trim() }],
   history: ['read', '查看章节版本历史', '当前章节 ID', current],
   'rules-open': ['read', '打开写作规则'],
   switcher: ['read', '打开作品选择器'],
@@ -92,6 +97,72 @@ export function validateTool(plan, context) {
     }
   } else if (Object.hasOwn(plan, 'fields')) throw new Error('此操作不接受 fields 参数。');
   return { level, label };
+}
+
+// 取数型只读工具的摘要：只返回模型能读的一段文字，不含未揭晓的秘密，每条限 800 字。
+export const dataToolNames = new Set(['get-chapter', 'get-thread', 'get-entry', 'search-text']);
+const stepChars = 800;
+const hitLimit = 5;
+
+export function clipStep(text) {
+  const value = String(text ?? '').trim();
+  return value.length <= stepChars ? value : value.slice(0, stepChars) + '…（已截断，原文共 ' + value.length + ' 字）';
+}
+
+const oneLine = (value) => String(value ?? '').replace(/\s+/gu, ' ').trim();
+const atChapter = (book, id) => {
+  const index = book.chapters.findIndex((item) => item.id === id);
+  return index < 0 ? '未规划' : '第 ' + (index + 1) + ' 章《' + book.chapters[index].title + '》';
+};
+const hide = (value, secrets) => secrets.reduce((result, secret) => result.replaceAll(secret, '［未揭晓］'), value);
+
+export function readData(plan, { book }) {
+  const label = definitions[plan.tool][1];
+  const secretsOf = (item) => protectedSecrets(book, item);
+  if (plan.tool === 'get-chapter') {
+    const item = book.chapters.find((one) => one.id === plan.id);
+    const opening = hide((item.body ?? '').trim().split(/\n+/u)[0] ?? '', secretsOf(item)).slice(0, 200);
+    return { label, text: clipStep([
+      '【' + atChapter(book, item.id) + '】',
+      '状态：' + (item.state ?? '未标注') + ' · 目标 ' + (item.goal ?? 0) + ' 字',
+      '章纲：' + (oneLine(item.beat) || '（无）'),
+      '正文开头：' + (opening || '（尚无正文）'),
+    ].join('\n')) };
+  }
+  if (plan.tool === 'get-thread') {
+    const item = book.threads.find((one) => one.id === plan.id);
+    return { label, text: clipStep([
+      '【伏笔《' + item.title + '》】',
+      '现状：' + (item.status ?? '未标注'),
+      '埋设：' + atChapter(book, item.setupId),
+      '回收：' + atChapter(book, item.payoffId) + (item.actualId ? '（实际回收：' + atChapter(book, item.actualId) + '）' : ''),
+      '线索：' + (oneLine(item.clue) || '（无）'),
+    ].join('\n')) };
+  }
+  if (plan.tool === 'get-entry') {
+    const item = book.entries.find((one) => one.id === plan.id);
+    return { label, text: clipStep([
+      '【' + (item.group ?? '资料') + ' · ' + item.name + (item.label ? ' · ' + item.label : '') + '】',
+      oneLine(item.description) || '（无描述）',
+    ].join('\n')) };
+  }
+  const query = typeof plan.fields?.query === 'string' ? plan.fields.query.trim() : '';
+  if (!query) return { label, text: '检索词为空。' };
+  const hits = [];
+  for (const [index, item] of book.chapters.entries()) {
+    const body = item.body ?? '';
+    const secrets = secretsOf(item);
+    let from = 0;
+    while (hits.length < hitLimit) {
+      const at = body.indexOf(query, from);
+      if (at < 0) break;
+      const before = oneLine(hide(body.slice(Math.max(0, at - 40), at), secrets));
+      const after = oneLine(hide(body.slice(at + query.length, at + query.length + 40), secrets));
+      hits.push('第 ' + (index + 1) + ' 章《' + item.title + '》：…' + before + '【' + query + '】' + after + '…');
+      from = at + query.length;
+    }
+  }
+  return { label, text: clipStep(hits.length ? '命中 ' + hits.length + ' 处：\n' + hits.join('\n') : '未在正文中找到「' + query + '」。') };
 }
 
 export function localTool(text) {

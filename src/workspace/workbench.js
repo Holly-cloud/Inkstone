@@ -25,7 +25,8 @@ import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan
 import { modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
-import { localTool, toolMap, validateTool } from '../assistant/tools.js';
+import { localTool, toolMap, validateTool, readData } from '../assistant/tools.js';
+import { nextAction, maxSteps, stepText, toolFeed, suggestText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
@@ -1118,6 +1119,8 @@ function startModel(book, label, text, task, targetId = '') {
         state.job = null;
         appendMessage(state, 'system', result.message);
         render();
+        // 导航类工具在循环里只作建议：不执行，也不接着请求。
+        if (result.tool.suggestion) return;
         try { runAssistantTool(result.tool.plan); } catch (error) { appendMessage(state, 'system', error.message); refreshAi(book); }
         return;
       }
@@ -1260,18 +1263,45 @@ function assistantSend(text, mode = '') {
   const fromChapter = db.chapterId;
   const input = assistantInput(book, current, view, text, db.projects, toHistory(session().messages).turns);
   startModel(book, '处理指令', text, async (signal) => {
-    const plan = parsePlan(await generate('assistant', input, signal));
-    if (plan.kind === 'message' && typeof plan.text === 'string' && plan.text.trim()) return { message: plan.text.slice(0, 2500) };
-    requireUnchanged(book, snapshot);
-    if (plan.kind === 'tool') {
-      validateTool(plan, { db, book, chapter: current });
-      return { tool: { plan, view: fromView, chapterId: fromChapter }, message: '已核对助手操作。' };
+    // 只读多步：每步只执行一个取数工具，结果按 {tool, ok, summary} 回喂后再请求；写与导航到此为止。
+    const feeds = [];
+    let used = 0;
+    for (;;) {
+      const request = feeds.length ? { ...input, sessionHistory: [...(input.sessionHistory ?? []), ...feeds] } : input;
+      const plan = parsePlan(await generate('assistant', request, signal));
+      const action = nextAction(plan, { used });
+      if (action.kind === 'message') return { message: action.text };
+      if (action.kind === 'invalid') {
+        // 未知工具交给白名单校验给出准确原因（破坏性操作与拼写错误不同）。
+        if (typeof plan?.tool === 'string') validateTool(plan, { db, book, chapter: current });
+        throw new Error(action.message);
+      }
+      requireUnchanged(book, snapshot);
+      if (action.kind === 'budget') return { message: action.text };
+      if (action.kind === 'read') {
+        validateTool(plan, { db, book, chapter: current });
+        const { label, text: result } = readData(plan, { book });
+        used = action.step;
+        // 两步之间补一条助手轮次：Gemini 的 contents 要求 user / model 交替。
+        if (feeds.length) feeds.push({ role: 'assistant', text: '已读上一步结果，继续第 ' + used + ' 步。' });
+        feeds.push(toolFeed(plan.tool, true, result));
+        appendMessage(session(), 'system', stepText(used, maxSteps, label, result));
+        continue;
+      }
+      if (action.kind === 'suggest') {
+        validateTool(plan, { db, book, chapter: current });
+        return { tool: { plan, view: fromView, chapterId: fromChapter, suggestion: true }, message: suggestText(action.label) };
+      }
+      if (action.kind === 'write') {
+        validateTool(plan, { db, book, chapter: current });
+        return { tool: { plan, view: fromView, chapterId: fromChapter }, message: '已核对助手操作。' };
+      }
+      if (action.kind === 'changes' && !isFormal(book)) {
+        const proposal = stageBatch(book, plan.items);
+        if (proposal) return { proposal, message: '已整理待审阅的变更。尚未写入作品。' };
+      }
+      throw new Error('模型建议使用未支持的操作，或引用了无效目标。作品没有改动。');
     }
-    if (plan.kind === 'changes' && !isFormal(book)) {
-      const proposal = stageBatch(book, plan.items);
-      if (proposal) return { proposal, message: '已整理待审阅的变更。尚未写入作品。' };
-    }
-    throw new Error('模型建议使用未支持的操作，或引用了无效目标。作品没有改动。');
   });
 }
 

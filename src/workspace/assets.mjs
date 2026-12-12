@@ -6,6 +6,7 @@ const files = new Map([
     'workspace/home-view.js',
     'assistant/assistant-view.js',
     'assistant/tools.js',
+    'assistant/agent-loop.js',
     'assistant/guide.js',
     'assistant/session-model.js',
     'chapters/chapter-views.js',

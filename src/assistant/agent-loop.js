@@ -1,0 +1,40 @@
+// 单轮多步循环的决策层：给模型回包与已用步数，返回下一步做什么；不执行、不碰界面，可脱离界面单测。
+import { dataToolNames, toolMap } from './tools.js';
+
+// 本段只开只读多步，步数上限 K=2；写在执行并确认后立即结束本轮，不续跑。
+export const maxSteps = 2;
+
+export function nextAction(plan, { used = 0, limit = maxSteps } = {}) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return { kind: 'invalid', message: '模型返回的方案格式不正确。未应用任何修改。' };
+  if (plan.kind === 'message') {
+    return typeof plan.text === 'string' && plan.text.trim() ? { kind: 'message', text: plan.text.trim().slice(0, 2500) } : { kind: 'invalid', message: '模型返回了空消息。' };
+  }
+  if (plan.kind !== 'tool') return { kind: 'changes' };
+  if (Array.isArray(plan.tools) || Array.isArray(plan.tool) || typeof plan.tool !== 'string') return { kind: 'invalid', message: '一次只能给一个工具，模型给了多个。本轮不做任何修改。' };
+  const spec = toolMap.get(plan.tool);
+  if (!spec) return { kind: 'invalid', message: '操作不在助手白名单中。' };
+  const [level, label] = spec;
+  if (level === 'write') return { kind: 'write', tool: plan.tool, label };
+  // 取数型 read 之外的都是界面动作：循环里不切界面，退成建议给作者。
+  if (!dataToolNames.has(plan.tool)) return { kind: 'suggest', tool: plan.tool, label };
+  if (used >= limit) return { kind: 'budget', used, limit, text: budgetText(used, limit) };
+  return { kind: 'read', tool: plan.tool, label, step: used + 1 };
+}
+
+// 用尽不自行续跑：把要不要再来一轮交给作者。
+export function budgetText(used, limit) {
+  return '本轮已走 ' + used + ' 步（上限 ' + limit + ' 步），助手还想继续取数。还需要 1 步，是否继续？回复「继续」我再接着查，不会自行往下跑。';
+}
+
+export function stepText(step, limit, label, summary) {
+  return '第 ' + step + '/' + limit + ' 步 · ' + label + '\n' + summary;
+}
+
+// 工具结果只带摘要回喂，不带原件；字段固定为 {tool, ok, summary}。
+export function toolFeed(tool, ok, summary) {
+  return { role: 'user', text: JSON.stringify({ tool, ok, summary }) };
+}
+
+export function suggestText(label) {
+  return '助手建议：' + label + '。为不打断你正在看的内容，循环里不替你切换界面；需要时自己在界面上点开。';
+}
