@@ -755,7 +755,7 @@ function confirmWriting(action, key, data) {
       return save(() => {
         if (action === 'edit') current.pendingDraft = { ...pending, id:id(), after:text, body:text, edited:true, proseCheck: checkChapter(text, pending.proseCheck) };
         else {
-          updateManuscript(current, text, { op: 'hand-edit', source: 'author', label: '编辑正文', snapshot: '编辑正式正文前' });
+          updateManuscript(current, text, '编辑正式正文前');
           delete current.handoffReview;
           refreshWritingChecks(book);
         }
@@ -1524,7 +1524,8 @@ const actions = {
     const current = chapter();
     if (!current || current.pendingDraft || current.body === body) return;
     if (protectedSecrets(project(), current).some((secret) => body.includes(secret) && !current.body.includes(secret))) throw new Error('正文包含尚未到回收时点的伏笔真相。');
-    updateManuscript(current, body, { op: 'rewrite', source: 'ai', batchId: session().proposal?.id ?? '', label: '助手改写整章', snapshot: '助手改写前' });
+    recordBodyWrite(project().id, current, body, { op: 'rewrite', batchId: session().proposal?.id ?? '', label: '助手改写整章', snapshot: '助手改写前' });
+    delete current.aiReview;
     saveAndRender('正文已更新，改写前版本可在版本历史恢复。');
   },
   directory: () => { directoryOpen = !directoryOpen; render(); if (directoryOpen) document.getElementById('directory-search')?.focus({ preventScroll: true }); else document.querySelector('.mobile-directory button')?.focus(); },
@@ -1706,12 +1707,12 @@ const actions = {
     const current = chapter();
     const item = current.history.find((candidate) => candidate.id === key);
     if (item && data?.assistantConfirmed === true) {
-      updateManuscript(current, item.body, { op: 'restore', source: 'author', label: '恢复历史版本', snapshot: '恢复版本前' });
+      updateManuscript(current, item.body, '恢复版本前');
       saveAndRender('正文已恢复');
       return;
     }
     if (item) showDialog('恢复此版本？', '<p>恢复前会先保存当前正文，你可以随时切换回来。</p>', () => {
-      updateManuscript(current, item.body, { op: 'restore', source: 'author', label: '恢复历史版本', snapshot: '恢复版本前' });
+      updateManuscript(current, item.body, '恢复版本前');
       return '正文已恢复';
     }, '恢复正文');
   },
@@ -1723,13 +1724,7 @@ const actions = {
     if (check.status === 'protected') { showDialog('本章已定稿', '<p>已定稿章不自动改正文。请先「重开本章」，再撤回这次改动。</p>'); return; }
     if (check.status === 'none') { notice('本章还没有可以撤回的 AI 改动。'); return; }
     if (check.status === 'reverted') { notice('最近一次 AI 改动已经撤回过了。'); return; }
-    if (check.status === 'stale') { notice('正文此后又被改过，和这次改动的结果对不上，没有撤回。'); return; }
-    if (check.status === 'successors') {
-      const rows = check.successors.slice(0, 5).map((row) => '<li>' + escape(changeLine(row)) + '</li>').join('');
-      if (!check.current) { showDialog('这次改动之后还有改动', '<p>撤回会盖掉后面的改动，所以不自动做。请逐条对照下面的记录。</p><ul class="change-log-list">' + rows + '</ul>'); return; }
-      showDialog('这次改动之后还有改动', '<p>当前正文仍等于这次改动的结果，可以只撤回这一次；后面的记录不会删。</p><ul class="change-log-list">' + rows + '</ul>', () => revertOnce(book, current, check.target), '只撤回这一次');
-      return;
-    }
+    if (check.status === 'stale') { notice('正文在此之后被改过，撤回会覆盖这些修改，没有撤回。'); return; }
     showDialog('撤回这次 AI 改动？', '<p>' + escape(changeLine(check.target)) + '：正文写回改动前，并记一条撤回记录，原记录保留。</p>', () => revertOnce(book, current, check.target), '撤回这次改动');
   },
   prompt: assistantSend,
@@ -2235,29 +2230,18 @@ app.addEventListener('input', (event) => {
   saveManuscript(element);
 });
 
-function updateManuscript(current, body, change = null) {
+function updateManuscript(current, body, snapshot = '') {
   const changed = current.body !== body;
-  if (change) recordBodyWrite(project().id, current, body, change);
-  else writeBody(current, body);
+  writeBody(current, body, snapshot);
   if (changed) delete current.aiReview;
   return changed;
-}
-
-// 手改合并：同一章 5 秒内的连续输入算同一次手改；换章或停手超过 5 秒另起一条。
-let handBurst = { chapterId: '', batchId: '', at: 0 };
-function handBurstId(current) {
-  const now = Date.now();
-  handBurst = handBurst.chapterId === current.id && now - handBurst.at <= 5000
-    ? { chapterId: current.id, batchId: handBurst.batchId, at: now }
-    : { chapterId: current.id, batchId: id(), at: now };
-  return handBurst.batchId;
 }
 
 function saveManuscript(element) {
   if (switching || closing) return;
   const current = chapter();
   if (element.readOnly || !current || current.pendingDraft || trialJob) return;
-  const changed = updateManuscript(current, element.value, { op: 'save-manuscript', source: 'author', batchId: handBurstId(current), label: '作者手改正文' });
+  const changed = updateManuscript(current, element.value);
   if (changed) document.querySelector('.review-feedback')?.remove();
   persist();
   const words = document.querySelector('[data-count]');

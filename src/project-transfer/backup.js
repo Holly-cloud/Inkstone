@@ -472,6 +472,7 @@ export function exportText(book, format, changes = []) {
     : JSON.stringify(changes.length ? { ...book, changes: [...changes].reverse() } : book, null, 2);
 }
 
+// 新账只写 AI 改动；白名单保留旧操作，旧备份里的作者记录仍能导入。
 const changeSources = ['ai', 'author', 'batch', 'system'];
 const changeOps = ['adopt', 'rewrite', 'rollback', 'restore', 'save-manuscript', 'review-accept', 'hand-edit', 'revert'];
 

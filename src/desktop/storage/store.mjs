@@ -221,9 +221,10 @@ export function openStore(path) {
   const listChanges = (projectId, chapterId = '', limit = 20) => {
     if (typeof projectId !== 'string' || !projectId) return [];
     const size = Number.isSafeInteger(limit) && limit > 0 && limit <= changeLimit ? limit : 20;
+    // 账本只记 AI 写正文：旧库里来源为作者的记录留在表里，不再读出来。
     const rows = chapterId
-      ? db.prepare('SELECT ' + changeColumns + ' FROM change_log WHERE project_id=? AND chapter_id=? ORDER BY seq DESC LIMIT ?').all(projectId, chapterId, size)
-      : db.prepare('SELECT ' + changeColumns + ' FROM change_log WHERE project_id=? ORDER BY seq DESC LIMIT ?').all(projectId, size);
+      ? db.prepare('SELECT ' + changeColumns + " FROM change_log WHERE project_id=? AND chapter_id=? AND source='ai' ORDER BY seq DESC LIMIT ?").all(projectId, chapterId, size)
+      : db.prepare('SELECT ' + changeColumns + " FROM change_log WHERE project_id=? AND source='ai' ORDER BY seq DESC LIMIT ?").all(projectId, size);
     return rows.map((row) => ({ seq: row.seq, id: row.id, chapterId: row.chapter_id, at: row.at, source: row.source, op: row.op,
       targetKind: row.target_kind, targetId: row.target_id, field: row.field, before: row.before, after: row.after,
       beforeHash: row.before_hash, afterHash: row.after_hash, batchId: row.batch_id, chapterVersion: row.chapter_version,
@@ -232,13 +233,6 @@ export function openStore(path) {
   // 一行一条操作；撤回不改旧行，只把原记录标成被谁撤回（revertOf → reverted_by）。
   const appendChange = (raw) => {
     const row = changeFields(raw);
-    // 手改合并：界面把一个输入时段编成一个批次号，这里只续写「上一段改后值 = 这一段改前值」的那一条。
-    if (row.batchId && row.op === 'save-manuscript') {
-      const merged = db.prepare("UPDATE change_log SET after=?, after_hash=?, at=?, chapter_version=? WHERE seq=("
-        + "SELECT seq FROM change_log WHERE project_id=? AND chapter_id=? AND batch_id=? AND op=? AND reverted_by='' AND after=? ORDER BY seq DESC LIMIT 1)")
-        .run(row.after, row.afterHash, row.at, row.chapterVersion, row.projectId, row.chapterId, row.batchId, row.op, row.before);
-      if (merged.changes) return;
-    }
     db.prepare('INSERT INTO change_log (id, project_id, chapter_id, at, source, op, target_kind, target_id, field, before, after, before_hash, after_hash, batch_id, chapter_version, label)'
       + ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
       .run(row.id, row.projectId, row.chapterId, row.at, row.source, row.op, row.targetKind, row.targetId, row.field, row.before, row.after, row.beforeHash, row.afterHash, row.batchId, row.chapterVersion, row.label);

@@ -31,11 +31,11 @@ async function formalBook(count) {
   return formal;
 }
 
-test('采纳一条、手改三条、撤回一条：记录随快照同事务落库', async () => {
+test('采纳与撤回落库；作者手改、回退正式正文不记账；旧作者记录不再读出', async () => {
   const path = database();
   const store = openStore(path);
   try {
-    const { adoptFormal, stageFormalDraft } = await import('../src/project/formal-writing.js');
+    const { adoptFormal, stageFormalDraft, rollbackFormal } = await import('../src/project/formal-writing.js');
     const formal = await formalBook(60);
     const projectId = formal.id;
     const snapshot = JSON.stringify({ projects: [{ id: projectId, title: '潮门' }], projectId });
@@ -67,48 +67,49 @@ test('采纳一条、手改三条、撤回一条：记录随快照同事务落�
     assert.equal(rows[1].op, 'adopt');
     assert.equal(revertCheck(chapter, rows).status, 'reverted');
 
-    // 手改三次（三个时段）→ 三条来源为作者的记录；同一时段连续输入只续写一条
+    // 回退正式正文：正文写回快照，账本不新增
+    writeBody(chapter, '作者自己接着写的一段');
+    rollbackFormal(formal, chapter, chapter.adoption.snapshotId);
+    assert.equal(takeChanges().length, 0, '回退正式正文不产生记录');
+    const afterRollback = store.putSnapshot(snapshot, 2, []);
+    assert.equal(store.listChanges(projectId, chapter.id, 20).length, 2);
+
+    // 作者手改：直接写正文，不经过账本
     const free = makeChapter('手改');
-    free.body = '起';
-    for (const [index, text] of ['一段', '一段二段', '一段二段三段'].entries()) {
-      recordBodyWrite(projectId, free, text, { op: 'save-manuscript', source: 'author', batchId: 'burst-' + index, label: '作者手改正文' });
-    }
-    const handEdits = takeChanges();
-    assert.equal(handEdits.length, 3);
-    assert.ok(handEdits.every((row) => row.source === 'author'));
-    const burst = makeChapter('连打');
-    burst.body = '起';
-    for (const text of ['起一', '起一二', '起一二三']) recordBodyWrite(projectId, burst, text, { op: 'save-manuscript', source: 'author', batchId: 'burst-same' });
-    store.putSnapshot(snapshot, 2, takeChanges());
-    const saved = store.listChanges(projectId, burst.id, 20);
-    assert.equal(saved.length, 1);
-    assert.equal(saved[0].before, '起');
-    assert.equal(saved[0].after, '起一二三');
+    writeBody(free, '起');
+    for (const text of ['一段', '一段二段', '一段二段三段']) writeBody(free, text);
+    assert.equal(takeChanges().length, 0);
+    const afterHandEdit = store.putSnapshot(snapshot, afterRollback, []);
+    assert.equal(store.listChanges(projectId, free.id, 20).length, 0);
+
+    // 旧账里的作者记录留在表里，但不再读出来
+    const legacy = { id: 'legacy-author', projectId, chapterId: free.id, at: new Date().toISOString(), source: 'author', op: 'save-manuscript',
+      targetKind: 'chapter.body', targetId: free.id, field: 'body', before: '起', after: '旧记录',
+      beforeHash: fingerprint('起'), afterHash: fingerprint('旧记录'), chapterVersion: 1, label: '作者手改正文' };
+    store.putSnapshot(snapshot, afterHandEdit, [legacy]);
+    assert.equal(store.listChanges(projectId, free.id, 20).length, 0);
 
     // 保存冲突时整批记录一并回滚，不留半条
-    assert.throws(() => store.putSnapshot(snapshot, 99, handEdits), /保存冲突/);
+    assert.ok(recordBodyWrite(projectId, free, 'AI 写的新正文', { op: 'adopt', batchId: 'conflict' }));
+    assert.throws(() => store.putSnapshot(snapshot, 99, takeChanges()), /保存冲突/);
     assert.equal(store.listChanges(projectId, free.id, 20).length, 0);
   } finally { store.close(); }
 });
 
-test('有后继改动默认不撤；已定稿章拒绝', () => {
+test('作者改过正文后撤回 AI 改动不覆盖手改；已定稿章拒绝', () => {
   const chapter = makeChapter('第 1 章');
-  writeBody(chapter, '乙');
-  const adopt = { seq: 1, id: 'a', source: 'ai', op: 'adopt', field: 'body', before: '', after: '甲', afterHash: fingerprint('甲'), revertedBy: '' };
-  const edit = { seq: 2, id: 'b', source: 'author', op: 'save-manuscript', field: 'body', before: '甲', after: '乙', revertedBy: '' };
-  const state = revertCheck(chapter, [edit, adopt]);
-  assert.equal(state.status, 'successors');
-  assert.equal(state.successors.length, 1);
-  assert.equal(state.current, false, '正文已不是这次改动的结果');
-  assert.equal(revertBody('book', chapter, adopt), null, '当前值不等于该条改后值时一次也不写');
+  writeBody(chapter, '甲');
+  const adopt = { seq: 1, id: 'a', op: 'adopt', field: 'body', before: '', after: '甲', afterHash: fingerprint('甲'), revertedBy: '' };
+  assert.equal(revertCheck(chapter, [adopt]).status, 'ok');
 
-  // 正文仍等于该条改后值时，界面只给「只撤回这一次」
-  const same = makeChapter('第 2 章');
-  writeBody(same, '甲');
-  const only = revertCheck(same, [edit, adopt]);
-  assert.equal(only.status, 'successors');
-  assert.equal(only.current, true);
+  // 作者接着改正文：账本里没有这条，只能靠正文与改后值对不上发现
+  writeBody(chapter, '甲，作者又添一句');
+  assert.equal(revertCheck(chapter, [adopt]).status, 'stale');
+  assert.equal(revertBody('book', chapter, adopt), null);
+  assert.equal(chapter.body, '甲，作者又添一句', '手改没有被覆盖');
 
+  assert.equal(revertCheck(chapter, [{ ...adopt, revertedBy: 'r1' }]).status, 'reverted');
+  assert.equal(revertCheck(makeChapter('空账'), []).status, 'none');
   chapter.state = '已完成';
   assert.equal(revertCheck(chapter, [adopt]).status, 'protected');
 });
@@ -116,7 +117,7 @@ test('有后继改动默认不撤；已定稿章拒绝', () => {
 test('备份带改动记录：导出一致，导入改归属', () => {
   const chapter = makeChapter('第 1 章');
   writeBody(chapter, '甲');
-  recordBodyWrite('change-book', chapter, '乙', { op: 'save-manuscript', source: 'author', batchId: 'b1' });
+  recordBodyWrite('change-book', chapter, '乙', { op: 'adopt', batchId: 'b1' });
   const changes = takeChanges();
   const book = minimalBook(chapter);
   const backup = parseBackup(exportText(book, 'json', changes));

@@ -45,23 +45,22 @@ ${escape(current.body)}</textarea>`}
   </div>`;
 }
 
-const changeSources = { ai: 'AI', author: '作者', batch: '批次', system: '系统' };
-const changeOps = { adopt: '采纳', rewrite: '重写整章', restore: '恢复历史版本', rollback: '回退快照', 'save-manuscript': '手改正文', 'hand-edit': '编辑正文', revert: '撤回' };
+const changeOps = { adopt: '采纳', rewrite: '重写整章', revert: '撤回' };
 const changeClock = (at) => { const date = new Date(at); return Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; };
 
-// 一条改动记录的一行：谁、做了什么、何时、当时第几版；撤回过的原记录留在这里，不删行。
-export const changeLine = (row) => [changeSources[row.source] ?? row.source, changeOps[row.op] ?? row.op, changeClock(row.at),
+// 一条 AI 改动记录的一行：做了什么、何时、当时第几版；撤回过的原记录留在这里，不删行。
+export const changeLine = (row) => [changeOps[row.op] ?? row.op, changeClock(row.at),
   ...(row.label ? [row.label] : []), '当时正文 v' + row.chapterVersion, ...(row.revertedBy ? ['已被撤回'] : [])].join(' · ');
 
 export function changeLogCard(current) {
-  return `<details class="change-log" id="change-log" data-chapter="${escape(current.id)}"><summary>改动记录 · 最近 20 条</summary><div id="change-log-body"><p class="empty">展开后读取本机记录。</p></div></details>`;
+  return `<details class="change-log" id="change-log" data-chapter="${escape(current.id)}"><summary>AI 改动 · 最近 20 条</summary><div id="change-log-body"><p class="empty">展开后读取本机记录。</p></div></details>`;
 }
 
 // 撤回能不能点与点下去做什么，用同一个判据；按钮只反映判据，不另存状态。
 export function changeLogBody(rows, current) {
   const check = revertCheck(current, rows);
-  const reason = { protected: '本章已定稿，要先重开本章才能撤回。', none: '本章还没有 AI 改动可以撤回。', reverted: '最近一次 AI 改动已经撤回过了。', stale: '正文此后又被改过，和这次改动的结果对不上。', successors: '这次改动之后还有改动，默认不自动撤回。' }[check.status];
-  const available = check.status === 'ok' || (check.status === 'successors' && check.current);
+  const reason = { protected: '本章已定稿，要先重开本章才能撤回。', none: '本章还没有 AI 改动可以撤回。', reverted: '最近一次 AI 改动已经撤回过了。', stale: '正文在此之后被改过，撤回会覆盖这些修改，所以不撤。' }[check.status];
+  const available = check.status === 'ok';
   const list = rows.length
     ? `<ol class="change-log-list">${rows.map((row) => `<li>${escape(changeLine(row))}</li>`).join('')}</ol>`
     : '<p class="empty">本章还没有改动记录。</p>';

@@ -1,4 +1,4 @@
-import { chapterNumber, id, saveVersion } from '../chapters/chapter-model.js';
+import { chapterNumber, id, saveVersion, writeBody } from '../chapters/chapter-model.js';
 import { draftContext } from '../manuscript/draft-workflow.js';
 import { recordBodyWrite } from '../manuscript/change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
@@ -240,7 +240,7 @@ export function adoptFormal(book, chapters, lock) {
   for (const chapter of chapters) {
     const { body, batchId, inputs } = chapter.pendingDraft;
     saveVersion(chapter, '采纳正式全文前');
-    recordBodyWrite(book.id, chapter, body, { op: 'adopt', source: 'ai', batchId, label: '采纳正式全文' });
+    recordBodyWrite(book.id, chapter, body, { op: 'adopt', batchId, label: '采纳正式全文' });
     chapter.adoption = { revision: chapter.version, snapshotId: chapter.history[0].id, batchId };
     chapter.writingInputs = inputs;
     delete chapter.pendingDraft;
@@ -254,7 +254,7 @@ export function rollbackFormal(book, chapter, snapshotId = chapter.adoption?.sna
   if (!snapshot || protectedChapter(chapter) || chapter.pendingDraft) throw new Error('没有可用的回退快照，或该章需要先重开并处理候选。');
   saveVersion(chapter, '回退正式正文前');
   const revision = chapter.version;
-  recordBodyWrite(book.id, chapter, snapshot.body, { op: 'rollback', source: 'author', label: '回退正式正文' });
+  writeBody(chapter, snapshot.body);
   if (chapter.version === revision) chapter.version++;
   delete chapter.writingInputs;
   delete chapter.adoption;

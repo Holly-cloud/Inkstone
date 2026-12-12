@@ -1,14 +1,14 @@
 import { writeBody } from '../chapters/chapter-model.js';
 import { fingerprint } from '../review/core/ids.mjs';
 
-// 正文这一侧只有这一个记录入口：写正文与记账在同一处完成，调用方只说清这次是哪一种操作。
+// 改动账本只为「AI 写正文」服务：作者自己改、回退、恢复版本都不记账，界面只列 AI 改动。
 // 记录先排在本进程里，由保存动作随快照一起交给主进程，与快照同一事务落库。
 let pending = [];
 
 const newId = () => globalThis.crypto.randomUUID();
 
 function entry(projectId, chapter, before, after, change) {
-  const row = { id: newId(), projectId, chapterId: chapter.id, at: new Date().toISOString(), source: change.source, op: change.op,
+  const row = { id: newId(), projectId, chapterId: chapter.id, at: new Date().toISOString(), source: 'ai', op: change.op,
     targetKind: 'chapter.body', targetId: chapter.id, field: 'body', before, after,
     beforeHash: fingerprint(before), afterHash: fingerprint(after), batchId: change.batchId ?? '',
     chapterVersion: chapter.version, label: change.label ?? '', revertedBy: '' };
@@ -29,19 +29,16 @@ export function recordBodyWrite(projectId, chapter, body, change) {
   return entry(projectId, chapter, before, body, change);
 }
 
-const aiAdoption = (row) => row.source === 'ai' && (row.op === 'adopt' || row.op === 'rewrite');
+const aiWrite = (row) => row.op === 'adopt' || row.op === 'rewrite';
 
-// §7 三种情形共用一套判据：当前正文的 hash 是否还等于该条的改后值（与段落撤销的冲突判据一致）。
-// records 按时间倒序，最近一条 AI 采纳就是「撤回最近一次 AI 改动」的目标。
+// 撤回前只认一件事：当前正文是否仍等于那次 AI 改动的结果。账本不记作者手改，
+// 所以不能靠「之后有没有记录」判断；正文对不上就是作者动过，撤回会盖掉手改，不撤。
 export function revertCheck(chapter, records) {
   if (chapter.state === '已完成') return { status: 'protected' };
-  const target = (records ?? []).find((row) => row.field === 'body' && aiAdoption(row));
+  const target = (records ?? []).find((row) => row.field === 'body' && aiWrite(row));
   if (!target) return { status: 'none' };
   if (target.revertedBy) return { status: 'reverted', target };
-  const current = fingerprint(chapter.body) === target.afterHash;
-  const successors = (records ?? []).filter((row) => row.seq > target.seq && row.field === 'body');
-  if (successors.length) return { status: 'successors', target, successors, current };
-  if (!current) return { status: 'stale', target };
+  if (fingerprint(chapter.body) !== target.afterHash) return { status: 'stale', target };
   return { status: 'ok', target };
 }
 
@@ -51,5 +48,5 @@ export function revertBody(projectId, chapter, target) {
   const before = chapter.body;
   writeBody(chapter, target.before);
   return entry(projectId, chapter, before, target.before,
-    { op: 'revert', source: 'author', label: '撤回 ' + (target.label || 'AI 改动'), revertOf: target.id });
+    { op: 'revert', label: '撤回 ' + (target.label || 'AI 改动'), revertOf: target.id });
 }
