@@ -18,7 +18,7 @@ const actions = [
   ['edit-thread', 'threads'], ['edit-chapter', 'context'], ['edit-thread', 'context'],
   ['edit-chapter', 'chapters'], ['edit-chapter', 'outline'], ['edit-chapter', 'manuscript'],
   ['add-chapter', 'chapters'], ['add-chapter', 'directory'], ['reorder-up', 'chapters'], ['reorder-down', 'outline'],
-  ['review-toggle', 'manuscript'], ['restore', 'history'],
+  ['restore', 'history'],
 ];
 
 function fixture(formal, phase, flags) {
@@ -43,6 +43,8 @@ for (const formal of [false, true]) for (const phase of phases) test('入口矩�
     }
     const eligible = formal && ['ready', 'writing'].includes(phase);
     const done = status === '已定稿', pending = status === '待审', written = ['已采纳', '未定稿'].includes(status);
+    const review = capabilityPolicy('review-toggle', state, 'manuscript');
+    assert.deepEqual([review.visible, review.allowed], Array(2).fill(!formal || eligible && written));
     for (const [action, visible, allowed] of [
       ['body', written, !done], ['edit', false, false], ['finalize', written, written],
       ['reopen', done, done], ['handoff', written || done, written || done], ['rewrite', written, true],

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { formalWritingInput } from '../../src/project/formal-writing.js';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
@@ -172,15 +173,77 @@ try {
   assert.ok(generated.facts.some(row => row.chapterId === first.id && row.revision === first.version));
   assert.ok(first.characterStates.entries.length);
   assert.equal(await action('production-adopt').count(), 0);
-  assert.equal(await action('review-toggle').count(), 0);
+  assert.equal(await action('review-toggle').count(), 1);
 
+
+  // 正式审阅：模型桩只在收到同一批注的拒绝理由后改变用词。
+  await action('review-toggle').click();
+  const paragraph = page.locator('[data-review="text"]');
+  const count = await paragraph.count();
+  assert.ok(count >= 2);
+  const addAnnotation = async (note, multiple = false) => {
+    await paragraph.first().click();
+    if (multiple) await paragraph.nth(1).click({ modifiers: ['Shift'] });
+    await action('review-compose').click();
+    await page.locator('#review-composer-note').fill(note);
+    await page.locator('#review-composer-note').press('Enter');
+    return page.locator('.review-card').filter({ hasText: note });
+  };
+  const stale = await addAnnotation('这一段的原文批注');
+  await stale.waitFor();
+  const annotation = await addAnnotation('保留语气，调整两个段落', true);
+  await annotation.locator('[data-action="review-generate"]').click();
+  const changes = page.locator('.review-dock .review-change');
+  await changes.nth(1).waitFor();
+  assert.equal(await changes.count(), 2);
+  assert.equal(await action('review-accept-all-open').count(), 0);
+  assert.equal(load().chapters[0].body, first.body);
+  for (let i = 0; i < 2; i++) {
+    await changes.nth(i).locator('[data-action="review-reject-open"]').click();
+    await page.locator('#review-reject-reason').fill('保留原意');
+    await action('review-reject-confirm').click();
+  }
+  assert.equal(load().chapters[0].body, first.body);
+  await annotation.getByRole('button', { name: '重新生成修订' }).click();
+  await changes.nth(1).waitFor();
+  assert.match(await changes.first().innerText(), /已采纳拒绝反馈/u);
+  await changes.first().locator('[data-action="review-accept"]').click();
+  const reviewed = await until('第一段修订已保存', book => book.chapters[0].version === first.version + 1);
+  assert.equal(reviewed.chapters[0].previousBody, first.body);
+  assert.equal(reviewed.chapters[0].history.length, 0);
+  assert.notEqual(reviewed.chapters[0].confirmedHandoff.revision, reviewed.chapters[0].version);
+  assert.notEqual(reviewed.chapters[0].characterStates.revision, reviewed.chapters[0].version);
+  assert.deepEqual(reviewed.chapters[1], other);
+  const nextInput = formalWritingInput(reviewed, other, { planVersion: reviewed.production.planVersion, parts: [] });
+  assert.ok(!nextInput.inputs.some(row => row.chapterId === first.id && ['fact', 'confirmed'].includes(row.source)));
+  assert.ok(nextInput.inputs.filter(row => row.chapterId === first.id && row.source === 'character-state').every(row => row.revision === reviewed.chapters[0].version && !JSON.parse(row.value).when));
+  await stale.getByText('已失效', { exact: true }).waitFor();
+  const changedText = await paragraph.first().innerText();
+  assert.equal(reviewed.chapters[0].body, first.body.replace(changedText.replace('［已采纳拒绝反馈］', ''), () => changedText));
+  await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
+  await changes.nth(1).locator('[data-action="review-accept"]').waitFor();
+  for (const width of [1280, 850]) {
+    await page.setViewportSize({ width, height: 900 });
+    const paper = await page.locator('.paper').boundingBox();
+    const dock = await page.locator('.dock[data-dock="review"]').boundingBox();
+    assert.ok(dock.x >= paper.x + paper.width - 1 || dock.y >= paper.y + paper.height - 1, '批注面板不能覆盖正文');
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await proof('formal-review-accepted');
+  await changes.first().locator('[data-action="review-undo"]').click();
+  const undone = await until('撤销已保存', book => book.chapters[0].version === first.version + 2);
+  assert.equal(undone.chapters[0].body, first.body);
+  assert.equal(undone.chapters[0].previousBody, reviewed.chapters[0].body);
+  assert.equal(undone.chapters[0].history.length, 0);
+  await proof('formal-review-undone');
+  await action('review-toggle').click();
   for (const suffix of ['她在门口等候。', '她锁好门窗。']) {
     const previous = load().chapters[0].body;
     await confirmAction('production-body', { text: first.body + '\n\n' + suffix });
     const saved = await until('手改已保存', book => book.chapters[0].body.endsWith(suffix));
     assert.equal(saved.chapters[0].previousBody, previous);
     assert.deepEqual(saved.chapters[1], other);
-    await page.getByText('事实与角色状态未更新；过期结果不会用于后续起稿。').waitFor();
+    await panel.getByText('事实与角色状态未更新；过期结果不会用于后续起稿。').waitFor();
     await action('previous-body').click();
     const old = dialog().getByRole('textbox', { name: '旧稿' });
     assert.equal(await old.inputValue(), previous);
@@ -189,7 +252,7 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#manuscript').inputValue(), saved.chapters[0].body);
   }
-  await confirmAction('production-handoff');
+  await confirmAction('review-reextract');
   await until('手改后重新提取', book => book.chapters[0].characterStates.revision === book.chapters[0].version);
   const beforeEdit = load();
   const marker = '银蓝印泥仅在夜班领用';

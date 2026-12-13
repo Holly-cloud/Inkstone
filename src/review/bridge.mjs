@@ -11,6 +11,9 @@ import { splitParagraphs } from './core/text.mjs';
 import { registerProvider } from './core/provider.mjs';
 import { sceneBrief } from '../story-library/continuity.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
+import { replaceChapterBody } from '../manuscript/change-log.js';
+import { formalCanDraft, isFormal } from '../project/formal-production.js';
+import { refreshWritingChecks, validateFormalText } from '../project/formal-writing.js';
 import { writeBody } from '../chapters/chapter-model.js';
 import { ZhijianRevisionProvider } from './zhijian-provider.mjs';
 import { rulesPromptInput } from '../writing-rules/bridge.mjs';
@@ -122,9 +125,14 @@ function alignParagraphs(oldTexts, newTexts) {
  *   文本没变的段落沿用原 id；被改写的段落也沿用原 id（批注因此走「指纹不匹配」而失效）；
  *   新插入的段落取新 id；被删掉的段落消失（锚定在它上面的批注走「段落已不存在」而失效）。
  */
-function deriveParagraphs(chapter, counters) {
+function formalBodyParts(body) {
+  const parts = body.split(/((?:\r\n|\r(?!\n)|\n)[ \t\u3000]*(?:\r\n|\r|\n)(?:[ \t\u3000]*(?:\r\n|\r|\n))*)/u);
+  return parts.length > 1 ? parts : body.split(/(\r\n|\r|\n)/u);
+}
+
+function deriveParagraphs(chapter, counters, formal) {
   const old = chapter.paragraphs ?? [];
-  const next = splitParagraphs(chapter.body);
+  const next = formal ? formalBodyParts(chapter.body).filter((part, i) => i % 2 === 0 && part.trim()).map(part => part.trim()) : splitParagraphs(chapter.body);
   return alignParagraphs(old.map((para) => para.text), next).map(({ oldIndex, text }) => ({
     id: oldIndex === null ? nextId({ counters }, 'para', 'p') : old[oldIndex].id,
     text,
@@ -133,13 +141,14 @@ function deriveParagraphs(chapter, counters) {
 }
 
 /** 让所有章节的段落结构与当前正文一致；返回这次重新派生了几章。 */
-export function ensureParagraphs(project) {
+export function ensureParagraphs(project, chapterId = null) {
   const review = reviewOf(project);
   let derived = 0;
   for (const chapter of project.chapters) {
+    if (chapterId && chapter.id !== chapterId) continue;
     const hash = fingerprint(chapter.body);
     if (Array.isArray(chapter.paragraphs) && chapter.paragraphsBodyHash === hash) continue;
-    chapter.paragraphs = deriveParagraphs(chapter, review.counters);
+    chapter.paragraphs = deriveParagraphs(chapter, review.counters, isFormal(project));
     chapter.paragraphsBodyHash = hash;
     derived++;
   }
@@ -158,6 +167,7 @@ function toEngineState(project, chapterId) {
       createdAt: chapter.createdAt ?? '',
       updatedAt: chapter.updatedAt ?? '',
       finalizedAt: null,
+      ...(isFormal(project) ? { targetOnly: true } : {}),
       paragraphs: chapter.paragraphs ?? []
     })),
     currentChapterId: chapterId,
@@ -211,14 +221,15 @@ function inputExtra(project, chapter, annotation) {
         }]
       : [],
     sceneBrief: brief,
-    ...rulesPromptInput(project)
+    ...rulesPromptInput(project),
+    ...(isFormal(project) ? { targetOnly: true } : {})
   };
 }
 
 function prepare(db, chapterId) {
   const project = projectOf(db);
   const chapter = chapterOf(project, chapterId);
-  ensureParagraphs(project);
+  ensureParagraphs(project, isFormal(project) ? chapterId : null);
   const engine = new Engine(toEngineState(project, chapterId));
   const view = engine.state.chapters.find((item) => item.id === chapterId);
   engine.refreshAnchors(view);
@@ -237,7 +248,8 @@ export async function runReviewOp(db, chapterId, op, payload = {}) {
   if (!OPS.has(op)) throw new Error('未知的审阅操作。');
   if (op === 'setProvider' && !runtimeProviderAllowed(payload.providerId)) throw new Error('正常入口只使用纸间模型线路。');
   if (['acceptChange', 'acceptAll'].includes(op) && blockPlaceholder(projectOf(db).review?.proposals?.some(item => item.id === payload.proposalId && item.providerId === 'fake'))) throw new Error(placeholderNotice + '；不可采纳离线提案。');
-  const { project, chapter, engine, bodyBefore } = prepare(db, chapterId);
+  const { project, chapter, engine, view, bodyBefore } = prepare(db, chapterId);
+  if (isFormal(project)) return runFormalReview(project, chapter, engine, view, op, payload);
   let request = payload;
   if (op === 'generateProposal') {
     const annotation = engine.state.annotations.find((item) => item.id === payload.annotationId);
@@ -251,6 +263,43 @@ export async function runReviewOp(db, chapterId, op, payload = {}) {
     commit(project, engine, chapterId, bodyBefore);
     throw error;
   }
+}
+
+async function runFormalReview(project, chapter, source, view, op, payload) {
+  const writable = () => formalCanDraft(project) && chapter.body.trim() && chapter.state !== '已完成' && project.production.writingBatch?.state !== 'running';
+  if (!writable()) throw new Error('请先生成或重开本章正文，并等正文生成结束。');
+  if (op === 'acceptAll') throw new Error('正式正文须逐段接受。');
+  const original = chapter.body;
+  const version = chapter.version;
+  const review = reviewOf(project);
+  const engine = new Engine(structuredClone(source.state));
+  const state = engine.state;
+  const annotation = state.annotations.find(item => item.id === payload.annotationId);
+  const proposal = state.proposals.find(item => item.id === payload.proposalId);
+  const revision = state.revisions.find(item => item.id === payload.revisionId);
+  if ((payload.annotationId && annotation?.chapterId !== chapter.id) || (payload.proposalId && proposal?.chapterId !== chapter.id) || (payload.revisionId && revision?.chapterId !== chapter.id)) throw new Error('审阅操作只能用于本章。');
+  if (op === 'acceptChange' && !proposal?.input?.target?.some(para => para.id === proposal.changes.find(change => change.id === payload.changeId)?.paraId)) throw new Error('只能接受所选段落的修改。');
+  const request = op === 'generateProposal' && annotation ? { ...payload, inputExtra: inputExtra(project, chapter, annotation) } : payload;
+  const data = await engine[op](request);
+  if (!writable() || chapter.version !== version || chapter.body !== original || project.review !== review || !project.chapters.includes(chapter)) throw new Error('正文版本已变，请重新审阅。');
+  const next = state.chapters.find(item => item.id === chapter.id);
+  let index = 0;
+  const body = formalBodyParts(original).map((part, i) => {
+    if (i % 2 || !part.trim()) return part;
+    const before = view.paragraphs[index].text;
+    const after = next.paragraphs[index++].text;
+    if (before === after) return part;
+    if (part.trim() !== before || !after.trim() || (op === 'acceptChange' && /[\r\n]/u.test(after))) throw new Error('段落与正本不一致，请重新审阅。');
+    return part.replace(before, () => after);
+  }).join('');
+  if (body !== original) {
+    validateFormalText(project, chapter, body);
+    replaceChapterBody(project, chapter, body, true, true);
+    refreshWritingChecks(project);
+  }
+  for (const key of ['annotations', 'proposals', 'revisions', 'snapshots']) review[key] = state[key];
+  commit(project, engine, chapter.id, null);
+  return { data, view: engine.getViewState() };
 }
 
 /** 某条改动对应的可撤销修订记录（没有则 null）。 */

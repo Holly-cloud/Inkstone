@@ -234,7 +234,7 @@ function registerHandlers() {
   handle('update:status', () => updates?.status() ?? null);
   handle('update:download', () => updates ? updates.download() : fail('此入口不下载更新。'));
   handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
-  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), localKey: credentials.localKeyStatus() });
+  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), ...(testTransports?.revisionTransport && { mode: 'live' }), localKey: credentials.localKeyStatus() });
   handle('model:catalog', () => credentials.catalog());
   handle('model:diagnosis', lineDiagnosis);
   handle('model:check-line', async (line) => {
@@ -358,7 +358,7 @@ function registerHandlers() {
       if (generating) completedWritingParts.delete(batch.attempt.id);
     }
     const transport = stub ? testTransports.trialTransport
-      : formal ? testTransports?.formalTransport : formalChapter ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : undefined;
+      : formal ? testTransports?.formalTransport : formalChapter ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
     const connection = transport ? null : await credentials.resolve(task);
     const controller = new AbortController();
     if (stub) controller.trialChapter = input.chapterId;

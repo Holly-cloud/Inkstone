@@ -90,6 +90,10 @@ export function validateProposalOutput(output, input, chapter) {
     }
     seen.add(paraId);
 
+    if (input.targetOnly && !targetIds.has(paraId)) {
+      outOfRange = paraId;
+      return;
+    }
     let kind;
     if (targetIds.has(paraId)) kind = 'primary';
     else if (idx === startIndex - 1) {
@@ -105,10 +109,12 @@ export function validateProposalOutput(output, input, chapter) {
 
     const para = chapter.paragraphs[idx];
     const before = String(chg?.before ?? '');
-    const after = String(chg?.after ?? '');
+    const rawAfter = String(chg?.after ?? '');
+    const after = input.targetOnly ? rawAfter.trim() : rawAfter;
     if (before !== para.text) errors.push(`${paraLabel(paraId)} 的提案原文与当前正文不一致`);
     if (!after.trim()) errors.push(`${paraLabel(paraId)} 的修订后文本为空`);
     else if (after === before) errors.push(`${paraLabel(paraId)} 的修订后文本与原文相同`);
+    if (input.targetOnly && /[\r\n]/u.test(after)) errors.push(`${paraLabel(paraId)} 只能替换为一段正文`);
     if (finalized.has(paraId)) errors.push(`${paraLabel(paraId)} 已定稿，不能改动`);
     if (!reasonCitesConstraint(chg?.reason, input)) errors.push(`${paraLabel(paraId)} 的改动理由没有指向具体约束`);
 
@@ -122,7 +128,7 @@ export function validateProposalOutput(output, input, chapter) {
       normalized: {
         changes: [],
         needsWiderScope: true,
-        cannotSatisfy: `模型要求改动 ${paraLabel(outOfRange)}，超出连带上限（前后各 ${MAX_COLLATERAL_BEFORE} 段）；请重新框选更大的段落范围。`,
+        cannotSatisfy: `模型要求改动 ${paraLabel(outOfRange)}，${input.targetOnly ? '不在所选段落内' : `超出连带上限（前后各 ${MAX_COLLATERAL_BEFORE} 段）`}；请重新框选更大的段落范围。`,
         impact: emptyImpact()
       }
     };

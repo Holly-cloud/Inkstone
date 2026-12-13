@@ -33,5 +33,10 @@ globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTra
   else result.opening = '从「' + input.chapterNames[input.chapters[0]] + '」开始查账，第 12 次记录出错。';
   message.content = JSON.stringify({ result });
   return Response.json(payload);
+}, async revisionTransport(_endpoint, options) {
+  const input = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
+  const suffix = input.history.some(row => row.changes.some(change => change.rejectReason === '保留原意')) ? '［已采纳拒绝反馈］' : '［段落修订］';
+  const changes = input.target.map(para => ({ paraId: para.id, before: para.text, after: para.text + suffix, reason: `依照批注 ${input.annotation.id} 的具体要求修订这段正文。` }));
+  return Response.json({ choices: [{ message: { content: JSON.stringify({ changes }) } }] });
 }, trialTransport, formalModel: 'formal-stub', trialModel: 'trial20-stub' };
 await import('../../src/desktop/main.mjs');

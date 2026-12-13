@@ -68,6 +68,7 @@ function selectionBar(view, ui) {
   const label = range.length === 1 ? `¶${range[0].id}` : `¶${range[0].id} – ¶${range.at(-1).id}`;
   return `<div class="review-bar" role="toolbar" aria-label="已选段落">
     <span class="review-bar-label">已选 ${escape(label)}（${range.length} 段）</span>
+    ${ui.formal && !ui.relocating ? button('添加批注', 'review-compose', { style: 'primary' }) : ''}
     ${button('取消选择', 'review-clear-selection', { style: 'ghost subtle' })}
   </div>`;
 }
@@ -86,7 +87,7 @@ export function reviewPaper(view, ui) {
   let html = '';
   if (ui.relocating) html += relocateBar(view, ui);
   if (ui.selection) html += selectionBar(view, ui);
-  else html += '<p class="review-hint">在正文里划出一段文字，松手后写一句批注，回车保存；点段落可选中整段，用于重新定位。</p>';
+  else html += `<p class="review-hint">在正文里划出一段文字，松手后写一句批注，回车保存；${ui.formal ? '点选整段也可批注；按住 Shift 点选可扩展到连续段落。' : '点段落可选中整段，用于重新定位。'}</p>`;
   if (!view.chapter.paragraphs.length) html += '<p class="empty">这一章还没有正文。</p>';
   html += `<div class="review-paragraphs" data-review="paragraphs">${view.chapter.paragraphs.map((para) => paragraphRow(para, annotations, ui, view)).join('')}</div>`;
   return html;
@@ -154,7 +155,7 @@ function proposalCard(entry, ui) {
     ${ui.developerMode ? button(ui.showInput[proposal.id] ? '收起输入' : '输入摘要', 'review-toggle-input', { style: 'ghost subtle', value: proposal.id }) : ''}
   </div>`;
   html += proposal.changes.map((change) => changeBlock(proposal, change, annotation, ui, revisionIds?.[change.id])).join('');
-  if (pendingCount >= 2 && !blockPlaceholder(proposal.providerId === 'fake')) {
+  if (!ui.formal && pendingCount >= 2 && !blockPlaceholder(proposal.providerId === 'fake')) {
     html += ui.confirmAll === proposal.id
       ? `<div class="review-confirm" role="alert"><p>确认接受全部 ${pendingCount} 处修改（含连带）？</p><div class="review-actions">${button('确认', 'review-accept-all-confirm', { style: 'primary', value: proposal.id })}${button('取消', 'review-accept-all-cancel', { style: 'ghost' })}</div></div>`
       : `<div class="review-actions">${button(`全部接受（${pendingCount}）`, 'review-accept-all-open', { style: 'toolbar', value: proposal.id })}</div>`;

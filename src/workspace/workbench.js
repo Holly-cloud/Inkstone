@@ -287,10 +287,10 @@ function dockPanel(entering, inlineAssistant = false) {
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
   const floating = dock === 'assistant' && !inlineAssistant;
   const collapsed = floating && assistantCollapsed;
-  const body = collapsed ? '' : dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection, { onHome: view === 'home' });
+  const body = collapsed ? '' : dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode, formal: isFormal(project()) }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection, { onHome: view === 'home' });
   // 面板接管 AI 控制区那一列后，「AI 辅助审阅」不能随 AI 列一起消失，移进面板头部。
   const actions = [
-    dock === 'review' ? button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost subtle' }) : '',
+    dock === 'review' && !isFormal(project()) ? button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost subtle' }) : '',
     floating ? button(collapsed ? '展开' : '收起', 'collapse-assistant', { style: 'subtle', title: collapsed ? '展开 AI 助手' : '收起 AI 助手' }) : '',
     developerMode && dock === 'assistant' && !collapsed ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
     button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })
@@ -405,7 +405,7 @@ function resizeEditor(area) {
 
 function workflowState(book, current) {
   return {
-    state: session(), trialRunning: trialJob?.book === book, reviewUi: { ...reviewUi, developerMode },
+    state: session(), trialRunning: trialJob?.book === book, reviewUi: { ...reviewUi, developerMode, formal: isFormal(book) },
     review: current && reviewIsCurrent(book, current) ? current.aiReview : null,
     proposals: current ? pendingProposals(db, current.id) : [],
   };
@@ -2075,6 +2075,13 @@ const actions = {
 
 function refreshReview() {
   if (!reviewMode) return;
+  if (isFormal(project()) && !capabilityPolicy('review-toggle', capabilityState(project(), chapter())).visible) {
+    reviewMode = false;
+    reviewState = null;
+    if (dock === 'review') dock = '';
+    resetReviewUi(reviewUi);
+    return;
+  }
   try {
     reviewState = openReview(db, db.chapterId);
   } catch {
@@ -2084,11 +2091,22 @@ function refreshReview() {
 }
 
 async function reviewOp(op, payload, message) {
+  if (isFormal(project()) && (formalJob || reviewing)) { notice('请先等当前任务完成。'); return null; }
   reviewing++;
   try {
+    const book = project();
+    const formal = isFormal(book);
+    const previous = formal ? structuredClone(book) : null;
     const result = await runReviewOp(db, db.chapterId, op, payload);
-    reviewState = result.view;
-    saveAndRender(message);
+    if (formal) {
+      const saved = persist(() => Object.assign(book, previous));
+      if (!saved || (desktop && !await latestSave)) throw new Error('保存失败，未提交此次审阅操作。');
+      render();
+      if (message) notice(message);
+    } else {
+      reviewState = result.view;
+      saveAndRender(message);
+    }
     return result;
   } catch (error) {
     refreshReview();
@@ -2185,6 +2203,7 @@ function selectionFocus(range) {
 
 async function submitComposer() {
   if (!composer) return;
+  if (isFormal(project()) && (formalJob || reviewing)) { notice('请先等当前任务完成。'); return; }
   const { startId, endId, range } = composer;
   const noteEl = composer.el.querySelector('#review-composer-note');
   const hint = composer.el.querySelector('#review-composer-hint');
@@ -2198,6 +2217,7 @@ async function submitComposer() {
   try {
     const result = await runReviewOp(db, db.chapterId, 'createAnnotation', { note: noteEl.value, startParaId: startId, endParaId: endId, focus: selectionFocus(range) });
     reviewState = result.view;
+    if (isFormal(project())) dock = 'review';
     closeComposer({ clearSelection: true });
     reviewUi.selection = null;
     reviewUi.returnFocusParaId = startId;
@@ -2272,6 +2292,7 @@ function scrollToAnnotation(paraId) {
 }
 
 const reviewActions = {
+  'review-reextract': (chapterId) => actions['production-handoff'](chapterId),
   'review-toggle': () => {
     reviewMode = !reviewMode;
     if (!reviewMode) {
@@ -2287,10 +2308,19 @@ const reviewActions = {
     scrollToAnnotation(paraId);
   },
   'review-jump-proposal': (proposalId) => {
+    if (isFormal(project()) && dock !== 'review') { dock = 'review'; render(); }
     document.querySelector(`[data-proposal-id="${CSS.escape(proposalId)}"]`)?.scrollIntoView({ block: 'nearest' });
   },
   'review-jump-para': (paraId) => {
     document.querySelector(`[data-para-id="${CSS.escape(paraId)}"]`)?.scrollIntoView({ block: 'center' });
+  },
+  'review-compose': () => {
+    const { startId, endId } = reviewUi.selection ?? {};
+    const text = document.querySelector(`[data-para-id="${CSS.escape(startId)}"] [data-review="text"]`);
+    if (!text) return;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    openComposer({ range, startId, endId });
   },
   'review-clear-selection': () => { reviewUi.selection = null; render(); },
   'review-edit-open': (annotationId) => openAnnotationEdit(annotationId),
@@ -2312,6 +2342,7 @@ const reviewActions = {
     render();
   },
   'review-generate': (annotationId) => {
+    if (isFormal(project()) && (formalJob || reviewing)) return;
     if (reviewState?.settings?.provider === 'zhijian' && !modelAvailable()) return;
     reviewUi.busy = annotationId;
     render();
@@ -2402,7 +2433,7 @@ function dispatchAction(name, value, data) {
   if (switching || closing) return;
   if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
   if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-download', 'update-install'].includes(name)) return;
-  const decision = capabilityPolicy(name, capabilityState(project(), null, { activeTask: Boolean(formalJob) }));
+  const decision = capabilityPolicy(name, capabilityState(project(), chapter(), { activeTask: Boolean(formalJob) }));
   if (!decision.allowed) {
     const hint = dock === 'context' && decision.feedback === 'context' && document.getElementById('formal-context-action-hint');
     if (hint) notice(decision.reason);

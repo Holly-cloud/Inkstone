@@ -29,7 +29,7 @@ export function recordBodyWrite(projectId, chapter, body, change) {
   return entry(projectId, chapter, before, body, change);
 }
 
-export function replaceChapterBody(book, chapter, body, keepPrevious = false) {
+export function replaceChapterBody(book, chapter, body, keepPrevious = false, preserveReview = false) {
   const previousVersion = chapter.version;
   if (keepPrevious && chapter.body !== body && chapter.body.trim()) chapter.previousBody = chapter.body;
   writeBody(chapter, body);
@@ -37,7 +37,7 @@ export function replaceChapterBody(book, chapter, body, keepPrevious = false) {
   chapter.bodyHistoryStart = chapter.version;
   chapter.history = [];
   for (const key of ['pendingDraft', 'priorDraftBodies', 'adoption', 'aiReview', 'paragraphs', 'paragraphsBodyHash', 'handoffReview', 'handoffAttempt']) delete chapter[key];
-  if (book.review) {
+  if (book.review && !preserveReview) {
     for (const key of ['annotations', 'proposals', 'revisions', 'snapshots']) {
       if (book.review[key]) book.review[key] = book.review[key].filter(row => row.chapterId !== chapter.id);
     }

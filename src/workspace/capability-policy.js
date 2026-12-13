@@ -1,7 +1,7 @@
 import { isFormal, formalCanDraft } from '../project/formal-production.js';
 
 const busyBypass = new Set(['preparation-details','production-pause','production-write-pause','production-status','production-check','close-dialog']);
-const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-toggle','review-ai','review-accept','review-undo','apply-plan','apply-proposal','specialist','edit-thread']);
+const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-ai','apply-plan','apply-proposal','specialist','edit-thread']);
 
 export const formalPremiseHint = '「编辑作品」可修改故事主线与结局；修改不会直接改动已发布的计划。';
 
@@ -14,7 +14,7 @@ function formalRefusal(name, released) {
     case 'reorder-up': case 'reorder-down': message = '正式档章序与章纲、伏笔和交接相连，不能手动调序。请到「大纲」核对章序。'; break;
     case 'ai-bootstrap': case 'apply-plan': case 'apply-proposal': case 'specialist': message = '此入口属于自由写作，不能修改正式计划。请在写作台查看正式筹备或正文流程。'; break;
     case 'restore': message = '正式档版本历史只供查看。旧稿仅供阅览。'; break;
-    case 'review-toggle': case 'review-ai': case 'review-accept': case 'review-undo': message = '正式档不使用自由写作的审阅流程。请在「正式正文」查看正本。'; break;
+    case 'review-ai': message = '正式档不使用自由写作的审阅流程。请在「正式正文」查看正本。'; break;
     case 'continue': message = '请在「正式正文」生成本章正文。若正式计划尚未放行，请先完成筹备。'; break;
     case 'approve-chapter': message = '正文发布后可由作者定稿。'; break;
     default: message = '正式档不能用自由写作的手动微调入口。请在「正式正文」编辑正文或发起重写。';
@@ -47,6 +47,11 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
     if (surface === 'outline' && name.startsWith('reorder-')) visible = false;
     if (surface === 'manuscript') visible = !s.formal;
     if (s.formal && ['library', 'threads', 'chapters', 'outline', 'context', 'directory'].includes(surface)) visible = false;
+  }
+  if (s.formal && name === 'review-toggle') {
+    visible = s.draftable && s.hasBody && !s.finalized;
+    allowed = visible;
+    message = visible ? '' : '请先生成或重开本章正文。';
   }
   if (name === 'workspace-write') visible = s.draftable;
   if (name === 'edit-character-state' || name === 'edit-character-mention') visible = !s.stale;

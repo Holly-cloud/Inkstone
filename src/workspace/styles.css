@@ -544,13 +544,21 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (max-width: 999px) {
   /* 整幅覆盖主舞台：定位在主内容区里，顶栏与底栏仍可操作。 */
   .main-scroll { position: relative; }
-  .writing-stage.has-review-dock > .dock[data-dock="review"] {
+  .writing-stage.has-review-dock:not(.formal-manuscript) > .dock[data-dock="review"] {
     position: absolute;
     z-index: 5;
     inset: 6px 15px 6px;
     width: auto;
     height: auto;
     border: 1px solid #fff;
+  }
+}
+@media (max-width: 999px) {
+  .formal-manuscript.has-review-dock > .dock[data-dock="review"] {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    max-height: 50dvh;
+    margin-top: 12px;
   }
 }
 /* 审阅时（面板打开或收起）以及待审区里有修订提案时，提示条落到状态栏右侧的空位，不盖正文、面板和提案里的按钮。 */

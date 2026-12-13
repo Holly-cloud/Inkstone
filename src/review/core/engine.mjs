@@ -241,7 +241,7 @@ export class Engine {
         }
         continue;
       }
-      if (!ACTIVE_STATUSES.includes(ann.status)) continue;
+      if (!ACTIVE_STATUSES.includes(ann.status) && !(chapter.targetOnly && ann.status === 'rejected')) continue;
       if (ann.id === rebasedAnnotationId) continue;
       if (!check.ok) {
         ann.stalePrevStatus = ann.status;
