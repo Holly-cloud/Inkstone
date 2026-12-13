@@ -101,6 +101,25 @@ export function validateTool(plan, context) {
 
 // 取数型只读工具的摘要：只返回模型能读的一段文字，不含未揭晓的秘密，每条限 800 字。
 export const dataToolNames = new Set(['get-chapter', 'get-thread', 'get-entry', 'search-text']);
+export const responsesTools = Array.from(dataToolNames, (name) => {
+  const key = name === 'search-text' ? 'query' : 'id';
+  return { type: 'function', name, description: definitions[name][1], parameters: {
+    type: 'object', properties: { [key]: { type: 'string', description: definitions[name][2] || '非空检索词，最多 100 字' } },
+    required: [key], additionalProperties: false,
+  } };
+});
+
+export function nativeReadPlan({ name, arguments: raw }, context) {
+  if (!dataToolNames.has(name)) throw new Error('原生工具只允许白名单中的取数操作。');
+  let args;
+  try { args = JSON.parse(raw); } catch { throw new Error('工具参数不是有效 JSON。'); }
+  const key = name === 'search-text' ? 'query' : 'id';
+  if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(field => field !== key)) throw new Error('工具调用包含未声明参数或无效类型。');
+  const plan = { kind: 'tool', tool: name, ...(key === 'id' ? { id: args.id } : { fields: args }) };
+  validateTool(plan, context);
+  return plan;
+}
+
 const stepChars = 800;
 const hitLimit = 5;
 

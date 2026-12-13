@@ -14,9 +14,9 @@ export function taskNote(task, { at, phase = '' }) {
 }
 
 // 一步有结果了：记进步骤列表，并把它当成「刚才做的事」。
-export function taskStep(task, { at, label, detail = '', status = 'ok', step = 0, limit = 0 }) {
+export function taskStep(task, { at, label, detail = '', status = 'ok', step = 0, limit = 0, startedAt }) {
   if (!task || task.outcome !== 'running') return task;
-  const steps = task.steps.concat({ at, label, detail: String(detail).slice(0, taskLimits.detailChars), status }).slice(-taskLimits.steps);
+  const steps = task.steps.concat({ at, label, detail: String(detail).slice(0, task.detailLimit ?? taskLimits.detailChars), status, ...(startedAt && { startedAt }) }).slice(-(task.stepLimit ?? taskLimits.steps));
   return { ...task, lastAt: at, phase: label, step: step ? { index: step, limit } : task.step, steps };
 }
 

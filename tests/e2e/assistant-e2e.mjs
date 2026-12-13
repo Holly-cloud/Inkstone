@@ -12,12 +12,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const { dir, cleanup } = trialTemp(root, 'trial-assistant-e2e-');
 const profile = path.join(dir, 'profile');
 const fallback = path.join(dir, 'fallback');
+const normal = process.argv.includes('--normal');
 let app;
 try {
   // 正式档：与截图里那次一样处于 setup、0/60 已准备；用来验证助手不再撞兜底句。
   const formal = formalProject({ title: '合成正式档', genre: '悬疑', premise: '合成前提：选择的代价', intro: '', guide: '' });
   seedDesktopFixture(profile, [formal]);
-  app = await electron.launch({ executablePath, cwd: root, args: trialArgs({ root, profile, fallback }), env: trialEnv(process.env, fallback) });
+  const args = normal ? [root, '--user-data-dir=' + profile] : trialArgs({ root, profile, fallback });
+  app = await electron.launch({ executablePath, cwd: root, args, env: trialEnv(process.env, fallback) });
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -42,6 +44,10 @@ try {
         return { ok: true, value: JSON.stringify(body) };
       };
       // 导航类：循环里只作建议，界面不应被切走。
+      if (input.request === '首页发信') {
+        if (input.currentChapter !== 'arrive') throw new Error('首页发送没有恢复原章节');
+        return reply({ kind: 'message', text: '首页发送成功，已恢复原章节。' });
+      }
       if (input.request === '读') return reply({ kind: 'tool', tool: 'search-chapters', id: '地图' });
       // 先查再答：第二步的答复只能从第一步回喂的真实章节资料里拼出来。
       if (input.request === '查') {
@@ -94,6 +100,87 @@ try {
   assert.equal(await confirm.count(), 0);
   assert.equal(await body.inputValue(), original, '只读多步不改正文');
   console.log('✓ 先查再答：一次发送内两次请求，第二次答复引用第一步取回的作品数据');
+
+  const navigate = (view) => page.click('.nav [data-value="' + view + '"]');
+  const floating = page.locator('.assistant-floating');
+  const input = page.locator('#assistant-input');
+  const draft = '未发送的指令';
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await input.fill(draft);
+  await navigate('models');
+  await floating.waitFor();
+  const replyText = '第 2 步取到：雾抵达之前，章纲提到三号栈桥';
+  const history = await floating.locator('.messages .message').allTextContents();
+  const requestsBeforeReturn = (await calls()).length;
+  assert.equal(await floating.locator('#assistant-input').inputValue(), draft);
+  await navigate('write');
+  const inline = page.locator('.ai-control .assistant-inline');
+  await inline.waitFor();
+  assert.equal(await floating.count(), 0);
+  assert.equal(await inline.locator('#assistant-input').inputValue(), draft);
+  assert.ok(await inline.getByText(replyText, { exact: true }).isVisible());
+  assert.deepEqual(await inline.locator('.messages .message').allTextContents(), history);
+  assert.equal((await calls()).length, requestsBeforeReturn, '往返没有发送草稿');
+  if (normal) await page.screenshot({ path: path.join(root, 'tests', 'artifacts', 'assistant-inline-return-normal.png') });
+  console.log('✓ 写作台 → 模型 → 写作台：恢复内联；草稿「未发送的指令」和完整对话仍在，未新增请求');
+  await navigate('models');
+  const pageBounds = await page.locator('.main-scroll').boundingBox();
+  const model = await floating.boundingBox();
+  const cards = await page.locator('.main-scroll .page').boundingBox();
+  assert.ok(model.x >= cards.x + cards.width, '宽屏默认不盖模型岗位卡片');
+  assert.equal(await floating.locator('#assistant-task').getAttribute('data-task-state'), 'done', '任务进度跟随助手');
+  if (normal) await page.screenshot({ path: path.join(root, 'tests', 'artifacts', 'assistant-floating-normal.png') });
+  const handle = floating.locator('[data-assistant-handle]');
+  const title = await handle.boundingBox();
+  await page.mouse.move(title.x + 20, title.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(title.x - 160, title.y - 88, { steps: 5 });
+  await page.mouse.up();
+  const moved = await floating.boundingBox();
+  assert.deepEqual([moved.x, moved.y], [model.x - 180, model.y - 100]);
+  assert.deepEqual(await page.locator('.main-scroll').boundingBox(), pageBounds, '拖动不改变底层页面布局');
+  await navigate('outline');
+  assert.deepEqual(await floating.boundingBox(), moved, '导航后窗口不跳回默认位置');
+  await handle.press('ArrowLeft');
+  const keys = await floating.boundingBox();
+  assert.equal(keys.x, moved.x - 24);
+  await floating.getByRole('button', { name: '收起 AI 助手' }).click();
+  await input.waitFor({ state: 'hidden' });
+  assert.ok((await floating.boundingBox()).height < keys.height);
+  await floating.getByRole('button', { name: '展开 AI 助手' }).press('Enter');
+  assert.deepEqual(await floating.boundingBox(), keys);
+  await page.setViewportSize({ width: 840, height: 560 });
+  const clamped = await floating.boundingBox();
+  assert.ok(clamped.x >= 12 && clamped.y >= 12 && clamped.x + clamped.width <= 840 && clamped.y + clamped.height <= 560);
+  await page.setViewportSize({ width: 1920, height: 900 });
+  assert.deepEqual(await floating.boundingBox(), keys, '缩放后恢复已选位置');
+  await navigate('chapters');
+  await page.click('.brand[data-action="home"]');
+  await page.locator('.home').waitFor();
+  assert.deepEqual(await floating.boundingBox(), keys);
+  assert.equal(await input.inputValue(), draft);
+  await openHomeProject(page, '雾港来信');
+  await navigate('write');
+  await page.locator('.ai-control .assistant-inline').waitFor();
+  assert.equal(await input.inputValue(), draft);
+  assert.ok(await page.locator('.assistant-inline .messages').getByText('第 2 步取到：雾抵达之前，章纲提到三号栈桥', { exact: true }).isVisible());
+  await navigate('models');
+  await floating.getByRole('button', { name: '关闭面板' }).press('Escape');
+  await floating.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.nav [aria-current="page"]:focus').getAttribute('data-value'), 'models');
+  await navigate('write');
+  await page.click('.ai-button');
+  assert.equal(await input.inputValue(), draft, '关闭后再打开仍保留草稿');
+  console.log('✓ 悬浮：不卡页面，支持拖动、方向键、收起和关闭，切页不丢对话或草稿');
+
+  await page.click('.brand[data-action="home"]');
+  await page.locator('.home').waitFor();
+  await floating.getByRole('button', { name: '新会话' }).waitFor();
+  await input.fill('首页发信');
+  await floating.getByRole('button', { name: '发送指令' }).click();
+  await page.locator('.ai-control .assistant-inline .messages').getByText('首页发送成功，已恢复原章节。', { exact: true }).waitFor();
+  assert.equal((await calls()).filter(({ request }) => request === '首页发信').length, 1);
+  console.log('✓ 首页：发送返回原作品和章节，指令仅送出一次');
 
   const beforeBudget = (await calls()).length;
   await send('多查');

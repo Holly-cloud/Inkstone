@@ -1,5 +1,6 @@
 import { formalWritingInput, adoptFormal, canAdoptFormal, finalizeFormal, formalHandoffInput, stageHandoff, confirmHandoff, writingFingerprint, refreshWritingChecks, rollbackFormal, validateFormalText } from '../project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
+import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
@@ -14,19 +15,18 @@ import { assistantDock } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
 import { icon } from '../shared/ui/icons.js';
-import { entryGroups, stageMove, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
+import { entryGroups, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
-import { chapterContext } from '../manuscript/chapter-context.js';
-import { demoContinuation, stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
+import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
 import { recordBodyWrite, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
-import { modelPage } from '../model-access/model-view.js';
+import { diagnosisBody, modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
-import { localTool, toolMap, validateTool, readData } from '../assistant/tools.js';
-import { nextAction, maxSteps, stepText, toolFeed, suggestText, formalChangesText } from '../assistant/agent-loop.js';
+import { localTool, toolMap, validateTool, nativeReadPlan, readData } from '../assistant/tools.js';
+import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { beginTask, taskNote, taskStep, endTask, relativeTime } from '../assistant/task-model.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
@@ -61,7 +61,7 @@ let trialDb;
 let trialJob;
 let formalJob;
 let closing = false;
-if (canClearData) {
+if (canClearData && desktop.testTransports) {
   const result = await desktop.load(trialDirectory);
   if (!result.ok) { app.textContent = result.error; throw new Error(result.error); }
   trialDb = result.value ? JSON.parse(result.value) : { projects: [], projectId: '', chapterId: '' };
@@ -74,6 +74,9 @@ const bookmarks = new WeakMap();
 let committedContent;
 let pendingContent;
 let dock = '';
+let assistantPosition;
+let assistantCollapsed = false;
+let homeAssistantBook;
 let focused = false;
 let directoryOpen = false;
 let directoryQuery = '';
@@ -120,7 +123,7 @@ let composer = null;           // 划词新建的小窗：{ el, range, startId, 
 const sessions = new WeakMap();
 const nav = [
   ['write', 'pen', '写作台'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
-  ['library', 'users', '资料'], ['threads', 'flag', '伏笔'], ['models', 'sparkle', '模型'],
+  ['library', 'users', '资料'], ['threads', 'flag', '伏笔'], ['models', 'sparkle', '模型线路'],
 ];
 const project = () => db.projects.find((item) => item.id === db.projectId);
 const rulesEditor = createRulesEditor({
@@ -271,26 +274,70 @@ function header() {
   return `<header class="topbar">
     <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
-    <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '模型线路' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
+    <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
 }
 
 function dockPanel(entering, inlineAssistant = false) {
   if (!dock) return '';
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
-  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection);
+  const floating = dock === 'assistant' && !inlineAssistant;
+  const collapsed = floating && assistantCollapsed;
+  const body = collapsed ? '' : dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection, { onHome: view === 'home' });
   // 面板接管 AI 控制区那一列后，「AI 辅助审阅」不能随 AI 列一起消失，移进面板头部。
   const actions = [
     dock === 'review' ? button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost subtle' }) : '',
-    developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
+    floating ? button(collapsed ? '展开' : '收起', 'collapse-assistant', { style: 'subtle', title: collapsed ? '展开 AI 助手' : '收起 AI 助手' }) : '',
+    developerMode && dock === 'assistant' && !collapsed ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
     button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })
   ].join('');
-  return `<aside class="dock ${entering && !inlineAssistant ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
+  return `<aside class="dock ${entering && !inlineAssistant && !floating ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : floating ? ' assistant-floating' : ''}${collapsed ? ' is-collapsed' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
+}
+
+function syncAssistantPanel() {
+  const feed = document.getElementById('assistant-scroll');
+  if (feed) feed.scrollTop = feed.scrollHeight;
+  if (document.querySelector('[data-task-clock]')) startTaskClock();
+  const panel = app.querySelector('.assistant-floating');
+  if (!panel) return;
+  const handle = panel.querySelector('[data-assistant-handle]');
+  function place(position) {
+    panel.style.setProperty('--assistant-x', position.x + 'px');
+    panel.style.setProperty('--assistant-y', position.y + 'px');
+  }
+  function move(x, y) {
+    const { width, height } = panel.getBoundingClientRect();
+    assistantPosition = {
+      x: Math.max(12, Math.min(x, document.documentElement.clientWidth - width - 12)),
+      y: Math.max(12, Math.min(y, document.documentElement.clientHeight - height - 12)),
+    };
+    place(assistantPosition);
+  }
+  if (assistantPosition) place(assistantPosition);
+  let drag;
+  const bar = handle.parentElement;
+  bar.onpointerdown = (event) => {
+    if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+    const { left, top } = panel.getBoundingClientRect();
+    drag = { x: event.clientX - left, y: event.clientY - top };
+    bar.setPointerCapture(event.pointerId);
+  };
+  bar.onpointermove = (event) => {
+    if (drag && bar.hasPointerCapture(event.pointerId)) move(event.clientX - drag.x, event.clientY - drag.y);
+  };
+  bar.onlostpointercapture = () => { drag = undefined; };
+  handle.onkeydown = (event) => {
+    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const { left, top } = panel.getBoundingClientRect();
+    move(left + step[0], top + step[1]);
+  };
 }
 
 function statusBar() {
   const current = chapter();
-  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}<span class="update-slot" data-update-slot>${updateChip()}</span>${view !== 'home' && developerMode ? button('开发者模式', 'dev-mode', { style: 'subtle dev-mode-chip', title: '开发者模式已开启：模型调用记录与运行环境会保存在本机。点这里打开「模型线路」关闭。' }) : ''}</div></footer>`;
+  return `<footer class="bottom-bar"><div class="statusbar"><span class="save-state" data-saved><span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}</span>${view === 'write' && current ? `<span class="status-divider"></span><span class="status-count"><span data-count>${fmt(countWords(current.body))} 字</span><span class="word-goal"> / 目标 ${fmt(current.goal)} 字</span></span>` : ''}<span class="update-slot" data-update-slot>${updateChip()}</span>${view !== 'home' && developerMode ? button('开发者模式', 'dev-mode', { style: 'subtle dev-mode-chip', title: '开发者模式已开启：模型调用记录与运行环境会保存在本机。点这里打开「高级设置」关闭。' }) : ''}</div></footer>`;
 }
 
 const humanSize = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' 字节';
@@ -360,19 +407,16 @@ function workflowState(book, current) {
   };
 }
 
-// 模型页先说清现在能不能调用：没密钥时所有岗位都只会走本地演示。
-function modelStatusText() {
-  if (modelConnection.mode === 'live') return modelConnection.credential === 'builtin' ? '可以调用模型：当前用软件内置密钥，填入自己的密钥会优先用它。' : '已保存模型密钥，可以调用模型。';
-  if (modelConnection.mode === 'demo') return '还没有保存密钥：AI 操作会走本地演示，不会调用模型。';
-  if (modelConnection.mode === 'loading') return '正在检查模型设置…';
-  return '模型设置不可用，请检查密钥或云端连接。';
-}
-
 function render({ restoreFocus = false } = {}) {
   if (view === 'home') {
     home ??= mountHome(app, { onDelete: requestDeleteProject });
     home.update(normalDb, workspaceInitialized);
     home.setUpdate(updateChip());
+    app.querySelector('.assistant-floating')?.remove();
+    if (dock === 'assistant' && homeAssistantBook && project() === homeAssistantBook) {
+      app.insertAdjacentHTML('beforeend', dockPanel(false));
+      syncAssistantPanel();
+    } else if (dock === 'assistant') dock = '';
     return;
   }
   if (composer) closeComposer();
@@ -390,7 +434,7 @@ function render({ restoreFocus = false } = {}) {
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, session()),
     threads: () => threadsPage(book),
-    models: () => modelPage({ ...(roleSettings ?? {}), status: modelStatusText() }),
+    models: () => modelPage({ ...(roleSettings ?? {}), key: modelConnection.localKey ?? (modelConnection.mode === 'loading' ? {} : { selected: 'builtin', mode: 'unavailable' }), editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live' }),
   };
   // 审阅表单里的输入框在重绘后要保住焦点与光标。
   const active = document.activeElement;
@@ -399,7 +443,7 @@ function render({ restoreFocus = false } = {}) {
   const previous = document.querySelector('.main-scroll');
   const railOffset = document.querySelector('.chapter-nav')?.scrollTop ?? 0;
   const oldPane = document.querySelector('.editor-pane .paper-content');
-  const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId ? oldPane.scrollTop : 0;
+  const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId || oldPane?.closest('.formal-stage') && previous?.dataset.viewKey === `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}` ? oldPane.scrollTop : 0;
   const key = `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}`;
   // 面板接管时 AI 控制区是 display:none，读不到 scrollTop：沿用上一次记下的位置。
   const previousAI = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll') : null;
@@ -434,9 +478,7 @@ function render({ restoreFocus = false } = {}) {
     aiScroller.scrollTop = aiOffset;
     if (aiScroller.getClientRects().length) aiScrollMemory = aiScroller.scrollTop;
   }
-  const feed = document.getElementById('assistant-scroll');
-  if (feed) feed.scrollTop = feed.scrollHeight;
-  if (document.querySelector('[data-task-clock]')) startTaskClock();
+  syncAssistantPanel();
   document.querySelector('.main-scroll').scrollTop = scrollTop;
   const contextScroller = document.querySelector('.dock-scroll');
   if (contextScroller) contextScroller.scrollTop = contextOffset;
@@ -592,7 +634,10 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const context = () => JSON.stringify([formalBasis(book), p]);
   const save = async rollback => { persist(rollback); if (!await latestSave) throw new Error('未能保存本批进度，已停止。'); };
   const stop = (kind, reason) => { throw Object.assign(new Error(reason), { formalStop: kind }); };
-  state.task = beginTask({ label: formalChainLabel, phase: '共 ' + total + ' 批 · 从「' + formalBatchLabel(batch) + '」开始', at: now() });
+  const previousTask = !restart && state.task?.label === formalChainLabel ? state.task : null;
+  const started = now();
+  state.task = { ...beginTask({ label: formalChainLabel, phase: '共 ' + total + ' 批 · 从「' + formalBatchLabel(batch) + '」开始', at: started }),
+    startedAt: previousTask?.startedAt ?? started, steps: previousTask?.steps ?? [], stepLimit: p.callLimit + 2 * total, detailLimit: Infinity };
   try {
     delete p.preparation;
     const basis = formalBasis(book);
@@ -600,24 +645,28 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     if (p.pendingPlan.basis !== basis) stop('failed', '候选依据已变化，请重建候选。');
     p.phase = 'plan';
     view = 'project';
-    let batchErrors = [], attempt = 1;
+    let batchErrors = [], attempt = 1, batchStartedAt = now();
     for (;;) {
       if (controller.signal.aborted) stop('paused', '已暂停，保留已保存批次。');
       if (p.usedCalls >= p.callLimit) stop('blocked', '已达调用上限 ' + p.callLimit + ' 次，尚有未完成批次。' + (batchErrors.length ? ' 第 1 次尝试：' + batchErrors.join('；') : ''));
-      state.task = taskNote(state.task, { at: now(), phase: '第 ' + (formalProgress(book).done + 1) + '/' + total + ' 批 · ' + formalBatchLabel(batch) + ' · 正在等模型返回' + (attempt > 1 ? '（第 2 次，按校验错误修正）' : '') });
-      render();
+      const label = '第 ' + (formalProgress(book).done + 1) + '/' + total + ' 批 · ' + formalBatchLabel(batch);
+      state.task = taskNote(state.task, { at: now(), phase: label + ' · 正在等模型返回' + (attempt > 1 ? '（第 2 次，按校验错误修正）' : '') });
       const spent = p.usedCalls;
       p.attempt = { id: id(), batch, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
       const charged = p.attempt;
+      render();
       await save(() => { p.usedCalls = spent; delete p.attempt; });
       const snapshot = context();
       const response = await generate(formalTask, { projectId: book.id, attemptId: charged.id }, controller.signal);
+      state.task = taskNote(state.task, { at: now(), phase: label + ' · 校验中' });
+      render();
       let result;
       try { ({ result } = parsePlan(response)); } catch { /* 无法解析的输出也交给批次校验。 */ }
       if (project() !== book || context() !== snapshot) stop('failed', '准备依据已变化，未接收迟到结果。');
       batchErrors = validateBatch(book, batch.kind, result);
       if (batchErrors.length) {
         if (attempt === 2) stop('failed', '第 2 次尝试仍未通过：' + batchErrors.join('；'));
+        state.task = taskStep(state.task, { at: now(), label, detail: batchErrors.join('；'), status: 'fail' });
         attempt++;
         continue;
       }
@@ -628,7 +677,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';
       // 保存失败时回到上一次真正落盘的状态（本批已记额度、候选未收），不假装保存过。
       await save(() => { p.pendingPlan = candidate; p.attempt = charged; p.usedCalls = spent + 1; });
-      state.task = taskStep(state.task, { at: now(), label: '第 ' + formalProgress(book).done + '/' + total + ' 批 · ' + formalBatchLabel(batch), detail: '调用 ' + p.usedCalls + '/' + p.callLimit });
+      state.task = taskStep(state.task, { at: now(), label: '第 ' + formalProgress(book).done + '/' + total + ' 批 · ' + formalBatchLabel(batch), detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
+      batchStartedAt = state.task.lastAt;
       batch = nextFormalBatch(book);
       if (!chain || !batch) break;
     }
@@ -654,7 +704,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     const done = formalProgress(book).done, stalled = nextFormalBatch(book), failure = Math.min(done + 1, total);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
     p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, reason, at: now() };
-    state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + (stalled ? formalBatchLabel(stalled) : '收尾') + ' · 没有完成', detail: reason, status: 'fail' });
+    state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + (stalled ? formalBatchLabel(stalled) : '收尾') + ' · 没有完成', detail: reason, status: kind === 'failed' ? 'fail' : kind });
     state.task = endTask(state.task, { at: now(), outcome: kind === 'paused' ? 'cancelled' : 'failed' });
     await save(() => {}).catch(() => {});
     notice(reason);
@@ -741,13 +791,21 @@ function confirmAppend(action, key, data) {
       try {
         beginAppend(book, count, purpose);
         await save(() => {});
-        let batch;
+        let batch, errors = [];
         while ((batch = nextAppendBatch(book))) {
-          const attempt = { id: id(), batch, used: ++p.usedCalls };
+          if (p.usedCalls >= p.callLimit) throw new Error('已达调用上限。' + errors.join('；'));
+          const attempt = { id: id(), batch, used: ++p.usedCalls, ...(errors.length && { errors }) };
           p.attempt = attempt;
           await save(() => {});
           const { result } = parsePlan(await generate(formalTask, { projectId: book.id, attemptId: attempt.id }, controller.signal));
           if (project() !== book || closing) throw new Error('作品已变化，未接收迟到结果。');
+          const copyErrors = formalCopyErrors({ [batch.kind]: result });
+          if (copyErrors.length) {
+            if (errors.length) throw new Error(copyErrors.join('；'));
+            errors = copyErrors;
+            continue;
+          }
+          errors = [];
           stageAppendBatch(book, batch, result);
           delete p.attempt;
           await save(() => {});
@@ -1034,7 +1092,10 @@ async function openProject(key, target) {
       updateSaveIndicator();
       return;
     }
+    const restoreAssistant = dock === 'assistant' && view === 'home' && homeAssistantBook === book;
     selectProject(key);
+    if (restoreAssistant) dock = 'assistant';
+    homeAssistantBook = undefined;
     dialog.close();
     render();
     const bookmark = bookmarks.get(book);
@@ -1043,6 +1104,7 @@ async function openProject(key, target) {
       if (pane) pane.scrollTop = bookmark.offsets[i];
     });
     (app.querySelector('#chapter-heading') ?? app.querySelector('[data-action="home"]'))?.focus({ preventScroll: true });
+    return true;
   } finally { switching = false; }
 }
 
@@ -1067,44 +1129,12 @@ function history() {
     <div class="history-list">${current.history.map((item) => `<details><summary><strong>${escape(item.label)}</strong><small>${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(item.at))}</small></summary><p>${escape(item.body || '（空白正文）')}</p>${button('恢复此版本', 'restore', { value: item.id, style: 'toolbar' })}</details>`).join('') || '<p class="empty">还没有快照。采纳续写前也会自动保存一个版本。</p>'}</div>`);
 }
 
-function demoSend(text) {
-  const book = project();
-  const current = chapter();
-  const state = session();
-  dock = 'assistant';
-  state.draft = '';
-  appendMessage(state, 'human', text);
-  let response;
-  if (/(?:续写|初稿)/u.test(text) && !/(?:不要|不需要|别|取消).*(?:续写|初稿)/u.test(text)) {
-    const sample = current && demoContinuation(book, current);
-    if (state.proposal) response = '还有一条修改待审阅，请先采纳或舍弃。';
-    else if (current?.pendingDraft) response = '本章已有待审稿，请在写作台通过或退回。';
-    else if (sample && queueDraft(book, current, stageDraft(book, current, sample))) {
-      delete current.aiReview;
-      response = persist() ? '本地示例稿已进入本章的人工审阅，未改动正文。' : '本地示例稿已生成，但未能保存。';
-    } else response = '本章没有可展示的示例续写。可以先指定需要在本章埋设或回收的伏笔，或切换到示例作品的第一章。';
-  } else if (/^(?:把|将)/u.test(text) && /(?:回收|揭晓)/u.test(text)) {
-    const matched = book.threads.filter((item) => text.includes(item.title));
-    const found = matched.length === 1 ? matched[0] : matched.length === 0 && book.id === 'fog' && text.includes('三号栈桥') ? book.threads.find((item) => item.id === 'bridge') : null;
-    const target = book.chapters[Number(text.match(/第\s*(\d+)\s*章/u)?.[1]) - 1];
-    const next = found && target && stageMove(book, found, target.id);
-    if (state.proposal) response = '还有一条修改待审阅，请先采纳或舍弃。';
-    else if (next) {
-      state.proposal = next;
-      response = '我整理了一条回收计划的修改。采纳前不会写入工作台。';
-    } else response = '没有生成修改：请核对伏笔全名、章节编号，以及回收不能早于埋设。';
-  } else if (/(资料|上下文|参考|伏笔)/u.test(text)) {
-    const context = current ? chapterContext(book, current) : null;
-    response = context ? `本章资料：${context.references.map((item) => item.name).join('、') || '无'}。\n伏笔：${context.threads.map((item) => `${item.title}（${item.position}）`).join('、') || '无'}。可打开「章节资料」查看详情。` : '先选择一个章节，我才能查看本章资料。';
-  } else response = '当前是本地演示，尚未接入模型。可以试试「本章资料」「预览本章续写」或「把〈伏笔全名〉移到第 4 章回收」。';
-  appendMessage(state, 'system', response);
-  render();
-}
-
 function modelAvailable() {
   if (modelConnection.mode === 'live') return true;
-  if (desktop && modelConnection.mode !== 'loading') { modelSettings(); return false; }
-  notice(modelConnection.mode === 'loading' ? '正在检查模型设置，请稍后再试。' : '请先按 README 配置 .env 中的模型服务并重启。');
+  if (modelConnection.mode === 'loading') { notice('正在检查模型设置，请稍后再试。'); return false; }
+  if (desktop && view !== 'home') actions.navigate('models');
+  else if (desktop) void modelSettings();
+  notice(desktop ? '没有可用模型线路，无法生成。' : '没有可用模型线路，无法生成。请按 README 配置模型服务并重启。');
   return false;
 }
 
@@ -1177,9 +1207,6 @@ async function developerTraces(latest = false) {
   apply();
 }
 
-// 内置密钥不回显：输入框用这句话表示「正在用内置密钥」，保存时按占位处理，不写进本机密钥。
-const builtinKeyMark = '软件内置密钥';
-
 const clearScopes = {
   all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
   normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，请另用「清除开发者模式数据」。建议先导出备份。'],
@@ -1189,10 +1216,6 @@ const clearScopes = {
 async function modelSettings() {
   if (!desktop) return;
   const { gateway, models = [], service = '', source, account } = await modelCatalog();
-  const localReady = modelConnection.localMode === 'live' || (modelConnection.source === 'local' && modelConnection.mode === 'live');
-  const builtinKey = modelConnection.credential === 'builtin';
-  const ownKey = modelConnection.credential === 'user' || modelConnection.mode === 'invalid';
-  const keySource = builtinKey ? '软件内置密钥' : ownKey ? '自己填的本机密钥' : '未配置';
   const cloudProblem = modelConnection.cloud && modelConnection.cloud.mode !== 'live' ? modelConnection.cloud.reason : '';
   const modelList = models.length
     ? `<div class="route-settings">${models.map((item) => `<div><strong>${escape(item.name)} · ${escape(item.model)}</strong><p>服务端模型 ${escape(item.id)}${item.service ? ' · ' + escape(item.service) : ''}</p></div>`).join('')}</div>`
@@ -1200,16 +1223,7 @@ async function modelSettings() {
   const accountBlock = account
     ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
     : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
-  showDialog('模型线路', `<p>统一接口：<code>${escape(gateway)}</code></p><p>这类活该用哪条线路，请到「模型」页按岗位选。</p>${accountBlock}<label>${builtinKey ? '本机 API 密钥 · 当前用软件内置密钥' : localReady ? '替换本机 API 密钥' : '本机 API 密钥'}<input name="key" type="password" maxlength="1024" required autocomplete="off" spellcheck="false" value="${builtinKey ? builtinKeyMark : ''}" placeholder="${localReady ? '已加密保存 · 不回显' : '输入自己的 API 密钥'}"></label><p>当前密钥来源：${escape(keySource)}。${builtinKey ? '内置密钥随软件分发，「清除数据」不会删掉它；填入自己的密钥后优先用自己的，清空后回到内置。' : '本机密钥由系统加密保存，云端不可用时自动回落到它。'}</p>${modelConnection.mode === 'invalid' ? `<p class="warning">${escape(modelConnection.reason || '已保存的密钥无法解开。')}</p>` : ''}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${ownKey ? button('清除本机密钥', 'clear-model-key', { style: 'ghost' }) : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`, async (values) => {
-    const key = requireText(values, 'key', 'API 密钥');
-    if (key === builtinKeyMark) return '仍在用软件内置密钥；要替换就输入自己的密钥。';
-    dialog.querySelector('input[name="key"]').value = '';
-    const result = await desktop.configure('save', key);
-    if (!result.ok) throw new Error(result.error);
-    modelConnection = await modelStatus();
-    return '密钥已加密保存，尚未验证服务商。';
-  }, '保存密钥');
-  if (builtinKey) dialog.querySelector('input[name="key"]')?.addEventListener('focus', (event) => event.target.select());
+  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>统一接口：<code>${escape(gateway)}</code></p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`);
   for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
     dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }
@@ -1242,10 +1256,16 @@ function syncGuide(book) {
 }
 
 function refreshAi(book) {
-  if (view === 'home' || project() !== book || dock !== 'assistant') return;
-  const typing = document.activeElement?.id === 'manuscript';
-  if (typing) rememberEditor();
-  render({ restoreFocus: typing });
+  if (project() !== book || dock !== 'assistant') return;
+  if (view !== 'home') { refreshChapter(book); return; }
+  const active = document.activeElement;
+  const range = active?.id === 'assistant-input' ? [active.selectionStart, active.selectionEnd] : null;
+  render();
+  if (range) {
+    const input = document.getElementById('assistant-input');
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(...range);
+  }
 }
 
 function startModel(book, label, text, task, targetId = '') {
@@ -1424,7 +1444,6 @@ function assistantSend(text, mode = '') {
     }
     return;
   }
-  if (modelConnection.mode === 'demo') { demoSend(text); return; }
   if (!modelAvailable()) return;
   const book = project();
   const current = chapter();
@@ -1442,16 +1461,35 @@ function assistantSend(text, mode = '') {
   startModel(book, '处理指令', text, async (signal) => {
     // 只读多步：每步只执行一个取数工具，结果按 {tool, ok, summary} 回喂后再请求；写与导航到此为止。
     const feeds = [];
+    const items = [];
     let used = 0;
     const state = session();
     for (;;) {
-      if (feeds.length) {
+      if (feeds.length || items.length) {
         state.task = taskNote(state.task, { at: new Date().toISOString(), phase: '正在等模型决定下一步' });
         // 不重绘的话，任务视图要等到这一轮结束才更新；这里只把已发生的事先画出来。
         refreshAi(book);
       }
-      const request = feeds.length ? { ...input, sessionHistory: [...(input.sessionHistory ?? []), ...feeds] } : input;
-      const plan = parsePlan(await generate('assistant', request, signal));
+      const request = items.length ? { ...input, assistantToolItems: items }
+        : feeds.length ? { ...input, sessionHistory: [...(input.sessionHistory ?? []), ...feeds] } : input;
+      const reply = await generate('assistant', request, signal);
+      signal.throwIfAborted();
+      let plan;
+      if (reply?.call) {
+        requireUnchanged(book, snapshot);
+        // 无效调用也占一次尝试，避免无限纠错；进度只记录真实取数。
+        if (items.length / 2 >= maxSteps) return { message: budgetText(maxSteps, maxSteps) };
+        try { plan = nativeReadPlan(reply.call, { db, book, chapter: current }); }
+        catch (error) {
+          items.push(reply.call, { type: 'function_call_output', call_id: reply.call.call_id,
+            output: JSON.stringify({ tool: reply.call.name, ok: false, summary: error.message }) });
+          continue;
+        }
+      } else if (typeof reply === 'string') plan = parsePlan(reply);
+      else {
+        try { plan = parsePlan(reply.text); }
+        catch { plan = { kind: 'message', text: reply.text }; }
+      }
       const action = nextAction(plan, { used, formal: isFormal(book) });
       if (action.kind === 'message') return { message: action.text };
       if (action.kind === 'invalid') {
@@ -1462,12 +1500,16 @@ function assistantSend(text, mode = '') {
       requireUnchanged(book, snapshot);
       if (action.kind === 'budget') return { message: action.text };
       if (action.kind === 'read') {
+        if (!reply?.call && typeof reply !== 'string') throw new Error('模型没有通过原生工具发起取数，请重新发送指令。');
         validateTool(plan, { db, book, chapter: current });
         const { label, text: result } = readData(plan, { book });
         used = action.step;
-        // 两步之间补一条助手轮次：Gemini 的 contents 要求 user / model 交替。
-        if (feeds.length) feeds.push({ role: 'assistant', text: '已读上一步结果，继续第 ' + used + ' 步。' });
-        feeds.push(toolFeed(plan.tool, true, result));
+        if (reply?.call) items.push(reply.call, { type: 'function_call_output', call_id: reply.call.call_id, output: toolFeed(plan.tool, true, result).text });
+        else {
+          // Gemini 的 contents 要求 user / model 交替；Responses 不把结果伪装成作者发言。
+          if (feeds.length) feeds.push({ role: 'assistant', text: '已读上一步结果，继续第 ' + used + ' 步。' });
+          feeds.push(toolFeed(plan.tool, true, result));
+        }
         state.task = taskStep(state.task, { at: new Date().toISOString(), label, detail: result.split('\n')[0], step: used, limit: maxSteps });
         appendMessage(session(), 'system', stepText(used, maxSteps, label, result));
         refreshAi(book);
@@ -1544,12 +1586,7 @@ function requestReview() {
   const excerpt = current?.pendingDraft?.after ?? current?.body;
   if (!excerpt?.trim() || (current.pendingDraft && !draftIsCurrent(book, current, current.pendingDraft))) return;
   const key = reviewKey(book, current);
-  if (modelConnection.mode === 'demo') {
-    const tips = [current.beat ? '对照章纲：本章是否推进了设定好的核心事件？' : '本章没有章纲，先核对稿件是否符合你想要的情节。', '检查稿件是否过早揭晓伏笔，或与原手稿的人物视角不一致。'];
-    current.aiReview = { key, text: `本地演示检查清单（未调用模型）\n${tips.join('\n')}` };
-    saveAndRender();
-    return;
-  }
+  if (!modelAvailable()) return;
   const secrets = protectedSecrets(book, current);
   const redact = (text) => secrets.reduce((result, secret) => result.replaceAll(secret, '［未揭晓］'), text);
   const input = { ...draftContext(book, current), reviewExcerpt: redact(excerpt).slice(0, 8000) };
@@ -1566,14 +1603,6 @@ function generateChapter() {
   if (!formalCanDraft(book)) { notice('请先放行正式计划。'); return; }
   if (isFormal(book)) { notice('正式档正文生成尚未开放。'); return; }
   if (!current || current.pendingDraft || session().job) return;
-  if (modelConnection.mode === 'demo') {
-    const text = demoContinuation(book, current);
-    if (!text || !queueDraft(book, current, stageDraft(book, current, text))) { notice('本章没有本地示例，请配置模型后生成。'); return; }
-    delete current.aiReview;
-    session().chapterFeedback.delete(current.id);
-    saveAndRender('示例稿已进入人工审阅，未改动原稿。');
-    return;
-  }
   assistantSend(current.body.trim() ? 'AI 生成续写' : 'AI 生成初稿', 'draft');
 }
 
@@ -1639,9 +1668,10 @@ const actions = {
     try {
       bookmarkWorkbench();
       dialog.close();
+      homeAssistantBook = dock === 'assistant' && db === normalDb ? project() : undefined;
       db = normalDb;
       committedContent = undefined;
-      dock = '';
+      if (!homeAssistantBook) dock = '';
       focused = false;
       view = 'home';
       render();
@@ -1691,13 +1721,19 @@ const actions = {
   dock: (key) => {
     if (key === 'rules') { rulesEditor.show(); return; }
     if (key === 'assistant' && dock === key) { actions['close-dock'](); return; }
+    if (key === 'assistant') assistantCollapsed = false;
     dock = dock === key ? '' : key;
     render({ restoreFocus: !dock });
     if (dock) document.querySelector('.dock-bar [data-action="close-dock"]')?.focus({ preventScroll: true });
   },
+  'collapse-assistant': () => {
+    assistantCollapsed = !assistantCollapsed;
+    render();
+    app.querySelector('[data-action="collapse-assistant"]')?.focus({ preventScroll: true });
+  },
   'close-dock': () => {
-    const assistantTrigger = dock === 'assistant' && document.querySelector('.ai-button');
-    const trigger = assistantTrigger ? '.ai-button' : dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
+    const assistantTrigger = dock === 'assistant' && (app.querySelector('.assistant-inline') ? '[data-action="dock"][data-value="assistant"]' : view === 'home' ? '.home-continue' : '.nav [aria-current="page"]');
+    const trigger = assistantTrigger ? assistantTrigger : dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
     dock = '';
     render({ restoreFocus: !assistantTrigger });
     if (trigger && (assistantTrigger || !editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
@@ -1734,6 +1770,14 @@ const actions = {
     if (!result.ok) { notice(result.error); return; }
     dialog.close();
     notice('安装程序已启动。按它的提示退出纸间即可完成更新；正文已保存。');
+  },
+  'check-model-line': () => readLineDiagnosis(true),
+  'copy-model-diagnosis': async () => {
+    const line = document.getElementById('diagnosis-line')?.value;
+    try {
+      const result = await desktop.copyModelDiagnosis(line);
+      notice(result.ok ? '已复制诊断信息。' : result.error);
+    } catch { notice('未能复制诊断信息。'); }
   },
   'model-settings': modelSettings,
   'dev-mode': modelSettings,
@@ -1793,7 +1837,7 @@ const actions = {
     } catch (error) { notice(error.message || '退出没有完成。'); }
   },
   'clear-model-key': () => {
-    showDialog('清除本机密钥？', '<p>工作台将在没有云端线路时回到离线演示。作品和待审稿不受影响。</p>', async () => {
+    showDialog('清除本机密钥？', '<p>清除后，本机改用内置密钥。作品和待审稿不受影响。</p>', async () => {
       const result = await desktop.configure('clear');
       if (!result.ok) throw new Error(result.error);
       modelConnection = await modelStatus();
@@ -1806,6 +1850,12 @@ const actions = {
   'trial-cancel': () => trialJob?.controller.abort(),
   'production-status': () => { view = 'project'; render(); },
   'production-check': () => { view = 'project'; render(); },
+  'preparation-details': () => {
+    if (dock === 'assistant') { dock = ''; render(); }
+    const card = document.getElementById('formal-preparation-card');
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.focus({ preventScroll: true });
+  },
   'production-chain': () => confirmFormalChain(),
   'production-run': () => confirmFormal('run'),
   'production-prepare': () => confirmFormal('run'),
@@ -2237,22 +2287,34 @@ document.addEventListener('pointerdown', (event) => {
 
 function dispatchAction(name, value, data) {
   if (switching || closing) return;
+  if (dock === 'assistant' && ['collapse-assistant', 'close-dock'].includes(name)) return actions[name]();
   if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-download', 'update-install'].includes(name)) return;
-  if (formalJob && !['production-pause','production-write-pause','production-status','production-check','close-dialog'].includes(name)) { notice('请先暂停或等准备批次完成。'); return; }
+  if (formalJob && !['preparation-details','production-pause','production-write-pause','production-status','production-check','close-dialog'].includes(name)) { notice('请先暂停或等准备批次完成。'); return; }
   if (isFormal(project()) && ['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-toggle','review-ai','review-accept','review-undo','apply-plan','apply-proposal','specialist','edit-entry','edit-thread'].includes(name)) { notice('正式档请使用正式正文的采纳、定稿和改写入口。'); return; }
   if (project()?.production?.mode === trialDirectory && ['continue', 'add-chapter', 'edit-chapter', 'reorder-up', 'reorder-down', 'return-draft', 'ai-intro', 'ai-bootstrap'].includes(name)) { notice('试用档固定生成范围，不另行起稿或改章纲。'); return; }
   if (trialJob && ['import', 'import-backup', 'migrate-browser', 'manual-edit', 'edit-project', 'edit-entry', 'edit-thread', 'prompt', 'restore', 'save-manuscript'].includes(name)) { notice('请先取消或等试用生成完成。'); return; }
   if (Object.hasOwn(actions, name)) return actions[name](value, data);
 }
 
+async function dispatchAssistantAction(name, value) {
+  if (view === 'home' && !['collapse-assistant', 'close-dock'].includes(name)) {
+    const book = homeAssistantBook;
+    if (!book || book !== project() || !await openProject(book.id, normalDb)) return;
+  }
+  return dispatchAction(name, value);
+}
+
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
-  if (target) dispatchAction(target.dataset.action, target.dataset.value, target.dataset);
+  if (!target) return;
+  if (view === 'home' && target.closest('.assistant-floating')) {
+    void dispatchAssistantAction(target.dataset.action, target.dataset.value);
+  } else dispatchAction(target.dataset.action, target.dataset.value, target.dataset);
 });
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !dialog.open && !rulesEditor.open) {
-    if (view === 'home' || switching) return;
+    if (switching || view === 'home' && dock !== 'assistant') return;
     if (dock) actions['close-dock']();
     else if (focused) actions.focus();
     else if (directoryOpen) actions.directory();
@@ -2274,10 +2336,7 @@ dialog.addEventListener('change', async (event) => {
       developerMode = result.value;
       render();
       if (dialog.open && input.isConnected) {
-        const key = dialog.querySelector('[name="key"]').value;
         await modelSettings();
-        const field = dialog.querySelector('[name="key"]');
-        if (field) field.value = key;
         dialog.querySelector('#developer-mode').focus();
       }
     } catch (error) { input.checked = developerMode; notice(error.message); }
@@ -2288,6 +2347,13 @@ dialog.addEventListener('change', async (event) => {
 });
 
 app.addEventListener('change', async (event) => {
+  if (event.target.id === 'diagnosis-line') { void readLineDiagnosis(); return; }
+  if (event.target.name === 'local-key-source') {
+    event.target.closest('fieldset').disabled = true;
+    await configureLocalKey(event.target.value);
+    if (view === 'models') app.querySelector('[name="local-key-source"]:checked')?.focus();
+    return;
+  }
   if (event.target.dataset.roleLine) {
     const select = event.target;
     const roleId = select.dataset.roleLine;
@@ -2333,12 +2399,35 @@ dialog.addEventListener('submit', async (event) => {
   } finally { if (submitter) submitter.disabled = false; }
 });
 
+async function configureLocalKey(action, key) {
+  try {
+    const result = await desktop.configure(action, key);
+    modelConnection = await modelStatus();
+    if (!result.ok) notice(result.error);
+    else if (action === 'save') notice('密钥已加密保存。');
+  } catch { notice('未能更新本机密钥设置。'); }
+  if (view === 'models') render();
+}
+
 app.addEventListener('submit', (event) => {
+  if (event.target.id === 'model-key-form') {
+    event.preventDefault();
+    const input = event.target.querySelector('input');
+    const key = input.value.trim();
+    input.value = '';
+    event.submitter.disabled = true;
+    app.querySelector('.model-key-options').disabled = true;
+    void configureLocalKey('save', key);
+    return;
+  }
   if (event.target.id === 'review-edit-form') { event.preventDefault(); void submitAnnotationEdit(); return; }
   if (event.target.id !== 'composer') return;
   event.preventDefault();
   const text = new FormData(event.target).get('prompt').trim();
-  if (text && !trialJob) assistantSend(text);
+  if (text && !trialJob && !switching && !closing) {
+    if (view === 'home') void dispatchAssistantAction('prompt', text);
+    else assistantSend(text);
+  }
 });
 
 app.addEventListener('input', (event) => {
@@ -2399,7 +2488,28 @@ function updateSaveIndicator() {
   if (indicator) indicator.innerHTML = `<span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}`;
 }
 
+async function readLineDiagnosis(check = false) {
+  const select = document.getElementById('diagnosis-line');
+  const body = select?.parentElement.querySelector('.line-diagnosis-body');
+  if (!body || (check && select.disabled)) return;
+  const line = select.value;
+  if (check) select.disabled = true;
+  body.textContent = check ? '正在检查连通性…' : '正在读取诊断…';
+  try {
+    const result = await (check ? desktop.checkModelLine(line) : desktop.modelDiagnosis(line));
+    if (!body.isConnected || line !== select.value) return;
+    if (result.ok) body.innerHTML = diagnosisBody(result.value);
+    else if (check) { await readLineDiagnosis(); notice(result.error); }
+    else body.textContent = result.error;
+  } catch { if (body.isConnected) body.textContent = '未能读取线路诊断。'; }
+  finally { if (check) select.disabled = false; }
+}
+
 app.addEventListener('toggle', async (event) => {
+  if (event.target.matches?.('.line-diagnosis[open]') && !event.target.querySelector('#diagnosis-line').disabled) {
+    void readLineDiagnosis();
+    return;
+  }
   const node = event.target;
   if (!(node instanceof HTMLDetailsElement) || node.id !== 'change-log' || !node.open) return;
   const current = chapter();
@@ -2441,5 +2551,6 @@ void modelRoles().then((value) => {
 });
 void modelStatus().then((status) => {
   modelConnection = status;
-  if (view !== 'home') refreshAi(project());
+  if (view === 'models') render();
+  else refreshAi(project());
 });
