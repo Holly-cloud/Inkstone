@@ -81,6 +81,7 @@ let homeAssistantBook;
 let focused = false;
 let directoryOpen = false;
 let directoryQuery = '';
+let resultTab = '';
 let editingChapter = '';
 let filter = '全部';
 let group = '人物';
@@ -274,7 +275,7 @@ function header() {
   const book = project();
   return `<header class="topbar">
     <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
-    <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
+    <nav class="nav" aria-label="工作台导航">${(isFormal(book) ? [nav[0], ['project', 'outline', '准备度'], ...nav.slice(1)] : nav).map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
 }
@@ -429,8 +430,8 @@ function render({ restoreFocus = false } = {}) {
   const flow = workflowState(book, current);
   const inlineAssistant = (view === 'write' && current || view === 'project' && isFormal(book)) && dock === 'assistant';
   const pages = {
-    write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task }) : projectPage(book),
+    write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task,resultTab}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
+    project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task,resultTab }) : projectPage(book),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
@@ -1044,6 +1045,7 @@ function selectProject(key) {
   db.chapterId = current.chapters.find((item) => item.id === recorded)?.id ?? current.chapters[0]?.id ?? '';
   directoryOpen = false;
   directoryQuery = '';
+  resultTab = '';
   editingChapter = '';
   const bookmark = bookmarks.get(current);
   view = isFormal(current) && current.production.phase !== 'ready' ? 'project' : !db.chapterId ? 'outline' : bookmark?.view ?? 'write';
@@ -2388,6 +2390,12 @@ async function dispatchAssistantAction(name, value) {
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
+  if (target.dataset.action === 'preparation-result' && target.closest('.formal-stage')) {
+    resultTab = target.dataset.value;
+    render();
+    app.querySelector('[data-action="preparation-result"][aria-pressed="true"]')?.focus();
+    return;
+  }
   if (view === 'home' && target.closest('.assistant-floating')) {
     void dispatchAssistantAction(target.dataset.action, target.dataset.value);
   } else dispatchAction(target.dataset.action, target.dataset.value, target.dataset);

@@ -290,6 +290,13 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(await card.locator('[data-action="production-release"]').isDisabled(), true, '失败时不能手动放行');
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await overview.getByText(/批次失败/).waitFor();
+    for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
+      await page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true }).click();
+      await page.getByRole('region', { name: label, exact: true }).getByText(
+        ['故事骨架', '人物与世界观'].includes(label) ? '候选待审' : '暂无结果', { exact: true },
+      ).waitFor();
+    }
+    assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
     await overview.getByText(/失败回看|查看停止原因/).click();
     assert.match(await overview.innerText(), /原因：.*等待模型 300 秒后，本机超时/u);
     await overview.getByRole('button', { name: '查看详情' }).click();

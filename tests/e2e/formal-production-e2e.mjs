@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,6 +14,31 @@ import { formalWritingInput, writingFingerprint } from '../../src/project/formal
 import { packyModelConfig, lineFor } from '../../src/model-access/routes.js';
 
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
+const results = [
+  ['故事骨架', /命题.*冲突.*代价.*开局.*转折.*高潮.*结局/su, '命题', /承担|代价/u],
+  ['人物与世界观', /组.*设定.*关系/su, '关系', /许灯.*宁舟/su],
+  ['时间线', /件事件.*第 1–/u, '按故事时间', /发现半枚印章.*完成返港交接/su],
+  ['伏笔', /条安排回收/u, '查看埋设与回收对照', /埋设.*印痕只剩半边.*回收.*航标员保留了另一半/su],
+  ['叙事段', /卷.*段/su, '疑案开局', /第 1–20 章.*落点/su],
+  ['逐章章纲', /章已有章纲/u, '第 1 章 – 第 20 章', /第 1 章.*核验第 1 份港务记录/su],
+];
+async function checkResults(page, badge, empty = false) {
+  for (const [label, summary, detail, body] of results) {
+    const tab = page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true });
+    await tab.press('Enter');
+    assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+    assert.equal(await tab.evaluate(node => node === document.activeElement), true);
+    const panel = page.getByRole('region', { name: label, exact: true });
+    await panel.getByText(badge, { exact: true }).waitFor();
+    assert.equal(await panel.locator('pre, details[open]').count(), 0);
+    if (empty) await panel.getByText('暂无可阅读的筹备结果。').waitFor();
+    else {
+      assert.match(await panel.innerText(), summary);
+      await panel.locator('summary').filter({ hasText: detail }).first().click();
+      assert.match(await panel.locator('details[open]').first().innerText(), body);
+    }
+  }
+}
 for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
   const {dir,cleanup}=trialTemp(root,'formal-e2e-');
   const profile=join(dir,'Inkstone');
@@ -51,6 +76,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     };
     await page.click('.home [data-action="new-project"]');
     await page.selectOption('[name="mode"]','formal'+count);
+    await page.locator('[data-mode-hint]').getByText(/「启动筹备」连续执行.*「准备下一批」只执行一批/u).waitFor();
     await page.fill('[name="title"]','潮门 '+count);
     await page.fill('[name="genre"]','悬疑');
     await page.fill('[name="premise"]','选择的代价');
@@ -84,6 +110,8 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
     if (count === 80) {
       const before = load();
+      await checkResults(page, '暂无结果', true);
+      assert.deepEqual(load(), before);
       for (const [view, copy] of [
         ['threads', /筹备放行后，如有伏笔安排/u],
         ['outline', /章纲将在筹备放行后显示/u], ['chapters', /章序与章纲不在这里修改/u],
@@ -100,8 +128,8 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       assert.deepEqual(load(), before);
     }
     if (count === 60) {
-      await page.getByText('故事骨架差异', {exact:true}).click();
-      const prose = page.getByText('从 第 1 章 到 未知条目：第 12 号记账册失踪。', {exact:true});
+      await page.locator('.formal-result summary').filter({ hasText: '开局' }).click();
+      const prose = page.locator('.formal-result details[open] > p').filter({ hasText: '从 第 1 章 到 未知条目：第 12 号记账册失踪。' });
       await prose.waitFor();
       await page.getByText(/^含内部 ID，需重写/u).waitFor();
       const shown = await page.locator('.writing-stage').innerText();
@@ -119,7 +147,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const n=5+count/5;
     const offset = count === 60 ? 1 : 0;
     for(let i=0;i<n;i++){
-      const run = page.locator('[data-action="production-' + (i === 0 && offset ? 'restart' : 'run') + '"]');
+      const run = i === 0 && offset ? page.locator('[data-action="production-restart"]') : page.getByRole('button', { name: '准备下一批', exact: true });
       await run.click();
       const dialog=page.locator('#dialog');
       assert.match(await dialog.innerText(),/作品：.*阶段：.*批次：.*影响范围：.*发送范围：.*调用上限：/su);
@@ -175,8 +203,14 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     };
     const pending = await exportBook(pendingPath);
     assert.deepEqual(pending.production.pendingPlan, load().production.pendingPlan);
-    await page.getByText('第 1 段章纲',{exact:true}).click();
-    assert.match(await page.locator('details[open]').filter({hasText:'第 1 段章纲'}).first().innerText(),/新增/u);
+    const beforeReading = load().production;
+    await checkResults(page, '候选待审');
+    assert.deepEqual(load().production, beforeReading, '读取候选不写库、不增加调用');
+    if (count === 60) {
+      await page.getByRole('button', { name: '故事骨架', exact: true }).click();
+      mkdirSync(join(root, '.tmp', 'preparation-evidence'), { recursive: true });
+      await page.screenshot({ path: join(root, '.tmp', 'preparation-evidence', 'preparation-page.png'), fullPage: true });
+    }
     await page.click('[data-action="production-release"]');
     await page.getByRole('button',{name:'确认放行',exact:true}).click();
     const writing = page.getByRole('region',{name:'正文生产进度',exact:true});
@@ -190,6 +224,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(book.production.pendingPlan,null);
     assert.equal(book.production.plan.segments.length,count/20);
     assert.ok(book.chapters.every(c=>c.goal===2600&&c.writingBrief&&!c.body));
+    await page.locator('.nav [data-value="project"]').click();
+    await checkResults(page, '已发布');
+    assert.deepEqual(load().production, book.production, '读取已发布计划不写库、不增加调用');
     const ready = await exportBook(readyPath);
     assert.deepEqual(ready.production.plan, book.production.plan);
     const fresh = await importBook(pendingPath);

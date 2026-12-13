@@ -27,6 +27,7 @@ const files = new Map([
     'project/formal-writing.js',
     'project/formal-writing-queue.js',
     'project/formal-view.js',
+    'project/formal-results.js',
     'project/legacy-placeholder.js',
     'chapters/chapter-model.js',
     'foreshadowing/thread-context.js',
