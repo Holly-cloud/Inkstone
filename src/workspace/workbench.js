@@ -450,6 +450,7 @@ function render({ restoreFocus = false } = {}) {
   const key = `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}`;
   // 面板接管时 AI 控制区是 display:none，读不到 scrollTop：沿用上一次记下的位置。
   const previousAI = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll') : null;
+  const preparationDetailsOpen = previousAI?.querySelector('#formal-preparation-details')?.open;
   const aiVisibleBefore = Boolean(previousAI && previousAI.getClientRects().length);
   const aiOffset = aiVisibleBefore ? previousAI.scrollTop : aiScrollMemory;
   // 面板接管前 AI 控制区还看得见：先把它的滚动位置记下来，隐藏期间才有得恢复。
@@ -458,6 +459,8 @@ function render({ restoreFocus = false } = {}) {
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
   app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
+  const preparationDetails = document.getElementById('formal-preparation-details');
+  if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
   const rail = document.querySelector('.chapter-nav');
   if (rail) {
     rail.scrollTop = railOffset;

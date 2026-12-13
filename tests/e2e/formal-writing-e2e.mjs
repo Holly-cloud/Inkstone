@@ -219,6 +219,7 @@ try {
   await action('production-restart').click();
   await submit().click();
   await until('重建故事骨架完成', book => book.production.pendingPlan?.story && !book.production.attempt);
+  await page.locator('#formal-preparation-details summary').click();
   await action('production-run').click();
   await submit().click();
   const prepared = await until('下一批世界设定完成', book => book.production.pendingPlan?.world && !book.production.attempt);

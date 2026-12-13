@@ -77,5 +77,5 @@ export function preparationResults(book, selected, display) {
       ]), chapter(row.id), row.mustDeliver)).join(''));
     }
   }
-  return tabs(resultTabs, tab, 'preparation-result', '筹备结果') + '<section class="sheet formal-result" aria-labelledby="formal-result-title"><div class="card-head"><h2 id="formal-result-title">' + tab + '</h2>' + badge(content ? candidate ? '候选待审' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</div><p class="formal-result-summary">' + copy(summary) + '</p>' + (content || empty) + '</section>';
+  return tabs(resultTabs, tab, 'preparation-result', '筹备结果') + '<section class="sheet formal-result" aria-labelledby="formal-result-title"><div class="card-head"><h2 id="formal-result-title">' + tab + '</h2>' + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</div><p class="formal-result-summary">' + copy(summary) + '</p>' + (content || empty) + '</section>';
 }

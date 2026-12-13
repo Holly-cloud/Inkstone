@@ -732,6 +732,15 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 
 .formal-result .review-item > summary { cursor: pointer; }
 .formal-result .review-item .badge { vertical-align: baseline; }
+.formal-stage .paper-content { padding-block: 22px 16px; }
+.formal-stage .paper { height: auto; min-height: 0; max-height: 100%; }
+.formal-plan-summary { color: var(--muted); font-size: var(--size-small); }
+@media (min-width: 836px) {
+  .formal-stage > .ai-control:not(:has(.assistant-region:not([hidden]))) { align-self: start; max-height: 100%; }
+}
+@media (max-width: 835px) {
+  .formal-stage .ai-control:has(.assistant-region:not([hidden])) .ai-control-body { min-height: min(520px, 70dvh); }
+}
 .formal-stage .paper-content .tabs { margin: 15px 0 10px; }
 .formal-story-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr)); gap: 6px; }
 .formal-story-grid .review-item, .formal-story-grid .empty { align-self: start; margin: 0; }
@@ -796,6 +805,19 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .formal-overview[data-state="done"] { color: #24533e; background: #eef8f0; }
 .formal-overview:is([data-state="failed"], [data-state="blocked"]) { color: #862e2c; background: #fff0ee; }
 .formal-overview[data-state="paused"] { color: #694826; background: #fff2de; }
+.formal-assistant-entry { justify-content: flex-end; }
+.preparation-card { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.preparation-card h2, .preparation-state { font-size: var(--size-medium); }
+.preparation-card h2, .preparation-progress, .preparation-card details { color: var(--muted); font-size: var(--size-small); }
+.preparation-state { font-weight: 700; }
+.preparation-progress { font-variant-numeric: tabular-nums; }
+.preparation-progress .badge { color: #862e2c; background: #fff0ee; }
+.preparation-card > .button { justify-self: start; }
+.preparation-card .workflow-feedback, .preparation-card details p { margin: 0; }
+.preparation-card details { border-top: 1px solid var(--rule); padding-top: 6px; }
+.preparation-card summary { cursor: pointer; }
+.preparation-card details p, .preparation-card .row-actions { margin-top: 6px; }
+.ai-control .preparation-card + .workflow-card { margin-top: 12px; }
 .formal-overview-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; }
 .formal-overview-row .button { color: inherit; min-height: 26px; padding: 2px 6px; }
 .formal-overview progress { display: block; width: 100%; height: 5px; accent-color: currentColor; margin-block: 4px 1px; }
