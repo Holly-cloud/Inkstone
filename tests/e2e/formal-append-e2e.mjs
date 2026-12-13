@@ -69,7 +69,7 @@ try {
   await page.getByRole('button', { name: '创建作品', exact: true }).click();
   await saved();
 
-  // 正式档建完就自己连续筹备到放行（逐批退路见 formal-production-e2e）。
+  await page.getByRole('button', { name: '启动筹备', exact: true }).click();
   const released = await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
   const originalIds = released.chapters.map((chapter) => chapter.id);
@@ -77,10 +77,7 @@ try {
   // 尾章定稿：续写基线只读取最后定稿章及版本。
   await openChapter(79);
   await confirmAction('production-single');
-  await until('第 80 章候选已保存', (book) => book.chapters[79].pendingDraft);
-  await action('production-adopt').click();
-  await submit().click();
-  await until('第 80 章已采纳', (book) => book.chapters[79].body && !book.chapters[79].pendingDraft);
+  await until('第 80 章正本已写入', (book) => book.chapters[79].body && !book.chapters[79].pendingDraft);
   await action('production-finalize').click();
   await submit().click();
   const tail = await until('第 80 章已定稿', (book) => book.chapters[79].state === '已完成');
@@ -119,10 +116,7 @@ try {
   // 续篇段末章定稿后，再追加 1 章：不新建续篇段。
   await openChapter(99);
   await confirmAction('production-single');
-  await until('第 100 章候选已保存', (book) => book.chapters[99].pendingDraft);
-  await action('production-adopt').click();
-  await submit().click();
-  await until('第 100 章已采纳', (book) => book.chapters[99].body && !book.chapters[99].pendingDraft);
+  await until('第 100 章正本已写入', (book) => book.chapters[99].body && !book.chapters[99].pendingDraft);
   await action('production-finalize').click();
   await submit().click();
   await until('第 100 章已定稿', (book) => book.chapters[99].state === '已完成');

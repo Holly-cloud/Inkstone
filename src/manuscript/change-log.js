@@ -29,13 +29,28 @@ export function recordBodyWrite(projectId, chapter, body, change) {
   return entry(projectId, chapter, before, body, change);
 }
 
+export function replaceChapterBody(book, chapter, body, keepPrevious = false) {
+  const previousVersion = chapter.version;
+  if (keepPrevious && chapter.body !== body && chapter.body.trim()) chapter.previousBody = chapter.body;
+  writeBody(chapter, body);
+  if (chapter.version === previousVersion) chapter.version++;
+  chapter.bodyHistoryStart = chapter.version;
+  chapter.history = [];
+  for (const key of ['pendingDraft', 'priorDraftBodies', 'adoption', 'aiReview', 'paragraphs', 'paragraphsBodyHash', 'handoffReview', 'handoffAttempt']) delete chapter[key];
+  if (book.review) {
+    for (const key of ['annotations', 'proposals', 'revisions', 'snapshots']) {
+      if (book.review[key]) book.review[key] = book.review[key].filter(row => row.chapterId !== chapter.id);
+    }
+  }
+}
+
 const aiWrite = (row) => row.op === 'adopt' || row.op === 'rewrite';
 
 // 撤回前只认一件事：当前正文是否仍等于那次 AI 改动的结果。账本不记作者手改，
 // 所以不能靠「之后有没有记录」判断；正文对不上就是作者动过，撤回会盖掉手改，不撤。
 export function revertCheck(chapter, records) {
   if (chapter.state === '已完成') return { status: 'protected' };
-  const target = (records ?? []).find((row) => row.field === 'body' && aiWrite(row));
+  const target = (records ?? []).find((row) => row.field === 'body' && (!chapter.bodyHistoryStart || row.chapterVersion >= chapter.bodyHistoryStart) && aiWrite(row));
   if (!target) return { status: 'none' };
   if (target.revertedBy) return { status: 'reverted', target };
   if (fingerprint(chapter.body) !== target.afterHash) return { status: 'stale', target };
@@ -44,7 +59,7 @@ export function revertCheck(chapter, records) {
 
 // 只在「当前值仍等于该条改后值」时写回；撤回本身也是一条记录，原记录由主进程标成被谁撤回。
 export function revertBody(projectId, chapter, target) {
-  if (fingerprint(chapter.body) !== target.afterHash) return null;
+  if (target.chapterVersion < (chapter.bodyHistoryStart ?? 0) || fingerprint(chapter.body) !== target.afterHash) return null;
   const before = chapter.body;
   writeBody(chapter, target.before);
   return entry(projectId, chapter, before, target.before,

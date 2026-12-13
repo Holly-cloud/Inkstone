@@ -46,7 +46,7 @@ test('接收侧把线路信封和解析后的正文、汇报分开，标出去�
   const receive = traceReceive({ task: 'formal-chapter', status: 'ok', errorCode: null, response: envelope(JSON.stringify({ text: '本章正文', report: '人物冲突需作者裁决' })) });
   assert.deepEqual(receive.blocks.map((block) => block.title), ['正文', '需立即汇报', '线路回包信封']);
   assert.match(receive.blocks[2].destination, /只取其中的正文/);
-  assert.match(receive.blocks[0].destination, /待审区/);
+  assert.match(receive.blocks[0].destination, /写入正本/);
   assert.equal(receive.blocks[0].text, '本章正文');
   assert.match(receive.blocks[1].destination, /直接给作者看/);
 });
@@ -54,8 +54,8 @@ test('接收侧把线路信封和解析后的正文、汇报分开，标出去�
 test('交接与事实候选、助手提议、修订候选各自标出去向', () => {
   const handoff = traceReceive({ task: 'formal-handoff', status: 'ok', errorCode: null, response: envelope(JSON.stringify({ handoffs: [{ key: 'a', status: 'same' }], facts: [{ kind: '人设', claim: '她怕水' }] })) });
   assert.deepEqual(handoff.blocks.map((block) => [block.title, block.destination.split('，')[0]]), [
-    ['交接候选', '进入定稿交接的待核对列表'],
-    ['事实候选', '进入事实账本'],
+    ['交接候选', '按正文原句核验'],
+    ['事实候选', '按正文原句核验后更新事实账本'],
     ['线路回包信封', '软件只取其中的正文'],
   ]);
   const assistant = traceReceive({ task: 'assistant', status: 'ok', errorCode: null, response: envelope(JSON.stringify({ kind: 'tool', tool: 'outline', fields: {} })) });

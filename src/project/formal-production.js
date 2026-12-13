@@ -2,9 +2,10 @@ import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-p
 import { id, makeChapter } from '../chapters/chapter-model.js';
 import { formalCopyErrors } from './formal-copy.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
+import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 
 export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
-export const formalCallLimits = Object.freeze({ formal60: 45, formal80: 40 });
+export const formalCallLimits = Object.freeze({ formal60: 45, formal80: 42 });
 export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
 // 卷级词汇与段级情绪弧线共用：校验与桩都从这里取，不各写一份。
 export const volumeFunctions = Object.freeze(['开篇', '发展', '高潮', '收尾']);
@@ -24,7 +25,7 @@ export const formalTask = 'formal-prepare';
 // 连续筹备在助手任务视图里的名字：界面与执行侧共用一处，不各写一份。
 export const formalChainLabel = '全书基础筹备';
 export const batchLabels = { story: '故事骨架', world: '人物、关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
-export const sendingScope = '书名、题材、创作意图、目标字数、本批章号与必需的前序候选；不含正文、其他作品或密钥。';
+export const sendingScope = '书名、题材、创作意图、目标字数、当前手填资料、本批章号与必需的前序候选；不含正文、其他作品或密钥。';
 const outlineBatchSize = 5;
 const segmentSize = 20;
 // 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
@@ -82,15 +83,17 @@ export function formalInput(book, batch) {
   const p = book.production.pendingPlan;
   const chapters = book.chapters.map(c => c.id);
   const { kind, start, end } = batch;
+  const edits = libraryEdits(book);
   if (kind === 'segments' && start !== undefined) {
     const scope = segmentScope(book, batch);
     return { kind, start, end, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal,
-      ...scope, chapterNames: Object.fromEntries(book.chapters.slice(start, end).map(c => [c.id, c.title])), errors: book.production.attempt?.errors };
+      ...scope, ...(edits && { world: withLibraryEdits(p?.world, edits), worldIncludesLibraryEdits: true }), chapterNames: Object.fromEntries(book.chapters.slice(start, end).map(c => [c.id, c.title])), errors: book.production.attempt?.errors };
   }
   return { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end,
     chapters: kind === 'outlines' ? chapters.slice(start, end) : chapters, allChapters: chapters,
     chapterNames: Object.fromEntries(book.chapters.map(c => [c.id, c.title])),
-    story: p?.story, world: kind !== 'world' ? p?.world : undefined, timeline: ['volumes','segments','outlines'].includes(kind) ? p?.timeline : undefined,
+    story: p?.story, world: withLibraryEdits(kind !== 'world' ? p?.world : undefined, edits), timeline: ['volumes','segments','outlines'].includes(kind) ? p?.timeline : undefined,
+    ...(edits && { worldIncludesLibraryEdits: true }),
     volumes: ['segments','outlines'].includes(kind) ? p?.volumes : undefined, segments: kind === 'outlines' ? p?.segments : undefined,
     allowedIds: kind === 'outlines' ? outlineIds(p) : undefined,
     previousOutlines: kind === 'outlines' ? p?.outlines?.slice(Math.max(0, start - outlineBatchSize), start) ?? [] : undefined,
@@ -390,13 +393,15 @@ export function releaseFormalPlan(book, fingerprint) {
   if (JSON.stringify(candidate) !== fingerprint) throw new Error('候选已变化，请重新检查。');
   const errors = validateFormalPlan(book);
   if (errors.length) throw new Error(errors.join('；'));
+  const edits = libraryEdits(book);
   if (p.plan) (p.previousPlans ??= []).push(p.plan);
   const planVersion = ++p.planVersion;
   p.plan = { ...candidate, planVersion, kind: 'initial', status: 'confirmed', confirmedAt: new Date().toISOString() };
   delete p.plan.basis;
   p.plan.handoffs = buildPlannedHandoffs(book, p.plan);
-  book.entries = structuredClone(candidate.world.entries);
-  book.relations = structuredClone(candidate.world.relations);
+  const library = withLibraryEdits(candidate.world, edits);
+  book.entries = structuredClone(library.entries);
+  book.relations = structuredClone(library.relations);
   book.threads = candidate.timeline.threads.map(t => ({ ...t, actualId: '', status: '待埋设' }));
   book.chapters.forEach((chapter,i) => {
     const { title, beat, povId, referenceIds, writingBrief, segmentId, day, placeId, threadIds, mustDeliver, hold, actions } = candidate.outlines[i];

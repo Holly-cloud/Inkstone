@@ -7,9 +7,9 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   await setTimeout(mode === 'slow' ? 1500 : 120, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
-  const opening = part === 1 ? '潮水退到了第二级石阶。许灯把登记簿摊开，重新核对搁在一旁的纸条。' : '许灯压平前一页卷起的纸角，又从柜里取出一个信封。';
-  const middle = '她把两处记号分别抄下来，又请守门人指出旧门牌曾经挂的位置。';
-  const ending = part === parts ? '她用细麻线系好凭证，合上登记簿。船铃在这时候响了一下。' : '门外响起脚步声。她按住散开的纸页，等来人走近。';
+  const opening = part === 1 ? '潮水退到了第二级石阶。许灯把登记簿摊开，重新核对搁在一旁的纸条。' : '许灯压平前一页卷起的纸角，又从柜里取出第' + part + '个信封。';
+  const middle = part === parts ? '她把两处记号分别抄下来，又请守门人指出旧门牌曾经挂的位置。' : '海风卷动窗纸，她起身关紧了第' + part + '扇木窗。';
+  const ending = part === parts ? '她用细麻线系好凭证，合上登记簿。船铃在这时候响了一下。' : '门外响起第' + part + '阵脚步声，她按住散开的纸页。';
   // 桩文本每句只出现一次：整句复读会被正文形态预检判为复读硬项，采纳就被挡住。
   // 编号按 part 分段，跨 part 也不重；结尾固定接 middle，交接桩靠它取章尾证据。
   const target = Math.max(0, goal - opening.length - ending.length - middle.length);

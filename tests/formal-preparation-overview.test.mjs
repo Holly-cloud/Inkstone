@@ -18,7 +18,7 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   assert.match(preparationOverview(b, { task, running: true }), /预计剩余：约 45 秒/u);
 });
 
-test('停止原因转义、额度耗尽不提供重试，完成保留失败回看', () => {
+test('停止原因转义、额度耗尽不提供重试，完成仅在折叠记录中保留历史失败', () => {
   const b = book(), p = b.production;
   p.preparation = { state: 'paused', kind: 'story', index: 1, reason: '<原因>', at: stamp(2) };
   assert.match(preparationOverview(b, {}), /已暂停.*继续筹备.*&lt;原因&gt;/u);
@@ -31,5 +31,8 @@ test('停止原因转义、额度耗尽不提供重试，完成保留失败回�
     { label: '第 3/17 批 · 时间线与伏笔', status: 'fail', detail: '无效结果' },
     step('第 17/17 批 · 章纲与短简报', 28, 30),
   ] };
-  assert.match(preparationOverview(b, { task }), /已完成.*第 17\/17 批.*总耗时 30 秒.*失败回看 · 1 批.*限流；无效结果/u);
+  const overview = preparationOverview(b, { task });
+  assert.match(overview, /已完成.*成功完成 17\/17 批.*总耗时 30 秒/u);
+  assert.doesNotMatch(overview, /失败回看|批次失败|重试本批/u);
+  assert.match(overview, /<details class="formal-overview-failures"><summary>筹备记录<\/summary>.*已处理的历史记录.*限流；无效结果/u);
 });

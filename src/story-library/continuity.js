@@ -1,9 +1,11 @@
 export const factKinds = ['人设', '人物状态', '知情范围', '关系', '时间地点', '物品', '事件因果'];
 export const factScopes = ['仅作者可见', '不限视角', '指定视角'];
 
+const currentFact = (chapter, fact) => chapter && (chapter.state === '已完成' || chapter.confirmedHandoff?.revision === chapter.version) && chapter.version === fact.revision && chapter.body.includes(fact.quote);
+
 export function factStatus(book, fact) {
   const chapter = book.chapters.find((item) => item.id === fact.chapterId);
-  if (!chapter || chapter.state !== '已完成' || chapter.version !== fact.revision || !chapter.body.includes(fact.quote)) return '待复核';
+  if (!currentFact(chapter, fact)) return '待复核';
   return '已确认';
 }
 
@@ -34,7 +36,7 @@ export function factCandidates(result, excerpt) {
   });
 }
 
-export function sceneBrief(book, chapter, secrets = []) {
+export function sceneBrief(book, chapter, secrets = [], libraryIds) {
   const scrub = (text, limit) => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text).slice(0, limit);
   const chapterIndex = new Map(book.chapters.map((item, index) => [item.id, index]));
   const chapters = new Map(book.chapters.map((item) => [item.id, item]));
@@ -46,13 +48,13 @@ export function sceneBrief(book, chapter, secrets = []) {
   const relevant = new Set(chapter.referenceIds ?? []);
   if (pov) relevant.add(pov.id);
   for (const entry of book.entries) if (entry.name.trim() && sample.includes(entry.name)) relevant.add(entry.id);
-  const characters = [...relevant].map((key) => entries.get(key)).filter((item) => item?.group === '人物').slice(0, 10).map((item) => ({
+  const characters = [...relevant].map((key) => entries.get(key)).filter((item) => item?.group === '人物').slice(0, 10).filter(item => !libraryIds?.has(item.id)).map((item) => ({
     name: scrub(item.name, 80), ...(item.character?.anchor ? { fixedTraits: scrub(item.character.anchor, 300) } : {}),
     ...(item.character?.voice ? { voice: scrub(item.character.voice, 240) } : {}),
     ...(item.character?.arc ? { changeBoundary: scrub(item.character.arc, 300) } : {}),
     ...(item.description ? { profile: scrub(item.description, 320) } : {}),
   }));
-  const relations = book.relations.filter((item) => relevant.has(item.from) && relevant.has(item.to) && entries.has(item.from) && entries.has(item.to)).slice(0, 8).map((item) => ({
+  const relations = book.relations.filter((item) => relevant.has(item.from) && relevant.has(item.to) && entries.has(item.from) && entries.has(item.to)).slice(0, 8).filter(item => !libraryIds?.has(item.id)).map((item) => ({
     from: scrub(entries.get(item.from).name, 80), to: scrub(entries.get(item.to).name, 80), label: scrub(item.label, 80),
   }));
   const facts = (book.facts ?? []).flatMap((fact) => {
@@ -62,7 +64,7 @@ export function sceneBrief(book, chapter, secrets = []) {
     if (!['不限视角', '指定视角'].includes(fact.scope)) return [];
     if (fact.subjectIds.length && !fact.subjectIds.some((key) => relevant.has(key))) return [];
     const source = chapters.get(fact.chapterId);
-    if (source.state !== '已完成' || source.version !== fact.revision || !source.body.includes(fact.quote)) return [];
+    if (!currentFact(source, fact)) return [];
     if (fact.threadId) {
       const thread = threads.get(fact.threadId);
       const planned = chapterIndex.get(thread?.payoffId);

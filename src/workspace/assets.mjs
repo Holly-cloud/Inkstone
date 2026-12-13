@@ -40,6 +40,7 @@ const files = new Map([
     'project-transfer/backup.js',
     'project-transfer/transfer-ui.js',
     'story-library/continuity.js',
+    'story-library/formal-library.js',
     'story-library/library-view.js',
   ].map((path) => [`/${path}`, [path, 'text/javascript']]),
 ]);

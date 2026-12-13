@@ -7,7 +7,7 @@ import { canBootstrap } from './project-model.js';
 import { countWords, id } from '../chapters/chapter-model.js';
 
 // 选项名的标准是只看名字就知道会得到什么，所以按「会发生什么」而不是实现方式取名。
-export const modeHint = (mode) => Object.hasOwn(formalModes, mode) ? '先准备章纲再写正文，全部准备完、你放行后才开始生成。' : mode === 'manual' ? '直接建一本空书，章节随时加，AI 帮你写正文。' : '';
+export const modeHint = (mode) => Object.hasOwn(formalModes, mode) ? '创建后停在准备度页，点「启动筹备」才会调用模型；全部筹备通过校验后自动放行。' : mode === 'manual' ? '直接建一本空书，章节随时加，AI 帮你写正文。' : '';
 // 调用上限旁的参照数字来自 formal-production 的真实批次序列。
 export const formalCallHint = (mode, limit) => `${formalModes[mode]} 章大约需要 ${formalPreparationCalls(mode)} 次准备` + (Number.isInteger(limit) && limit > 0 ? `，当前上限 ${limit} 次。` : '。');
 
@@ -29,7 +29,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const settings = book ? `${memo('内容简介', 'intro', book.intro)}${book.premise ? memo(premiseLabel, 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}`
     : `<details class="dialog-more"><summary>更多设置</summary><div class="dialog-more-body">${formal ? `<div data-formal hidden>${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', formalCallLimits.formal60, 'type="number" min="1" max="' + formalCallLimits.formal60 + '"')}<p class="dialog-hint" data-call-hint></p></div>` : ''}${memo('内容简介', 'intro', '')}${memo('全书创作指导', 'guide', '')}</div></details>`;
   // 建项方式的确认是创建的前置条件，放在按钮上方常驻，不随「更多设置」开合消失。
-  const consent = formal ? `<label class="consent" data-formal hidden><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限（每批校验失败最多重试 1 次）</label><p class="dialog-hint" data-formal hidden>会把书名、题材、${premiseLabel}、目标字数和要准备的章号发给模型，不会发正文、其他作品或你的密钥。</p>` : '';
+  const consent = formal ? `<label class="consent" data-formal hidden><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限（每批校验失败最多重试 1 次）</label><p class="dialog-hint" data-formal hidden>启动筹备后会把书名、题材、${premiseLabel}、目标字数和要准备的章号发给模型，不会发正文、其他作品或你的密钥。</p>` : '';
   showDialog(book ? '编辑作品' : '新建作品', basics + settings,
     (values) => {
       const details = { title: requireText(values, 'title', '书名'), genre: values.get('genre').trim(), intro: values.get('intro').trim(), guide: values.get('guide').trim() };

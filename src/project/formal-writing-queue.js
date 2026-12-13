@@ -1,8 +1,8 @@
 import { id } from '../chapters/chapter-model.js';
-import { formalWritingInput, stageFormalDraft, writingFingerprint, writingParts } from './formal-writing.js';
+import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts } from './formal-writing.js';
 
 const eligible = (chapter, rewrite) => chapter.state !== '已完成' &&
-  (rewrite || (!chapter.pendingDraft && !chapter.adoption && !chapter.body.trim()));
+  (rewrite || !chapter.body.trim());
 
 export function rangeBudget(book, startId, kind, count) {
   const start = book.chapters.findIndex(chapter => chapter.id === startId);
@@ -18,8 +18,8 @@ export function rangeBudget(book, startId, kind, count) {
     }
     chapterIds.push(chapter.id);
     const parts = writingParts(chapter.goal);
-    estimated += parts;
-    perChapterLimit = Math.max(perChapterLimit, parts + 2);
+    estimated += parts + 1;
+    perChapterLimit = Math.max(perChapterLimit, parts + 3);
   }
   return { chapterIds, skippedIds, estimated, perChapterLimit, callLimit: estimated + 2 * chapterIds.length };
 }
@@ -43,7 +43,7 @@ function backoff(delay, signal) {
   });
 }
 
-export async function runFormalWriting(book, batch, { signal, save, generate, onProgress }) {
+export async function runFormalWriting(book, batch, { signal, save, generate, extract, onProgress }) {
   const projectId = book.id, batchId = batch.id;
   const ownsBatch = () => book.id === projectId && batch.id === batchId && book.production.writingBatch === batch;
   if (!ownsBatch() || !['running', 'paused'].includes(batch.state) || activeRuns.has(batch)) return batch;
@@ -56,6 +56,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, on
     batch.state = 'paused';
     batch.reason = message;
     delete batch.attempt;
+    delete batch.extraction;
     await checkpoint();
     return batch;
   };
@@ -130,8 +131,26 @@ export async function runFormalWriting(book, batch, { signal, save, generate, on
       const text = typeof result?.text === 'string' && result.text.trim();
       if (!text) return await pause('模型未返回可用正文。');
       if (input.part === input.parts) {
-        try { chapter.pendingDraft = stageFormalDraft(book, chapter, batch, [...batch.parts, text].join('\n\n'), input.inputs); }
-        catch (error) { return await pause(reason(error)); }
+        try {
+          const body = [...batch.parts, text].join('\n\n');
+          validateGeneratedBody(book, chapter, body);
+          if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) throw new Error('已达正文调用上限，未自动追加额度。');
+          const fingerprint = writingFingerprint(formalHandoffInput(book, chapter, body));
+          batch.chapterUsed++;
+          const extraction = { id: id(), fingerprint, body, revision: chapter.version, used: ++batch.usedCalls };
+          batch.extraction = extraction;
+          await checkpoint();
+          if (signal?.aborted) return await pause(stopped);
+          const result = await extract({ projectId, chapterId: chapter.id, attemptId: extraction.id }, signal);
+          if (!ownsAttempt(cursor, attempt) || batch.extraction !== extraction) return batch;
+          if (signal?.aborted) return await pause(stopped);
+          if (!planMatches() || !validTarget() || chapter.version !== attempt.revision || chapter.body !== existingBody || batch.usedCalls !== extraction.used || writingFingerprint(formalWritingInput(book, chapter, batch)) !== attempt.fingerprint || writingFingerprint(formalHandoffInput(book, chapter, body)) !== fingerprint) return await pause(stale);
+          const review = stageHandoff(book, chapter, result, body);
+          writeFormalBody(book, chapter, body, input.inputs);
+          applyFormalHandoff(book, chapter, review);
+          delete batch.extraction;
+        }
+        catch (error) { if (!ownsBatch()) throw error; return await pause(signal?.aborted ? stopped : reason(error)); }
         batch.cursor += 1;
         batch.chapterUsed = 0;
         batch.parts = [];

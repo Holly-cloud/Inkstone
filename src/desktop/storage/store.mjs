@@ -212,7 +212,7 @@ export function openStore(path) {
   try {
     db.exec('PRAGMA synchronous = FULL; PRAGMA trusted_schema = OFF;');
     upgrade(db, path, true);
-    db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;');
     db.exec('CREATE TABLE IF NOT EXISTS line_diagnosis (line TEXT PRIMARY KEY, last TEXT NOT NULL, success_at TEXT) STRICT');
     if (!marked) writeNewFile(join(dir, marker), 'Zhijian workspace\n');
   } catch (error) {
@@ -226,7 +226,7 @@ export function openStore(path) {
     const rows = chapterId
       ? db.prepare('SELECT ' + changeColumns + " FROM change_log WHERE project_id=? AND chapter_id=? AND source='ai' ORDER BY seq DESC LIMIT ?").all(projectId, chapterId, size)
       : db.prepare('SELECT ' + changeColumns + " FROM change_log WHERE project_id=? AND source='ai' ORDER BY seq DESC LIMIT ?").all(projectId, size);
-    return rows.map((row) => ({ seq: row.seq, id: row.id, chapterId: row.chapter_id, at: row.at, source: row.source, op: row.op,
+    return rows.map((row) => ({ seq: row.seq, id: row.id, projectId, chapterId: row.chapter_id, at: row.at, source: row.source, op: row.op,
       targetKind: row.target_kind, targetId: row.target_id, field: row.field, before: row.before, after: row.after,
       beforeHash: row.before_hash, afterHash: row.after_hash, batchId: row.batch_id, chapterVersion: row.chapter_version,
       label: row.label, revertedBy: row.reverted_by, supersededBy: row.superseded_by }));
@@ -259,7 +259,19 @@ export function openStore(path) {
         if (validateSnapshot(next, true).revision !== revision) stop('工作区修订号无效，请重新读取后重试。');
         db.prepare('INSERT INTO workspace VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot').run(next);
         if (!Array.isArray(changes) || changes.length > 5000) throw new Error('改动记录格式无效。');
-        for (const change of changes) appendChange(change);
+        const starts = new Map();
+        for (const book of data.projects) {
+          for (const chapter of Array.isArray(book.chapters) ? book.chapters : []) {
+            const start = chapter?.bodyHistoryStart;
+            if (!validRevision(start) || !start || start > chapter.version) continue;
+            starts.set(JSON.stringify([book.id, chapter.id]), start);
+            db.prepare("DELETE FROM change_log WHERE project_id=? AND chapter_id=? AND field='body' AND chapter_version<?").run(book.id, chapter.id, start);
+          }
+        }
+        for (const change of changes) {
+          if (change?.field === 'body' && change.chapterVersion < starts.get(JSON.stringify([change.projectId, change.chapterId]))) continue;
+          appendChange(change);
+        }
         db.exec('COMMIT');
         return revision;
       } catch (error) {

@@ -47,6 +47,7 @@ const testTransports = isolatedTestProfile ? injected : null;
 const requests = new Map();
 const usedFormalAttempts = new Set();
 const usedWritingAttempts = new Set();
+const completedWritingParts = new Map();
 const usedHandoffAttempts = new Set();
 let store;
 let appConfig;
@@ -308,6 +309,7 @@ function registerHandlers() {
     const formalChapter = task === 'formal-chapter';
     const formalHandoff = task === 'formal-handoff';
     const inputBookId = input?.projectId;
+    let inspectReply, completedWriting;
     if (formalChapter) {
       const fields = ['projectId', 'batchId', 'attemptId'];
       if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式正文输入格式无效。');
@@ -322,8 +324,9 @@ function registerHandlers() {
       input = formalWritingInput(book, chapter, batch);
       if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。');
       usedWritingAttempts.add(attempt.id);
+      if (input.part === input.parts) completedWriting = { book, batch, chapter, attempt };
     }
-    let inspectReply;
+
     if (formal) {
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input?.projectId);
       const p = book?.production, attempt = p?.attempt;
@@ -343,11 +346,15 @@ function registerHandlers() {
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
       const plan = book?.production?.plan;
       const chapter = book?.chapters.find(item => item.id === input.chapterId);
-      const attempt = chapter?.handoffAttempt;
-      if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || chapter?.state !== '已完成' || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || usedHandoffAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
-      try { input = formalHandoffInput(book, chapter); } catch (error) { fail(error.message); }
+      const batch = book?.production?.writingBatch;
+      const generating = batch?.state === 'running';
+      const attempt = generating ? batch.extraction : chapter?.handoffAttempt;
+      if (generating && (!chapter || !attempt || batch.chapterIds?.[batch.cursor] !== chapter?.id || batch.planVersion !== plan?.planVersion || chapter?.planVersion !== batch.planVersion || chapter.state === '已完成' || !Array.isArray(batch.parts) || !batch.attempt || completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, attempt.body]) || batch.attempt.used + 1 !== attempt?.used || attempt.used !== batch.usedCalls || ![batch.usedCalls,batch.callLimit,batch.chapterUsed,batch.perChapterLimit].every(Number.isSafeInteger) || batch.usedCalls > batch.callLimit || batch.chapterUsed > batch.perChapterLimit || batch.chapterUsed < batch.parts.length + 2 || typeof attempt.body !== 'string' || (batch.parts.length && !attempt.body.startsWith(batch.parts.join('\n\n') + '\n\n')))) fail('正式交接没有已保存的正文调用额度或输入。');
+      if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || !chapter || (!generating && chapter.confirmedHandoff?.revision === chapter.version) || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || usedHandoffAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
+      try { input = formalHandoffInput(book, chapter, generating ? attempt.body : chapter.body); } catch (error) { fail(error.message); }
       if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。');
       usedHandoffAttempts.add(attempt.id);
+      if (generating) completedWritingParts.delete(batch.attempt.id);
     }
     const transport = stub ? testTransports.trialTransport
       : formal ? testTransports?.formalTransport : formalChapter ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : undefined;
@@ -359,7 +366,15 @@ function registerHandlers() {
     const config = stub ? { mode: 'live', model: testTransports.trialModel } : transport ? { mode: 'live', model: testTransports.formalModel, line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
     const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
-    try { return await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined, inspectReply); }
+    const finish = result => {
+      if (completedWriting && typeof result?.text === 'string' && result.text.trim() && !result.report?.trim?.()) {
+        const { book, batch, chapter, attempt } = completedWriting;
+        completedWritingParts.set(attempt.id, writingFingerprint([book.id, batch.id, chapter.id, [...batch.parts, result.text.trim()].join('\n\n')]));
+        if (completedWritingParts.size > 1000) completedWritingParts.delete(completedWritingParts.keys().next().value);
+      }
+      return result;
+    };
+    try { return finish(await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined, inspectReply)); }
     catch (error) {
       let failure = error;
       // 凭据过期或服务端轮换后，换一次新密钥重试，不要求作者重新登录。
@@ -367,7 +382,7 @@ function registerHandlers() {
         try {
           credentials.invalidate();
           const retry = await credentials.resolve(task);
-          return await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply);
+          return finish(await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply));
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;

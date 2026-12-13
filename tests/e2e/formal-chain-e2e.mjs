@@ -52,7 +52,7 @@ async function launch(dir) {
   return { app, page, load, until };
 }
 
-test('60 章新建后一口气跑完，自动放行进入可写正文', { timeout: 180000 }, async () => {
+test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 180000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-');
   let app;
   try {
@@ -70,24 +70,26 @@ test('60 章新建后一口气跑完，自动放行进入可写正文', { timeou
     await page.check('[name="formalConsent"]');
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
 
-    // 建完就自己开始：没有点「准备下一批」，第一颗调用已经发出，也没有逐批确认弹窗。
-    await until(() => (load()?.production?.usedCalls ?? 0) >= 1, '新建后没有自动开始筹备');
+    await page.getByRole('heading', { name: '正式档准备度' }).waitFor();
+    await page.getByText(/消耗本作的筹备调用次数/u).waitFor();
+    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await page.waitForTimeout(1600);
+    assert.equal(load().production.phase, 'setup');
+    assert.equal(load().production.usedCalls, 0);
+    assert.equal(load().production.pendingPlan, null);
+    assert.equal(await overview.count(), 0);
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await until(() => load().production.usedCalls >= 1, '点击启动后没有开始筹备');
     assert.equal(await page.locator('#dialog[open]').count(), 0, '连续筹备开始后不再逐批弹确认');
-    const task = page.locator('#assistant-task');
-    await task.waitFor();
-    assert.equal(await task.getAttribute('data-task-state'), 'running');
-    assert.match(await task.innerText(), /全书基础筹备/u);
-    assert.equal(await task.locator('[data-action="cancel-ai"]').count(), 1, '运行中能停下');
-    await page.waitForFunction(() => /第 \d+\/17 批 · /u.test(document.querySelector('#assistant-task')?.innerText ?? ''), null, { timeout: 30000 });
-    const progress = await task.innerText();
-    assert.match(progress, /正在等模型返回/u, '说清在等什么');
-    assert.match(progress, /最近活动/u);
+    await overview.getByText('等模型返回', { exact: true }).waitFor();
+    assert.equal(await overview.getAttribute('data-state'), 'running');
+    assert.equal(await page.getByRole('button', { name: '暂停准备', exact: true }).isEnabled(), true);
+    assert.match(await overview.innerText(), /最近活动/u);
     const mid = load().production;
     assert.ok(mid.usedCalls >= 1 && mid.usedCalls < 17, '中途仍在批次里：' + mid.usedCalls);
-    await task.screenshot({ path: join(shots, '1-running-task.png') });
+    await overview.screenshot({ path: join(shots, '1-running-task.png') });
     await page.screenshot({ path: join(shots, '2-running-window.png') });
 
-    const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await overview.getByText(/预计剩余：约/).waitFor();
     assert.match(await overview.innerText(), /第 \d+\/17 批.*调用 \d+\/45.*最近活动/su);
     await app.evaluate(({ BrowserWindow }) => {
@@ -125,7 +127,7 @@ test('60 章新建后一口气跑完，自动放行进入可写正文', { timeou
     await page.getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
     assert.equal(await page.locator('.workflow-card [data-action="production-all"]').isEnabled(), true, '放行后可以直接生成正文');
     await overview.getByText(/已完成/).waitFor();
-    assert.match(await overview.innerText(), /第 17\/17 批.*调用 19\/45.*总耗时.*无失败记录/su);
+    assert.match(await overview.innerText(), /已完成.*成功完成 17\/17 批.*调用 19\/45.*总耗时/su);
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '3-released-window.png') });
     await page.getByRole('region', { name: '正文生产进度', exact: true }).screenshot({ path: join(shots, '4-released-writing.png') });
@@ -306,8 +308,12 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await dialog.getByRole('button', { name: '开始连续筹备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
-    await overview.getByText(/失败回看 · 1 批/).click();
-    assert.match(await overview.innerText(), /第 3.*等待模型 300 秒后，本机超时/su);
+    await overview.getByText(/成功完成 17\/17 批/u).waitFor();
+    const history = overview.locator('details');
+    assert.equal(await history.getAttribute('open'), null);
+    assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|本机超时|重试本批/u);
+    await history.getByText('筹备记录', { exact: true }).click();
+    assert.match(await overview.innerText(), /已处理的历史记录.*第 3.*等待模型 300 秒后，本机超时/su);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
     assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');
@@ -333,6 +339,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
     await page.fill('[name="premise"]', '选择的代价');
     await page.check('[name="formalConsent"]');
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
     await until(() => { const p = load()?.production; return p?.preparation || p?.phase === 'ready'; }, '未到达校验停止或放行现场');
     const state = load().production;
     assert.equal(state.callLimit, 45);
@@ -457,7 +464,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
     assert.deepEqual(state.plan.outlines[1].referenceIds, ['port']);
     assert.deepEqual(validateReleasedPlan(view.load(), state.plan), []);
     const overview = view.page.getByRole('region', { name:'正式档筹备进度' });
-    await overview.getByText(/失败回看/u).click();
+    await overview.getByText('筹备记录', { exact: true }).click();
     const shown = await overview.innerText();
     assert.match(shown, /第 2 章 referenceIds\[0\]/u);
     assert.ok(!shown.includes('missing-reference'), '错误 ID 只进入模型回灌');

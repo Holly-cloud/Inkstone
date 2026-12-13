@@ -1,10 +1,11 @@
 import { blockPlaceholder, placeholderBody, placeholderHandoff, placeholderNotice } from './legacy-placeholder.js';
 import { chapterNumber, id, saveVersion, writeBody } from '../chapters/chapter-model.js';
 import { draftContext } from '../manuscript/draft-workflow.js';
-import { recordBodyWrite } from '../manuscript/change-log.js';
+import { recordBodyWrite, replaceChapterBody } from '../manuscript/change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { fingerprint } from '../review/core/ids.mjs';
 import { confirmFact, factCandidates, factStatus } from '../story-library/continuity.js';
+import { writingLibrary } from '../story-library/formal-library.js';
 import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
 import { checkChapter, proseCheckBlocked } from '../manuscript/prose-check/index.mjs';
 
@@ -13,7 +14,7 @@ export const writingFingerprint = input => fingerprint(JSON.stringify(input));
 const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
 const protectedChapter = c => c.state === '已完成';
 const handoffs = book => book.production.plan.handoffs ?? buildPlannedHandoffs(book, book.production.plan);
-const activeHandoff = (chapter, key) => protectedChapter(chapter) && chapter.confirmedHandoff?.revision === chapter.version ? chapter.confirmedHandoff.rows.find(item => item.key === key && item.status !== 'unknown' && chapter.body.includes(item.quote)) : null;
+const activeHandoff = (chapter, key) => chapter.confirmedHandoff?.revision === chapter.version ? chapter.confirmedHandoff.rows.find(item => item.key === key && item.status !== 'unknown' && chapter.body.includes(item.quote)) : null;
 export const characterStateFields = Object.freeze(['location', 'goal', 'state', 'abilities', 'relationships', 'knowledge', 'openThreads']);
 const stateText = value => (Array.isArray(value) ? value.map(item => String(item).trim()).filter(Boolean).join('；') : typeof value === 'string' ? value.trim() : '');
 const scrubText = (text, secrets, limit) => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text).slice(0, limit);
@@ -57,9 +58,9 @@ function lastKnown(book, chapter, name) {
   for (let at = index - 1; at >= 0; at--) {
     const source = book.chapters[at];
     if (!source) continue;
-    const state = protectedChapter(source) ? confirmedRow(source, 'characterStates', name) : null;
+    const state = confirmedRow(source, 'characterStates', name);
     if (state) return { source, at, state };
-    const mention = protectedChapter(source) ? confirmedRow(source, 'characterMentions', name) : null;
+    const mention = confirmedRow(source, 'characterMentions', name);
     if (mention) return { source, at, mention };
     const quote = source.body?.trim() ? lineWith(source.body, name) : '';
     if (quote) return { source, at, quote };
@@ -135,7 +136,9 @@ export function formalWritingInput(book, chapter, batch) {
   const previous = book.chapters[index - 1];
   const tail = previous && protectedChapter(previous) && !previous.recheck?.length ? scrub(previous.body.slice(-600)) : '';
   if (tail.length >= 300) inputs.push({ key: '章尾片段', chapterId: previous.id, source: 'tail', revision: previous.version, value: tail, hard: false });
-  const context = draftContext(book, { ...chapter, ...outline, body: '' }, false, true);
+  const currentLibrary = writingLibrary(book, scrub);
+  const context = draftContext(book, { ...chapter, ...outline, body: '' }, false, true,
+    currentLibrary && new Set([...currentLibrary.entries, ...currentLibrary.relations].map(row => row.id)));
   const { previous: ignored, bodyEnding, premise, intro, guide, ...brief } = context;
   const scene = brief.sceneBrief;
   scene.facts = scene.facts.filter(fact => !book.chapters[fact.sourceChapter - 1]?.recheck?.some(row => row.hard));
@@ -156,7 +159,7 @@ export function formalWritingInput(book, chapter, batch) {
   const input = { ...brief, chapterId: chapter.id, planVersion: batch.planVersion, part: batch.parts.length + 1, parts, goal: Math.ceil(chapter.goal / parts),
     ...(characterStates ? { '本章在场角色当前状态': characterStates } : {}),
     required: scrub(outline.mustDeliver), hold: scrub(outline.hold), actions: outline.actions.map(a => ({ actorId: a.actorId, action: scrub(a.action), cause: scrub(a.cause) })),
-    writingRules: enabledRuleTexts(book).map(scrub), inputs,
+    ...(currentLibrary && { currentLibrary }), writingRules: enabledRuleTexts(book).map(scrub), inputs,
     '计划假设，未确认实现': inputs.filter(row => row.source === 'plan').map(({key,value}) => ({key,value})),
     ...(batch.parts.length ? { continuation: scrub(batch.parts.at(-1).slice(-800)) } : {}) };
   if (new TextEncoder().encode(JSON.stringify(input)).length > 192 * 1024) throw new Error('本章必需依据过长，请先缩减相关资料。');
@@ -165,7 +168,7 @@ export function formalWritingInput(book, chapter, batch) {
 
 export function stageFormalDraft(book, chapter, batch, text, inputs) {
   validateFormalText(book, chapter, text);
-  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, after: text, body: text, proseCheck: checkChapter(text) };
+  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, ...(batch.rewrite ? { rewrite: true } : {}), after: text, body: text, proseCheck: checkChapter(text) };
 }
 
 export function validateFormalText(book, chapter, text) {
@@ -215,7 +218,7 @@ export function refreshWritingChecks(book) {
     const stored = chapter.characterStates;
     if (stored?.entries?.length) {
       const flag = reason => flags.set(JSON.stringify([chapter.id, '角色状态']), { key: '角色状态', chapterId: chapter.id, hard: false, reason });
-      if (!protectedChapter(chapter) || stored.revision !== chapter.version) flag('角色状态对应正文已改版或本章已重开，需复核。');
+      if (stored.revision !== chapter.version) flag('角色状态对应正文已改版或本章已重开，需复核。');
       else if (stored.entries.some(row => !chapter.body.includes(row.quote))) flag('角色状态引用的原句已不在正文中，需复核。');
       else {
         const names = new Set(stored.entries.map(row => row.name));
@@ -237,13 +240,21 @@ export function canAdoptFormal(book, chapter) {
   try { validateFormalText(book, chapter, draft.body); return true; } catch { return false; }
 }
 
+export const replacesFormalBody = (book, chapter) => chapter.pendingDraft?.rewrite === true || Boolean(chapter.body.trim()) ||
+  Boolean(book.production.writingBatch?.rewrite && chapter.pendingDraft?.batchId === book.production.writingBatch.id);
+
 export function adoptFormal(book, chapters, lock) {
   if (JSON.stringify(chapters.map(chapter => chapter.pendingDraft)) !== lock || !chapters.length || chapters.some(chapter => !canAdoptFormal(book, chapter))) throw new Error('候选已变化或存在阻塞，请重新预览。');
   for (const chapter of chapters) {
     const { body, batchId, inputs } = chapter.pendingDraft;
-    saveVersion(chapter, '采纳正式全文前');
-    recordBodyWrite(book.id, chapter, body, { op: 'adopt', batchId, label: '采纳正式全文' });
-    chapter.adoption = { revision: chapter.version, snapshotId: chapter.history[0].id, batchId };
+    if (replacesFormalBody(book, chapter)) {
+      replaceChapterBody(book, chapter, body, true);
+      chapter.adoption = { revision: chapter.version, batchId };
+    } else {
+      saveVersion(chapter, '采纳正式全文前');
+      recordBodyWrite(book.id, chapter, body, { op: 'adopt', batchId, label: '采纳正式全文' });
+      chapter.adoption = { revision: chapter.version, snapshotId: chapter.history[0].id, batchId };
+    }
     chapter.writingInputs = inputs;
     delete chapter.pendingDraft;
     delete chapter.handoffReview;
@@ -270,15 +281,18 @@ export const outgoingHandoffs = (book, chapter) => handoffs(book).filter(row => 
 const handoffExcerpt = (book, chapter) => {
   const secrets = protectedSecrets(book, chapter);
   const scrub = text => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text);
-  return { excerpt: scrub(chapter.body.slice(-1600)), scrub };
+  // shortcut: 只提取最近 48000 字；需要超长章完整提取时按段合并证据。
+  return { excerpt: scrub(chapter.body.slice(-48000)), scrub };
 };
 
-export function formalHandoffInput(book, chapter) {
-  if (!protectedChapter(chapter) || chapter.pendingDraft || chapter.recheck?.some(row => row.hard)) throw new Error('本章未定稿或存在硬冲突，不能提取交接。');
+export function formalHandoffInput(book, chapter, body = chapter.body) {
+  validateFormalText(book, chapter, body);
+  chapter = { ...chapter, body };
   const { excerpt, scrub } = handoffExcerpt(book, chapter);
   const keys = outgoingHandoffs(book, chapter).map(({ key, category, value }) => ({ key, category, value: scrub(value) }));
   // 在场角色名单随输入一起给模型：只按这份名单报状态，不自己圈人。
-  return { chapterId: chapter.id, revision: chapter.version, planVersion: book.production.planVersion, excerpt, keys, present: [...presentNames(book, chapter)] };
+  const currentLibrary = writingLibrary(book, scrub);
+  return { chapterId: chapter.id, revision: chapter.version, planVersion: book.production.planVersion, excerpt, keys, present: [...presentNames(book, chapter)], ...(currentLibrary && { currentLibrary }) };
 }
 
 // 角色状态候选：每条必须命中本章正文原句，否则不进候选，避免把模型自报的状态当成实际发生。
@@ -311,8 +325,9 @@ function mentionCandidates(result, body, present) {
   });
 }
 
-export function stageHandoff(book, chapter, result) {
-  if (!protectedChapter(chapter) || chapter.pendingDraft || chapter.recheck?.some(row => row.hard)) throw new Error('本章未定稿或存在硬冲突，不能提取交接。');
+export function stageHandoff(book, chapter, result, body = chapter.body) {
+  validateFormalText(book, chapter, body);
+  chapter = { ...chapter, body };
   if (!Array.isArray(result?.handoffs)) throw new Error('模型没有返回可核对的交接列表。');
   const { excerpt } = handoffExcerpt(book, chapter);
   const returned = new Map(result.handoffs.filter(item => item && typeof item.key === 'string').map(item => [item.key, item]));
@@ -325,11 +340,10 @@ export function stageHandoff(book, chapter, result) {
     const status = quote && ['same', 'different', 'missing'].includes(item?.status) && (item.status !== 'different' || (value && canonical(value) !== canonical(plan.value))) ? item.status : 'unknown';
     return { key: plan.key, status, value: status === 'same' ? plan.value : status === 'different' ? value : '', quote };
   });
-  const facts = factCandidates({ facts: Array.isArray(result.facts) ? result.facts : [] }, excerpt)
-    .filter(fact => chapter.body.includes(fact.quote) && !(book.facts ?? []).some(row => row.chapterId === chapter.id && row.kind === fact.kind && row.claim === fact.claim));
+  const facts = factCandidates(result, excerpt).filter(fact => body.includes(fact.quote));
   // 本人出场以资料为准，并采信模型自己在本章报了状态的角色；两者都不算转述。
   const present = castNames(book, chapter);
-  for (const item of Array.isArray(result.characters) ? result.characters : []) if (item?.name?.trim()) present.add(item.name.trim());
+  for (const item of Array.isArray(result.characters) ? result.characters : []) if (typeof item?.name === 'string' && item.name.trim()) present.add(item.name.trim());
   return { revision: chapter.version, rows, facts, characters: characterCandidates(result, chapter.body), mentions: mentionCandidates(result, chapter.body, present) };
 }
 
@@ -374,18 +388,47 @@ export function confirmHandoff(book, chapter, rowIndexes, factIndexes, character
 }
 
 export function finalizeFormal(book, chapter, rows = []) {
-  if (!chapter.body.trim() || chapter.pendingDraft || protectedChapter(chapter) || chapter.recheck?.some(row => row.hard)) throw new Error('本章有待审候选、硬冲突、空正文或已定稿。');
+  if (!chapter.body.trim() || protectedChapter(chapter) || chapter.recheck?.some(row => row.hard)) throw new Error('本章有待审候选、硬冲突、空正文或已定稿。');
   const plan = outgoingHandoffs(book, chapter);
   // 逐条填写是旧路径；未填写时只定稿，交接留给定稿后的提取与作者确认。
   if (rows.length) {
     if (rows.length !== plan.length || rows.some((row, i) => row.key !== plan[i].key || !['same','different','missing','unknown'].includes(row.status) || (row.status !== 'unknown' && (!row.quote || !chapter.body.includes(row.quote))) || (row.status === 'same' && canonical(row.value) !== canonical(plan[i].value)) || (row.status === 'different' && (!row.value.trim() || canonical(row.value) === canonical(plan[i].value))))) throw new Error('请逐条核对交接；确认项必须有匹配的正文原句，实际不同须填新值。');
     chapter.confirmedHandoff = { revision: chapter.version, rows };
-  } else {
-    delete chapter.confirmedHandoff;
-    if (!plan.length) chapter.confirmedHandoff = { revision: chapter.version, rows: [] };
   }
   chapter.state = '已完成';
   delete chapter.handoffReview;
   delete chapter.handoffAttempt;
+  refreshWritingChecks(book);
+}
+
+export function validateGeneratedBody(book, chapter, body) {
+  validateFormalText(book, chapter, body);
+  if (chapter.recheck?.some(row => row.hard) || blockPlaceholder(placeholderBody(body)) || proseCheckBlocked(checkChapter(body))) throw new Error('正文未通过形态或冲突检查，请重试。');
+}
+
+export function writeFormalBody(book, chapter, body, inputs) {
+  replaceChapterBody(book, chapter, body, true);
+  chapter.writingInputs = inputs;
+}
+
+export function applyFormalHandoff(book, chapter, review) {
+  const revision = chapter.version;
+  const previous = new Set(chapter.confirmedHandoff?.facts?.map(row => JSON.stringify([row.kind, row.claim, row.quote])) ?? []);
+  const key = row => JSON.stringify([row.kind, row.claim, row.quote]);
+  const retained = (book.facts ?? []).filter(row => row.chapterId !== chapter.id || !previous.has(key(row)) || row.revision !== chapter.confirmedHandoff.revision || row.scope !== '不限视角' || row.subjectIds.length || row.threadId);
+  const seen = new Set(retained.filter(row => row.chapterId === chapter.id && row.revision === revision).map(key));
+  const facts = review.facts.filter(row => { const k = key(row); if (seen.has(k)) return false; seen.add(k); return true; });
+  book.facts = [...retained, ...facts.map(row => ({ ...row, id: id(), chapterId: chapter.id, revision, subjectIds: [], scope: '不限视角', knownBy: [], threadId: '' }))];
+  chapter.confirmedHandoff = { revision, rows: review.rows, facts };
+  chapter.characterStates = { revision, entries: review.characters };
+  chapter.characterMentions = { revision, entries: review.mentions };
+  delete chapter.handoffReview;
+  delete chapter.handoffAttempt;
+  refreshWritingChecks(book);
+}
+
+export function replaceFormalManually(book, chapter, body) {
+  if (chapter.body === body) return;
+  replaceChapterBody(book, chapter, body, true);
   refreshWritingChecks(book);
 }

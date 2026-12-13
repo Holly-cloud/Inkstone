@@ -9,7 +9,7 @@ test('正文入口提示只出现在正式档写作卡，资料浮层默认没�
   const formal = formalProject({ title: '正式档测试' });
   const free = seed.projects[0];
   const options = { state: { chapterFeedback: new Map() } };
-  const hint = /这是正式档：请用下面的「采纳本章」「定稿本章」或「重写本章」按钮。/u;
+  const hint = /生成通过检查后直接写入正本。/u;
   assert.match(writingWorkflow(formal, formal.chapters[0], options), hint);
   assert.doesNotMatch(productionBatchControls(formal, formal.chapters[0]), hint);
   assert.doesNotMatch(writingWorkflow(free, free.chapters[0], options), hint);

@@ -193,8 +193,8 @@ function normalizeWriting(value, book) {
     }
     if (row.adoption !== undefined) {
       const { revision, snapshotId, batchId } = object(row.adoption, '章节采纳记录');
-      if (!chapter.history.some(snapshot => snapshot.id === snapshotId)) invalid('章节采纳快照');
-      chapter.adoption = { revision: integer(revision, '章节采纳版本', 0, chapter.version), snapshotId, batchId: identifier(batchId) };
+      if (snapshotId === undefined ? chapter.bodyHistoryStart === undefined : !chapter.history.some(snapshot => snapshot.id === snapshotId)) invalid('章节采纳快照');
+      chapter.adoption = { revision: integer(revision, '章节采纳版本', 0, chapter.version), ...(snapshotId !== undefined ? { snapshotId } : {}), batchId: identifier(batchId) };
     }
     if (row.writingInputs !== undefined) chapter.writingInputs = inputs(row.writingInputs, '写作输入');
     if (row.recheck !== undefined) chapter.recheck = unique(array(row.recheck, '重核标记').map(item => {
@@ -268,6 +268,9 @@ function normalizeProject(raw) {
         return { at, label: text(item.label, '快照名称', 200), body: text(item.body, '快照正文', 4000000) };
       }, 100),
     };
+    if (row.priorDraftBodies !== undefined) chapter.priorDraftBodies = array(row.priorDraftBodies, '旧候选').map(body => text(body, '旧候选正文', 4010000));
+    if (row.previousBody !== undefined) chapter.previousBody = text(row.previousBody, '旧稿', 4000000, true);
+    if (row.bodyHistoryStart !== undefined) chapter.bodyHistoryStart = integer(row.bodyHistoryStart, '正文历史起点', 1, chapter.version);
     if (row.writingBrief !== undefined) chapter.writingBrief = text(row.writingBrief, '写作要求', 10000);
     if (row.segmentId !== undefined) chapter.segmentId = row.segmentId === '' ? '' : identifier(row.segmentId);
     if (row.planVersion !== undefined) chapter.planVersion = integer(row.planVersion, '计划版本');
@@ -291,7 +294,7 @@ function normalizeProject(raw) {
       const body = text(draft.body, '待审稿正文', 4010000);
       if (whole ? body !== after || revision > chapter.version : revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
       chapter.pendingDraft = { kind: 'draft', projectId: book.id, chapterId: row.id, revision,
-        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}),
+        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}), ...(whole && draft.rewrite === true ? { rewrite: true } : {}),
         ...(draft.proseCheck != null ? { proseCheck: normalizeProseCheck(draft.proseCheck, '待审稿形态提示') } : {}) };
     }
     if (row.aiReview != null) {
@@ -469,7 +472,7 @@ function normalizeRules(raw) {
 export function exportText(book, format, changes = []) {
   return format === 'txt'
     ? `${book.title}\n\n${book.chapters.map((item, index) => `第 ${index + 1} 章 ${item.title}\n\n${item.body}`).join('\n\n')}`
-    : JSON.stringify(changes.length ? { ...book, changes: [...changes].reverse() } : book, null, 2);
+    : JSON.stringify(changes.length ? { ...book, changes: changes.filter(row => !(row.chapterVersion < book.chapters.find(chapter => chapter.id === row.chapterId)?.bodyHistoryStart)).reverse() } : book, null, 2);
 }
 
 // 新账只写 AI 改动；白名单保留旧操作，旧备份里的作者记录仍能导入。

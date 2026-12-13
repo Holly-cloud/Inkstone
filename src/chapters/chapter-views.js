@@ -10,8 +10,7 @@ export function formalChapterStatus(book, chapter) {
   const batch = book.production.writingBatch;
   if (batch?.state === 'running' && batch.chapterIds[batch.cursor] === chapter.id) return '生成中';
   if (chapter.state === '已完成') return '已定稿';
-  if (chapter.pendingDraft?.contextVersion === 4) return '待审';
-  if (chapter.adoption?.snapshotId && chapter.adoption.revision === chapter.version) return '已采纳';
+  if (batch?.state === 'paused' && batch.chapterIds[batch.cursor] === chapter.id) return '已暂停';
   return chapter.body.trim() ? '写作中' : '未生成';
 }
 
@@ -20,7 +19,7 @@ function formalStatusText(book, chapter) {
   return formalChapterStatus(book, chapter) + (checks.length ? (checks.some(item => item.hard) ? ' · 需重核（阻塞）' : ' · 需重核') : '');
 }
 
-export const formalChapterFilters = ['未生成', '生成中', '待审', '写作中', '已采纳', '已定稿', '需重核'];
+export const formalChapterFilters = ['未生成', '生成中', '已暂停', '写作中', '已定稿', '需重核'];
 
 export function chapterPage(book, isOutline, filter) {
   const formal = isFormal(book);

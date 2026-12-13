@@ -51,8 +51,8 @@ const fieldLabels = {
 
 // 各任务回包里，软件认得的字段 -> [结构名, 接下来去哪儿]
 const receiveFields = {
-  'formal-chapter': { text: ['正文', '进入本章待审区，作者采纳前不改正文'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
-  'formal-handoff': { handoffs: ['交接候选', '进入定稿交接的待核对列表，作者确认后才写资料'], facts: ['事实候选', '进入事实账本，作者确认后才算事实'], characters: ['角色状态候选', '进入待核对列表，作者勾选后才写进本章角色状态'], mentions: ['他人转述候选', '进入待核对列表，作者勾选后才算本章的转述线索'] },
+  'formal-chapter': { text: ['正文', '通过检查及事实提取后写入正本'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
+  'formal-handoff': { handoffs: ['交接候选', '按正文原句核验，成功后写入'], facts: ['事实候选', '按正文原句核验后更新事实账本'], characters: ['角色状态候选', '按正文原句核验后更新角色状态'], mentions: ['他人转述候选', '按正文原句核验后更新转述线索'] },
   'formal-prepare': { result: ['计划候选', '进入待审计划，作者确认后才替换章纲'] },
   assistant: {
     message: ['助手回复', '直接显示给作者'],
@@ -79,7 +79,7 @@ const receiveFields = {
 
 // 纯文本回包 -> [结构名, 接下来去哪儿]
 const textDestinations = {
-  'formal-chapter': ['正文', '进入本章待审区，作者采纳前不改正文'],
+  'formal-chapter': ['正文', '通过检查及事实提取后写入正本'],
   draft: ['正文候选', '进入本章待审区，未写入正文'],
   review: ['审阅建议', '只给作者看，不通过也不退回'],
   outline: ['章纲候选', '进入待审计划，作者确认后才替换章纲'],
@@ -92,7 +92,7 @@ const textDestinations = {
   'trial-chapter': ['试用章节正文', '进入试用章待审区'],
   assistant: ['助手回复', '直接给作者看'],
   'formal-prepare': ['计划候选', '进入待审计划'],
-  'formal-handoff': ['交接结果', '进入待核对列表'],
+  'formal-handoff': ['交接结果', '核验后更新本章资料'],
 };
 
 const unknownSource = '未登记来源';

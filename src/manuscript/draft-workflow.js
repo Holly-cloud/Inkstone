@@ -13,7 +13,7 @@ export function stageDraft(project, chapter, text, contextVersion = 2) {
     body: chapter.body + separator + text };
 }
 
-export function draftContext(project, chapter, legacy = false, plannedOnly = false) {
+export function draftContext(project, chapter, legacy = false, plannedOnly = false, libraryIds) {
   const index = chapterNumber(project, chapter.id) - 1;
   const previous = project.chapters[index - 1];
   const context = chapterContext(project, chapter);
@@ -21,7 +21,7 @@ export function draftContext(project, chapter, legacy = false, plannedOnly = fal
   const recent = (text, limit) => text.slice(-limit);
   const secrets = protectedSecrets(project, chapter);
   const scrub = (text) => secrets.reduce((result, secret) => result.replaceAll(secret, '［未揭晓］'), text ?? '');
-  const references = context.references.slice(0, 16).map(({ group, name, label, description }) => ({ group, name: scrub(name), label: scrub(label), description: crop(scrub(description), 600) }));
+  const references = context.references.slice(0, 16).filter(row => !libraryIds?.has(row.id)).map(({ group, name, label, description }) => ({ group, name: scrub(name), label: scrub(label), description: crop(scrub(description), 600) }));
   const approvedPrevious = !plannedOnly && previous && (legacy || previous.state === '已完成') ? previous : null;
   return {
     book: scrub(context.book), genre: scrub(context.genre), intro: crop(scrub(context.intro)), guide: crop(scrub(context.guide)),
@@ -30,7 +30,7 @@ export function draftContext(project, chapter, legacy = false, plannedOnly = fal
     threads: context.threads.slice(0, 24).map(({ title, position, clue, secret }) => ({ title: scrub(title), position, clue: crop(scrub(clue), 400), ...(secret ? { secret: crop(scrub(secret), 900) } : {}) })),
     ...(previous ? { previous: { title: scrub(previous.title), beat: crop(scrub(previous.beat), 600), ...(approvedPrevious ? { ending: recent(scrub(approvedPrevious.body), 1200) } : {}) } } : {}),
     bodyEnding: recent(scrub(chapter.body), 6000),
-    ...(!legacy ? { sceneBrief: sceneBrief(project, chapter, secrets) } : {}),
+    ...(!legacy ? { sceneBrief: sceneBrief(project, chapter, secrets, libraryIds) } : {}),
   };
 }
 

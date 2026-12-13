@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
-import { formalWritingInput, writingFingerprint } from '../src/project/formal-writing.js';
+import { formalWritingInput, replaceFormalManually, writingFingerprint } from '../src/project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
+
+const extract = async () => ({ handoffs: [], facts: [] });
 
 function fixture(...goals) {
   const chapters = goals.map((goal, i) => ({ ...makeChapter('章节'), id: 'c' + i, goal, planVersion: 1 }));
@@ -17,22 +19,22 @@ function fixture(...goals) {
   return { book, batch, chapters };
 }
 
-test('预算按相邻章位选范围，跳过已有底稿、候选、采纳或定稿', () => {
+test('预算包含事实提取，跳过有正文或定稿的章', () => {
   const { book, chapters } = fixture(2500, 1250, 1251, 1250, 1250, 1250);
   chapters[1].body = '原正文';
   chapters[3].pendingDraft = {};
   chapters[4].adoption = {};
   chapters[5].state = '已完成';
   assert.deepEqual(rangeBudget(book, 'c1', 'range', 2), {
-    chapterIds: ['c2'], skippedIds: ['c1'], estimated: 2, perChapterLimit: 4, callLimit: 4,
+    chapterIds: ['c2'], skippedIds: ['c1'], estimated: 3, perChapterLimit: 5, callLimit: 5,
   });
-  assert.deepEqual(rangeBudget(book, 'c2', 'all').skippedIds, ['c1', 'c3', 'c4', 'c5']);
+  assert.deepEqual(rangeBudget(book, 'c2', 'all').skippedIds, ['c1', 'c5']);
   assert.deepEqual(rangeBudget(book, 'c1', 'single').chapterIds, []);
   assert.deepEqual(rangeBudget(book, 'c1', 'rewrite', 50).chapterIds, ['c1']);
   assert.deepEqual(rangeBudget(book, 'c5', 'rewrite').skippedIds, ['c5']);
 });
 
-test('先保存尝试再发模型，保存半章后可从缺段继续，整章候选和游标一起保存', async () => {
+test('先保存尝试再发模型，保存半章后可从缺段继续，正本、事实和游标一起保存', async () => {
   const { book, batch, chapters } = fixture(2500, 1000);
   const controller = new AbortController();
   let durable, calls = 0;
@@ -42,23 +44,23 @@ test('先保存尝试再发模型，保存半章后可从缺段继续，整章�
     const chapter = durable.chapters[saved.cursor];
     assert.deepEqual(request, { projectId: book.id, batchId: batch.id, attemptId: saved.attempt.id });
     assert.equal(saved.attempt.fingerprint, writingFingerprint(formalWritingInput(durable, chapter, saved)));
-    assert.equal(saved.attempt.used, ++calls);
+    assert.equal(saved.attempt.used, ++calls + saved.cursor);
     assert.equal(saved.attempt.revision, chapter.version);
-    return { text: '正文 ' + calls };
+    return { text: ['船铃响了，许灯走到门边。','水漫过苔阶，他把缆绳拉紧。','雨滴打在船篷上，舟子抬起头。'][calls - 1] };
   };
   await runFormalWriting(book, batch, { signal: controller.signal, save, generate, onProgress: progress => {
     if (progress.parts.length) controller.abort();
   } });
   assert.equal(batch.state, 'paused');
-  assert.deepEqual(batch.parts, ['正文 1']);
+  assert.deepEqual(batch.parts, ['船铃响了，许灯走到门边。']);
   assert.equal(chapters[0].pendingDraft, undefined);
-  await runFormalWriting(book, batch, { save, generate });
-  assert.equal(batch.state, 'done');
+  await runFormalWriting(book, batch, { save, generate, extract });
+  assert.equal(batch.state, 'done', batch.reason);
   assert.equal(durable.production.writingBatch.cursor, 2);
-  assert.equal(durable.chapters[0].pendingDraft.body, '正文 1\n\n正文 2');
-  assert.equal(durable.chapters[1].pendingDraft.body, '正文 3');
-  assert.ok(durable.chapters[1].pendingDraft.inputs.some(input => input.source === 'plan'));
-  assert.ok(durable.chapters.every(c => !c.body && c.state === '已规划'));
+  assert.equal(durable.chapters[0].body, '船铃响了，许灯走到门边。\n\n水漫过苔阶，他把缆绳拉紧。');
+  assert.equal(durable.chapters[1].body, '雨滴打在船篷上，舟子抬起头。');
+  assert.ok(Array.isArray(durable.chapters[1].writingInputs));
+  assert.ok(durable.chapters.every(c => !c.pendingDraft && c.state === '写作中'));
 });
 
 test('限流和超时只重试两次，每次有新尝试并扣额度', async () => {
@@ -115,23 +117,24 @@ test('迟到回包不能覆盖变化的章节，也不能改动新批次', async
   assert.equal(replacement.usedCalls, 0);
 });
 
-test('重写只替换单章候选，定稿章不发起调用', async () => {
+test('重写只替换单章正本，定稿章不发起调用', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
   batch.rewrite = true;
   chapter.body = '现有正文';
   chapter.pendingDraft = { body: '待替换候选' };
   chapter.state = '已完成';
   const save = async () => {};
-  const generate = async () => ({ text: '重写候选' });
-  await runFormalWriting(book, batch, { save, generate });
+  const generate = async () => ({ text: '许灯在港口找到了一份登记簿。' });
+  await runFormalWriting(book, batch, { save, generate, extract });
   assert.equal(batch.state, 'paused');
   assert.equal(batch.usedCalls, 0);
   assert.equal(chapter.pendingDraft.body, '待替换候选');
   chapter.state = '写作中';
-  await runFormalWriting(book, batch, { save, generate });
-  assert.equal(batch.state, 'done');
-  assert.equal(chapter.body, '现有正文');
-  assert.equal(chapter.pendingDraft.body, '重写候选');
+  await runFormalWriting(book, batch, { save, generate, extract });
+  assert.equal(batch.state, 'done', batch.reason);
+  assert.equal(chapter.previousBody, '现有正文');
+  assert.match(chapter.body, /登记簿/);
+  assert.equal(chapter.pendingDraft, undefined);
 });
 
 test('跨重启续跑时拒绝已变化的章节输入', async () => {
@@ -168,4 +171,42 @@ test('保存失败直接抛出，不能再次修改已回退的旧对象', async
     assert.equal(book.chapters[0].pendingDraft, undefined);
     assert.deepEqual(batch, rolledBack.production.writingBatch);
   }
+});
+
+test('提取失败或取消不发布，连续写入仅留下上一版，手改隔离过期事实', async () => {
+  const {book, batch, chapters:[chapter, other]} = fixture(1000, 1000);
+  const others = structuredClone(other);
+  Object.assign(chapter, {body:'初始正文', state:'写作中'});
+  const run = async (label, outcome) => {
+    Object.assign(batch, {chapterIds:[chapter.id], cursor:0, state:'running', usedCalls:0, chapterUsed:0, parts:[], rewrite:true});
+    delete batch.chapterFingerprint;
+    const controller = new AbortController();
+    const text = '许灯把' + label + '放回柜中。';
+    await runFormalWriting(book,batch,{signal:controller.signal,save:async()=>{},generate:async()=>({text}),extract:async()=>{
+      if (outcome === 'fail') throw new Error('提取失败');
+      if (outcome === 'cancel') controller.abort();
+      return {handoffs:[],facts:[{kind:'物品',claim:label + '在柜中',quote:text}],characters:[{name:'许灯',location:'柜前',quote:text}]};
+    }});
+    return text;
+  };
+  for (const outcome of ['fail','cancel']) {
+    await run('失败稿', outcome);
+    assert.equal(batch.state,'paused');
+    assert.equal(chapter.body,'初始正文');
+    assert.equal(chapter.previousBody,undefined);
+  }
+  const first=await run('信封');
+  assert.equal(chapter.previousBody,'初始正文');
+  assert.equal(chapter.body,first);
+  await run('登记簿');
+  assert.equal(chapter.previousBody,first);
+  assert.equal(book.facts.length,1);
+  assert.equal(book.facts[0].claim,'登记簿在柜中');
+  assert.equal(chapter.characterStates.entries[0].name,'许灯');
+  assert.deepEqual(other,others);
+  assert.equal(formalWritingInput(book,other,{planVersion:1,parts:[]}).sceneBrief.facts.length,1);
+  const previous=chapter.body;
+  replaceFormalManually(book,chapter,previous+' 她走了。');
+  assert.equal(chapter.previousBody,previous);
+  assert.equal(formalWritingInput(book,other,{planVersion:1,parts:[]}).sceneBrief.facts.length,0);
 });

@@ -28,7 +28,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     return page;
   };
   try {
-    // 新建后的正式档现在会自己开始连续筹备（见 formal-chain-e2e）：这里先验新建对话框，
+    // 首次启动由 formal-chain-e2e 覆盖：这里先验新建对话框，
     // 再用隔离库里同款作品验证逐批按钮与手动放行的退路。
     const title = '潮门 ' + count + (count === 60 ? ' · 文案回归' : '');
     const seed = formalProject({title,genre:'悬疑',premise:'选择的代价',defaultGoal:2600},'formal'+count);
@@ -37,7 +37,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       const story = { proposition:'选择有代价', conflict:'海潮即将淹没通道', stakes:'错过机会就失去返航窗口', opening:'从 ' + known + ' 到 ' + unknown + '：第 12 号记账册失踪。', turningPoint:'值班员改变了主意', climax:'打开闸门接回船员', ending:'失联船安然返港', closed:true, looseEnds:[] };
       Object.assign(seed.production, { phase:'plan', pendingPlan:{ story, basis:formalBasis(seed), basePlanVersion:0 } });
     }
-    seedDesktopFixture(profile, [seed]);
+    const boundary = count === 80 ? formalProject({title:'80 章预算边界', genre:'悬疑', premise:'选择的代价'}, 'formal80') : null;
+    if (boundary) boundary.production.usedCalls = 41;
+    seedDesktopFixture(profile, boundary ? [seed, boundary] : [seed]);
     let page=await launch();
     // preload.load resets the renderer's CAS baseline; observe the isolated database independently.
     const load = () => {
@@ -58,16 +60,32 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(await page.locator('[name="formalConsent"]').isVisible(),true);
     await page.click('details.dialog-more > summary');
     assert.equal(await page.inputValue('[name="defaultGoal"]'),'2500');
+    const limit = count === 80 ? '42' : '45';
+    assert.equal(await page.locator('[name="callLimit"]').getAttribute('max'), limit);
+    assert.equal(await page.inputValue('[name="callLimit"]'), limit);
+    assert.match(await page.locator('[data-call-hint]').innerText(), new RegExp('当前上限 ' + limit + ' 次'));
     await page.fill('[name="defaultGoal"]','2600');
     await page.check('[name="formalConsent"]');
     await page.getByRole('button',{name:'取消',exact:true}).click();
+    if (boundary) {
+      await openHomeProject(page, boundary.title);
+      await page.click('[data-action="production-run"]');
+      await page.locator('#dialog').getByRole('button', {name:'确认执行', exact:true}).click();
+      await page.getByText('调用：42/42', {exact:true}).waitFor();
+      await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
+      assert.equal(load().production.usedCalls, 42);
+      assert.ok(load().production.pendingPlan.story);
+      assert.equal(await page.locator('[data-action="production-run"]').count(), 0);
+      await page.getByText('已达调用上限，尚有未完成批次。', {exact:true}).waitFor();
+      await page.locator('[data-action="home"]').first().click();
+    }
     await openHomeProject(page, title);
     await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
     assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
     if (count === 80) {
       const before = load();
       for (const [view, copy] of [
-        ['library', /筹备放行后，如有这类资料/u], ['threads', /筹备放行后，如有伏笔安排/u],
+        ['threads', /筹备放行后，如有伏笔安排/u],
         ['outline', /章纲将在筹备放行后显示/u], ['chapters', /章序与章纲不在这里修改/u],
       ]) {
         await page.locator('.nav [data-value="' + view + '"]').press('Enter');

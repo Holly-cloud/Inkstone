@@ -1,9 +1,9 @@
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
-import { formalWritingInput, adoptFormal, canAdoptFormal, finalizeFormal, formalHandoffInput, stageHandoff, confirmHandoff, writingFingerprint, refreshWritingChecks, rollbackFormal, validateFormalText } from '../project/formal-writing.js';
+import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText } from '../project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
-import { formalView } from '../project/formal-view.js';
+import { formalView, isFirstPreparation } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject, modeHint, formalCallHint } from '../project/project-view.js';
@@ -19,7 +19,7 @@ import { icon } from '../shared/ui/icons.js';
 import { entryGroups, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
 import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
-import { recordBodyWrite, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
+import { recordBodyWrite, replaceChapterBody, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
@@ -54,7 +54,7 @@ for (const book of db.projects) {
   if (batch?.state === 'running') {
     batch.state = 'paused';
     batch.reason = '上次运行中断；不会自动调用。可从已保存分段继续。';
-    delete batch.attempt;
+    delete batch.attempt; delete batch.extraction;
   }
 }
 let normalDb = db;
@@ -433,7 +433,7 @@ function render({ restoreFocus = false } = {}) {
     project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task }) : projectPage(book),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
-    library: () => libraryPage(book, group, factChapterId, db.chapterId, session()),
+    library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
     models: () => modelPage({ ...(roleSettings ?? {}), key: modelConnection.localKey ?? (modelConnection.mode === 'loading' ? {} : { selected: 'builtin', mode: 'unavailable' }), editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live' }),
   };
@@ -532,13 +532,10 @@ function showProjectEditor(book) {
         throw new Error('作品未能保存，请重试。');
       }
       selectProject(newBook.id);
-      // 刚建好书就把助手打开一次：向导说清第一步，不自动做任何操作。
-      if (target !== trialDb) dock = 'assistant';
+      if (target !== trialDb && !isFormal(newBook)) dock = 'assistant';
       dialog.close();
       render();
       if (target === trialDb) void startTrial();
-      // 正式档建完就连续筹备：新建对话框里的素材范围确认就是这次连续执行的许可，不再逐批点。
-      else if (isFormal(newBook)) void runFormalBatches(project(), { chain: true });
       else notice('作品已创建');
       return false;
     } finally { switching = false; }
@@ -624,7 +621,7 @@ function formalBatchLabel(batch) {
 // 任一批失败、调用上限触顶或暂停都立刻停下：已保存的候选留在本地，现场写进 production.preparation。
 async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const p = book.production;
-  if (!isFormal(book) || closing || formalJob || p.phase === 'ready') return;
+  if (!isFormal(book) || closing || formalJob || (!restart && formalCanDraft(book))) return;
   const total = formalProgress(book).total;
   let batch = restart ? { kind: 'story' } : nextFormalBatch(book);
   if (!batch || p.usedCalls >= p.callLimit) return;
@@ -697,6 +694,11 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     }
     if (!chain) { state.task = endTask(state.task, { at: now(), outcome: 'done' }); notice('候选批次已保存。'); return; }
     const errors = validateFormalPlan(book);
+    if (!errors.length && p.plan) {
+      state.task = endTask(state.task, { at: now(), outcome: 'done' });
+      notice('重建候选已保存；请检查后再发布，原计划未改动。');
+      return;
+    }
     if (errors.length) {
       p.preparation = { state: 'blocked', index: total, total, kind: '', reason: '全部批次已生成，但校验未通过，未自动放行：' + errors.join('；'), at: now() };
       state.task = taskStep(state.task, { at: now(), label: '第 ' + total + '/' + total + ' 批 · 已生成，未通过校验', detail: errors[0], status: 'fail' });
@@ -735,6 +737,7 @@ function confirmFormalChain() {
   if (!capabilityPolicy('production-chain', capabilityState(book, null, { closing, activeTask: Boolean(formalJob), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm').allowed) return;
   const batch = nextFormalBatch(book);
   if (!batch) return;
+  if (isFirstPreparation(p)) { void runFormalBatches(book, { chain: true }); return; }
   const remaining = formalProgress(book).remaining;
   const context = () => JSON.stringify([formalBasis(book), p]);
   const before = context();
@@ -862,11 +865,11 @@ function confirmWriting(action, key, data) {
   if (!capabilityPolicy('production-' + action, state, 'confirm').allowed) return;
   const p = book.production, batch = p.writingBatch;
   const header = '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + ' · 计划 v' + p.planVersion + '</p>';
-  const target = c => '<li>' + escape(chapterLabel(book, c.id)) + ' · ' + escape(c.id) + ' · 正文 v' + c.version + (c.pendingDraft?.id ? ' · 候选 ' + escape(c.pendingDraft.id) : '') + '</li>';
+  const target = c => '<li>' + escape(chapterLabel(book, c.id)) + ' · ' + escape(c.id) + ' · 正文 v' + c.version + '</li>';
   const basis = () => contentOf(book);
   const before = basis();
   const guard = () => {
-    if (project() !== book || chapter() !== current || basis() !== before || closing || formalJob) throw new Error('作品、章节或候选已变化，请重新确认。');
+    if (project() !== book || chapter() !== current || basis() !== before || closing || formalJob) throw new Error('作品或章节已变化，请重新确认。');
   };
   const modal = (title, contents, submit, label = '确认执行') => {
     showDialog(title, header + contents, submit, label);
@@ -891,7 +894,7 @@ function confirmWriting(action, key, data) {
   if (['single','range','all','rewrite','resume'].includes(action)) {
     const resume = action === 'resume';
     const preview = count => {
-      const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], estimated: batch.chapterIds.slice(batch.cursor).reduce((sum, id) => sum + Math.ceil(book.chapters.find(c => c.id === id).goal / 1250), 0) - batch.parts.length, callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
+      const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], estimated: batch.chapterIds.slice(batch.cursor).reduce((sum, id) => sum + (Math.ceil(book.chapters.find(c => c.id === id).goal / 1250) + 1), 0) - batch.parts.length, callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
       const targets = budget.chapterIds.map(id => book.chapters.find(c => c.id === id));
       if (!targets.length) throw new Error('所选范围没有可生成章节。');
       const skipped = budget.skippedIds.map(id => book.chapters.find(c => c.id === id));
@@ -900,7 +903,7 @@ function confirmWriting(action, key, data) {
         const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
         assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
       } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
-      modal(resume ? '从检查点继续？' : action === 'rewrite' ? '确认重写本章全文？' : '确认正文生成范围', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 固定路线；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送上一待审稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。只写候选。</p>', async () => {
+      modal(resume ? '从检查点继续？' : action === 'rewrite' ? '确认重写本章全文？' : '确认正文生成范围', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 起稿，GPT 提取事实与角色状态；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。校验和提取成功后直接写入正本，替换时保留一版旧稿。</p>', async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
@@ -915,49 +918,23 @@ function confirmWriting(action, key, data) {
     return;
   }
   if (action === 'close') {
-    modal('收口本批正文？', '<p>结束本批，保留所有已保存稿和回退快照。不会采纳或定稿。新批次需另行确认。</p><p>调用：0；原批 ' + batch.usedCalls + '/' + batch.callLimit + ' 次。</p><ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>', () => { guard(); return save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; }); });
-    return;
-  }
-  if (action === 'adopt-all' || action === 'adopt') {
-    const candidates = action === 'adopt' ? [current] : book.chapters.filter(c => c.pendingDraft?.batchId === batch?.id && c.pendingDraft?.contextVersion === 4);
-    const accepted = candidates.filter(c => c && canAdoptFormal(book,c)), excluded = candidates.filter(c => !accepted.includes(c));
-    const lock = JSON.stringify(accepted.map(c => c.pendingDraft));
-    const candidateLock = JSON.stringify(candidates.map(c => c?.pendingDraft));
-    const decision = capabilityPolicy('production-' + action, { ...state, hasAdoptable: accepted.length > 0 }, 'confirm');
-    if (!decision.allowed) { notice(decision.message); return; }
-    modal(action === 'adopt-all' ? '整批采纳候选？' : '采纳本章候选？', '<p>只写入正文，不定稿，不确认事实；调用 0 次。</p><ul>' + accepted.map(target).join('') + '</ul>' + (excluded.length ? '<p>以下候选不会写入（阻塞或已过期）：</p><ul>' + excluded.map(target).join('') + '</ul>' : ''), () => {
-      guard();
-      if (candidateLock !== JSON.stringify(candidates.map(c => c?.pendingDraft))) throw new Error('批次候选已变化。');
-      return save(() => adoptFormal(book, accepted, lock));
-    });
+    modal('收口本批正文？', '<p>结束本批，保留所有已写入的正本与旧稿，不定稿。新批次需另行确认。</p><p>调用：0；原批 ' + batch.usedCalls + '/' + batch.callLimit + ' 次。</p><ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>', () => { guard(); return save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; }); });
     return;
   }
   if (!current) return;
   const details = '<ul>' + target(current) + '</ul><p>调用：0 次。</p>';
-  const pending = current.pendingDraft;
-  if (action === 'edit' || action === 'body') {
-    modal(action === 'edit' ? '编辑待审候选' : '编辑正文', details + memo('全文', 'text', action === 'edit' ? pending.body : current.body), values => {
+  if (action === 'body') {
+    modal('编辑正文', details + memo('全文', 'text', current.body), values => {
       guard(); const text = requireText(values,'text','正文'); validateFormalText(book,current,text);
-      return save(() => {
-        if (action === 'edit') current.pendingDraft = { ...pending, id:id(), after:text, body:text, edited:true, proseCheck: checkChapter(text, pending.proseCheck) };
-        else {
-          updateManuscript(current, text, '编辑正式正文前');
-          delete current.handoffReview;
-          refreshWritingChecks(book);
-        }
-      });
+      return save(() => replaceFormalManually(book,current,text));
     });
-  } else if (action === 'rollback') {
-    const snapshot = current.history.find(item => item.id === (data?.snapshot || current.adoption?.snapshotId));
-    if (!snapshot) return;
-    modal('回退本章？', details + '<p>先备份当前正文，再以新版本恢复 ' + escape(snapshot.label) + '。不会改其他章的正文。</p>', () => { guard(); return save(() => rollbackFormal(book,current,snapshot.id)); });
   } else if (action === 'reopen') {
-    modal('重开已定稿章节？', details + '<p>保留正文和历史；原事实与交接暂不供新稿使用。</p>', () => { guard(); return save(() => { current.state = '写作中'; refreshWritingChecks(book); }); });
+    modal('重开已定稿章节？', details + '<p>保留正文和历史；不改动现有正文和事实。</p>', () => { guard(); return save(() => { current.state = '写作中'; refreshWritingChecks(book); }); });
   } else if (action === 'finalize') {
-    modal('定稿本章？', details + '<p>只定稿正文，之后可提取并确认交接及事实。</p>', () => { guard(); return save(() => finalizeFormal(book,current)); }, '确认定稿');
+    modal('定稿本章？', details + '<p>锁定当前正本，需修改时先重开。</p>', () => { guard(); return save(() => finalizeFormal(book,current)); }, '确认定稿');
   } else if (action === 'handoff') {
     const input = formalHandoffInput(book,current);
-    modal('提取定稿交接、事实与角色状态？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 1 次调用。仅发送实际章尾、计划键与在场角色名单，不自动确认任何交接、事实或角色状态。</p>', async () => {
+    modal('重新提取事实与角色状态？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 1 次调用。发送本章正文、计划键、在场角色名单与当前手填资料。提取成功后自动更新本章资料。</p>', async () => {
       guard();
       const controller = new AbortController();
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
@@ -966,19 +943,14 @@ function confirmWriting(action, key, data) {
       try {
         await save(() => { current.handoffAttempt = attempt; });
         const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
-        if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw new Error('定稿交接输入已变化。');
+        if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw new Error('正文提取输入已变化。');
         const review = stageHandoff(book,current,result);
-        await save(() => { current.handoffReview = review; delete current.handoffAttempt; });
+        await save(() => { applyFormalHandoff(book,current,review); });
       } catch (error) { notice(error.message); }
       finally { formalJob = null; render(); }
       return false;
     }, '确认提取');
-  } else if (action === 'confirm-handoff') {
-    const review = current.handoffReview;
-    const checks = (rows,name,label) => rows.map((row,i) => '<label><input type="checkbox" name="' + name + '" value="' + i + '">' + escape(label(row)) + ' · 原文：' + escape(row.quote || '无') + '</label>').join('');
-    modal('确认交接、事实与角色状态？', details + '<p>只使用勾选项；未勾选不入账，可确认空列表。角色状态不勾选就不生效，也不会进入下一章起稿输入。</p><fieldset><legend>交接候选</legend>' + checks(review.rows,'handoff',row => row.key + ' · ' + row.status + ' · ' + row.value) + '</fieldset><fieldset><legend>事实候选（不限视角）</legend>' + checks(review.facts,'fact',row => row.kind + ' · ' + row.claim) + '</fieldset>' + (review.characters?.length ? '<fieldset><legend>角色状态候选（每条须有原句）</legend>' + checks(review.characters,'character',row => row.name + ' · ' + [row.location, row.state, row.knowledge].filter(Boolean).join(' / ')) + '</fieldset>' : '') + (review.mentions?.length ? '<fieldset><legend>他人转述候选（听来的说法，不是已确认状态）</legend>' + checks(review.mentions,'mention',row => row.name + (row.by ? ' · ' + row.by + ' 提到' : '') + (row.clue ? ' · ' + row.clue : '')) + '</fieldset>' : ''), values => {
-      guard(); return save(() => confirmHandoff(book,current,values.getAll('handoff').map(Number),values.getAll('fact').map(Number),values.getAll('character').map(Number),values.getAll('mention').map(Number)));
-    }, '确认所选');
+
   }
 }
 
@@ -995,18 +967,18 @@ async function startFormalWriting(book, batch) {
     chapterId = db.chapterId;
   };
   try {
-    batch.state = 'running'; delete batch.reason; delete batch.attempt;
+    batch.state = 'running'; delete batch.reason; delete batch.attempt; delete batch.extraction;
     p.phase = 'writing'; p.writingBatch = batch;
     await save();
     render();
-    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),onProgress:render});
+    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:render});
     if (batch.state === 'done') {
-      const first = book.chapters.find(c => c.pendingDraft?.batchId === batch.id);
+      const first = book.chapters.find(c => c.id === batch.chapterIds[0]);
       if (first) { openChapter(first.id); await save(); }
     }
   } catch (error) {
     const restored = book.production.writingBatch;
-    if (restored?.state === 'running') { restored.state = 'paused'; restored.reason = error.message; delete restored.attempt; }
+    if (restored?.state === 'running') { restored.state = 'paused'; restored.reason = error.message; delete restored.attempt; delete restored.extraction; }
     notice(error.message);
   } finally { formalJob = null; render(); }
 }
@@ -1037,7 +1009,25 @@ async function startTrial() {
 
 const showChapterEditor = (current) => editChapter(project(), current, { showDialog, openChapter });
 const showThreadEditor = (current) => editThread(project(), current, showDialog);
-const showEntryEditor = (key) => editEntry(project(), key, group, { notice, showDialog });
+const showEntryEditor = (key) => {
+  const book = project();
+  editEntry(book, key, group, { notice, showDialog(title, contents, submit) {
+    showDialog(title, contents, async values => {
+      if (project() !== book || formalJob || closing) throw new Error('作品或任务已变化，请重新打开资料编辑。');
+      const previous = structuredClone({ entries: book.entries, relations: book.relations });
+      const candidate = isFormal(book) ? book.production.pendingPlan : null;
+      const basis = candidate?.basis;
+      const current = candidate && nextFormalBatch(book) && basis === formalBasis(book);
+      const message = submit(values);
+      if (current) candidate.basis = formalBasis(book);
+      persist(() => { Object.assign(book, previous); if (current) candidate.basis = basis; });
+      if (!await latestSave) throw new Error('资料未保存，请重试。');
+      notice(message);
+      render();
+      return false;
+    });
+  } });
+};
 const showFactEditor = (chapterId, existing = null, candidate = null) => editFact(project(), chapterId, existing, candidate, {
   notice, showDialog,
   discardCandidate(key) { session().factBatch.items = session().factBatch.items.filter((item) => item.key !== key); },
@@ -1561,7 +1551,7 @@ function runAssistantTool(plan) {
   const change = book.review?.proposals?.find((item) => item.id === plan.fields?.proposal)?.changes.find((item) => item.id === plan.fields?.change);
   const preview = plan.fields?.text ?? plan.fields?.body ?? change?.after ?? (plan.tool === 'approve-chapter' ? current.pendingDraft.after : null);
   const target = book.title + (plan.tool.startsWith('rule-') || !scope ? '' : ' / ' + scope.title) + (plan.id ? ' · ' + plan.id : '');
-  showDialog('将要执行的操作', '<p><strong>' + escape(label) + '</strong></p><p>影响范围：' + escape(target) + '</p>' + [oldRule?.text, preview].filter(Boolean).map((item) => '<p class="proposal-text">' + escape(item) + '</p>').join(''), async () => {
+  showDialog('将要执行的操作', '<p><strong>' + escape(label) + '</strong></p><p>影响范围：' + escape(target) + '</p>' + (plan.tool === 'save-manuscript' && scope.body.trim() && scope.body !== preview ? '<p><strong>采纳后将丢弃本章旧正文与旧候选，无法恢复。</strong></p>' : '') + [oldRule?.text, preview].filter(Boolean).map((item) => '<p class="proposal-text">' + escape(item) + '</p>').join(''), async () => {
     if (project() !== book || chapter() !== current || before !== fingerprint()) throw new Error('操作目标已变化，请重新请求。');
     validateTool(plan, { db, book, chapter: current });
     await execute();
@@ -1697,13 +1687,20 @@ const actions = {
   'search-chapters': (query) => { if (!chapter()) return; view = 'write'; focused = false; directoryOpen = true; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
   'chapter-context': () => { if (chapter()) { view = 'write'; dock = 'context'; render(); } },
   'rules-open': () => rulesEditor.show(),
-  'save-manuscript': (_key, { body }) => {
-    const current = chapter();
+  'save-manuscript': async (_key, { body }) => {
+    const book = project(), current = chapter();
     if (!current || current.pendingDraft || current.body === body) return;
     if (protectedSecrets(project(), current).some((secret) => body.includes(secret) && !current.body.includes(secret))) throw new Error('正文包含尚未到回收时点的伏笔真相。');
-    recordBodyWrite(project().id, current, body, { op: 'rewrite', batchId: session().proposal?.id ?? '', label: '助手改写整章', snapshot: '助手改写前' });
+    const previous = structuredClone(book);
+    if (current.body.trim()) replaceChapterBody(book, current, body);
+    else recordBodyWrite(book.id, current, body, { op: 'adopt', label: '采纳 AI 初稿', snapshot: '采纳 AI 初稿前' });
     delete current.aiReview;
-    saveAndRender('正文已更新，改写前版本可在版本历史恢复。');
+    if (!persist(() => Object.assign(book, previous)) || (desktop && !await latestSave)) {
+      render();
+      throw new Error('保存失败，未替换原稿。');
+    }
+    render();
+    notice('正文已更新。');
   },
   directory: () => { directoryOpen = !directoryOpen; render(); if (directoryOpen) document.getElementById('directory-search')?.focus({ preventScroll: true }); else document.querySelector('.mobile-directory button')?.focus(); },
   'manual-edit': () => {
@@ -1880,7 +1877,12 @@ const actions = {
   'production-append': (key, data) => confirmAppend('append', key, data),
   'production-append-release': (key, data) => confirmAppend('append-release', key, data),
   'production-append-cancel': (key, data) => confirmAppend('append-cancel', key, data),
-  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','adopt','adopt-all','handoff','confirm-handoff','finalize','reopen','rollback','close','edit','body','recheck'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
+  'previous-body': () => {
+    const current = chapter();
+    if (!isFormal(project()) || !current?.previousBody) return;
+    showDialog('查看旧稿 · ' + current.title, '<textarea class="manuscript" aria-label="旧稿" rows="16" readonly>\n' + escape(current.previousBody) + '</textarea>');
+  },
+  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','finalize','reopen','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
   switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
@@ -1918,7 +1920,7 @@ const actions = {
   // 撤回最近一次 AI 改动：判据与界面按钮同一处（change-log 的 revertCheck），这里只负责确认与落盘。
   'revert-change': async () => {
     const book = project(), current = chapter();
-    if (!book || !current) return;
+    if (!book || !current || isFormal(book)) return;
     const check = revertCheck(current, await changeRows(book.id, current.id, 200));
     if (check.status === 'protected') { showDialog('本章已定稿', '<p>已定稿章不自动改正文。请先「重开本章」，再撤回这次改动。</p>'); return; }
     if (check.status === 'none') { notice('本章还没有可以撤回的 AI 改动。'); return; }

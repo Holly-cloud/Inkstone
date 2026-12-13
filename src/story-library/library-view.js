@@ -1,4 +1,4 @@
-import { capabilityPolicy, capabilityState, formalPremiseHint } from '../workspace/capability-policy.js';
+import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { escape, badge, button } from '../shared/ui/dom.js';
 import { page, tabs } from '../shared/ui/pages.js';
 import { field, memo, select, choices, requireText } from '../shared/ui/fields.js';
@@ -7,7 +7,7 @@ import { entryGroups } from '../project/project-model.js';
 import { factStatus, confirmFact, factKinds, factScopes } from './continuity.js';
 
 export function libraryPage(book, group, factChapterId, currentChapterId, state) {
-  const capabilities = capabilityState(book);
+  const capabilities = capabilityState(book, null, { activeTask: state?.formalBusy });
   const action = (label, name, options) => {
     const decision = capabilityPolicy(name, capabilities, 'library');
     return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
@@ -15,9 +15,9 @@ export function libraryPage(book, group, factChapterId, currentChapterId, state)
   if (group === '事实账本') return ledgerPage(book, group, factChapterId, currentChapterId, state);
   const entryName = (key) => book.entries.find((item) => item.id === key)?.name || '未知条目';
   const rows = group === '关系' ? book.relations.map((relation) => ({ ...relation, name: `${entryName(relation.from)} → ${entryName(relation.to)}` })) : book.entries.filter((entry) => entry.group === group);
-  return page('故事设定', '故事资料', capabilities.formal ? '只读查看筹备生成的人物、世界观、组织和关系。' + formalPremiseHint : '整理人物、世界观、组织以及它们之间的联系。',
-    capabilities.formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }),
-    `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${action('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || `<p class="empty">${capabilities.formal && !capabilities.released ? '筹备放行后，如有这类资料会在此显示。' : '还没有这类条目。'}</p>`}</div>`);
+  return page('故事设定', '故事资料', capabilities.formal ? '资料保存后用于后续筹备、正文生成与交接提取，不会改动已发布计划、章纲或已写正文。要让计划吸收新资料，请重建候选并另行发布。' : '整理人物、世界观、组织以及它们之间的联系。',
+    action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }) + (capabilities.draftable && capabilities.formal ? button('按当前资料重建候选', 'production-restart', { style: 'toolbar', disabled: !capabilityPolicy('production-restart', capabilities, 'confirm').allowed }) : ''),
+    `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${action('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || `<p class="empty">还没有这类条目。</p>`}</div>`);
 }
 
 function ledgerPage(book, group, factChapterId, currentChapterId, state) {
@@ -41,6 +41,7 @@ export function editEntry(book, key, group, { notice, showDialog }) {
     showDialog(relation ? '编辑关系' : '新建关系',
       `<div class="form-grid">${select('起点', 'from', people, relation?.from ?? people[0][0])}${select('终点', 'to', people, relation?.to ?? people[1][0])}</div>${field('关系名称', 'label', relation?.label, 'required maxlength="60"')}${memo('详情', 'description', relation?.description)}`,
       (values) => {
+        if (![values.get('from'), values.get('to')].every(key => people.some(([id]) => id === key))) throw new Error('请选择现有的人物或组织。');
         if (values.get('from') === values.get('to')) throw new Error('关系的两个端点不能相同。');
         const details = { ...Object.fromEntries(values), label: requireText(values, 'label', '关系名称') };
         if (relation) Object.assign(relation, details);
