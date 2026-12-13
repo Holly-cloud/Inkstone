@@ -1,5 +1,7 @@
+import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
+import { formalCopyErrors } from './formal-copy.js';
 import { formalBasis, validatePlanStructure } from './formal-production.js';
 
 const filled = value => typeof value === 'string' && !!value.trim();
@@ -68,6 +70,7 @@ export function appendInput(book, batch) {
     count: whole ? append.requestedCount : p.targetCount, start,
     end: start + (whole ? append.requestedCount : batch.end - batch.start),
     chapters, allChapters: [...plan.outlines.map(outline => outline.id), ...append.chapterIds],
+    chapterNames: Object.fromEntries(book.chapters.map(c => [c.id, c.title])), errors: p.attempt?.errors,
     world: plan.world, timeline: plan.timeline, volumes: [...(plan.volumes ?? []), ...(append.volumes ?? [])], segments: [...plan.segments, ...append.segments],
   };
 }
@@ -81,6 +84,8 @@ export function stageAppendBatch(book, batch, result) {
   const p = book.production, append = p.append;
   if (!append || append.status !== 'draft') throw new Error('追加候选已结束。');
   if (!Array.isArray(result)) throw new Error('模型没有返回完整批次。');
+  const copyErrors = formalCopyErrors({ [batch.kind]: result });
+  if (copyErrors.length) throw new Error(copyErrors.join('；'));
   if (batch.kind === 'volumes') {
     if (!result.length) throw new Error('模型没有返回完整续篇卷。');
     append.volumes = result.map(volume => ({ ...volume, id: id() }));
@@ -105,7 +110,8 @@ export function stageAppendBatch(book, batch, result) {
 export function validateAppendPlan(book) {
   const p = book.production, append = p?.append;
   if (!append) return ['尚未生成追加候选。'];
-  const errors = new Set();
+  if (blockPlaceholder(placeholderPlan(append))) return [placeholderNotice + '；请取消追加后重新生成。'];
+  const errors = new Set(formalCopyErrors(append));
   const fail = (ok, message) => { if (!ok) errors.add(message); };
   const tail = book.chapters.find(chapter => chapter.id === append.baseTailId);
   fail(append.basePlanVersion === p.planVersion, '追加基线计划版本已变化，请重新计算基线。');

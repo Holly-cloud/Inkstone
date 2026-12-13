@@ -17,6 +17,8 @@ import { runModel } from '../../src/model-access/service.mjs';
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const shots = join(root, '.tmp', 'formal-chain-evidence');
 mkdirSync(shots, { recursive: true });
+const artifacts = join(root, 'tests', 'artifacts');
+mkdirSync(artifacts, { recursive: true });
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|ZHIJIAN_FORMAL_STUB|WRITING_AI_.*)$/iu.test(key)));
 const stopApp = async (app) => {
   if (app?.process().exitCode !== null) return;
@@ -27,7 +29,7 @@ const stopApp = async (app) => {
 
 async function launch(dir) {
   const profile = join(dir, 'Inkstone');
-  const app = await electron.launch({ executablePath: (await import('electron')).default, args: [root, '--user-data-dir=' + profile], env: cleanEnv(), cwd: root });
+  const app = await electron.launch({ executablePath: (await import('electron')).default, args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir=' + profile], env: cleanEnv(), cwd: root });
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile, '数据库与用户数据都在隔离目录里');
   await app.evaluate(() => { globalThis.fetch = () => { throw new Error('专项验收禁止联网'); }; });
   const page = await app.firstWindow();
@@ -85,6 +87,25 @@ test('60 章新建后一口气跑完，自动放行进入可写正文', { timeou
     await task.screenshot({ path: join(shots, '1-running-task.png') });
     await page.screenshot({ path: join(shots, '2-running-window.png') });
 
+    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await overview.getByText(/预计剩余：约/).waitFor();
+    assert.match(await overview.innerText(), /第 \d+\/17 批.*调用 \d+\/45.*最近活动/su);
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.setMinimumSize(460, 480);
+      win.setContentSize(460, 740);
+    });
+    await page.waitForFunction(() => innerWidth <= 470);
+    const scrolled = await page.evaluate(() => {
+      const main = document.querySelector('.main-scroll');
+      main.scrollTop = 260;
+      const bar = document.querySelector('.formal-overview').getBoundingClientRect();
+      return { scroll: main.scrollTop, bar: bar.top, main: main.getBoundingClientRect().top, right: bar.right, width: innerWidth };
+    });
+    assert.ok(scrolled.scroll > 100 && Math.abs(scrolled.bar - scrolled.main) < 2 && scrolled.right <= scrolled.width, JSON.stringify(scrolled));
+    await page.screenshot({ path: join(artifacts, 'formal-preparation-running.png') });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1200, 820));
+
     // 不停手，直到全部批次跑完并自动放行。
     await until(() => load().production.phase === 'ready', '连续筹备没有跑到放行');
     await page.getByRole('region', { name: '正文生产进度', exact: true }).waitFor();
@@ -103,6 +124,9 @@ test('60 章新建后一口气跑完，自动放行进入可写正文', { timeou
     // 放行后 AI 控制区换成正文生产卡：这就是「各章正文可生成」的入口。
     await page.getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
     assert.equal(await page.locator('.workflow-card [data-action="production-all"]').isEnabled(), true, '放行后可以直接生成正文');
+    await overview.getByText(/已完成/).waitFor();
+    assert.match(await overview.innerText(), /第 17\/17 批.*调用 17\/45.*总耗时.*无失败记录/su);
+    await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '3-released-window.png') });
     await page.getByRole('region', { name: '正文生产进度', exact: true }).screenshot({ path: join(shots, '4-released-writing.png') });
     console.log('✓ 60 章 17 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
@@ -129,6 +153,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     // 每批 1.5 秒：等第 3 批真的在等模型时再停，才叫「停在当前批」。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await openHomeProject(page, '可暂停筹备');
+    assert.equal(await page.getByRole('region', { name: '正式档筹备进度' }).count(), 0);
     await page.click('[data-action="production-chain"]');
     await page.locator('#dialog').getByRole('button', { name: '开始连续筹备', exact: true }).click();
     await until(() => load().production.usedCalls === 3 && load().production.attempt, '第 3 批没有进入等模型状态');
@@ -147,6 +172,13 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     const text = await card.innerText();
     assert.match(text, /原因：已暂停，保留已保存批次/u);
     assert.match(text, /可以继续/u);
+    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await overview.getByRole('status').filter({ hasText: '已暂停' }).waitFor();
+    await overview.getByText('查看停止原因').click();
+    assert.match(await overview.innerText(), /保留已保存批次/u);
+    await overview.getByRole('button', { name: '继续筹备' }).click();
+    await page.getByRole('heading', { name: '连续完成全部基础筹备？' }).waitFor();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
     await card.screenshot({ path: join(shots, '8-paused-card.png') });
     console.log('✓ 暂停停在第 3 批（等模型时取消），前 2 批候选保留，现场写明批次与原因');
   } catch (error) { console.error(error.message); throw error; }
@@ -246,15 +278,27 @@ test('某批失败立刻停下：已完成批次保留，界面写明批次与�
     assert.match(text, /可以继续/u);
     assert.equal(await card.locator('[data-action="production-chain"]').count(), 1, '保留继续入口');
     assert.equal(await card.locator('[data-action="production-release"]').isDisabled(), true, '失败时不能手动放行');
+    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await overview.getByText(/批次失败/).waitFor();
+    await overview.getByText(/失败回看|查看停止原因/).click();
+    assert.match(await overview.innerText(), /原因：.*限流或额度不足/u);
+    await overview.getByRole('button', { name: '查看详情' }).click();
+    assert.equal(await card.evaluate(el => document.activeElement === el), true);
+    await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
     await page.screenshot({ path: join(shots, '5-failed-window.png') });
     await card.screenshot({ path: join(shots, '6-failed-card.png') });
 
-    // 恢复线路后续跑：从第 3 批接着走，不重跑已完成批次。
+    // 恢复线路后从进度条重试第 3 批，再用原入口跑完剩余批次。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = ''; });
+    await overview.getByRole('button', { name: '重试本批' }).click();
+    await dialog.getByRole('button', { name: '确认执行', exact: true }).click();
+    await until(() => load().production.pendingPlan?.timeline, '进度条没有重试本批');
     await page.click('[data-action="production-chain"]');
     await dialog.getByRole('button', { name: '开始连续筹备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
+    await overview.getByText(/失败回看 · 1 批/).click();
+    assert.match(await overview.innerText(), /第 3.*限流或额度不足/su);
     assert.equal(resumed.production.usedCalls, 18, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
     assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');

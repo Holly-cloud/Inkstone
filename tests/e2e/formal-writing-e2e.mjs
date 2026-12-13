@@ -58,7 +58,7 @@ async function openChapter(index) {
   await page.locator('.chapter-nav .chapter-tab').nth(index).click();
 }
 async function launch() {
-  app = await electron.launch({ executablePath, args: [root, '--user-data-dir=' + profile], env, cwd: root });
+  app = await electron.launch({ executablePath, args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir=' + profile], env, cwd: root });
   assert.equal(await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData')), profile);
   await app.evaluate(() => { globalThis.fetch = () => { throw new Error('正式写作专项禁止联网'); }; });
   page = await app.firstWindow();

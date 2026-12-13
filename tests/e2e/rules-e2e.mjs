@@ -55,7 +55,7 @@ const shot = (name) => path.join(ARTIFACTS, 'rules-' + name + '.png');
 const rulesButton = (target) => target.locator('.paper-tools [data-action="dock"][data-value="rules"]');
 
 async function launch(title) {
-  const app = await electron.launch({ executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [...trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), '--inkstone-test-transports'], cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
   const target = await app.firstWindow();
   target.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   target.on('pageerror', (error) => consoleErrors.push(String(error)));

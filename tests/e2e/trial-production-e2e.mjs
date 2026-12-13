@@ -16,7 +16,7 @@ const executablePath = (await import('electron')).default;
 let app;
 let page;
 async function start() {
-  app = await electron.launch({ executablePath, args: [root, '--user-data-dir=' + profile], cwd: root });
+  app = await electron.launch({ executablePath, args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir=' + profile], cwd: root });
   await app.evaluate(() => { globalThis.fetch = () => { throw new Error('试用不允许联网'); }; });
   page = await app.firstWindow();
   page.setDefaultTimeout(5000);

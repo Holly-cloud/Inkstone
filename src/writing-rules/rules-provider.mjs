@@ -36,7 +36,7 @@ export class FakeRulesProvider {
     // 假实现的「润色」：把「不要」收紧成「不」，句末统一成句号，其余原样保留。
     let result = source.replace(/不要/gu, '不').replace(/[；;，,]+$/u, '。');
     if (!/[。！？]$/u.test(result)) result += '。';
-    return { kind: 'suggestion', explanation: '离线演示只调整措辞和标点，不判断反例的写法。', rule: result };
+    return { kind: 'suggestion', explanation: '离线测试只调整措辞和标点，不判断反例的写法。', rule: result };
   }
 }
 

@@ -1,23 +1,10 @@
+import { blockPlaceholder, placeholderBody } from '../project/legacy-placeholder.js';
 import { chapterNumber } from '../chapters/chapter-model.js';
 import { recordBodyWrite } from './change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
 import { checkChapter, proseCheckBlocked } from './prose-check/index.mjs';
-
-export function demoContinuation(project, chapter) {
-  const context = chapterContext(project, chapter);
-  const setup = context.threads.filter((thread) => thread.position === '埋设 · 不揭晓' && thread.clue);
-  const payoff = context.threads.filter((thread) => thread.position === '本章回收' && thread.secret);
-  if (project.id === 'fog' && chapter.id === 'arrive' && chapter.body.trim()) {
-    return [
-      '石阶上有一道还没干的水痕。她沿着那道水痕走到栈桥尽头，发现木栏杆的钉子上挂着一只信封。信上用铅笔写着她的名字，字迹歪了一点，像写信的人是在摇晃的地方落笔。',
-      ...setup.filter((thread) => thread.id !== 'bridge').map((thread) => thread.clue),
-      ...payoff.map((thread) => thread.secret),
-    ].join('\n\n');
-  }
-  return [...setup.map((thread) => thread.clue), ...payoff.map((thread) => thread.secret)].join('\n\n');
-}
 
 export function stageDraft(project, chapter, text, contextVersion = 2) {
   const separator = chapter.body.trim() ? '\n\n' : '';
@@ -73,7 +60,7 @@ export function approveChapter(project, chapter) {
 }
 
 export function applyDraft(project, proposal) {
-  if (proposal?.kind !== 'draft' || project.id !== proposal.projectId) return false;
+  if (proposal?.kind !== 'draft' || project.id !== proposal.projectId || blockPlaceholder(placeholderBody(proposal.body))) return false;
   const chapter = project.chapters.find((item) => item.id === proposal.chapterId);
   if (!chapter || !draftIsCurrent(project, chapter, proposal)) return false;
   recordBodyWrite(project.id, chapter, proposal.body, { op: 'adopt', batchId: proposal.batchId ?? '', label: '采纳 AI 稿件', snapshot: '采纳 AI 稿件前' });

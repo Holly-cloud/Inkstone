@@ -5,7 +5,7 @@ import { field, memo, select, choices, requireText } from '../shared/ui/fields.j
 import { page } from '../shared/ui/pages.js';
 
 export function threadsPage(book) {
-  return page('故事结构', '伏笔管理', '分别记录埋设、计划回收和实际回收，回收前的示例生成不会收到真相。',
+  return page('故事结构', '伏笔管理', '分别记录埋设、计划回收和实际回收，回收前的模型生成不会收到真相。',
     button('新建伏笔', 'edit-thread', { graphic: 'plus', style: 'primary' }),
     `<div class="thread-list">${book.threads.map((thread) => `<article class="sheet thread-card"><div class="card-head"><div><h2>${escape(thread.title)}</h2><p>${escape(thread.clue || '没有填写线索。')}</p></div><div class="row-actions">${badge(thread.status)}${button('', 'edit-thread', { value: thread.id, graphic: 'pen', title: `编辑${thread.title}`, style: 'icon-button' })}</div></div>
     <dl class="thread-plan"><div><dt>计划埋设</dt><dd>${escape(chapterLabel(book, thread.setupId))}</dd></div><div><dt>计划回收</dt><dd>${escape(chapterLabel(book, thread.payoffId))}</dd></div><div><dt>实际回收</dt><dd>${escape(chapterLabel(book, thread.actualId))}</dd></div></dl>

@@ -47,7 +47,7 @@ try {
   await openHomeProject(page, original.projects[0].title);
   assert.match(await page.locator('.project-switch').innerText(), /旧库夹具/);
   assert.match(await page.locator('#manuscript').inputValue(), /雾是从海上来的/);
-  assert.equal(await page.evaluate(async () => (await globalThis.zhijianDesktop.modelStatus()).value.mode), 'demo');
+  assert.equal(await page.evaluate(async () => (await globalThis.zhijianDesktop.modelStatus()).value.mode), 'unavailable');
   const backups = readdirSync(profile).filter((name) => name.startsWith('writing.sqlite.pre-v'));
   assert.equal(backups.length, 1);
   assert.equal(readFileSync(join(profile, backups[0]), 'utf8'), raw);
@@ -56,7 +56,7 @@ try {
   assert.equal(stale.ok, false);
   assert.match(stale.error, /保存冲突.*重新读取/);
 } finally { await app.close(); }
-console.log('✓ 正常入口加载旧库、保留升级前快照、无密钥演示模式、IPC 保存');
+console.log('✓ 正常入口加载旧库、保留升级前快照、无可用模型线路、IPC 保存');
 
 app = await launch();
 try {
@@ -191,16 +191,18 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
   });
   const before = originals();
   let running;
-  const start = () => electron.launch({ executablePath, args: [appRoot, '--user-data-dir=' + isolated], env, cwd: appRoot, timeout: 20000 });
+  const start = () => electron.launch({ executablePath, args: [appRoot, '--inkstone-test-transports', '--user-data-dir=' + isolated], env, cwd: appRoot, timeout: 20000 });
   try {
     mkdirSync(appRoot);
     mkdirSync(isolated);
     cpSync(join(root, 'src'), join(appRoot, 'src'), { recursive: true });
-    cpSync(join(root, 'package.json'), join(appRoot, 'package.json'));
+    writeFileSync(join(appRoot, 'package.json'), JSON.stringify({ name: 'inkstone-write', version: '0.3.4', type: 'module', main: 'tests/fixtures/transport-entry.mjs' }));
     for (const name of paths.slice(1)) {
       mkdirSync(join(appRoot, name));
       writeFileSync(join(appRoot, name, 'keep.txt'), name);
     }
+    mkdirSync(join(appRoot, 'tests', 'fixtures'));
+    cpSync(join(root, 'tests/fixtures/transport-entry.mjs'), join(appRoot, 'tests/fixtures/transport-entry.mjs'));
     writeFileSync(scratchEnv, 'RESET_FIXTURE=1');
     writeFileSync(exampleEnv, 'RESET_FIXTURE=');
     const old = structuredClone(updated);
@@ -245,9 +247,9 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     assert.deepEqual(saved.key, { ok: true, value: true });
     await running.evaluate(() => {
       globalThis.fetch = async (url, options) => {
-        if (!url.endsWith('/v1/chat/completions')) throw new Error('unexpected endpoint');
-        const { messages } = JSON.parse(options.body);
-        return Response.json({ choices: [{ message: { content: '桩回包：' + JSON.parse(messages[1].content).text }, finish_reason: 'stop' }], usage: { total_tokens: 42 }, authorization: options.headers.Authorization });
+        if (!url.endsWith('/v1/responses')) throw new Error('unexpected endpoint');
+        const { input } = JSON.parse(options.body);
+        return Response.json({ object: 'response', status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '桩回包：' + JSON.parse(input[0].content).text }] }], usage: { total_tokens: 42 }, authorization: options.headers.Authorization });
       };
     });
     await page.click('[data-action="model-settings"]');
@@ -375,7 +377,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     assert.equal(readFileSync(setting, 'utf8'), 'true');
     assert.equal(existsSync(runtime), true);
     assert.equal(existsSync(extra), true);
-    assert.deepEqual(await afterNormal.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting'), (await window.zhijianDesktop.modelTraces()).value.length]), [{ ok: true, value: null }, 'demo', null, 1]);
+    assert.deepEqual(await afterNormal.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting'), (await window.zhijianDesktop.modelTraces()).value.length]), [{ ok: true, value: null }, 'unavailable', null, 1]);
     assert.equal(existsSync(scratchEnv), false);
     writeFileSync(scratchEnv, 'RESET_FIXTURE=1');
     assert.equal((await afterNormal.evaluate((snapshot) => window.zhijianDesktop.save(snapshot, 0), snapBefore)).ok, true);
@@ -413,7 +415,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     for (const path of [traceFile, setting, extra]) assert.equal(existsSync(path), false);
     await fresh.locator('.home').getByText('首次使用').waitFor();
     assert.equal(await fresh.locator('.home button.home-card').count(), 0);
-    assert.deepEqual(await fresh.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting')]), [{ ok: true, value: null }, 'demo', null]);
+    assert.deepEqual(await fresh.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.mode, localStorage.getItem('old-setting')]), [{ ok: true, value: null }, 'unavailable', null]);
     assert.deepEqual(await fresh.evaluate((snapshot) => window.zhijianDesktop.save(snapshot, 0), JSON.stringify(seed)), { ok: true, value: true });
     await fresh.reload();
     await openHomeProject(fresh, '雾港来信');

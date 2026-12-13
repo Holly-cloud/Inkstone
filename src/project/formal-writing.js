@@ -1,3 +1,4 @@
+import { blockPlaceholder, placeholderBody, placeholderHandoff, placeholderNotice } from './legacy-placeholder.js';
 import { chapterNumber, id, saveVersion, writeBody } from '../chapters/chapter-model.js';
 import { draftContext } from '../manuscript/draft-workflow.js';
 import { recordBodyWrite } from '../manuscript/change-log.js';
@@ -231,6 +232,7 @@ export function canAdoptFormal(book, chapter) {
   const draft = chapter.pendingDraft;
   if (protectedChapter(chapter) || draft?.contextVersion !== 4 || draft.planVersion !== book.production.planVersion || draft.projectId !== book.id || draft.chapterId !== chapter.id || draft.revision !== chapter.version || chapter.recheck?.some(row => row.hard)) return false;
   // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能采纳，也就不能定稿。
+  if (blockPlaceholder(placeholderBody(draft.body))) return false;
   if (!draft.edited && proseCheckBlocked(draft.proseCheck)) return false;
   try { validateFormalText(book, chapter, draft.body); return true; } catch { return false; }
 }
@@ -333,6 +335,7 @@ export function stageHandoff(book, chapter, result) {
 
 export function confirmHandoff(book, chapter, rowIndexes, factIndexes, characterIndexes, mentionIndexes) {
   const review = chapter.handoffReview;
+  if (blockPlaceholder(placeholderHandoff(chapter))) throw new Error(placeholderNotice + '；不可确认交接。');
   if (!protectedChapter(chapter) || chapter.pendingDraft || !review || review.revision !== chapter.version) throw new Error('交接候选已变化，请重新提取。');
   const pick = (rows, indexes) => [...new Set((indexes ?? []).filter(Number.isSafeInteger))].sort((first, second) => first - second).map(index => rows[index]).filter(Boolean);
   const plan = outgoingHandoffs(book, chapter);

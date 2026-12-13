@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formalProtocol } from '../src/model-access/formal-protocol.mjs';
+import { hasInternalId, formalDisplayText } from '../src/project/formal-copy.js';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 import { volumeFunctions, arcTensions, arcEmotions, formalProject, formalBasis, formalTask, formalInput, nextFormalBatch, validateBatch, validateFormalPlan, formalRhythmWarnings, releaseFormalPlan, pendingDetail } from '../src/project/formal-production.js';
@@ -12,6 +13,7 @@ test('正式筹备实际系统消息包含契约，闭集枚举与现有导出�
     await runModel(config, formalTask, { kind }, undefined, undefined, async (_, request) => {
       const system = JSON.parse(request.body).messages[0].content;
       assert.ok(system.includes(formalProtocol(kind)));
+      assert.match(system, /只写名称或标题.*禁止把内部 ID、UUID 或内部版本号/u);
       for (const values of sets) assert.ok(system.includes('闭集，仅可选：' + values.join('、')));
       if (kind === 'outlines') for (const rule of ['id 必须逐字等于对应输入的 chapterId', 'day = start + 批内从 0 起的索引 + 1', 'segmentId 取 allChapters', '谁做了什么 / 作用']) assert.ok(system.includes(rule));
       return Response.json({ choices: [{ message: { content: '{}' } }] });
@@ -38,6 +40,13 @@ test('六类单批正反例、诚实留空、上一批五章与重建请求回�
     const { result } = JSON.parse(await runModel(config, formalTask, input, undefined, undefined, formalTransport));
     if (kind === 'world') result.entries[0].character.voice = pendingDetail;
     assert.deepEqual(validateBatch(book, kind, result), [], kind);
+    const uuid = book.chapters[0].id;
+    const leaked = structuredClone(result);
+    const fields = { story: () => leaked.looseEnds[0].text += uuid, world: () => leaked.entries[0].character.arc += uuid,
+      timeline: () => leaked.events[0].event += uuid, volumes: () => leaked[0].coreEvent += uuid,
+      segments: () => leaked[0].openNow.push(uuid), outlines: () => leaked[0].actions[0].cause += uuid };
+    fields[kind]();
+    assert.match(validateBatch(book, kind, leaked).join(' '), /含内部 ID，需重写.*只写名称或标题/u);
     const invalid = structuredClone(result);
     bad[kind](invalid);
     const errors = validateBatch(book, kind, invalid);
@@ -57,6 +66,13 @@ test('六类单批正反例、诚实留空、上一批五章与重建请求回�
   const warnings = formalRhythmWarnings(plan);
   for (const expected of [/tension.*100%/, /emotion.*100%/, /intensity/, /雷同/]) assert.ok(warnings.some(warning => expected.test(warning)));
   assert.deepEqual(validateFormalPlan(book), []);
+  const opening = plan.story.opening;
+  const known = book.chapters[0].id, unknown = '12345678-AAAA-4321-BBBB-1234567890AB';
+  plan.story.opening = '从' + known.toUpperCase() + '到' + unknown + '：第 12 号';
+  assert.throws(() => releaseFormalPlan(book, JSON.stringify(plan)), /含内部 ID，需重写：story.opening/u);
+  assert.equal(formalDisplayText(book)(plan.story.opening), '从' + plan.outlines[0].title + '到未知条目：第 12 号');
+  for (const text of ['2026-12-13', '第 12 章，3.14，AB-001', 'A' + unknown, unknown + '0', unknown.slice(0,-1)]) assert.equal(hasInternalId(text), false, text);
+  plan.story.opening = opening;
   releaseFormalPlan(book, JSON.stringify(plan));
   assert.equal(p.phase, 'ready');
 });

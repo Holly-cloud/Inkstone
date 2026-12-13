@@ -1,4 +1,6 @@
+import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
+import { formalCopyErrors } from './formal-copy.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
 
 export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
@@ -71,6 +73,7 @@ export function formalInput(book, batch) {
   const { kind, start, end } = batch;
   return { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end,
     chapters: kind === 'outlines' ? chapters.slice(start, end) : chapters, allChapters: chapters,
+    chapterNames: Object.fromEntries(book.chapters.map(c => [c.id, c.title])),
     story: p?.story, world: kind !== 'world' ? p?.world : undefined, timeline: ['volumes','segments','outlines'].includes(kind) ? p?.timeline : undefined,
     volumes: ['segments','outlines'].includes(kind) ? p?.volumes : undefined, segments: kind === 'outlines' ? p?.segments : undefined,
     previousOutlines: kind === 'outlines' ? p?.outlines?.slice(Math.max(0, start - outlineBatchSize), start) ?? [] : undefined,
@@ -89,7 +92,7 @@ export function validateBatch(book, kind, result) {
   if (batch?.kind !== kind) return ['请返回当前批次 ' + (batch?.kind ?? '（无）') + ' 的完整候选。'];
   const array = ['volumes', 'segments', 'outlines'].includes(kind);
   if (!result || Array.isArray(result) !== array || typeof result !== 'object' || (array && !result.length)) return ['请将 result 改为本批契约要求的非空' + (array ? '数组' : '对象') + '。'];
-  const ids = book.chapters.map(c => c.id), errors = new Set();
+  const ids = book.chapters.map(c => c.id), errors = new Set(formalCopyErrors({ [kind]: result }));
   const candidate = { ...p, [kind]: result };
   if (kind === 'outlines') {
     if (result.length !== batch.end - batch.start) return ['请按 chapters 原序返回恰好 ' + (batch.end - batch.start) + ' 条章纲。'];
@@ -237,7 +240,8 @@ export function formalRhythmWarnings(plan) {
 
 export function validateFormalPlan(book, p = book.production.pendingPlan) {
   if (!p) return ['尚未生成候选准备包。'];
-  const errors = new Set();
+  if (blockPlaceholder(placeholderPlan(p))) return [placeholderNotice + '；候选依据已变化，请重建候选。'];
+  const errors = new Set(formalCopyErrors(p));
   const ids = book.chapters.map(c => c.id), rows = list(p.outlines);
   if (!(p.basePlanVersion === book.production.planVersion && p.basis === formalBasis(book))) errors.add('候选依据已变化，旧候选不可发布。');
   if (!(ids.length === formalCount(book) && rows.length === ids.length && rows.every((c,i) => c?.id === ids[i]))) errors.add('目标章数与一章一纲不匹配。');

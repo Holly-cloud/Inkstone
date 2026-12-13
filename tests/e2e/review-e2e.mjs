@@ -58,7 +58,7 @@ async function run(name, fn) {
 }
 
 async function launch(title) {
-  const app = await electron.launch({ executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [...trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), '--inkstone-test-transports'], cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
   const page = await app.firstWindow();
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
@@ -743,11 +743,22 @@ await run('同一个待审区里同时看到待审稿与修订提案', async () 
   await closePanel(page);
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '#manuscript');
+  await first.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('model:status');
+    ipcMain.handle('model:status', () => ({ ok: true, value: { mode: 'live' } }));
+    ipcMain.removeHandler('model:generate');
+    ipcMain.handle('model:generate', (_event, _id, task) => task === 'draft'
+      ? { ok: true, value: '她把来信折好，走到门边听了一会儿。街上的脚步声停了，楼上的灯还亮着。' }
+      : { ok: false, error: '测试只允许续写。' });
+  });
+  await page.reload();
+  await openHomeProject(page, '桌面验收 · 潮汐档案');
+  await waitFor(page, '#manuscript');
   await page.click('[data-action="continue"]');
   await waitFor(page, '.candidate-preview');
-  check('演示续写进入待审稿', (await page.textContent('.workflow-card')).includes('请审阅本章稿件'));
+  check('显式注入的续写进入待审稿', (await page.textContent('.workflow-card')).includes('请审阅本章稿件'));
   check('同一张工作流卡片里有修订提案', (await page.locator('.workflow-card .review-proposals .review-proposal').count()) >= 1);
-  await layout('待审稿与提案同卡片（面板收起）', { dock: false, toast: true });
+  await layout('待审稿与提案同卡片（面板收起）', { dock: false });
   await page.screenshot({ path: shotPath('10-both-pending') });
   await page.click('[data-action="approve-chapter"]');
   await waitToast(page, '本章已通过人工审阅');

@@ -1,3 +1,4 @@
+import { blockPlaceholder } from '../project/legacy-placeholder.js';
 // 写作规则与纸间工作区之间的适配层：纸间侧唯一认识规则模块的入口。
 //
 // 职责边界：
@@ -13,16 +14,17 @@ export const rulesUnderstandingProvider = registerRulesProvider('zhijian', new Z
 
 
 export function rulesProviders() {
-  return listRulesProviders();
+  return listRulesProviders().filter(item => item.id === 'zhijian' || !blockPlaceholder(true));
 }
 
-/** 当前作品选中的规则模型接口；未知值回落到离线假实现。 */
+/** 当前作品选中的规则模型接口；未知值使用纸间模型线路。 */
 export function rulesProviderFor(project) {
-  return getRulesProvider(rulesOf(project).settings.provider);
+  const id = rulesOf(project).settings.provider;
+  return rulesProviders().some(item => item.id === id) ? getRulesProvider(id) : rulesUnderstandingProvider;
 }
 
 export function setRulesProvider(project, id) {
-  if (!listRulesProviders().some((item) => item.id === id)) return false;
+  if (!rulesProviders().some((item) => item.id === id)) return false;
   rulesOf(project).settings.provider = id;
   return true;
 }

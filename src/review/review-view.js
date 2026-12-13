@@ -1,3 +1,4 @@
+import { blockPlaceholder, placeholderNotice } from '../project/legacy-placeholder.js';
 // 审阅界面的渲染函数：只产出 HTML，不改状态。
 // 视觉按纸间现有的设计变量来：按钮、徽标、卡片、浮层都复用 styles.css 里的既有类与变量。
 import { escape, button, badge } from '../shared/ui/dom.js';
@@ -7,7 +8,7 @@ import { toneOf, cut, fmtTime, selectedRange } from './review-ui.js';
 
 const KIND_LABELS = { accept: '接受', reject: '拒绝', 'undo-accept': '撤销接受', 'undo-reject': '撤销拒绝', 'hand-edit': '人工修改', rollback: '回滚快照' };
 const DECISION_LABELS = { pending: '待定', accepted: '已接受', rejected: '已拒绝' };
-const PROVIDER_LABELS = { fake: '离线假实现', zhijian: '纸间模型线路' };
+const PROVIDER_LABELS = { fake: placeholderNotice, zhijian: '纸间模型线路' };
 
 const typeLabel = (type) => TYPE_LABELS[type] || type || '未分类';
 const statusLabel = (status) => STATUS_LABELS[status] ?? status;
@@ -129,7 +130,7 @@ function changeBlock(proposal, change, annotation, ui, revisionId) {
         <div class="review-actions">${button('确认拒绝', 'review-reject-confirm', { style: 'primary', data: { proposal: proposal.id, change: change.id } })}${button('取消', 'review-reject-cancel', { style: 'ghost' })}</div>
       </div>`;
     } else {
-      html += `<div class="review-actions">${button('接受', 'review-accept', { style: 'primary', data: { proposal: proposal.id, change: change.id } })}${button('拒绝', 'review-reject-open', { style: 'toolbar', data: { proposal: proposal.id, change: change.id } })}</div>`;
+      html += `<div class="review-actions">${button('接受', 'review-accept', { style: 'primary', disabled: blockPlaceholder(proposal.providerId === 'fake'), data: { proposal: proposal.id, change: change.id } })}${button('拒绝', 'review-reject-open', { style: 'toolbar', data: { proposal: proposal.id, change: change.id } })}</div>`;
     }
   } else if (revisionId) {
     html += `<div class="review-actions">${button(change.decision === 'accepted' ? '撤销接受' : '撤销拒绝', 'review-undo', { style: 'ghost subtle', value: revisionId })}</div>`;
@@ -153,7 +154,7 @@ function proposalCard(entry, ui) {
     ${ui.developerMode ? button(ui.showInput[proposal.id] ? '收起输入' : '输入摘要', 'review-toggle-input', { style: 'ghost subtle', value: proposal.id }) : ''}
   </div>`;
   html += proposal.changes.map((change) => changeBlock(proposal, change, annotation, ui, revisionIds?.[change.id])).join('');
-  if (pendingCount >= 2) {
+  if (pendingCount >= 2 && !blockPlaceholder(proposal.providerId === 'fake')) {
     html += ui.confirmAll === proposal.id
       ? `<div class="review-confirm" role="alert"><p>确认接受全部 ${pendingCount} 处修改（含连带）？</p><div class="review-actions">${button('确认', 'review-accept-all-confirm', { style: 'primary', value: proposal.id })}${button('取消', 'review-accept-all-cancel', { style: 'ghost' })}</div></div>`
       : `<div class="review-actions">${button(`全部接受（${pendingCount}）`, 'review-accept-all-open', { style: 'toolbar', value: proposal.id })}</div>`;
@@ -265,7 +266,7 @@ function revisionLog(view) {
 /** 批注面板：修订模型、批注卡片、待审提案、修订记录。 */
 export function reviewDock(view, ui, book, pending = null) {
   if (!view?.chapter) return '<div class="dock-scroll"><p class="empty">先打开一章正文。</p></div>';
-  const providers = view.providers ?? [];
+  const providers = (view.providers ?? []).filter(item => item.id === 'zhijian' || !blockPlaceholder(true));
   const current = view.settings?.provider;
   const provider = providers.find((item) => item.id === current);
   let html = '<div class="dock-scroll review-dock">';

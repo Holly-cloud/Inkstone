@@ -44,14 +44,14 @@ async function desktop(name, data, check, trial) {
   if (data) store(dir, data);
   if (trial) store(join(dir, trialDirectory), { projects: [trial], projectId: trial.id, chapterId: trial.chapters[0].id });
   const start = performance.now();
-  const app = await electron.launch({ executablePath, args: [root, '--user-data-dir=' + dir], env, cwd: root, timeout: 30000 });
+  const app = await electron.launch({ executablePath, args: [trial ? join(root, 'tests/fixtures/transport-entry.mjs') : root, ...(trial ? ['--inkstone-test-transports'] : []), '--user-data-dir=' + dir], env, cwd: root, timeout: 30000 });
   try {
     assert.deepEqual(await app.evaluate(({ app }) => ({ profile: app.getPath('userData'), packaged: app.isPackaged })), { profile: dir, packaged: false });
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
     await page.locator('.home').waitFor();
     const ready = performance.now() - start;
-    assert.equal(await page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.mode), 'demo');
+    assert.equal(await page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.mode), 'unavailable');
     await check(page, app, dir, ready);
   } finally { await app.close(); }
 }
@@ -105,7 +105,7 @@ test('损坏主库走桌面致命错误，不启动工作台或覆盖文件', ti
   assert.equal(result.status, 1, result.stderr || String(result.error ?? ''));
   const { title, message, windows, profile } = JSON.parse(readFileSync(report, 'utf8'));
   assert.match(title, /无法打开工作区/);
-  assert.match(message, /未切换到示例工作区/);
+  assert.match(message, /未打开其他工作区/);
   assert.equal(profile, dir);
   assert.equal(windows, 0);
   assert.equal(readFileSync(db, 'utf8'), corrupt);

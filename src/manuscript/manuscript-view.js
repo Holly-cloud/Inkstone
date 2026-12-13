@@ -1,3 +1,4 @@
+import { blockPlaceholder, placeholderBody, placeholderHandoff, placeholderNotice, placeholderPlan } from '../project/legacy-placeholder.js';
 import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
 import { page } from '../shared/ui/pages.js';
@@ -6,6 +7,7 @@ import { chapterLabel, chapterNumber, chapterStatus, countWords } from '../chapt
 import { draftIsCurrent } from './draft-workflow.js';
 import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views.js';
 import { isFormal } from '../project/formal-production.js';
+import { formalCopyErrors } from '../project/formal-copy.js';
 import { appendOpenThreads, validateAppendPlan } from '../project/formal-append.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
 import { PROSE_LEVEL_LABELS } from './prose-check/index.mjs';
@@ -30,8 +32,9 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
         <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(formal ? formalChapterStatus(book, current) : chapterStatus(current), 'chapter-state')}</div>
         <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
         ${formal ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
+        ${blockPlaceholder(placeholderBody(pending?.body ?? current.body) || placeholderPlan({ outlines: [current] })) ? '<p role="status">' + placeholderNotice + '</p>' : ''}
         <div class="paper-rule"></div>
-        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '还没有正文。先从 AI 控制区生成全文候选。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
+        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${blockPlaceholder(placeholderBody(pending.body)) ? placeholderNotice : pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '还没有正文。先从 AI 控制区生成全文候选。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
 ${escape(current.body)}</textarea>`}
       </div>
       <div class="paper-foot"><button class="context-link" data-action="dock" data-value="context">${icon('link')}<span>引用 ${context.references.length} 条资料、${context.threads.length} 条伏笔</span></button></div>
@@ -106,10 +109,12 @@ function appendCard(book, p, running) {
   const append = p.append;
   const tail = book.chapters.at(-1);
   const open = appendOpenThreads(book);
+  const copyErrors = formalCopyErrors(append);
   const ready = append?.status === 'review' && !validateAppendPlan(book).length;
   const action = (label, name, disabled = false) => button(label, 'production-' + name, { value: book.id, style: 'toolbar', disabled });
   return `<section class="workflow-card" aria-label="追加章节">
     <div class="workflow-heading"><div><h3>追加章节 · 续篇段</h3><p>尾章：${tail ? escape(chapterLabel(book, tail.id)) + ' · ' + (tail.state === '已完成' ? '已定稿 · 正文 v' + tail.version : '未定稿，需先定稿') : '无'}</p><p>开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>${append ? `<p>已追加 ${append.requestedCount} 章 · 章纲 ${append.outlines.length}/${append.requestedCount}${append.segments.length ? ' · 续篇段 ' + append.segments.length : ''}</p>` : '<p>追加 1 章只需一条章纲；约 20 章作为续篇段准备。只扩大目标，旧正文与 ID 不变。</p>'}</div></div>
+    ${copyErrors.length ? `<p role="status">${escape(copyErrors[0])} 请取消追加后重新生成。</p>` : ''}
     <div class="workflow-actions">
       ${append ? `${append.status === 'review' ? action('发布新计划版 v' + (p.planVersion + 1), 'append-release', running || !ready) : ''}${action('取消追加', 'append-cancel', running)}` : action('追加章节', 'append', running)}
     </div>
@@ -122,15 +127,18 @@ function formalWorkflow(book, current, feedback) {
   const status = formalChapterStatus(book, current);
   const checks = current.recheck ?? [];
   const blocked = checks.some(item => item.hard);
+  const handoffPlaceholder = blockPlaceholder(placeholderHandoff(current));
+  const draftPlaceholder = blockPlaceholder(placeholderBody(current.pendingDraft?.body));
   const action = (label, name, disabled = false, style = 'toolbar') => button(label, 'production-' + name, { value: current.id, style, disabled });
   const next = book.chapters.slice(chapterNumber(book, current.id)).find(formalDraft);
   return `<section class="workflow-card" aria-label="章节工作流">
     ${productionBatchControls(book, current)}
     <div class="workflow-heading"><div><h3>本章 · ${status}</h3><p>${formalDraft(current) ? '候选尚未写入正文。采纳不等于定稿。' : status === '已定稿' ? '要修改或回退正文，请先重开本章。' : current.body.trim() ? '可定稿本章，再提取交接和事实。' : '生成整章全文后，可审阅候选稿。'}</p></div></div>
+    ${handoffPlaceholder ? '<p role="status">' + placeholderNotice + ' · 交接候选不可确认</p>' : ''}
     ${checks.length ? `<div class="workflow-feedback"><strong>需重核</strong><ul>${checks.map(item => `<li>${item.hard ? '阻塞' : '提醒'} · ${escape(item.key)}${item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : ''}：${escape(item.reason)}</li>`).join('')}</ul></div>` : ''}
     <div class="workflow-actions">
-      ${status === '已定稿' ? action('重开本章', 'reopen', running) + (current.handoffReview?.revision === current.version ? action('确认交接及事实', 'confirm-handoff', running || blocked) : current.confirmedHandoff?.revision === current.version ? '' : action('提取交接候选', 'handoff', running || blocked)) : `
-        ${formalDraft(current) ? `${action('编辑候选', 'edit', running)}${action('采纳本章', 'adopt', running || blocked, 'primary')}` : current.body.trim() ? `${action('编辑正文', 'body', running)}${action('定稿本章', 'finalize', running || blocked, 'primary')}` : ''}
+      ${status === '已定稿' ? action('重开本章', 'reopen', running) + (current.handoffReview?.revision === current.version ? action('确认交接及事实', 'confirm-handoff', running || blocked || handoffPlaceholder) : current.confirmedHandoff?.revision === current.version ? '' : action('提取交接候选', 'handoff', running || blocked)) : `
+        ${formalDraft(current) ? `${action('编辑候选', 'edit', running)}${action('采纳本章', 'adopt', running || blocked || draftPlaceholder, 'primary')}` : current.body.trim() ? `${action('编辑正文', 'body', running)}${action('定稿本章', 'finalize', running || blocked, 'primary')}` : ''}
         ${formalDraft(current) || current.body.trim() ? action('重写本章', 'rewrite', running || pausedBatch(batch)) : ''}
         ${current.adoption?.snapshotId ? action('回退到采纳前', 'rollback', running) : ''}`}
       ${next ? button('下一待审章', 'write', { value: next.id, style: 'ghost' }) : ''}
@@ -151,8 +159,8 @@ export function writingWorkflow(book, current, { state, review, proposals, revie
     <ol class="workflow-steps"><li ${!pending && current.state !== '已完成' ? 'aria-current="step"' : ''}><span class="step-index">01</span><strong>AI 起稿</strong></li><li ${pending || current.state === '已完成' ? 'aria-current="step"' : ''}><span class="step-index">02</span><strong>人工审阅</strong></li></ol>
     ${pending ? `<div class="workflow-heading"><div><h3>请审阅本章稿件</h3><p>${trial ? '试用稿尚未写入正文。可以逐章通过。' : 'AI 起草的内容尚未写入正式正文。你可以直接通过，也可以微调或退回。'}</p></div></div>${stale ? '<p class="workflow-feedback" role="status">原稿或创作资料已有更新。这份待审稿不可通过，请退回后重新生成。</p>' : ''}` : `<div class="workflow-heading"><div><h3>${current.state === '已完成' ? '本章已通过审阅' : current.body.trim() ? '让 AI 继续写这一章' : '让 AI 起草这一章'}</h3><p>${current.beat ? `章纲：${escape(current.beat)}` : '可以先补一条章纲，也可以直接给 AI 本次写作要求。'}</p></div></div>
     ${trial ? '' : `<label class="draft-brief" for="draft-brief"><span>给 AI 的写作要求</span><textarea id="draft-brief" rows="2" maxlength="1600" placeholder="例如：保持林岚的视角，先铺悬念，不揭晓来信的真相。">\n${escape(current.writingBrief ?? '')}</textarea></label>`}`}
-    <div class="workflow-actions">${pending ? `${trial ? '' : button('退回重写', 'return-draft', { style: 'toolbar', disabled: Boolean(job) })}${button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job || stale) })}${button('通过审阅', 'approve-chapter', { graphic: 'check', style: 'primary', disabled: Boolean(job || stale) })}` : `${current.body.trim() && current.state !== '已完成' ? `${button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job) })}${button('确认现稿通过', 'approve-chapter', { style: 'toolbar', disabled: Boolean(job) })}` : ''}${trial ? '' : button(current.body.trim() ? 'AI 生成续写' : 'AI 生成初稿', 'continue', { graphic: 'sparkle', style: 'primary', disabled: Boolean(job) })}`}</div>
+    <div class="workflow-actions">${pending ? `${trial ? '' : button('退回重写', 'return-draft', { style: 'toolbar', disabled: Boolean(job) })}${button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job || stale) })}${button('通过审阅', 'approve-chapter', { graphic: 'check', style: 'primary', disabled: Boolean(job || stale || blockPlaceholder(placeholderBody(pending.body))) })}` : `${current.body.trim() && current.state !== '已完成' ? `${button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job) })}${button('确认现稿通过', 'approve-chapter', { style: 'toolbar', disabled: Boolean(job) })}` : ''}${trial ? '' : button(current.body.trim() ? 'AI 生成续写' : 'AI 生成初稿', 'continue', { graphic: 'sparkle', style: 'primary', disabled: Boolean(job) })}`}</div>
     ${/* 专项模型工具入口暂时隐藏（用户决定），实现保留在 runSpecialist。 */ ''}
     ${job ? `<div class="job-row chapter-job" role="status"><span>正在${escape(job.label)}…</span>${button('取消请求', 'cancel-ai', { style: 'ghost' })}</div>` : ''}${feedback ? `<p class="workflow-feedback" role="status">${escape(feedback)}</p>` : ''}
-    ${review ? `<details class="review-feedback" open><summary>AI 审阅建议 · 仅供参考</summary><p>${escape(review.text)}</p></details>` : ''}${reviewProposals(proposals, reviewUi)}</section>`;
+    ${review ? `<details class="review-feedback" open><summary>${review.text.startsWith('本地演示检查清单（未调用模型）') ? placeholderNotice : 'AI 审阅建议 · 仅供参考'}</summary><p>${escape(review.text.replace(/^本地演示检查清单（未调用模型）\n?/u, ''))}</p></details>` : ''}${reviewProposals(proposals, reviewUi)}</section>`;
 }

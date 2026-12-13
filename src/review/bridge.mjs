@@ -1,3 +1,4 @@
+import { blockPlaceholder, placeholderNotice } from '../project/legacy-placeholder.js';
 // 审阅模块与纸间工作区之间的适配层：纸间侧唯一认识审阅引擎的入口。
 //
 // 职责边界：
@@ -17,6 +18,7 @@ import { rulesPromptInput } from '../writing-rules/bridge.mjs';
 registerProvider('zhijian', new ZhijianRevisionProvider());
 
 export const DEFAULT_PROVIDER = 'zhijian';
+const runtimeProviderAllowed = id => id === DEFAULT_PROVIDER || !blockPlaceholder(true);
 export const PARAGRAPH_SEPARATOR = '\n\n';
 
 /** 这一轮界面会用到的引擎操作；其余（导入章节、快照、段落定稿）没有入口，不开放。 */
@@ -163,7 +165,7 @@ function toEngineState(project, chapterId) {
     proposals: review.proposals,
     revisions: review.revisions,
     snapshots: review.snapshots,
-    settings: { provider: review.settings.provider }
+    settings: { provider: runtimeProviderAllowed(review.settings.provider) ? review.settings.provider : DEFAULT_PROVIDER }
   };
 }
 
@@ -171,7 +173,7 @@ function toEngineState(project, chapterId) {
 function commit(project, engine, chapterId, bodyBefore, snapshot) {
   const review = reviewOf(project);
   review.counters = engine.state.counters;
-  review.settings = { ...review.settings, provider: engine.state.settings.provider };
+  if (runtimeProviderAllowed(review.settings.provider) || engine.state.settings.provider !== DEFAULT_PROVIDER) review.settings = { ...review.settings, provider: engine.state.settings.provider };
   const chapter = project.chapters.find((item) => item.id === chapterId);
   const view = engine.state.chapters.find((item) => item.id === chapterId);
   if (!chapter || !view) return;
@@ -233,6 +235,8 @@ export function openReview(db, chapterId) {
 /** 执行一次审阅操作并落盘；失败时引擎已经做的标记（如提案失效）也会写回。 */
 export async function runReviewOp(db, chapterId, op, payload = {}) {
   if (!OPS.has(op)) throw new Error('未知的审阅操作。');
+  if (op === 'setProvider' && !runtimeProviderAllowed(payload.providerId)) throw new Error('正常入口只使用纸间模型线路。');
+  if (['acceptChange', 'acceptAll'].includes(op) && blockPlaceholder(projectOf(db).review?.proposals?.some(item => item.id === payload.proposalId && item.providerId === 'fake'))) throw new Error(placeholderNotice + '；不可采纳离线提案。');
   const { project, chapter, engine, bodyBefore } = prepare(db, chapterId);
   let request = payload;
   if (op === 'generateProposal') {

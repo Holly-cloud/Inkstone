@@ -9,7 +9,9 @@ import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
-import { formalProject } from '../../src/project/formal-production.js';
+import { formalBasis, formalProject } from '../../src/project/formal-production.js';
+import { formalWritingInput, writingFingerprint } from '../../src/project/formal-writing.js';
+import { packyModelConfig, lineFor } from '../../src/model-access/routes.js';
 
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
 for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
@@ -18,7 +20,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(k)));
   let app;
   const launch=async()=>{
-    app=await electron.launch({executablePath:(await import('electron')).default,args:[root,'--user-data-dir='+profile],env,cwd:root});
+    app=await electron.launch({executablePath:(await import('electron')).default,args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir='+profile],env,cwd:root});
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile);
     await app.evaluate(()=>{globalThis.fetch=()=>{throw new Error('专项验收禁止联网');};});
     const page = await app.firstWindow();
@@ -28,7 +30,14 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
   try {
     // 新建后的正式档现在会自己开始连续筹备（见 formal-chain-e2e）：这里先验新建对话框，
     // 再用隔离库里同款作品验证逐批按钮与手动放行的退路。
-    seedDesktopFixture(profile, [formalProject({title:'潮门 '+count,genre:'悬疑',premise:'选择的代价',defaultGoal:2600},'formal'+count)]);
+    const title = '潮门 ' + count + (count === 60 ? ' · 文案回归' : '');
+    const seed = formalProject({title,genre:'悬疑',premise:'选择的代价',defaultGoal:2600},'formal'+count);
+    const known = seed.chapters[0].id, unknown = '12345678-aaaa-4321-bbbb-1234567890ab';
+    if (count === 60) {
+      const story = { proposition:'选择有代价', conflict:'海潮即将淹没通道', stakes:'错过机会就失去返航窗口', opening:'从 ' + known + ' 到 ' + unknown + '：第 12 号记账册失踪。', turningPoint:'值班员改变了主意', climax:'打开闸门接回船员', ending:'失联船安然返港', closed:true, looseEnds:[] };
+      Object.assign(seed.production, { phase:'plan', pendingPlan:{ story, basis:formalBasis(seed), basePlanVersion:0 } });
+    }
+    seedDesktopFixture(profile, [seed]);
     let page=await launch();
     // preload.load resets the renderer's CAS baseline; observe the isolated database independently.
     const load = () => {
@@ -52,9 +61,20 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await page.fill('[name="defaultGoal"]','2600');
     await page.check('[name="formalConsent"]');
     await page.getByRole('button',{name:'取消',exact:true}).click();
-    await openHomeProject(page, '潮门 '+count);
+    await openHomeProject(page, title);
     await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
-    assert.equal((await load()).production.phase,'setup');
+    assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
+    if (count === 60) {
+      await page.getByText('故事骨架差异', {exact:true}).click();
+      const prose = page.getByText('从 第 1 章 到 未知条目：第 12 号记账册失踪。', {exact:true});
+      await prose.waitFor();
+      await page.getByText(/^含内部 ID，需重写/u).waitFor();
+      const shown = await page.locator('.writing-stage').innerText();
+      assert.ok(!shown.includes(known) && !shown.includes(unknown));
+      assert.ok(load().production.pendingPlan.story.opening.includes(known));
+      assert.ok(await page.locator('[data-action="production-release"]').isDisabled());
+      await page.screenshot({path:join(root,'tests','artifacts','formal-copy-uuid.png')});
+    }
     assert.equal(await page.locator('[data-action="continue"]').count(),0);
     assert.equal(await page.locator('[data-action="production-release"]').isDisabled(),true);
     await page.click('[data-action="model-settings"]');
@@ -62,17 +82,19 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await page.locator('[data-action="model-traces"]').waitFor();
     await page.click('#dialog .dialog-head [data-action="close-dialog"]');
     const n=5+count/5;
+    const offset = count === 60 ? 1 : 0;
     for(let i=0;i<n;i++){
-      await page.locator('[data-action="production-run"]').click();
+      const run = page.locator('[data-action="production-' + (i === 0 && offset ? 'restart' : 'run') + '"]');
+      await run.click();
       const dialog=page.locator('#dialog');
       assert.match(await dialog.innerText(),/作品：.*阶段：.*批次：.*影响范围：.*发送范围：.*调用上限：/su);
       if(i===0){
         await dialog.getByRole('button',{name:'取消',exact:true}).click();
         assert.equal((await load()).production.usedCalls,0);
-        await page.locator('[data-action="production-run"]').click();
+        await run.click();
       }
       await dialog.getByRole('button',{name:'确认执行',exact:true}).click({timeout:4000});
-      const progress = page.locator('.workflow-card p').filter({hasText: new RegExp('^调用：'+(i+1)+'/')});
+      const progress = page.locator('.workflow-card p').filter({hasText: new RegExp('^调用：'+(i+1+offset)+'/')});
       await progress.waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
@@ -83,12 +105,13 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         assert.equal(killed.status, 0, killed.stderr);
         await exit;
         page=await launch();
-        await openHomeProject(page, '潮门 '+count);
+        await openHomeProject(page, title);
         await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
         assert.match(await page.locator('[role="status"]').first().innerText(),/已准备 5/u);
       }
       const book=await load();
-      assert.equal(book.production.usedCalls,i+1);
+      assert.equal(book.production.usedCalls,i+1+offset);
+      if (i === 0 && offset) assert.equal(book.production.pendingPlan.story.opening, '从「第 1 章」开始查账，第 12 次记录出错。');
       assert.equal(book.production.phase,'plan');
       assert.equal(book.entries.length,0);
       assert.ok(book.chapters.every(c=>!c.beat&&!c.body));
@@ -165,4 +188,73 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       }
     } finally { cleanup(); }
   }
+});
+
+test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产', { timeout: 45000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'normal-no-stub-');
+  const profile = join(dir, 'Inkstone');
+  const book = formalProject({ title: '普通入口合成稿', genre: '悬疑', premise: '选择的代价', defaultGoal: 1250 }, 'formal60');
+  const [chapter] = book.chapters;
+  Object.assign(chapter, { planVersion: 1, writingBrief: '找到证据', beat: '找到证据' });
+  const plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [{ id: chapter.id, mustDeliver: chapter.beat, hold: '等待核对', actions: [] }] };
+  const batch = { id: 'normal-batch', planVersion: 1, chapterIds: [chapter.id], callLimit: 2, perChapterLimit: 2, cursor: 0, state: 'running', usedCalls: 1, chapterUsed: 1, parts: [] };
+  Object.assign(book.production, { phase: 'ready', planVersion: 1, plan, writingBatch: batch });
+  batch.attempt = { id: 'first', used: 1, revision: chapter.version, fingerprint: writingFingerprint(formalWritingInput(book, chapter, batch)) };
+  seedDesktopFixture(profile, [book]);
+  let app;
+  try {
+    app = await electron.launch({ executablePath: (await import('electron')).default,
+      args: [root, '--user-data-dir=' + profile], cwd: root, env: { ...process.env, ZHIJIAN_FORMAL_STUB: 'slow' }, timeout: 15000 });
+    await app.evaluate(({ app }, expected) => {
+      if (app.getPath('userData') !== expected) throw Error('没有使用隔离目录');
+      globalThis.testCalls = [];
+      globalThis.fetch = async (url, options) => {
+        const { headers, body } = options;
+        globalThis.testCalls.push({ url, headers, body });
+        return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify({ text: '合成回包，未访问网络。' }) }] }] });
+      };
+    }, profile);
+    const page = await app.firstWindow();
+    await page.waitForSelector('.home');
+    const request = { projectId: book.id, batchId: batch.id, attemptId: batch.attempt.id };
+    const result = await page.evaluate(async input => {
+      const d = window.zhijianDesktop;
+      return { testTransports: d.testTransports, status: (await d.modelStatus()).value.mode,
+        formal: await d.generate(crypto.randomUUID(), 'formal-chapter', input),
+        draft: await d.generate(crypto.randomUUID(), 'draft', {}),
+        trial: await d.generate(crypto.randomUUID(), 'trial-chapter', {}),
+        trialData: await d.load('trial20') };
+    }, request);
+    const unavailable = { ok: false, error: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' };
+    assert.deepEqual(result, { testTransports: false, status: 'unavailable', formal: unavailable, draft: unavailable,
+      trial: { ok: false, error: '此入口不支持试用生产。' }, trialData: { ok: true, value: null } });
+    assert.deepEqual(await app.evaluate(() => globalThis.testCalls), []);
+    const key = 'synthetic-e2e-key';
+    const response = await page.evaluate(async ({ request, key }) => {
+      const d = window.zhijianDesktop;
+      const credentials = await d.configure('save', key);
+      if (!credentials.ok) throw Error(credentials.error);
+      const workspace = await d.load();
+      const snapshot = JSON.parse(workspace.value);
+      const batch = snapshot.projects.find(p => p.id === request.projectId).production.writingBatch;
+      batch.attempt.id = 'second';
+      const saved = await d.save(JSON.stringify(snapshot));
+      if (!saved.ok) throw Error(saved.error);
+      return d.generate(crypto.randomUUID(), 'formal-chapter', { ...request, attemptId: 'second' });
+    }, { request, key });
+    assert.deepEqual(response, { ok: true, value: { text: '合成回包，未访问网络。' } });
+    const config = packyModelConfig(lineFor('formal-chapter'), key);
+    const calls = await app.evaluate(() => globalThis.testCalls);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, config.endpoint);
+    assert.deepEqual(calls[0].headers, { 'Content-Type': 'application/json', ...config.headers });
+    const payload = JSON.parse(calls[0].body);
+    assert.equal(payload.model, config.model);
+    assert.deepEqual(JSON.parse(payload.input.at(-1).content), formalWritingInput(book, chapter, batch));
+    const db = new DatabaseSync(join(profile, 'writing.sqlite'), { readOnly: true });
+    try {
+      const savedBook = JSON.parse(db.prepare('SELECT snapshot FROM workspace WHERE id=1').get().snapshot).projects.find(p => p.id === book.id);
+      assert.ok(savedBook.chapters.every(c => !c.body && !c.pendingDraft));
+    } finally { db.close(); }
+  } finally { try { await app?.close(); } finally { cleanup(); } }
 });
