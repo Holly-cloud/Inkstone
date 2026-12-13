@@ -95,7 +95,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
 
     await page.getByRole('heading', { name: '写作准备' }).waitFor();
-    await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：跑完首批再估算/u, '启动筹备');
+    await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：跑完两批再估算/u, '启动筹备');
     const details = page.locator('#formal-preparation-details');
     assert.equal(await details.evaluate(el => el.open), false);
     await details.locator('summary').press('Enter');
@@ -106,9 +106,10 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     const firstScreen = await page.evaluate(() => {
       const line = document.querySelector('.formal-result-summary');
-      return { bottom: Math.round(line.getBoundingClientRect().bottom), height: innerHeight, text: line.innerText };
+      const area = document.querySelector('.main-scroll');
+      return { bottom: Math.round(line.getBoundingClientRect().bottom), area: Math.round(area.getBoundingClientRect().bottom), text: line.innerText };
     });
-    assert.ok(firstScreen.bottom <= firstScreen.height, '首屏能看到产出一行摘要：' + JSON.stringify(firstScreen));
+    assert.ok(firstScreen.bottom <= firstScreen.area, '首屏能看到产出一行摘要：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
     await page.locator('.prep-header button').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
@@ -226,7 +227,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     assert.equal(paused.attempt, undefined, '停下后不留半截额度占位');
     assert.ok(paused.pendingPlan.story && paused.pendingPlan.world, '已完成的两批照旧保留');
     assert.equal(paused.pendingPlan.timeline, undefined, '被打断的这批没有写进候选');
-    await checkCard(page, /等待继续/u, /调用：3\/45 · 预计剩余：跑完首批再估算/u, '继续筹备');
+    await checkCard(page, /等待继续/u, /调用：3\/45 · 预计剩余：跑完两批再估算/u, '继续筹备');
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
     await page.locator('#formal-preparation-card').getByRole('button', { name: '继续筹备', exact: true }).first().click();
@@ -336,7 +337,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
       await page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true }).click();
-      await page.getByRole('region', { name: label, exact: true }).getByText(
+      await page.locator('.formal-result-summary').getByText(
         ['故事骨架', '人物与世界观'].includes(label) ? '本项候选已保存' : '暂无结果', { exact: true },
       ).waitFor();
     }
@@ -506,10 +507,15 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      const result = view.page.getByRole('region', { name: '故事骨架', exact: true });
-      await result.getByText('本项候选已保存', { exact: true }).waitFor();
+      await view.page.locator('.formal-result-summary').getByText('本项候选已保存', { exact: true }).waitFor();
       assert.equal(await view.page.locator('#formal-preparation-details').evaluate(el => el.open), false);
       assert.equal(await view.page.locator(".preparation-page .chapter-directory").count(), 0);
+      const failedScreen = await view.page.evaluate(() => {
+        const line = document.querySelector('.formal-result-summary');
+        const area = document.querySelector('.main-scroll');
+        return { bottom: Math.round(line.getBoundingClientRect().bottom), area: Math.round(area.getBoundingClientRect().bottom), text: line.innerText };
+      });
+      assert.ok(failedScreen.bottom <= failedScreen.area, '失败态首屏也看得到产出一行摘要：' + JSON.stringify(failedScreen));
       await view.page.screenshot({ path: join(shots, '04-failed.png') });
       await stopApp(app);
       view = await launch(dir);

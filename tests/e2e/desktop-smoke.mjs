@@ -40,7 +40,9 @@ async function launch() {
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.home', { timeout: 30000 });
   await openHomeProject(page, '雾港来信');
+  // 点导航后等正文视图真的挂上，别让重渲染插进 mousedown/mouseup 之间把点击吞掉。
   await page.locator('.nav [data-value=write]').click();
+  await page.locator('#chapter-heading').waitFor();
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   return { app, page };
 }
@@ -168,6 +170,7 @@ try {
   await page.click('dialog[open] [data-action="close-dialog"]');
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-04-imported.png') });
   await page.locator('.nav [data-value=write]').click();
+  await page.locator('#chapter-heading').waitFor();
 
   await page.setViewportSize({ width: 1440, height: 900 });
   const columns = () => page.locator('.chapter-directory, .editor-pane, .ai-control').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));

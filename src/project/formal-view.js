@@ -23,7 +23,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const samples = (task?.steps ?? []).filter(step => step.status === 'ok' && step.startedAt)
     .map(step => Date.parse(step.at) - Date.parse(step.startedAt)).filter(ms => Number.isFinite(ms) && ms >= 0);
   // 放行后不会再调用，剩余时间无从谈起；只留调用计数，别和「无剩余」自相矛盾。
-  const eta = released || !batch || stop?.state === 'failed' ? '' : !ui.running ? ' · 预计剩余：跑完首批再估算' : samples.length < 2 ? ' · 预计剩余：估算中'
+  const eta = released || !batch || stop?.state === 'failed' ? '' : !ui.running ? ' · 预计剩余：跑完两批再估算' : samples.length < 2 ? ' · 预计剩余：估算中'
     : ' · 预计剩余：约 ' + durationText(new Date(0).toISOString(), new Date(samples.reduce((a, b) => a + b, 0) / samples.length * remaining).toISOString());
   const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const restart = action('production-restart', '按当前资料重建候选');
@@ -96,7 +96,7 @@ export function formalView(book, ui) {
   return '<section class="prep-section preparation-card" id="formal-preparation-card" aria-labelledby="formal-console-heading" tabindex="-1">'
     + '<div class="prep-heading"><h2 id="formal-console-heading">筹备</h2><p class="formal-plan-summary">' + (plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</p></div>'
     + preparationCard(book, ui, batch, errors, action, warnings, released) + preparationOverview(book, ui, true) + '</section>'
-    + '<section class="prep-section" aria-label="筹备产出"><div class="prep-heading"><h2>筹备产出</h2></div>'
+    + '<section class="prep-section" aria-label="筹备产出">'
     + (blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan)) ? '<p role="status">' + placeholderNotice + ' · 本作品含旧筹备桩内容</p>' : '')
     + preparationResults(book, ui.resultTab, display) + '</section>';
 }

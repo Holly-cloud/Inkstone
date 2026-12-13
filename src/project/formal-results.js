@@ -77,6 +77,9 @@ export function preparationResults(book, selected, display) {
       ]), chapter(row.id), row.mustDeliver)).join(''));
     }
   }
-  return tabs(resultTabs, tab, 'preparation-result', '筹备结果')
-    + '<section class="formal-result" aria-label="' + escape(tab) + '"><p class="formal-result-summary"><span>' + copy(summary) + '</span>' + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</p>' + (content || empty) + '</section>';
+  // 摘要放在标题行：六项产出是同一组切换，摘要只描述当前项，且不随内容滚出首屏。
+  return '<div class="prep-heading"><h2>筹备产出</h2><p class="formal-result-summary"><span>' + copy(summary) + '</span>'
+    + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</p></div>'
+    + tabs(resultTabs, tab, 'preparation-result', '筹备结果')
+    + '<section class="formal-result" aria-label="' + escape(tab) + '">' + (content || empty) + '</section>';
 }

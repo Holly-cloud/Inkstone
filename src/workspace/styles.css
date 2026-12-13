@@ -882,14 +882,14 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 
 .preparation-page { --prep-ink: #1f1b18; width: min(calc(100% - 36px), 820px); color: var(--prep-ink); }
 .prep-header, .prep-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
-.prep-header { padding-bottom: 8px; }
-.prep-header h1 { font: 700 clamp(26px, 3.4vw, 32px)/1.2 "Songti SC", "Noto Serif SC", serif; }
+.prep-header { padding-bottom: 6px; }
+.prep-header h1 { font: 700 clamp(24px, 3vw, 30px)/1.2 "Songti SC", "Noto Serif SC", serif; }
 .prep-header p, .prep-row dd, .prep-heading p { color: var(--muted); font-size: var(--size-small); }
-.prep-section { padding: 8px 0 9px; border-top: 1px solid var(--rule); }
+.prep-section { padding: 7px 0 8px; border-top: 1px solid var(--rule); }
 .prep-section h2, .preparation-card h2 { color: var(--prep-ink); font-size: var(--size-medium); }
 .prep-section dl { margin: 0; padding: 0; }
 /* 名称—状态是 dt/dd 的键值对；dd 里再分「状态 | 操作」两列。 */
-.prep-row { display: grid; grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr); align-items: baseline; column-gap: 14px; padding: 2px 0; border-bottom: 1px solid var(--rule); }
+.prep-row { display: grid; grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr); align-items: baseline; column-gap: 14px; padding: 1px 0; border-bottom: 1px solid var(--rule); }
 .prep-row dt { font-weight: 650; }
 .prep-row dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 14px; margin: 0; }
 .prep-value { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -907,8 +907,6 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 /* 次要折叠块只是展开入口，不画成被选中的主控件；键盘聚焦仍留一条下划线。 */
 .preparation-card details > summary:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }
 .preparation-page .formal-overview { position: static; padding: 0; margin: 6px 0 0; border: 0; border-radius: 0; background: none; }
-.prep-locked { padding: 24px; }
-.prep-locked p { margin: 12px 0; }
 .prep-locked { padding: 24px; }
 .prep-locked p { margin: 12px 0; }
 /* 助手停靠时给右列让位：窄窗收窄浮层，行内操作始终在内容列里。 */

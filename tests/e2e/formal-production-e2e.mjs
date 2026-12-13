@@ -29,11 +29,11 @@ async function checkResults(page, badge, empty = false) {
     assert.equal(await tab.getAttribute('aria-pressed'), 'true');
     assert.equal(await tab.evaluate(node => node === document.activeElement), true);
     const panel = page.getByRole('region', { name: label, exact: true });
-    await panel.getByText(badge, { exact: true }).waitFor();
+    await page.locator('.formal-result-summary').getByText(badge, { exact: true }).waitFor();
     assert.equal(await panel.locator('pre, details[open]').count(), 0);
     if (empty) await panel.getByText('暂无可阅读的筹备结果。').waitFor();
     else {
-      assert.match(await panel.innerText(), summary);
+      assert.match(await page.locator('.preparation-page').innerText(), summary);
       await panel.locator('summary').filter({ hasText: detail }).first().click();
       assert.match(await panel.locator('details[open]').first().innerText(), body);
     }
