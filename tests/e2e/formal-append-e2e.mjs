@@ -69,16 +69,9 @@ try {
   await page.getByRole('button', { name: '创建作品', exact: true }).click();
   await saved();
 
-  for (let batch = 0; batch < 20; batch++) {
-    await action('production-run').click();
-    await dialog().getByRole('button', { name: '确认执行', exact: true }).click();
-    await until('准备批次 ' + (batch + 1) + ' 已保存', (book) => book.production.usedCalls === batch + 1 && !book.production.attempt);
-    await dialog().waitFor({ state: 'hidden' });
-  }
-  await action('production-release').click();
-  await page.getByRole('button', { name: '确认放行', exact: true }).click();
+  // 正式档建完就自己连续筹备到放行（逐批退路见 formal-production-e2e）。
+  const released = await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
-  const released = await until('计划 v1 已放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   const originalIds = released.chapters.map((chapter) => chapter.id);
 
   // 尾章定稿：续写基线只读取最后定稿章及版本。

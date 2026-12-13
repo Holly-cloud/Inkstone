@@ -64,7 +64,7 @@ export function appendInput(book, batch) {
   const start = plan.outlines.length + offset;
   const chapters = whole ? append.chapterIds : append.chapterIds.slice(batch.start, batch.end);
   return {
-    kind: batch.kind, title: book.title, genre: book.genre, intent: append.baseline.purpose || book.premise || '', goal: p.defaultGoal,
+    kind: batch.kind, continuation: true, title: book.title, genre: book.genre, intent: append.baseline.purpose || book.premise || '', goal: p.defaultGoal,
     count: whole ? append.requestedCount : p.targetCount, start,
     end: start + (whole ? append.requestedCount : batch.end - batch.start),
     chapters, allChapters: [...plan.outlines.map(outline => outline.id), ...append.chapterIds],

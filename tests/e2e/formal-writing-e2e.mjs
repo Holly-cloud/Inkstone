@@ -76,24 +76,13 @@ try {
   await page.getByRole('button', { name: '创建作品', exact: true }).click();
   await saved();
 
+  // 正式档建完就自己连续筹备到放行（逐批退路见 formal-production-e2e）：这里只等它就绪，再开开发者模式。
+  await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await action('model-settings').click();
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
-
-  for (let batch = 0; batch < 16; batch++) {
-    await action('production-run').click();
-    assert.match(await dialog().innerText(), /批次：.*调用上限：/su);
-    await dialog().getByRole('button', { name: '确认执行', exact: true }).click();
-    await until('准备批次 ' + (batch + 1) + ' 已保存', (book) => book.production.usedCalls === batch + 1 && !book.production.attempt);
-    await dialog().waitFor({ state: 'hidden' });
-  }
-  assert.equal(load().production.phase, 'plan');
-
-  await action('production-release').click();
-  await page.getByRole('button', { name: '确认放行', exact: true }).click();
   await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
-  assert.equal(load().production.phase, 'ready');
 
   await openChapter(0);
   await confirmAction('production-single');

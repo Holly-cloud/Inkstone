@@ -1,3 +1,4 @@
+import { volumeFunctions } from '../project/formal-production.js';
 import { setTimeout } from 'node:timers/promises';
 
 export async function formalWritingTransport(_endpoint, { body, signal }) {
@@ -50,13 +51,17 @@ export async function formalHandoffTransport(_endpoint, { body, signal }) {
 
 export async function formalTransport(_endpoint, { body, signal }) {
   signal.throwIfAborted();
-  const { kind, chapters, allChapters, count, start, world, timeline, volumes, segments, intent } = JSON.parse(JSON.parse(body).messages[1].content);
+  const { kind, chapters, allChapters, count, start, world, timeline, volumes, segments, intent, errors } = JSON.parse(JSON.parse(body).messages[1].content);
+  // 与正文、交接桩同一套模式开关：连续筹备要能在隔离验收里放慢、并验证某批失败后停下。
+  const mode = process.env.ZHIJIAN_FORMAL_STUB;
+  if (mode === 'slow') await setTimeout(1500, undefined, { signal });
+  if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
   const lead = { id: 'lead', group: '人物', name: '许灯', description: '港务抄写员，想保住失联船员的交接记录。', character: { anchor: '先验证再作决定', voice: '短句克制', arc: '从守规矩到愿意担责' } };
   const rival = { id: 'rival', group: '人物', name: '宁舟', description: '值班长，想在闭港前避免事故。' };
   const place = { id: 'port', group: '世界观', name: '潮门港', description: '开闸须双人签章；越权即停职，紧急救援可事后复核。' };
   const thread = { id: 'stamp', title: '缺失的第二枚印章', setupId: chapters[0], payoffId: chapters.at(-1), clue: '印痕只剩半边', secret: '航标员保留了另一半', closureIntent: 'close' };
   let result;
-  if (kind === 'story') result = { proposition: intent, conflict: '许灯必须说服宁舟延后闭港。', stakes: '错过潮窗，失联船没有返港机会。', opening: '发现档案里的半枚印章。', turningPoint: '值班长拒绝例外签章。', climax: '两人承担越权责任合开潮门。', ending: '失联船返港，交接完成。', closed: true, looseEnds: [{ intent: 'carry', text: '航标员下一站未定，留作续篇。' }] };
+  if (kind === 'story') result = { proposition: '许灯必须决定是否为返港交接承担越权代价：' + intent, conflict: '许灯必须说服宁舟延后闭港。', stakes: '错过潮窗，失联船没有返港机会。', opening: '发现档案里的半枚印章。', turningPoint: '值班长拒绝例外签章。', climax: '两人承担越权责任合开潮门。', ending: '失联船返港，交接完成。', closed: true, looseEnds: [{ intent: 'carry', text: '航标员下一站未定，留作续篇。' }] };
   if (kind === 'world') result = { entries: [lead,rival,place], relations: [{ id: 'duty', from: lead.id, to: rival.id, label: '共同值守', description: '前期依规互相监督。' }] };
   if (kind === 'timeline') result = { events: [{ chapterId: chapters[0], day: 1, event: '发现半枚印章', subjectIds: [lead.id] }, { chapterId: chapters.at(-1), day: count, event: '完成返港交接', subjectIds: [lead.id,rival.id] }], threads: [thread] };
   if (kind === 'volumes') {
@@ -65,7 +70,7 @@ export async function formalTransport(_endpoint, { body, signal }) {
     result = Array.from({length: Math.ceil(chapters.length/40)}, (_,i) => {
       const last = Math.min(i*40+39, chapters.length-1), number = base + i + 1;
       return { id: 'volume-' + i, title: ['潮门开局','潮门收束','潮门余波','潮门终局'][base + i] ?? '第 ' + number + ' 卷', firstChapterId: chapters[i*40], lastChapterId: chapters[last],
-        wordRange: { min: 50000, max: 100000 }, function: ['开篇','发展','高潮','收尾'][base + i] ?? '发展', coreEvent: '第 ' + number + ' 卷把港务证据链推到下一层。',
+        wordRange: { min: 50000, max: 100000 }, function: volumeFunctions[base + i] ?? volumeFunctions[1], coreEvent: '第 ' + number + ' 卷把港务证据链推到下一层。',
         entryState: i ? '已收束第' + (base + i) + ' 卷' : prior?.exitState ?? '交接未开始', exitState: last === chapters.length-1 ? '全书收束' : '已收束第' + number + ' 卷', payoff: '第 ' + number + ' 卷兑现：证据链补齐一环。' };
     });
   }
@@ -81,5 +86,8 @@ export async function formalTransport(_endpoint, { body, signal }) {
       arc: [{ chapterId: first, tension: '推进', emotion: '紧', intensity: 3 }, { chapterId: chapters[i*20+9], tension: '爆发', emotion: '燃', intensity: 7 }, { chapterId: last, tension: '爆发', emotion: '爽', intensity: 9 }] };
   });
   if (kind === 'outlines') result = chapters.map((id,i) => { const day = start+i+1; const last = day===count; return { id, day, title: last ? '潮门重开' : '核验第 ' + day + ' 份港务记录', povId: world.entries[0].id, placeId: world.entries[2].id, referenceIds: world.entries.map(e=>e.id), segmentId: segments[Math.floor((day-1)/20)]?.id ?? '', threadIds: day===1 || last ? [timeline.threads[0].id] : [], beat: last ? '补齐印章并放行；失联船安全返港。' : '复核签章遇阻，许灯换一个证据来源，章尾锁定下一份记录。', actions: [{ actorId: lead.id, action: last ? '打开潮门' : '核验证据', cause: '闭港前必须确认返港手续' }], writingBrief: '跟随许灯在潮门港核查记录，写清阻力、行动和章尾结果。', mustDeliver: last ? '失联船返港' : '确认一个可复查的证据', hold: last ? '不解释航标员下一站' : '不揭晓第二枚印章去向' }; });
+  // HTTP 429 仍走原场景；其校验场景先造坏数据，并以真实请求 errors 决定是否修好。
+  if (kind === 'timeline' && (mode === '429-validation' || mode === '429-validation-twice')
+    && (mode === '429-validation-twice' || !errors?.some(error => error.includes('events.day')))) result.events[0].day = 0;
   return Response.json({ choices: [{ message: { content: JSON.stringify({ result }) } }] });
 }

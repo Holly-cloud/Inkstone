@@ -1,3 +1,4 @@
+import { formalProtocol } from './formal-protocol.mjs';
 import { formalHandoffTransport, formalWritingTransport } from './formal-stub.mjs';
 import { toolGuide } from '../assistant/tools.js';
 import { historyTurns } from '../assistant/session-model.js';
@@ -61,6 +62,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
     const writingRulesNote = '输入里的 writingRules 是作者为本部作品设定的写作规则：必须遵守，它们是约束，不是可改的内容；与场景简报冲突时以写作规则为准。';
     // 系统说明按来源分块记录，调用记录界面才能显示这块是谁写的；拼出的字符串与原来完全一致。
     const systemBlocks = [{ label: '任务契约', text: instructions[task] }];
+    if (task === 'formal-prepare') systemBlocks.push({ label: '筹备批次契约', text: formalProtocol(input.kind, input.continuation === true) });
     if (task === 'assistant') systemBlocks.push({ label: '助手工具清单', text: '此外可为明确请求返回 {kind:"tool",tool:"下列名称",id:"仅在声明时提供",fields:{仅声明的字段}}。每步只给一个工具，不要一次给多个；界面数据仅用于定位目标。只为作者明确要求的操作提议工具。read 直接执行；write 由作者确认，确认执行后本轮立即结束，不能宣称已执行。一轮最多 ' + maxSteps + ' 步取数，步数用尽就停下并说明还差多少步。get-chapter、get-thread、get-entry、search-text 返回作品数据（每条有长度上限），可在同一轮内先查再答；navigate、filter、group 等界面动作本轮只作建议，不会执行。\n工具清单：\n' + toolGuide });
     if (['draft', 'dialogue', 'review', 'revise'].includes(task) && input.sceneBrief) systemBlocks.push({ label: '连贯性约束', text: continuity });
     if (['draft', 'revise'].includes(task) && Array.isArray(input.writingRules) && input.writingRules.length) systemBlocks.push({ label: '写作规则提示', text: writingRulesNote });

@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { formalProject } from '../../src/project/formal-production.js';
 
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
 for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
@@ -25,6 +26,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     return page;
   };
   try {
+    // 新建后的正式档现在会自己开始连续筹备（见 formal-chain-e2e）：这里先验新建对话框，
+    // 再用隔离库里同款作品验证逐批按钮与手动放行的退路。
+    seedDesktopFixture(profile, [formalProject({title:'潮门 '+count,genre:'悬疑',premise:'选择的代价',defaultGoal:2600},'formal'+count)]);
     let page=await launch();
     // preload.load resets the renderer's CAS baseline; observe the isolated database independently.
     const load = () => {
@@ -47,8 +51,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(await page.inputValue('[name="defaultGoal"]'),'2500');
     await page.fill('[name="defaultGoal"]','2600');
     await page.check('[name="formalConsent"]');
-    await page.getByRole('button',{name:'创建作品',exact:true}).click();
-    await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
+    await page.getByRole('button',{name:'取消',exact:true}).click();
+    await openHomeProject(page, '潮门 '+count);
+    await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
     assert.equal((await load()).production.phase,'setup');
     assert.equal(await page.locator('[data-action="continue"]').count(),0);
     assert.equal(await page.locator('[data-action="production-release"]').isDisabled(),true);
@@ -112,7 +117,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const pending = await exportBook(pendingPath);
     assert.deepEqual(pending.production.pendingPlan, load().production.pendingPlan);
     await page.getByText('第 1 段章纲',{exact:true}).click();
-    assert.match(await page.locator('details[open]').innerText(),/新增/u);
+    assert.match(await page.locator('details[open]').filter({hasText:'第 1 段章纲'}).first().innerText(),/新增/u);
     await page.click('[data-action="production-release"]');
     await page.getByRole('button',{name:'确认放行',exact:true}).click();
     const writing = page.getByRole('region',{name:'正文生产进度',exact:true});

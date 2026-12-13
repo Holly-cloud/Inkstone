@@ -2,7 +2,7 @@ import { formalWritingInput, adoptFormal, canAdoptFormal, finalizeFormal, formal
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView } from '../project/formal-view.js';
-import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateFormalPlan, releaseFormalPlan } from '../project/formal-production.js';
+import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject, modeHint, formalCallHint } from '../project/project-view.js';
 import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-views.js';
@@ -28,6 +28,7 @@ import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool, readData } from '../assistant/tools.js';
 import { nextAction, maxSteps, stepText, toolFeed, suggestText, formalChangesText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
+import { beginTask, taskNote, taskStep, endTask, relativeTime } from '../assistant/task-model.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
@@ -85,6 +86,24 @@ let saving = false;
 let saveTicket = 0;
 let latestSave;
 let toastTimer;
+// 任务视图的相对时间每秒自己走一格：整页重绘会打断正在输入的内容，所以只改这几个文本节点。
+let taskClockTimer = null;
+function tickTaskClock() {
+  const clocks = document.querySelectorAll('[data-task-clock]');
+  const panel = document.querySelector('[data-task-stale-after]');
+  if (!clocks.length && !panel) { clearInterval(taskClockTimer); taskClockTimer = null; return; }
+  const now = Date.now();
+  for (const clock of clocks) clock.textContent = relativeTime(clock.dataset.taskClock, now);
+  if (!panel) return;
+  const stale = now - Number(panel.dataset.taskLastAt) > Number(panel.dataset.taskStaleAfter);
+  panel.dataset.taskState = stale ? 'stale' : 'running';
+  panel.classList.toggle('is-stale', stale);
+  const label = panel.querySelector('[data-task-state-label]');
+  if (label) label.textContent = stale ? '没有新动静' : '仍在进行';
+}
+function startTaskClock() {
+  taskClockTimer ??= setInterval(tickTaskClock, 1000);
+}
 let modalSubmit;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
@@ -113,7 +132,7 @@ const session = () => {
   const book = project();
   let state = sessions.get(book);
   if (!state) {
-    state = { messages: [], proposal: null, draft: '', job: null, chapterFeedback: new Map() };
+    state = { messages: [], proposal: null, draft: '', job: null, task: null, chapterFeedback: new Map() };
     sessions.set(book, state);
     void restoreSession(state, book.id);
   }
@@ -365,8 +384,8 @@ function render({ restoreFocus = false } = {}) {
   const flow = workflowState(book, current);
   const inlineAssistant = (view === 'write' && current || view === 'project' && isFormal(book)) && dock === 'assistant';
   const pages = {
-    write: () => !formalCanDraft(book) ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob }) : projectPage(book),
+    write: () => !formalCanDraft(book) ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
+    project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task }) : projectPage(book),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, session()),
@@ -417,6 +436,7 @@ function render({ restoreFocus = false } = {}) {
   }
   const feed = document.getElementById('assistant-scroll');
   if (feed) feed.scrollTop = feed.scrollHeight;
+  if (document.querySelector('[data-task-clock]')) startTaskClock();
   document.querySelector('.main-scroll').scrollTop = scrollTop;
   const contextScroller = document.querySelector('.dock-scroll');
   if (contextScroller) contextScroller.scrollTop = contextOffset;
@@ -474,6 +494,8 @@ function showProjectEditor(book) {
       dialog.close();
       render();
       if (target === trialDb) void startTrial();
+      // 正式档建完就连续筹备：新建对话框里的素材范围确认就是这次连续执行的许可，不再逐批点。
+      else if (isFormal(newBook)) void runFormalBatches(project(), { chain: true });
       else notice('作品已创建');
       return false;
     } finally { switching = false; }
@@ -490,7 +512,7 @@ function showProjectEditor(book) {
     if (hint) { const text = modeHint(mode.value); hint.textContent = text; hint.hidden = !text; }
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
     if (!formal) return;
-    callLimitInput.value = formalCallLimits[mode.value];
+    callLimitInput.max = callLimitInput.value = formalCallLimits[mode.value];
     dialog.querySelector('[name="formalConsent"]').checked = false;
     syncCallHint();
   });
@@ -551,6 +573,117 @@ async function removeProject(book) {
   return true;
 }
 
+function formalBatchLabel(batch) {
+  return batchLabels[batch.kind] + (batch.start === undefined ? '' : ' · 第 ' + (batch.start + 1) + '–' + batch.end + ' 章');
+}
+
+// 走同一批次序列：chain=false 只跑一批（保留的退路），chain=true 跑到没有下一批并自动放行。
+// 任一批失败、调用上限触顶或暂停都立刻停下：已保存的候选留在本地，现场写进 production.preparation。
+async function runFormalBatches(book, { chain = false, restart = false } = {}) {
+  const p = book.production;
+  if (!isFormal(book) || closing || formalJob || p.phase === 'ready') return;
+  const total = formalProgress(book).total;
+  let batch = restart ? { kind: 'story' } : nextFormalBatch(book);
+  if (!batch || p.usedCalls >= p.callLimit) return;
+  const controller = new AbortController();
+  formalJob = { controller };
+  const state = session();
+  const now = () => new Date().toISOString();
+  const context = () => JSON.stringify([formalBasis(book), p]);
+  const save = async rollback => { persist(rollback); if (!await latestSave) throw new Error('未能保存本批进度，已停止。'); };
+  const stop = (kind, reason) => { throw Object.assign(new Error(reason), { formalStop: kind }); };
+  state.task = beginTask({ label: formalChainLabel, phase: '共 ' + total + ' 批 · 从「' + formalBatchLabel(batch) + '」开始', at: now() });
+  try {
+    delete p.preparation;
+    const basis = formalBasis(book);
+    if (restart || !p.pendingPlan) p.pendingPlan = { id: id(), basePlanVersion: p.planVersion, basis, status: 'draft' };
+    if (p.pendingPlan.basis !== basis) stop('failed', '候选依据已变化，请重建候选。');
+    p.phase = 'plan';
+    view = 'project';
+    let batchErrors = [], attempt = 1;
+    for (;;) {
+      if (controller.signal.aborted) stop('paused', '已暂停，保留已保存批次。');
+      if (p.usedCalls >= p.callLimit) stop('blocked', '已达调用上限 ' + p.callLimit + ' 次，尚有未完成批次。' + (batchErrors.length ? ' 第 1 次尝试：' + batchErrors.join('；') : ''));
+      state.task = taskNote(state.task, { at: now(), phase: '第 ' + (formalProgress(book).done + 1) + '/' + total + ' 批 · ' + formalBatchLabel(batch) + ' · 正在等模型返回' + (attempt > 1 ? '（第 2 次，按校验错误修正）' : '') });
+      render();
+      const spent = p.usedCalls;
+      p.attempt = { id: id(), batch, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
+      const charged = p.attempt;
+      await save(() => { p.usedCalls = spent; delete p.attempt; });
+      const snapshot = context();
+      const response = await generate(formalTask, { projectId: book.id, attemptId: charged.id }, controller.signal);
+      let result;
+      try { ({ result } = parsePlan(response)); } catch { /* 无法解析的输出也交给批次校验。 */ }
+      if (project() !== book || context() !== snapshot) stop('failed', '准备依据已变化，未接收迟到结果。');
+      batchErrors = validateBatch(book, batch.kind, result);
+      if (batchErrors.length) {
+        if (attempt === 2) stop('failed', '第 2 次尝试仍未通过：' + batchErrors.join('；'));
+        attempt++;
+        continue;
+      }
+      attempt = 1;
+      const candidate = structuredClone(p.pendingPlan);
+      p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
+      delete p.attempt;
+      if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';
+      // 保存失败时回到上一次真正落盘的状态（本批已记额度、候选未收），不假装保存过。
+      await save(() => { p.pendingPlan = candidate; p.attempt = charged; p.usedCalls = spent + 1; });
+      state.task = taskStep(state.task, { at: now(), label: '第 ' + formalProgress(book).done + '/' + total + ' 批 · ' + formalBatchLabel(batch), detail: '调用 ' + p.usedCalls + '/' + p.callLimit });
+      batch = nextFormalBatch(book);
+      if (!chain || !batch) break;
+    }
+    if (!chain) { state.task = endTask(state.task, { at: now(), outcome: 'done' }); notice('候选批次已保存。'); return; }
+    const errors = validateFormalPlan(book);
+    if (errors.length) {
+      p.preparation = { state: 'blocked', index: total, total, kind: '', reason: '全部批次已生成，但校验未通过，未自动放行：' + errors.join('；'), at: now() };
+      state.task = taskStep(state.task, { at: now(), label: '第 ' + total + '/' + total + ' 批 · 已生成，未通过校验', detail: errors[0], status: 'fail' });
+      state.task = endTask(state.task, { at: now(), outcome: 'failed' });
+      await save(() => {});
+      notice('全部批次已生成，但校验未通过，没有放行。');
+      return;
+    }
+    const priorBook = structuredClone(book);
+    releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
+    await save(() => Object.assign(book, priorBook));
+    state.task = taskStep(state.task, { at: now(), label: '已放行 · 计划版本 v' + p.planVersion, detail: '全部 ' + total + ' 批候选通过校验' });
+    state.task = endTask(state.task, { at: now(), outcome: 'done' });
+    notice('全部基础内容已准备并放行，可以开始写正文。');
+  } catch (error) {
+    const kind = error.formalStop ?? (controller.signal.aborted ? 'paused' : 'failed');
+    const reason = controller.signal.aborted ? '已暂停，保留已保存批次。' : error.message;
+    const done = formalProgress(book).done, stalled = nextFormalBatch(book), failure = Math.min(done + 1, total);
+    if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
+    p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, reason, at: now() };
+    state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + (stalled ? formalBatchLabel(stalled) : '收尾') + ' · 没有完成', detail: reason, status: 'fail' });
+    state.task = endTask(state.task, { at: now(), outcome: kind === 'paused' ? 'cancelled' : 'failed' });
+    await save(() => {}).catch(() => {});
+    notice(reason);
+  } finally {
+    formalJob = null;
+    view = 'project';
+    // 连续跑完或停下时把 AI 控制区还给准备度/正文卡：进度与「继续」入口都在那张卡上，不被助手面板盖住。
+    if (chain) dock = '';
+    render();
+  }
+}
+
+function confirmFormalChain() {
+  const book = project(), p = book.production;
+  if (!isFormal(book) || closing || formalJob) return;
+  const batch = nextFormalBatch(book);
+  if (!batch || p.usedCalls >= p.callLimit || p.phase === 'ready') return;
+  const remaining = formalProgress(book).remaining;
+  const context = () => JSON.stringify([formalBasis(book), p]);
+  const before = context();
+  showDialog('连续完成全部基础筹备？', '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + '</p><p>阶段：' + p.phase + '</p><p>剩余批次：' + remaining + ' 批，从「' + escape(formalBatchLabel(batch)) + '」开始，跑到章纲为止</p><p>影响范围：把剩余批次的候选连续保存；全部完成且校验通过后自动发布并放行，进入可写正文状态。不写正文，不改正典。</p><p>发送范围：' + escape(sendingScope) + '</p><p>调用上限：本次最多 ' + Math.min(remaining * 2, p.callLimit - p.usedCalls) + ' 次（每批校验失败最多重试 1 次）；全作 ' + p.callLimit + ' 次，已用 ' + p.usedCalls + ' 次，触顶即停。</p>', async () => {
+    if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
+    dialog.close();
+    await runFormalBatches(book, { chain: true });
+    return false;
+  }, '开始连续筹备');
+  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
+}
+
 function confirmFormal(action) {
   const book = project(), p = book.production;
   if (!isFormal(book) || closing || formalJob) return;
@@ -562,41 +695,21 @@ function confirmFormal(action) {
   } else if (!batch || p.phase === 'ready' || p.usedCalls >= p.callLimit) return;
   const context = () => JSON.stringify([formalBasis(book),p]);
   const before = context();
-  const label = releasing ? '整包 · 发布计划 v' + (p.planVersion + 1) : batchLabels[batch.kind] + (batch.start === undefined ? '' : ' · 第 ' + (batch.start+1) + '–' + batch.end + ' 章');
-  showDialog(releasing ? '发布并放行？' : '确认准备批次', '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + '</p><p>阶段：' + p.phase + '</p><p>批次：' + label + '</p><p>影响范围：' + (releasing ? '发布完整计划及章纲；不写正文。' : restarting ? '从故事骨架重建本作候选；不改已发布计划。' : '仅保存本批候选，不改正典。') + '</p><p>发送范围：' + escape(releasing ? '无，不调用模型。' : sendingScope) + '</p><p>调用上限：本次 ' + (releasing ? 0 : 1) + ' 次；全作 ' + p.callLimit + ' 次，已用 ' + p.usedCalls + ' 次。</p>', async () => {
+  const label = releasing ? '整包 · 发布计划 v' + (p.planVersion + 1) : formalBatchLabel(batch);
+  showDialog(releasing ? '发布并放行？' : '确认准备批次', '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + '</p><p>阶段：' + p.phase + '</p><p>批次：' + label + '</p><p>影响范围：' + (releasing ? '发布完整计划及章纲；不写正文。' : restarting ? '从故事骨架重建本作候选；不改已发布计划。' : '仅保存本批候选，不改正典。') + '</p><p>发送范围：' + escape(releasing ? '无，不调用模型。' : sendingScope) + '</p><p>调用上限：本次最多 ' + (releasing ? 0 : Math.min(2, p.callLimit - p.usedCalls)) + ' 次；全作 ' + p.callLimit + ' 次，已用 ' + p.usedCalls + ' 次。</p>', async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
+    if (!releasing) { await runFormalBatches(book, { restart: restarting }); return false; }
     const controller = new AbortController();
     formalJob = { controller };
     const previous = structuredClone(book);
     const previousChapter = db.chapterId;
-    const save = async rollback => { persist(rollback); if (!await latestSave) throw new Error('未能保存本批进度，已停止。'); };
     try {
-      if (releasing) {
-        releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
-        await save(() => { Object.assign(book,previous); db.chapterId = previousChapter; });
-        notice('已发布并放行计划 v' + p.planVersion);
-      } else {
-        const basis = formalBasis(book);
-        if (restarting || !p.pendingPlan) p.pendingPlan = { id: id(), basePlanVersion: p.planVersion, basis, status: 'draft' };
-        if (p.pendingPlan.basis !== basis) throw new Error('候选依据已变化，请重建候选。');
-        p.phase = 'plan';
-        const attemptId = id();
-        p.attempt = { id: attemptId, batch, used: ++p.usedCalls };
-        await save(() => { book.production = previous.production; });
-        render();
-        const snapshot = context();
-        const { result } = parsePlan(await generate(formalTask, { projectId:book.id, attemptId }, controller.signal));
-        if (project() !== book || context() !== snapshot) throw new Error('准备依据已变化，未接收迟到结果。');
-        if (!result || (['volumes','segments','outlines'].includes(batch.kind) ? !Array.isArray(result) : typeof result !== 'object' || Array.isArray(result)) || (batch.kind === 'outlines' && result.length !== batch.end-batch.start)) throw new Error('模型没有返回完整批次。');
-        const previousCandidate = structuredClone(p.pendingPlan);
-        p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
-        if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';
-        delete p.attempt;
-        await save(() => { p.pendingPlan = previousCandidate; });
-        notice('候选批次已保存。');
-      }
-    } catch (error) { notice(controller.signal.aborted ? '已暂停，保留已保存批次。' : error.message); }
+      releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
+      persist(() => { Object.assign(book,previous); db.chapterId = previousChapter; });
+      if (!await latestSave) throw new Error('未能保存发布结果，请重试。');
+      notice('已发布并放行计划 v' + p.planVersion);
+    } catch (error) { notice(error.message); }
     finally { formalJob = null; view = 'project'; render(); }
     return false;
   }, releasing ? '确认放行' : '确认执行');
@@ -1148,10 +1261,13 @@ function startModel(book, label, text, task, targetId = '') {
   else state.chapterFeedback.delete(targetId);
   const job = { label, targetId, controller: new AbortController() };
   state.job = job;
+  // 任务视图只记时间线：开始、每次请求、每步结果、结束；不改这一轮的判断与流程。
+  state.task = beginTask({ label, phase: '正在等模型返回', at: new Date().toISOString() });
   state.draft = '';
   appendMessage(state, 'human', text);
   if (targetId) refreshChapter(book); else refreshAi(book);
   const complete = async () => {
+    const settle = (outcome) => { state.task = endTask(state.task, { at: new Date().toISOString(), outcome }); };
     try {
       const result = await task(job.controller.signal);
       if (state.job !== job) return;
@@ -1171,6 +1287,7 @@ function startModel(book, label, text, task, targetId = '') {
       if (result.tool) {
         if (book !== project() || result.tool.view !== view || result.tool.chapterId !== db.chapterId || dock !== 'assistant' || dialog.open || rulesEditor.open) throw new Error('工作区位置已变，请重新请求。');
         state.job = null;
+        settle('done');
         appendMessage(state, 'system', result.message);
         render();
         // 导航类工具在循环里只作建议：不执行，也不接着请求。
@@ -1178,11 +1295,15 @@ function startModel(book, label, text, task, targetId = '') {
         try { runAssistantTool(result.tool.plan); } catch (error) { appendMessage(state, 'system', error.message); refreshAi(book); }
         return;
       }
+      settle('done');
       appendMessage(state, 'system', result.message, result.proposal ? { kind: result.proposal.kind, chapterId: result.proposal.chapterId ?? '' } : null);
     } catch (error) {
       if (state.job !== job) return;
       const message = error instanceof Error && error.message !== 'Failed to fetch' ? error.message : '无法调用模型，请检查本地服务。';
       if (targetId) state.chapterFeedback.set(targetId, message);
+      // 失败单独记一步，步骤列表里不和成功的混在一起。
+      state.task = taskStep(state.task, { at: new Date().toISOString(), label: '这一步没有完成', detail: message, status: 'fail' });
+      settle('failed');
       appendMessage(state, 'system', message);
     } finally {
       if (state.job === job) {
@@ -1284,6 +1405,8 @@ function extractFacts(chapterId) {
 
 function assistantSend(text, mode = '') {
   if (!text) return;
+  // 准备批次与连续筹备共用同一份任务记录：跑着的时候不再开第二个模型任务。
+  if (formalJob) { notice('基础筹备进行中，先暂停或等它停下再发消息。'); return; }
   const local = !mode && localTool(text);
   if (!mode && isFormal(project())) {
     const available = { '准备进度':'production-status','检查缺项':'production-check','准备下一批':'production-prepare','生成下一批章纲':'production-outline','发布并放行':'production-release' };
@@ -1320,7 +1443,13 @@ function assistantSend(text, mode = '') {
     // 只读多步：每步只执行一个取数工具，结果按 {tool, ok, summary} 回喂后再请求；写与导航到此为止。
     const feeds = [];
     let used = 0;
+    const state = session();
     for (;;) {
+      if (feeds.length) {
+        state.task = taskNote(state.task, { at: new Date().toISOString(), phase: '正在等模型决定下一步' });
+        // 不重绘的话，任务视图要等到这一轮结束才更新；这里只把已发生的事先画出来。
+        refreshAi(book);
+      }
       const request = feeds.length ? { ...input, sessionHistory: [...(input.sessionHistory ?? []), ...feeds] } : input;
       const plan = parsePlan(await generate('assistant', request, signal));
       const action = nextAction(plan, { used, formal: isFormal(book) });
@@ -1339,7 +1468,9 @@ function assistantSend(text, mode = '') {
         // 两步之间补一条助手轮次：Gemini 的 contents 要求 user / model 交替。
         if (feeds.length) feeds.push({ role: 'assistant', text: '已读上一步结果，继续第 ' + used + ' 步。' });
         feeds.push(toolFeed(plan.tool, true, result));
+        state.task = taskStep(state.task, { at: new Date().toISOString(), label, detail: result.split('\n')[0], step: used, limit: maxSteps });
         appendMessage(session(), 'system', stepText(used, maxSteps, label, result));
+        refreshAi(book);
         continue;
       }
       if (action.kind === 'suggest') {
@@ -1675,6 +1806,7 @@ const actions = {
   'trial-cancel': () => trialJob?.controller.abort(),
   'production-status': () => { view = 'project'; render(); },
   'production-check': () => { view = 'project'; render(); },
+  'production-chain': () => confirmFormalChain(),
   'production-run': () => confirmFormal('run'),
   'production-prepare': () => confirmFormal('run'),
   'production-outline': () => confirmFormal('run'),
@@ -1737,6 +1869,7 @@ const actions = {
     if (!state.messages.length) return;
     showDialog('开始新会话？', '<p>本会话的对话会从界面和本机记录里清掉；待审的修改与作品内容不受影响。</p>', () => {
       state.messages = [];
+      state.task = null;
       saveSession(state);
       return '已开始新会话';
     }, '开始新会话');
@@ -1744,10 +1877,12 @@ const actions = {
   continue: generateChapter,
   'cancel-ai': () => {
     const state = session();
-    if (!state.job) return;
+    // 筹备链也在「这次任务」里：面板上的取消要能停它，不能停不了还看着像在跑。
+    if (!state.job) { formalJob?.controller.abort(); return; }
     const job = state.job;
     job.controller.abort();
     state.job = null;
+    state.task = endTask(state.task, { at: new Date().toISOString(), outcome: 'cancelled' });
     appendMessage(state, 'system', '已取消请求，作品没有改动。');
     if (job.targetId) state.chapterFeedback.set(job.targetId, '已取消请求，作品没有改动。');
     render();
