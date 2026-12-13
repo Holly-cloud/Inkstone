@@ -64,6 +64,7 @@ async function launch(title) {
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.home', { timeout: 30000 });
   await openHomeProject(page, title);
+  await page.locator('.nav [data-value=write]').click();
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   // 按 E2E_WIDTH × E2E_HEIGHT 设定窗口内容尺寸，并确认渲染层真的按这个尺寸布局。
   await app.evaluate(({ BrowserWindow }, size) => { BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height); }, { width: WIDTH, height: HEIGHT });
@@ -334,6 +335,7 @@ let first = await launch('雾港来信');
 let page = first.page;
 let original = [];
 await importDesktopFixture(first.app, page, WORK);
+await page.locator('.nav [data-value=write]').click();
 
 async function exportBody() {
   const target = path.join(WORK, 'snapshot-' + results.length + '.json');
@@ -755,6 +757,7 @@ await run('同一个待审区里同时看到待审稿与修订提案', async () 
   });
   await page.reload();
   await openHomeProject(page, '桌面验收 · 潮汐档案');
+  await page.locator('.nav [data-value=write]').click();
   await waitFor(page, '#manuscript');
   await page.click('[data-action="continue"]');
   await waitFor(page, '.candidate-preview');

@@ -36,6 +36,7 @@ async function create(title) {
   await page.locator('#dialog [name="title"]').fill(title);
   await page.locator('#dialog [name="mode"]').selectOption(trialDirectory);
   await page.locator('#dialog [type="submit"]').click();
+  await page.locator('.nav [data-value=write]').click();
   await action('trial-cancel').waitFor();
 }
 async function saved() {
@@ -47,6 +48,7 @@ try {
   seedDesktopFixture(profile);
   await start();
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   const normalBefore = load();
   await action('model-settings').click();
   await page.locator('#developer-mode').check();
@@ -65,9 +67,11 @@ try {
   assert.equal(await page.locator('.home button.home-card', { hasText: '断点试用' }).count(), 0);
   assert.deepEqual(load(), normalBefore);
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   const normalAfterOpen = load();
   await action('switcher').click();
   await action('pick-project').filter({ hasText: '断点试用' }).click();
+  await page.locator('.nav [data-value=write]').click();
   await action('trial-resume').waitFor();
   const before = (await load(trialDirectory)).projects[0];
   assert.ok(before.production.next >= 2 && before.production.next < trialCount);

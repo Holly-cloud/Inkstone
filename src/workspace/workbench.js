@@ -13,7 +13,7 @@ import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-vie
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
 import { contextDock, editCharacterState, editCharacterMention } from '../manuscript/chapter-context-view.js';
-import { editor, writingWorkflow, changeLogBody, changeLine } from '../manuscript/manuscript-view.js';
+import { editor, lockedManuscript, writingWorkflow, changeLogBody, changeLine } from '../manuscript/manuscript-view.js';
 import { assistantDock, artifactText, planArtifact } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
@@ -126,7 +126,7 @@ let aiScrollMemory = 0;        // AI 控制区被批注面板替换期间记住�
 let composer = null;           // 划词新建的小窗：{ el, range, startId, endId }
 const sessions = new WeakMap();
 const nav = [
-  ['write', 'pen', '写作台'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
+  ['project', 'outline', '写作准备'], ['write', 'pen', '正文'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
   ['library', 'users', '资料'], ['threads', 'flag', '伏笔'], ['models', 'sparkle', '模型线路'],
 ];
 const project = () => db.projects.find((item) => item.id === db.projectId);
@@ -277,7 +277,7 @@ function header() {
   const book = project();
   return `<header class="topbar">
     <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
-    <nav class="nav" aria-label="工作台导航">${(isFormal(book) ? [nav[0], ['project', 'outline', '准备度'], ...nav.slice(1)] : nav).map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
+    <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
 }
@@ -430,10 +430,10 @@ function render({ restoreFocus = false } = {}) {
   syncGuide(book);
   const reviewPanel = view === 'write' && dock === 'review' && current ? dockPanel(false) : '';
   const flow = workflowState(book, current);
-  const inlineAssistant = (view === 'write' && current || view === 'project' && isFormal(book)) && dock === 'assistant';
+  const inlineAssistant = view === 'write' && current && capabilityPolicy('workspace-write', capabilityState(book)).visible && dock === 'assistant';
   const pages = {
-    write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? formalView(book,current,{directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task,resultTab}) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, rulesOpen: rulesEditor.open, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => isFormal(book) ? formalView(book,current,{ directoryOpen,directoryQuery,assistantPanel:inlineAssistant ? dockPanel(false,true) : '',running:!!formalJob,task:session().task,resultTab }) : projectPage(book),
+    write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
+    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab }) : '', rulesOpen: rulesEditor.open }),
     outline: () => chapterPage(book, true, filter),
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
@@ -447,11 +447,11 @@ function render({ restoreFocus = false } = {}) {
   const previous = document.querySelector('.main-scroll');
   const railOffset = document.querySelector('.chapter-nav')?.scrollTop ?? 0;
   const oldPane = document.querySelector('.editor-pane .paper-content');
-  const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId || oldPane?.closest('.formal-stage') && previous?.dataset.viewKey === `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}` ? oldPane.scrollTop : 0;
+  const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId ? oldPane.scrollTop : 0;
   const key = `${db.projectId}:${view}:${view === 'write' ? db.chapterId : ''}`;
   // 面板接管时 AI 控制区是 display:none，读不到 scrollTop：沿用上一次记下的位置。
   const previousAI = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll') : null;
-  const preparationDetailsOpen = previousAI?.querySelector('#formal-preparation-details')?.open;
+  const preparationDetailsOpen = (previous?.dataset.viewKey === key ? previous : null)?.querySelector('#formal-preparation-details')?.open;
   const continuationOpen = previousAI?.querySelector('#writing-continuation')?.open;
   const aiVisibleBefore = Boolean(previousAI && previousAI.getClientRects().length);
   const aiOffset = aiVisibleBefore ? previousAI.scrollTop : aiScrollMemory;
@@ -739,7 +739,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   } finally {
     formalJob = null;
     view = 'project';
-    // 连续跑完或停下时把 AI 控制区还给准备度/正文卡：进度与「继续」入口都在那张卡上，不被助手面板盖住。
+    // 连续筹备停下后，收起助手，让筹备结果可见。
     if (chain) dock = '';
     render();
   }
@@ -860,7 +860,7 @@ function confirmAppend(action, key, data) {
       } catch (error) {
         if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
         notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare', '', error.transportHint));
-      } finally { formalJob = null; view = 'project'; render(); }
+      } finally { formalJob = null; view = 'write'; render(); }
       return false;
     });
     return;
@@ -1080,7 +1080,7 @@ function selectProject(key) {
   resultTab = '';
   editingChapter = '';
   const bookmark = bookmarks.get(current);
-  view = isFormal(current) && current.production.phase !== 'ready' ? 'project' : !db.chapterId ? 'outline' : bookmark?.view ?? 'write';
+  view = 'project';
   dock = '';
   editorMemory = bookmark?.editor?.chapterId === db.chapterId ? bookmark.editor : null;
   filter = '全部';
@@ -1110,7 +1110,7 @@ async function beginSwitch() {
 function bookmarkWorkbench() {
   if (view === 'home' || !project()) return;
   rememberEditor();
-  bookmarks.set(project(), { view: view === 'models' ? 'write' : view, editor: editorMemory, offsets: ['.main-scroll', '.chapter-nav', '.paper-content'].map((selector) => app.querySelector(selector)?.scrollTop ?? 0) });
+  bookmarks.set(project(), { editor: editorMemory });
 }
 
 async function openProject(key, target) {
@@ -1137,12 +1137,7 @@ async function openProject(key, target) {
     homeAssistantBook = undefined;
     dialog.close();
     render();
-    const bookmark = bookmarks.get(book);
-    if (bookmark) ['.main-scroll', '.chapter-nav', '.paper-content'].forEach((selector, i) => {
-      const pane = app.querySelector(selector);
-      if (pane) pane.scrollTop = bookmark.offsets[i];
-    });
-    (app.querySelector('#chapter-heading') ?? app.querySelector('[data-action="home"]'))?.focus({ preventScroll: true });
+    app.querySelector('#preparation-heading')?.focus({ preventScroll: true });
     return true;
   } finally { switching = false; }
 }
@@ -2456,7 +2451,7 @@ async function dispatchAssistantAction(name, value) {
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
-  if (target.dataset.action === 'preparation-result' && target.closest('.formal-stage')) {
+  if (target.dataset.action === 'preparation-result' && target.closest('.preparation-page')) {
     resultTab = target.dataset.value;
     render();
     app.querySelector('[data-action="preparation-result"][aria-pressed="true"]')?.focus();

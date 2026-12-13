@@ -35,8 +35,8 @@ function formalStep(book) {
     }
     const errors = validateFormalPlan(book);
     if (errors.length) return { key: 'plan:fix',
-      text: '候选还不能放行：准备度页列了 ' + errors.length + ' 处缺项。\n先按提示补齐或重建这一批，再发布；缺项的章纲放行后，每章壳子会带着空白进正文。' };
-    return { key: 'plan:release', text: '准备已齐：核对缺项后在准备度页点「发布并放行」。\n放行后每章壳子与章纲才定下来，正文才能按章生成。' };
+      text: '候选还不能放行：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或重建这一批，再发布；缺项的章纲放行后，每章壳子会带着空白进正文。' };
+    return { key: 'plan:release', text: '准备已齐：核对缺项后在「写作准备」点「发布并放行」。\n放行后每章壳子与章纲才定下来，正文才能按章生成。' };
   }
   const rechecks = book.chapters.filter((chapter) => chapter.recheck?.length);
   if (rechecks.length) {

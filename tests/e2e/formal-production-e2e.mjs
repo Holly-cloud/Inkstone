@@ -107,7 +107,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await page.locator('[data-action="home"]').first().click();
     }
     await openHomeProject(page, title);
-    await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
+    await page.getByRole('heading',{name:'写作准备'}).waitFor();
     assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
     if (count === 80) {
       const before = load();
@@ -126,6 +126,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         await page.keyboard.press('Escape');
       }
       await page.locator('.nav [data-value="write"]').press('Enter');
+      await page.getByText('计划放行后才能生成正文。').waitFor();
+      assert.equal(await page.locator('#formal-preparation-card').count(), 0);
+      await page.locator('.nav [data-value=project]').click();
       assert.deepEqual(load(), before);
     }
     if (count === 60) {
@@ -133,7 +136,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       const prose = page.locator('.formal-result details[open] > p').filter({ hasText: '从 第 1 章 到 未知条目：第 12 号记账册失踪。' });
       await prose.waitFor();
       await page.locator('.preparation-blocker').filter({ hasText: '含内部 ID，需重写' }).waitFor();
-      const shown = await page.locator('.writing-stage').innerText();
+      const shown = await page.locator('.preparation-page').innerText();
       assert.ok(!shown.includes(known) && !shown.includes(unknown));
       assert.ok(load().production.pendingPlan.story.opening.includes(known));
       assert.equal(await page.locator('[data-action="production-release"]').count(), 0);
@@ -163,7 +166,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       }
       await dialog.getByRole('button',{name:i === 0 && offset ? '按当前资料重建候选' : '准备下一批',exact:true}).click({timeout:4000});
       const calls = i + 1 + offset + (i >= 4 ? count / 20 - 1 : 0);
-      const progress = page.locator('.workflow-card p').filter({hasText: new RegExp('^调用：'+calls+'/')});
+      const progress = page.locator('.preparation-progress').filter({hasText: new RegExp('^调用：'+calls+'/')});
       await progress.waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
@@ -175,7 +178,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         await exit;
         page=await launch();
         await openHomeProject(page, title);
-        await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
+        await page.getByRole('heading',{name:'写作准备'}).waitFor();
         await page.getByRole('button', { name: '逐章章纲', exact: true }).click();
         await page.locator('.formal-result-summary').filter({ hasText: /^5\//u }).waitFor();
       }
@@ -229,8 +232,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     }
     await page.click('[data-action="production-release"]');
     await page.locator('#dialog').getByRole('button',{name:'发布并放行',exact:true}).click();
-    const writing = page.getByRole('region',{name:'正文生产进度',exact:true});
-    await writing.getByRole('heading',{name:'正式正文 · 计划版本 1',exact:true}).waitFor();
+    await page.getByRole('button', { name: '前往正文', exact: true }).click();
+    const writing = page.locator('.writing-control');
+    await writing.getByText(/计划 v1 已放行/).waitFor();
     assert.equal(await writing.locator('[data-action="production-all"]').isEnabled(),true);
     await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
     await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
@@ -314,9 +318,9 @@ test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产',
         trial: await d.generate(crypto.randomUUID(), 'trial-chapter', {}),
         trialData: await d.load('trial20') };
     }, request);
-    const unavailable = { ok: false, failureCode: 'no-route', error: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' };
+    const unavailable = { ok: false, failureCode: 'no-route', transportHint: undefined, error: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' };
     assert.deepEqual(result, { testTransports: false, status: 'unavailable', formal: unavailable, draft: unavailable,
-      trial: { ok: false, error: '此入口不支持试用生产。', failureCode: 'operation' }, trialData: { ok: true, value: null } });
+      trial: { ok: false, error: '此入口不支持试用生产。', failureCode: 'operation', transportHint: undefined }, trialData: { ok: true, value: null } });
     assert.deepEqual(await app.evaluate(() => globalThis.testCalls), []);
     const key = 'synthetic-e2e-key';
     const response = await page.evaluate(async ({ request, key }) => {

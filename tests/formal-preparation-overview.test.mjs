@@ -14,7 +14,7 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   b.production.usedCalls = 3;
   const task = { label: formalChainLabel, phase: '校验中', lastAt: stamp(10), outcome: 'running', steps: [step('故事骨架', 0, 2)] };
   task.phase = '第 3/17 批 · 时间线与伏笔 · 校验中';
-  const view = () => formalView(b, b.chapters[0], { task, running: true, directoryQuery: '' });
+  const view = () => formalView(b, { task, running: true, directoryQuery: '' });
   assert.match(preparationOverview(b, { task, running: true }), /已完成 2\/17 批.*最近活动/u);
   assert.doesNotMatch(preparationOverview(b, { task, running: true }), /校验中|预计剩余|调用/u);
   assert.match(view(), /校验中.*调用：3\/45.*估算中/u);
@@ -27,7 +27,7 @@ test('停止原因转义、额度耗尽不提供重试，完成仅在折叠记�
   p.preparation = { state: 'paused', kind: 'story', index: 1, reason: '<原因>', at: stamp(2) };
   assert.match(preparationOverview(b, {}), /data-state="paused".*继续筹备/u);
   p.preparation.state = 'failed';
-  assert.match(formalView(b, b.chapters[0], { directoryQuery: '' }), /批次失败.*重试本批[\s\S]*本批未保存.*&lt;原因&gt;/u);
+  assert.match(formalView(b, { directoryQuery: '' }), /本批未保存.*重试本批.*<li>&lt;原因&gt;<\/li>/u);
   p.usedCalls = p.callLimit;
   assert.doesNotMatch(preparationOverview(b, {}), /继续筹备|重试本批/u);
   delete p.preparation;

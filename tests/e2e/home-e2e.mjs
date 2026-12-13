@@ -51,7 +51,7 @@ async function desktop(name, data, check, trial) {
     page.setDefaultTimeout(10000);
     await page.locator('.home').waitFor();
     const ready = performance.now() - start;
-    assert.equal(await page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.mode), 'unavailable');
+    assert.equal(await page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.mode), trial ? 'live' : 'unavailable');
     await check(page, app, dir, ready);
   } finally { await app.close(); }
 }
@@ -77,7 +77,10 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       await action(page, 'new-project').click();
       await form.getByLabel('书名').fill('新建隔离作品');
       await form.getByRole('button', { name: '创建作品' }).click();
-      await page.getByRole('heading', { name: '剧情大纲' }).waitFor();
+      await page.getByRole('heading', { name: '写作准备' }).waitFor();
+      await page.getByText('先在「编辑作品」里填写简介。').waitFor();
+      assert.deepEqual(await page.getByRole('navigation', { name: '工作台导航' }).getByRole('button').allTextContents().then(items => items.slice(0, 2)), ['写作准备', '正文']);
+      if (!data) await page.screenshot({ path: join(run, 'empty-writing-preparation.png') });
       const saved = snapshot(dir);
       assert.equal(saved.projects[0].id, saved.projectId);
       assert.equal(saved.projects[0].title, '新建隔离作品');
@@ -160,15 +163,16 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
     }), [true, '2px', 'solid']);
     await card.focus();
     await page.keyboard.press('Enter');
-    await page.locator('#chapter-heading').waitFor();
+    await page.locator('#preparation-heading').waitFor();
+    assert.equal(await page.locator('#preparation-heading').evaluate(node => node === document.activeElement), true);
+    await page.locator('.nav [data-value=write]').click();
     assert.match(await page.locator('#chapter-heading').innerText(), /雾抵达之前/);
-    assert.equal(await page.locator('#chapter-heading').evaluate((node) => node === document.activeElement), true);
     assert.equal((snapshot(dir)).projects[0].updatedAt, stamp);
     await action(page, 'home').click();
     await card.waitFor();
     assert.equal(await card.evaluate((node) => node === document.activeElement), true);
     await pick(page, noChapters.id).click();
-    await page.locator('.nav [data-value="outline"][aria-current="page"]').waitFor();
+    await page.locator('.nav [data-value="project"][aria-current="page"]').waitFor();
     assert.equal(await page.locator('#manuscript').count(), 0);
     assert.equal((snapshot(dir)).chapterId, '');
   });
@@ -290,6 +294,7 @@ test('现有切换器导入真实备份文件，保留可选字段', timeout, as
     assert.notEqual(imported.id, exported.id);
     for (const key of ['lastChapterId', 'updatedAt', 'premise', 'rules']) assert.deepEqual(imported[key], incoming[key], key);
     for (const key of ['writingBrief', 'povId']) assert.equal(imported.chapters[1][key], incoming.chapters[1][key], key);
+    await page.locator('.nav [data-value=write]').click();
     assert.match(await page.locator('#chapter-heading').innerText(), /无人认领的信/);
   });
 });
@@ -297,6 +302,7 @@ test('现有切换器导入真实备份文件，保留可选字段', timeout, as
 test('保存失败阻止回首页，持久化正文和作品时间都不变', timeout, async () => {
   await desktop('save-failure', small, async (page, app, dir) => {
     await pick(page, book.id).click();
+    await page.locator('.nav [data-value=write]').click();
     await page.getByRole('button', { name: '手动微调' }).click();
     const text = '未保存的隔离正文';
     await app.evaluate(({ dialog, ipcMain }, unsaved) => {
@@ -336,6 +342,7 @@ test('开发者开关不向首页引入入口，试用作品只在工作台切�
     await action(page, 'switcher').click();
     await page.locator('dialog[open] [data-action="pick-project"][data-scope="' + trialDirectory + '"]').click();
     assert.match(await page.locator('.project-switch').innerText(), /仅试用目录的作品/);
+    await page.locator('.nav [data-value=write]').click();
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('model:generate');
       ipcMain.removeHandler('model:cancel');
@@ -397,6 +404,7 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     assert.ok(offset > 0, 'home scroll must be exercised');
     await chosen.focus();
     await page.keyboard.press('Enter');
+    await page.locator('.nav [data-value=write]').click();
     await page.locator('#chapter-heading').waitFor();
     const widths = await page.locator('.writing-stage').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').map(parseFloat));
     assert.equal(widths.length, 3, String(widths));

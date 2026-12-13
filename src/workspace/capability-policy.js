@@ -10,14 +10,14 @@ function formalRefusal(name, released) {
   switch (name) {
     case 'edit-thread': message = (released ? '伏笔的埋设和回收已随计划发布，只供查看。' : '伏笔由正式筹备安排，不能手动添加或编辑。') + formalPremiseHint; break;
     case 'edit-chapter': message = (released ? '章纲已随计划发布，不能单独修改。' : '正式档章纲由筹备生成，不能单独修改。') + formalPremiseHint; break;
-    case 'add-chapter': message = released ? '正式档不能直接插章。如需续写，请到「章节」的正文生产进度使用「追加章节」，再发布新计划版。' : '筹备期间章节数按建项规格固定，放行后可在「章节」追加。'; break;
+    case 'add-chapter': message = released ? '正式档不能直接插章。如需续写，请到「正文」的「续篇」使用「追加章节」，再发布新计划版。' : '筹备期间章节数按建项规格固定，放行后可在「正文」追加。'; break;
     case 'reorder-up': case 'reorder-down': message = '正式档章序与章纲、伏笔和交接相连，不能手动调序。请到「大纲」核对章序。'; break;
-    case 'ai-bootstrap': case 'apply-plan': case 'apply-proposal': case 'specialist': message = '此入口属于自由写作，不能修改正式计划。请在写作台查看正式筹备或正文流程。'; break;
+    case 'ai-bootstrap': case 'apply-plan': case 'apply-proposal': case 'specialist': message = '此入口属于自由写作，不能修改正式计划。请到「写作准备」查看正式筹备，或到「正文」写作。'; break;
     case 'restore': message = '正式档版本历史只供查看。旧稿仅供阅览。'; break;
-    case 'review-ai': message = '正式档不使用自由写作的审阅流程。请在「正式正文」查看正本。'; break;
-    case 'continue': message = '请在「正式正文」生成本章正文。若正式计划尚未放行，请先完成筹备。'; break;
+    case 'review-ai': message = '正式档不使用自由写作的审阅流程。请在「正文」查看正本。'; break;
+    case 'continue': message = '请在「正文」生成本章正文。若正式计划尚未放行，请先完成筹备。'; break;
     case 'approve-chapter': message = '正文发布后可由作者定稿。'; break;
-    default: message = '正式档不能用自由写作的手动微调入口。请在「正式正文」编辑正文或发起重写。';
+    default: message = '正式档不能用自由写作的手动微调入口。请在「正文」编辑正文或发起重写。';
   }
   return message;
 }

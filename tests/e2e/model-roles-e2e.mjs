@@ -170,7 +170,7 @@ try {
   assert.equal(await input().inputValue(), '');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-02-reopened.png') });
   await page.getByRole('button', { name: '清除密钥', exact: true }).click();
-  await page.locator('dialog').getByRole('button', { name: '清除', exact: true }).click();
+  await page.locator('dialog').getByRole('button', { name: '清除本机密钥', exact: true }).click();
   await input().waitFor({ state: 'detached' });
   assert.equal(await builtin().isChecked(), true);
   assert.deepEqual(await status(), { mode: 'unavailable', selected: 'builtin', saved: false });

@@ -58,6 +58,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openHomeProject(page, book.title);
+  await page.locator('.nav [data-value=write]').click();
   await page.waitForSelector('.ai-button');
 
   await app.evaluate(({ ipcMain }) => {
@@ -71,6 +72,7 @@ try {
   });
   await page.reload();
   await openHomeProject(page, book.title);
+  await page.locator('.nav [data-value=write]').click();
   await page.waitForSelector('.ai-button');
 
   const chapter = () => {

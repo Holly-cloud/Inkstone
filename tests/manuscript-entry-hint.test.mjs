@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { contextDock } from '../src/manuscript/chapter-context-view.js';
-import { productionBatchControls, writingWorkflow } from '../src/manuscript/manuscript-view.js';
+import { writingWorkflow } from '../src/manuscript/manuscript-view.js';
 import { seed } from '../src/project/example-project.js';
 import { formalProject } from '../src/project/formal-production.js';
 
@@ -15,7 +15,6 @@ test('正文说明只收在正式写作台的问号里，资料浮层默认没�
   assert.match(html, /0 \/ 2,500/u);
   assert.match(html, /尾章定稿后可用/u);
   assert.equal((html.match(/class="button console-main/gu) ?? []).length, 1);
-  assert.doesNotMatch(productionBatchControls(formal, formal.chapters[0]), /console-help/u);
   assert.doesNotMatch(writingWorkflow(free, free.chapters[0], options), hint);
   assert.ok(contextDock(formal, formal.chapters[0]).includes('id="formal-context-action-hint" role="status"></p>'));
   const freeDock = contextDock(free, free.chapters[0]);

@@ -25,6 +25,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile, '数据库与用户数据都在隔离目录里');
   // 合成桩：每次请求延迟 4 秒，够看清「正在等模型返回」和走动的时钟。
   await app.evaluate(({ ipcMain }) => {
@@ -48,6 +49,7 @@ try {
   });
   await page.reload();
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   await page.click('.ai-button');
   await page.getByText('已配置 · 三条任务线路').waitFor();
   const send = async (value) => {

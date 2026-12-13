@@ -131,7 +131,7 @@ async function normalTrial() {
   const profile = path.join(base, 'profile');
   const fallback = path.join(base, 'fallback');
   const options = { executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile, fallback }), cwd: ROOT, env: trialEnv(process.env, fallback), timeout: 90000 };
-  const rulesButton = (page) => page.locator('.paper-tools [data-action="dock"][data-value="rules"]');
+  const rulesButton = (page) => page.locator('.preparation-page [data-action="dock"][data-value="rules"]');
   seedDesktopFixture(profile);
   let app = await electron.launch(options);
   try {
@@ -139,6 +139,7 @@ async function normalTrial() {
     page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
     page.on('pageerror', (error) => consoleErrors.push(String(error)));
     await openHomeProject(page, '雾港来信');
+    await page.locator('.nav [data-value=write]').click();
     check('试用启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
     check('载入的是合成工作区', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
     const marker = JSON.parse(fs.readFileSync(path.join(profile, MARKER_FILE), 'utf8'));

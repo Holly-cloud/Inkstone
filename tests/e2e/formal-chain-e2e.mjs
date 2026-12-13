@@ -73,7 +73,7 @@ async function checkCard(page, status, calls, action, blocker = null) {
     if (await shortcut.count()) assert.equal(await shortcut.innerText(), action);
   }
   assert.equal(await card.getByRole('button', { name: 'AI 助手' }).count(), 0);
-  assert.equal(await page.locator('.formal-assistant-entry').getByRole('button', { name: 'AI 助手' }).isVisible(), true);
+  assert.equal(await page.locator('.prep-header').getByRole('button', { name: 'AI 助手' }).isVisible(), true);
 }
 
 test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 180000 }, async () => {
@@ -94,7 +94,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.check('[name="formalConsent"]');
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
 
-    await page.getByRole('heading', { name: '正式档准备度' }).waitFor();
+    await page.getByRole('heading', { name: '写作准备' }).waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：—/u, '启动筹备');
     const details = page.locator('#formal-preparation-details');
     assert.equal(await details.evaluate(el => el.open), false);
@@ -102,9 +102,9 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await details.getByText(/不含正文、其他作品或密钥/u).waitFor();
     await details.locator('summary').press('Enter');
     await page.screenshot({ path: join(shots, '01-not-started.png') });
-    await page.locator('.formal-assistant-entry button').click();
-    await page.locator('#assistant-region #assistant-input').waitFor();
-    await page.locator('#assistant-region [data-action=close-dock]').click();
+    await page.locator('.prep-header button').click();
+    await page.locator('.assistant-floating #assistant-input').waitFor();
+    await page.locator('.assistant-floating [data-action=close-dock]').click();
     await page.locator('#formal-preparation-card').waitFor();
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await page.waitForTimeout(1600);
@@ -139,13 +139,12 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
       const bar = document.querySelector('.formal-overview').getBoundingClientRect();
       return { scroll: main.scrollTop, bar: bar.top, main: main.getBoundingClientRect().top, right: bar.right, width: innerWidth };
     });
-    assert.ok(scrolled.scroll > 100 && Math.abs(scrolled.bar - scrolled.main) < 2 && scrolled.right <= scrolled.width, JSON.stringify(scrolled));
+    assert.ok(scrolled.scroll > 100 && scrolled.right <= scrolled.width, JSON.stringify(scrolled));
     await page.screenshot({ path: join(artifacts, 'formal-preparation-running.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1200, 820));
 
     // 不停手，直到全部批次跑完并自动放行。
     await until(() => load().production.phase === 'ready', '连续筹备没有跑到放行');
-    await page.getByRole('region', { name: '正文生产进度', exact: true }).waitFor();
     const book = load();
     const state = book.production;
     assert.equal(state.callLimit, 45);
@@ -158,15 +157,15 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(state.plan.segments.length, 3);
     assert.deepEqual(validateReleasedPlan(book, state.plan), [], '已发布计划通过结构校验');
     assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1), '每章可写、正文仍空');
-    // 放行后 AI 控制区换成正文生产卡：这就是「各章正文可生成」的入口。
-    await page.getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
-    assert.equal(await page.locator('.workflow-card [data-action="production-all"]').isEnabled(), true, '放行后可以直接生成正文');
     await overview.getByText(/成功完成 17\/17 批/).waitFor();
     assert.match(await overview.innerText(), /成功完成 17\/17 批.*总耗时/su);
-    await checkCard(page, /已放行/u, /调用：19\/45 · 预计剩余：无剩余/u, '前往写作台');
+    await checkCard(page, /已放行/u, /调用：19\/45 · 预计剩余：无剩余/u, '前往正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
-    await page.getByRole('region', { name: '正文生产进度', exact: true }).screenshot({ path: join(shots, '4-released-writing.png') });
+    await page.getByRole('button', { name: '前往正文', exact: true }).click();
+    assert.equal(await page.locator('.writing-control [data-action=production-all]').isEnabled(), true);
+    assert.equal(await page.locator('#formal-preparation-card').count(), 0);
+    await page.screenshot({ path: join(shots, '4-released-writing.png') });
     console.log('✓ 60 章 17 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
@@ -208,7 +207,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     await checkCard(page, /等待继续/u, /调用：3\/45 · 预计剩余：—/u, '继续筹备');
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
-    await overview.getByRole('button', { name: '继续筹备' }).click();
+    await page.locator('#formal-preparation-card').getByRole('button', { name: '继续筹备', exact: true }).first().click();
     await page.getByRole('heading', { name: '继续筹备' }).waitFor();
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.screenshot({ path: join(shots, '03-paused.png') });
@@ -249,11 +248,11 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     assert.equal(stopped.preparation.index, 4);
     assert.equal(stopped.preparation.kind, 'volumes');
     assert.match(stopped.preparation.reason, /已达本次调用上限/u);
-    const card = page.locator('.workflow-card');
+    const card = page.locator('#formal-preparation-card');
     await card.getByText('筹备未完成', { exact: true }).waitFor();
     const text = await card.innerText();
     assert.match(text, /调用上限已用尽，不能继续/u);
-    assert.match(text, /阻塞：.*目标章数与一章一纲不匹配/u);
+    assert.match(text, /阻塞项.*目标章数与一章一纲不匹配/su);
     assert.equal(await card.locator('[data-action="production-chain"]').count(), 0, '额度用尽时不再给连续入口');
     await card.screenshot({ path: join(shots, '7-limit-card.png') });
     console.log('✓ 调用上限 3 次：第 3 批后用尽额度即停，第 4 批（分卷）没有请求');
@@ -279,7 +278,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, '半程筹备');
-    await page.getByRole('heading', { name: '正式档准备度' }).waitFor();
+    await page.getByRole('heading', { name: '写作准备' }).waitFor();
 
     await app.evaluate(() => {
       process.env.ZHIJIAN_FORMAL_STUB = 'slow';
@@ -310,7 +309,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(stopped.preparation.kind, 'timeline');
     assert.match(stopped.preparation.reason, /等待模型返回时，本机超时/u);
 
-    const card = page.locator('.workflow-card');
+    const card = page.locator('#formal-preparation-card');
     await checkCard(page, /等待重试/u, /^调用：3\/45 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
@@ -320,15 +319,13 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
       ).waitFor();
     }
     assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
-    await overview.getByRole('button', { name: '查看筹备' }).click();
-    assert.equal(await card.evaluate(el => document.activeElement === el), true);
     await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
     await page.screenshot({ path: join(shots, 'failed-timeout.png') });
     await card.screenshot({ path: join(shots, '6-failed-card.png') });
 
     // 恢复线路后从进度条重试第 3 批，再用原入口跑完剩余批次。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = ''; });
-    await overview.getByRole('button', { name: '重试本批' }).click();
+    await page.locator('#formal-preparation-card').getByRole('button', { name: '重试本批', exact: true }).first().click();
     await dialog.getByRole('button', { name: '重试本批', exact: true }).click();
     await until(() => load().production.pendingPlan?.timeline, '进度条没有重试本批');
     assert.equal(load().production.usedCalls, 4, '手动重试只占一次额度');
@@ -418,7 +415,7 @@ for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均
     const retry = async () => {
       const details = page.locator('#formal-preparation-details');
       if (!(await details.evaluate(el => el.open)) && await details.locator('[data-action=production-run]').count()) await details.locator('summary').click();
-      await page.locator('.workflow-card [data-action="production-run"]').click();
+      await page.locator('#formal-preparation-card [data-action="production-run"]').click();
       await page.locator('#dialog').getByRole('button', { name: load().production.preparation?.state === 'failed' ? '重试本批' : '准备下一批', exact: true }).click();
     };
     await retry();
@@ -485,17 +482,12 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       const bar = view.page.locator('.formal-overview-row');
       assert.match(await bar.innerText(), /第 5\/17 批.*批次失败/u);
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
-      assert.equal(await view.page.locator('.formal-plan-summary').innerText(), '计划尚未放行');
+      assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
       const result = view.page.getByRole('region', { name: '故事骨架', exact: true });
       await result.getByText('本项候选已保存', { exact: true }).waitFor();
       assert.equal(await view.page.locator('#formal-preparation-details').evaluate(el => el.open), false);
-      const compact = await view.page.evaluate(() => {
-        const stage = document.querySelector('.formal-stage');
-        const height = selector => stage.querySelector(selector).getBoundingClientRect().height;
-        return height('.paper') < height('.chapter-nav') && height('.ai-control') < height('.chapter-nav');
-      });
-      assert.equal(compact, true, '中栏与控制区按内容收口，不拉伸到目录底部');
+      assert.equal(await view.page.locator(".preparation-page .chapter-directory").count(), 0);
       await view.page.screenshot({ path: join(shots, '04-failed.png') });
       await stopApp(app);
       view = await launch(dir);

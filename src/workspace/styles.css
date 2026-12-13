@@ -759,17 +759,8 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 
 .formal-result .review-item > summary { cursor: pointer; }
 .formal-result .review-item .badge { vertical-align: baseline; }
-.formal-stage .paper-content { padding-block: 22px 16px; }
-.formal-stage .paper { height: auto; min-height: 0; max-height: 100%; }
 .formal-plan-summary { color: var(--muted); font-size: var(--size-small); }
-@media (min-width: 836px) {
-  .formal-stage > .ai-control:not(:has(.assistant-region:not([hidden]))) { align-self: start; max-height: 100%; }
-}
-@media (max-width: 835px) {
-  .formal-stage .ai-control:has(.assistant-region:not([hidden])) .ai-control-body { min-height: min(520px, 70dvh); }
-}
-.formal-stage .paper-content .tabs { margin: 15px 0 10px; }
-.formal-story-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr)); gap: 6px; }
+.formal-story-grid { display: grid; gap: 6px; }
 .formal-story-grid .review-item, .formal-story-grid .empty { align-self: start; margin: 0; }
 .formal-result-excerpt { display: block; color: var(--muted); font-size: var(--size-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .formal-thread-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -827,12 +818,10 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .update-chip.is-busy { display: inline-flex; align-items: center; padding: 0 9px; border-radius: 999px; background: #ffffffb8; color: var(--muted); font-size: 11px; }
 .update-notes { white-space: pre-wrap; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
 
-.formal-stage:has(> .formal-overview) { grid-template-rows: auto minmax(0, 1fr); row-gap: 8px; }
 .formal-overview { position: sticky; top: 0; grid-column: 1 / -1; z-index: 2; min-width: 0; padding: 6px 10px; color: #453165; background: #faf6ff; border: 1px solid var(--edge); border-radius: 9px; font-size: var(--size-small); }
 .formal-overview[data-state="done"] { color: #24533e; background: #eef8f0; }
 .formal-overview:is([data-state="failed"], [data-state="blocked"]) { color: #862e2c; background: #fff0ee; }
 .formal-overview[data-state="paused"] { color: #694826; background: #fff2de; }
-.formal-assistant-entry { justify-content: flex-end; }
 .preparation-card { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .preparation-card h2, .preparation-state { font-size: var(--size-medium); }
 .preparation-card h2, .preparation-progress, .preparation-card details { color: var(--muted); font-size: var(--size-small); }
@@ -844,17 +833,12 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .preparation-card details { border-top: 1px solid var(--rule); padding-top: 6px; }
 .preparation-card summary { cursor: pointer; }
 .preparation-card details p, .preparation-card .row-actions { margin-top: 6px; }
-.ai-control .preparation-card + .workflow-card { margin-top: 12px; }
 .formal-overview-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; }
 .formal-overview-row .button { color: inherit; min-height: 26px; padding: 2px 6px; }
 .formal-overview progress { display: block; width: 100%; height: 5px; accent-color: currentColor; margin-block: 4px 1px; }
 .formal-overview-failures { max-height: 20dvh; overflow: auto; overflow-wrap: anywhere; }
 .formal-overview-failures summary { cursor: pointer; }
 .formal-overview-failures p { margin: 4px 0; }
-@media (max-width: 835px) {
-  .formal-stage:has(> .formal-overview) { grid-template-rows: auto auto; }
-  #formal-preparation-card { scroll-margin-top: 110px; }
-}
 @media (max-width: 620px) { .formal-overview { margin-bottom: 8px; } }
 
 .writing-control { --proof-ink: #1F1B18; --proof-muted: #6B6259; --proof-rule: #E4DEE7; --proof-red: #B4322A; --proof-serif: "Songti SC", "Noto Serif SC", serif; box-shadow: none; }
@@ -895,3 +879,30 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 #writing-continuation > summary span::before { content: '▸'; display: inline-block; margin-inline-end: 6px; }
 #writing-continuation[open] > summary span::before { content: '▾'; }
 #writing-continuation[open] > summary { margin-bottom: 8px; }
+
+.preparation-page { --prep-ink: #1f1b18; width: min(calc(100% - 36px), 820px); color: var(--prep-ink); }
+.prep-header, .prep-heading, .prep-row, .prep-results li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.prep-header { padding-bottom: 16px; }
+.prep-header h1 { font: 700 clamp(28px, 4vw, 38px)/1.25 "Songti SC", "Noto Serif SC", serif; }
+.prep-header p, .prep-row dd, .prep-results li > span { color: var(--muted); font-size: var(--size-small); }
+.prep-section { padding: 14px 0 16px; border-top: 1px solid var(--rule); }
+.prep-section h2, .preparation-card h2 { color: var(--prep-ink); font-size: var(--size-medium); }
+.prep-section dl, .prep-results { margin: 6px 0 0; padding: 0; }
+.prep-row, .prep-results li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.prep-row > div:first-child { flex: 1 1 260px; min-width: 0; }
+.prep-row dt { font-weight: 650; }
+.prep-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prep-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.prep-next p, .prep-next .primary { margin-top: 8px; }
+.preparation-page .button.primary { background: var(--prep-ink); border-color: var(--prep-ink); }
+.preparation-page .button.primary:hover { background: #42372e; }
+.preparation-blocker { color: #862e2c; }
+.preparation-blocker ul { padding: 0; margin: 6px 0; list-style: none; }
+.preparation-blocker li { padding: 5px 0; border-bottom: 1px solid var(--rule); }
+.prep-results .button { padding-inline: 6px; }
+.prep-results .button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.preparation-page .formal-result { margin-top: 10px; }
+.preparation-page .formal-overview { position: static; border: 0; border-radius: 0; }
+.prep-locked { padding: 24px; }
+.prep-locked p { margin: 12px 0; }
+@media (min-width: 836px) { .locked-manuscript { grid-template-columns: minmax(165px, 238px) minmax(0, 1fr); } }

@@ -24,6 +24,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   await page.waitForSelector('.ai-button');
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
   // 合成夹具：桩模型与下面断言用的正文都是测试假数据，只在隔离试用容器里跑，不代表真实模型行为。
@@ -80,6 +81,7 @@ try {
   await page.reload();
   // 重载回首页：view 是模块级状态，刷新后不会自动回到刚才的作品，要重新打开。
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   await page.click('.ai-button');
   await page.getByText('已配置 · 三条任务线路').waitFor();
   const send = async (value) => {
@@ -167,6 +169,7 @@ try {
   assert.deepEqual(await floating.boundingBox(), keys);
   assert.equal(await input.inputValue(), draft);
   await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
   await navigate('write');
   await page.locator('.ai-control .assistant-inline').waitFor();
   assert.equal(await input.inputValue(), draft);
@@ -185,9 +188,11 @@ try {
   await floating.getByRole('button', { name: '新会话' }).waitFor();
   await input.fill('首页发信');
   await floating.getByRole('button', { name: '发送指令' }).click();
-  await page.locator('.ai-control .assistant-inline .messages').getByText('首页发送成功，已恢复原章节。', { exact: true }).waitFor();
+  await floating.locator('.messages').getByText('首页发送成功，已恢复原章节。', { exact: true }).waitFor();
   assert.equal((await calls()).filter(({ request }) => request === '首页发信').length, 1);
-  console.log('✓ 首页：发送返回原作品和章节，指令仅送出一次');
+  assert.equal(await page.locator('#preparation-heading').isVisible(), true);
+  await navigate('write');
+  console.log('✓ 首页：发送返回原作品的写作准备，指令仅送出一次');
 
   const beforeBudget = (await calls()).length;
   await send('多查');

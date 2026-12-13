@@ -77,7 +77,7 @@ try {
 
   await page.getByRole('button', { name: '启动筹备', exact: true }).click();
   const released = await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
-  await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
+  await page.getByRole('button', { name: '前往正文', exact: true }).click();
   const originalIds = released.chapters.map((chapter) => chapter.id);
 
   // 尾章定稿：续写基线只读取最后定稿章及版本。

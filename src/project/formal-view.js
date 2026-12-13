@@ -1,8 +1,6 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { chapterDirectory } from '../chapters/chapter-views.js';
-import { productionBatchControls } from '../manuscript/manuscript-view.js';
 import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel } from './formal-production.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationResults } from './formal-results.js';
@@ -28,20 +26,20 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : '约 ' + durationText(new Date(0).toISOString(), new Date(samples.reduce((a, b) => a + b, 0) / samples.length * remaining).toISOString());
   const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const restart = action('production-restart', '按当前资料重建候选');
-  const primary = released ? button('前往写作台', 'navigate', { value: 'write', style: 'primary' })
+  const primary = released ? button('前往正文', 'navigate', { value: 'write', style: 'primary' })
     : ui.running ? action('production-pause', '暂停准备', 'primary')
       : !batch || spent ? action('production-release', '发布并放行', 'primary')
         : action(...(isFirstPreparation(p) ? ['production-chain', startPreparationLabel] : resumeAction(stop)), 'primary');
   const rebuild = restart && !spent;
   const blockers = ui.running || released ? [] : errors.filter(e => !batch || spent || e.includes('依据已变化') || e.startsWith(internalIdNotice));
   const reason = !ui.running && !released && (spent ? '调用上限已用尽，不能继续筹备。' : stop?.state === 'failed' ? stop.reason : '');
-  const next = spent ? '请核对已有候选；当前调用额度无法补齐后续批次。' : rebuild ? '请从详情按当前资料重建候选。'
-    : blockers.length ? '请在准备度结果核对缺项，修正后再放行。' : '';
-  const block = [reason, ...blockers, next].filter(Boolean).join(' ');
+  const next = spent ? '请核对已有候选；当前调用额度无法补齐后续批次。' : rebuild ? '在下方展开筹备方式，选择「按当前资料重建候选」。'
+    : blockers.length ? '补齐下列缺项后再发布。' : '';
+  const block = [...new Set([reason, ...blockers].filter(Boolean))];
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
-  return '<h2 id="formal-console-heading">筹备控制台</h2><p class="preparation-state" role="status">' + escape(status) + '</p>'
+  return '<h2 id="formal-console-heading">筹备控制台</h2><p class="preparation-state" role="status">' + escape(status) + '</p>' + (isFirstPreparation(p) && !ui.running ? '<p>点「' + startPreparationLabel + '」生成筹备资料。全部通过校验后自动放行。</p>' : '')
     + '<p class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + (eta ? ' · 预计剩余：' + eta : '') + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</p>'
-    + primary + (block ? '<p class="workflow-feedback preparation-blocker"><strong>阻塞：</strong>' + escape(formalDisplayText(book)(block)) + '</p>' : '')
+    + primary + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '') + (next ? '<p>' + escape(next) + '</p>' : '')
     + (released ? '' : '<details id="formal-preparation-details"><summary>模型发送范围与筹备方式</summary><p>' + escape(sendingScope) + '</p>'
       + '<p>连续筹备会逐批调用模型；初次筹备全部通过校验后自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + '</p>'
       + (stop ? '<p>此前已完成 ' + done + '/' + total + ' 批。</p>' : '')
@@ -49,7 +47,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + (warnings.length ? '<details><summary>筹备质量提醒（不阻断） · ' + warnings.length + ' 条</summary><ul>' + warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul></details>' : '');
 }
 
-export function preparationOverview(book, ui) {
+export function preparationOverview(book, ui, embedded = false) {
   const p = book.production, stop = ui.running ? null : p.preparation;
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
   const { done, total, remaining } = formalProgress(book);
@@ -74,13 +72,13 @@ export function preparationOverview(book, ui) {
     + '<div class="formal-overview-row"><strong role="status">' + position + '</strong>'
     + (complete ? '<span>总耗时 ' + (durationText(task.startedAt, task.endedAt) || '未记录') + '</span>' : '')
     + (lastAt ? '<span>最近活动：<time datetime="' + escape(lastAt) + '" data-task-clock="' + escape(lastAt) + '">' + escape(relativeTime(lastAt, Date.now())) + '</time></span>' : '')
-    + button('查看筹备', 'preparation-details', { style: 'toolbar' })
-    + (shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
+    + (embedded ? '' : button('查看筹备', 'preparation-details', { style: 'toolbar' }))
+    + (!embedded && shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
     + '</div>' + (stop ? '' : '<progress aria-label="已完成筹备批次" max="' + total + '" value="' + (complete ? total : done) + '"></progress>')
     + (reason ? '<details class="formal-overview-failures"><summary>' + (complete ? '筹备记录' : '失败回看 · ' + failures.size + ' 批') + '</summary>' + (complete ? '<p>以下是已处理的历史记录，不影响本次放行。</p>' : '') + reason + '</details>' : '') + '</section>';
 }
 
-export function formalView(book, current, ui) {
+export function formalView(book, ui) {
   const p = book.production, candidate = p.pendingPlan, plan = p.plan;
   const released = ['ready', 'writing'].includes(p.phase);
   const batch = released ? null : nextFormalBatch(book), errors = released ? [] : validateFormalPlan(book);
@@ -92,7 +90,6 @@ export function formalView(book, current, ui) {
   };
   const display = formalDisplayText(book);
   const warnings = formalRhythmWarnings(candidate ?? plan);
-  const rechecks = released ? book.chapters.filter(chapter => chapter.recheck?.length) : [];
-  const writingControls = () => productionBatchControls(book, current) + (rechecks.length ? '<details class="workflow-feedback" open><summary>需重核 · ' + rechecks.length + ' 章</summary><ul>' + rechecks.map(chapter => '<li>' + button(chapter.title, 'write', {value:chapter.id,style:'ghost'}) + '<ul>' + chapter.recheck.map(item => '<li>' + (item.hard ? '阻塞' : '提醒') + ' · ' + escape(item.key) + '：' + escape(item.reason) + '</li>').join('') + '</ul></li>').join('') + '</ul></details>' : '');
-  return '<div class="writing-stage formal-stage ' + (ui.directoryOpen ? 'directory-open' : '') + '">' + preparationOverview(book, ui) + '<div class="mobile-directory">' + button('章节目录','directory',{style:'toolbar',pressed:ui.directoryOpen}) + '</div>' + chapterDirectory(book,current,ui.directoryQuery) + '<div class="editor-pane"><article class="paper"><div class="paper-content"><h1>正式档准备度</h1><p>' + escape(book.title) + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</p><p class="formal-plan-summary">' + (plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + '</p>' + (blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan)) ? '<p role="status">' + placeholderNotice + ' · 本作品含旧筹备桩内容</p>' : '') + preparationResults(book, ui.resultTab, display) + '</div></article></div><aside class="ai-control" aria-label="准备度侧栏"><div class="ai-control-head formal-assistant-entry">' + button('AI 助手','dock',{value:'assistant',style:'toolbar'}) + '</div><div class="ai-control-body"><div class="ai-control-scroll"' + (ui.assistantPanel ? ' inert' : '') + '><section class="workflow-card preparation-card" id="formal-preparation-card" aria-labelledby="formal-console-heading" tabindex="-1">' + preparationCard(book, ui, batch, errors, action, warnings, released) + '</section>' + (released ? '<div class="workflow-card">' + writingControls() + '</div>' : '') + '</div><div class="assistant-region" id="assistant-region"' + (ui.assistantPanel ? '' : ' hidden') + '>' + (ui.assistantPanel ?? '') + '</div></div></aside></div>';
+  return '<section class="prep-section preparation-card" id="formal-preparation-card" aria-labelledby="formal-console-heading" tabindex="-1">' + preparationCard(book, ui, batch, errors, action, warnings, released) + preparationOverview(book, ui, true) + '</section>'
+    + '<section class="prep-section" aria-label="筹备产出"><div class="prep-heading"><h2>筹备产出</h2><p class="formal-plan-summary">' + (plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</p></div>' + (blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan)) ? '<p role="status">' + placeholderNotice + ' · 本作品含旧筹备桩内容</p>' : '') + preparationResults(book, ui.resultTab, display) + '</section>';
 }

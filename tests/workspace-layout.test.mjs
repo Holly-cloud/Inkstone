@@ -52,10 +52,20 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   assert.match(threadsPage(book), /伏笔管理/);
   assert.match(contextDock(book, current), /场景简报/);
   const manuscript = editor(book, current, { directoryQuery: '', state, proposals: [] });
-  assert.match(manuscript, /写作规则/);
+  assert.match(projectPage(book), /写作规则/);
+  assert.doesNotMatch(manuscript, /写作规则|作品信息/);
   assert.match(manuscript, /data-action="review-toggle"/);
   assert.match(manuscript, /data-value="assistant" aria-expanded="false" aria-controls="assistant-region"/);
   assert.ok(manuscript.includes('title="AI 助手仍处于实验阶段，行为可能变化"'));
   assert.ok(manuscript.includes('<span>AI 助手</span><span class="badge ">实验性</span></button>'));
   assert.doesNotMatch(manuscript, /specialist-tools|tool-launcher/);
+});
+
+test('空作品有且只有一个主操作，且读取不改作品', () => {
+  const book = { title: '<新作>', chapters: [], entries: [], relations: [], threads: [] };
+  const html = projectPage(book);
+  assert.match(html, /写作准备.*先在「编辑作品」里填写简介。/s);
+  assert.match(html, /&lt;新作&gt;|尚无规则/);
+  assert.equal((html.match(/class="button primary/g) ?? []).length, 1);
+  assert.equal(book.rules, undefined);
 });

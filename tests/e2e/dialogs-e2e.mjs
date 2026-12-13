@@ -85,7 +85,7 @@ test('桌面确认、表单、结果弹窗：七个真实入口及键盘、滚�
     await action('production-release').click();
     await proof('02-release', '发布并放行', 'confirm', '.dialog-actions button');
     await footer().getByRole('button', { name: '发布并放行' }).click();
-    await page.getByRole('button', { name: '前往写作台' }).click();
+    await page.getByRole('button', { name: '前往正文' }).click();
     await action('production-single').click();
     await proof('01-generate', '生成本章', 'confirm', '.dialog-actions button');
     await page.keyboard.press('Shift+Tab');
@@ -104,6 +104,7 @@ test('桌面确认、表单、结果弹窗：七个真实入口及键盘、滚�
 
     await page.getByRole('button', { name: '返回首页' }).click();
     await openHomeProject(page, draftBook.title);
+    await page.locator('.nav [data-value=write]').click();
     await action('return-draft').click();
     await proof('04-rewrite', '退回 AI 重写', 'form', '[name="brief"]');
     await escapeDialog();

@@ -52,7 +52,7 @@ const paraTexts = (target) => target.$$eval('.review-text', (els) => els.map((el
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const cardOf = (target, annotationId) => target.locator('.review-card[data-annotation-id="' + annotationId + '"]');
 const shot = (name) => path.join(ARTIFACTS, 'rules-' + name + '.png');
-const rulesButton = (target) => target.locator('.paper-tools [data-action="dock"][data-value="rules"]');
+const rulesButton = (target) => target.locator('.preparation-page [data-action="dock"][data-value="rules"]');
 
 async function launch(title) {
   const app = await electron.launch({ executablePath: ELECTRON, args: [...trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), '--inkstone-test-transports'], cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
@@ -149,7 +149,7 @@ const send = async (text) => {
   check('既有纸间线路收到这版草稿', same((await sent()).at(-1)?.input, { text }));
 };
 const bypassClick = () => page.evaluate(() => document.querySelector('[data-action="rule-save"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const dimensions = () => page.evaluate(() => ['.paper', '.editor-pane', '.chapter-nav', '.main-scroll'].map((selector) => {
+const dimensions = () => page.evaluate(() => ['.prep-header', '.prep-section', '.main-scroll'].map((selector) => {
   const element = document.querySelector(selector);
   const rect = element.getBoundingClientRect();
   return [rect.x, rect.y, rect.width, rect.height, element.scrollTop];
@@ -158,7 +158,7 @@ const dimensions = () => page.evaluate(() => ['.paper', '.editor-pane', '.chapte
 await run('规则册布局与新建保存门槛', async () => {
   await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
   await page.waitForFunction(() => window.innerWidth === 1440);
-  check('启动显示章节正文', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+  check('导入后先显示写作准备', await page.locator('#preparation-heading').isVisible());
   check('规则册默认关闭', await rules().isHidden());
   const before = await dimensions();
   await reopen();
@@ -283,6 +283,7 @@ await run('窄窗口、已保存规则接线与重启持久化', async () => {
   check('窄窗口规则册完整处于窗口内，无横向滚动', await rules().evaluate((el) => { const rect = el.getBoundingClientRect(); const scroll = el.querySelector('.rules-scroll'); return rect.left >= 0 && rect.right <= innerWidth && scroll.scrollWidth === scroll.clientWidth; }));
   await close();
   check('窄窗口关闭不改变正文与目录布局', same(before, await dimensions()));
+  await page.locator('.nav [data-value=write]').click();
   const body = await page.locator('#manuscript').inputValue();
   await action('continue').click();
   await waitFor(page, '.candidate-preview');

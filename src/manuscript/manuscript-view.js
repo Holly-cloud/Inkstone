@@ -9,12 +9,20 @@ import { draftIsCurrent } from './draft-workflow.js';
 import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views.js';
 import { isFormal } from '../project/formal-production.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
-import { appendOpenThreads, validateAppendPlan } from '../project/formal-append.js';
+import { validateAppendPlan } from '../project/formal-append.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
 import { PROSE_LEVEL_LABELS } from './prose-check/index.mjs';
 import { revertCheck } from './change-log.js';
 
-export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, rulesOpen, dock, focused, state, review, proposals, assistantPanel, reviewPanel, trialRunning }) {
+export function lockedManuscript(book, current, { directoryOpen, directoryQuery }) {
+  return `<div class="writing-stage locked-manuscript ${directoryOpen ? 'directory-open' : ''}">
+    <div class="mobile-directory">${button('章节目录', 'directory', { graphic: 'files', style: 'toolbar', pressed: directoryOpen })}</div>
+    ${chapterDirectory(book, current, directoryQuery)}
+    <section class="editor-pane prep-locked"><h1>正文</h1>${current ? '<h2>' + escape(current.title) + '</h2>' : ''}<p>计划放行后才能生成正文。</p>${button('前往写作准备', 'navigate', { value: 'project', style: 'console-main' })}</section>
+  </div>`;
+}
+
+export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, dock, focused, state, review, proposals, assistantPanel, reviewPanel, trialRunning }) {
   if (!current) return page('写作', '从第一章开始', '创建一个章节，便可在这里写正文。', button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
   const context = chapterContext(book, current);
   const active = chapterNumber(book, current.id);
@@ -43,7 +51,7 @@ ${escape(current.body)}</textarea>`}
       </article>
     </div>
     <aside class="ai-control writing-control" aria-label="写作控制台">
-      <div class="ai-control-head"><h2>写作控制台</h2><div class="paper-tools"><button class="button ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化"><span>AI 助手</span>${badge('实验性')}</button>${button('写作规则', 'dock', { value: 'rules', style: 'console-text rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: rulesOpen })}${button('作品信息', 'navigate', { value: 'project', style: 'console-text' })}</div></div>
+      <div class="ai-control-head"><h2>写作控制台</h2><div class="paper-tools"><button class="button ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化"><span>AI 助手</span>${badge('实验性')}</button>}</div></div>
       <div class="ai-control-body"><div class="ai-control-scroll"${assistantPanel ? ' inert' : ''}>${writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning })}${formal ? '' : changeLogCard(current)}</div><div class="assistant-region" id="assistant-region"${assistantPanel ? '' : ' hidden'}>${assistantPanel ?? ''}</div></div>
     </aside>
     ${reviewPanel ?? ''}
@@ -84,42 +92,6 @@ function proseCheckPanel(check) {
 }
 
 const canStart = chapter => chapter && !chapter.body.trim() && chapter.state !== '已完成';
-
-export function productionBatchControls(book, current) {
-  const p = book.production;
-  const batch = p.writingBatch;
-  const running = batch?.state === 'running';
-  const { resumable } = capabilityState(book, current);
-  const target = batch && book.chapters.find(chapter => chapter.id === batch.chapterIds[batch.cursor]);
-  const generated = book.chapters.filter(chapter => chapter.body.trim()).length;
-  const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart) });
-  const action = (label, name, value) => productionButton(state, name, label, value);
-  return `<section aria-label="正文生产进度">
-    <div class="workflow-heading" role="status"><div><h3>正式正文 · 计划版本 ${escape(p.planVersion)}</h3><p>全书已生成或定稿 ${generated}/${book.chapters.length} 章</p>
-    ${batch ? `<p>本批已保存 ${escape(batch.cursor)}/${batch.chapterIds.length} 章 · 调用 ${escape(batch.usedCalls)}/${escape(batch.callLimit)} · 剩余 ${Math.max(0, batch.callLimit - batch.usedCalls)} 次</p><p>${running ? '生成中' : resumable ? '已暂停' : batch.cursor >= batch.chapterIds.length ? '生成已结束' : '已停止'}${target ? ` · ${escape(chapterLabel(book, target.id))}${running && Array.isArray(batch.parts) ? ` · 正在写第 ${batch.parts.length + 1} 段` : ''}` : ''}</p>${batch.reason ? `<p class="workflow-feedback">${escape(batch.reason)}</p>` : ''}` : '<p>选定生成范围后，生成通过检查后写入正本，不自动定稿。</p>'}</div></div>
-    <div class="workflow-actions">
-      ${action('暂停正文生成', 'write-pause', book.id)}${action('继续正文生成', 'resume', book.id)}${action('生成本章', 'single', current?.id)}${action('从本章起连续生成', 'range', current?.id)}${action('生成全部未生成章', 'all', book.id)}
-      ${action('收口本批生成', 'close', book.id)}
-    </div>
-    ${appendCard(book, p)}</section>`;
-}
-
-function appendCard(book, p) {
-  if (!p.plan) return '';
-  const append = p.append;
-  const tail = book.chapters.at(-1);
-  const open = appendOpenThreads(book);
-  const copyErrors = formalCopyErrors(append);
-  const state = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
-  const action = (label, name) => productionButton(state, name, label, book.id);
-  return `<section class="workflow-card" aria-label="追加章节">
-    <div class="workflow-heading"><div><h3>追加章节 · 续篇段</h3><p>尾章：${tail ? escape(chapterLabel(book, tail.id)) + ' · ' + (tail.state === '已完成' ? '已定稿 · 正文 v' + tail.version : '未定稿，需先定稿') : '无'}</p><p>开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>${append ? `<p>已追加 ${append.requestedCount} 章 · 章纲 ${append.outlines.length}/${append.requestedCount}${append.segments.length ? ' · 续篇段 ' + append.segments.length : ''}</p>` : '<p>追加 1 章只需一条章纲；约 20 章作为续篇段准备。只扩大目标，旧正文与 ID 不变。</p>'}</div></div>
-    ${copyErrors.length ? `<p role="status">${escape(copyErrors[0])} 请取消追加后重新生成。</p>` : ''}
-    <div class="workflow-actions">
-      ${action('发布新计划版 v' + (p.planVersion + 1), 'append-release')}${action('取消追加', 'append-cancel')}${action('追加章节', 'append')}
-    </div>
-  </section>`;
-}
 
 function productionButton(state, name, label, value, style = 'toolbar') {
   const action = 'production-' + name;

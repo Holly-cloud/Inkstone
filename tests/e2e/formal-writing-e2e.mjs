@@ -122,7 +122,7 @@ try {
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
-  await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
+  await page.getByRole('button', { name: '前往正文', exact: true }).click();
 
   const published = load();
   for (const [view, editor, message] of [
