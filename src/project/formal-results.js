@@ -1,4 +1,5 @@
-import { badge, button, escape } from '../shared/ui/dom.js';
+import { badge, escape } from '../shared/ui/dom.js';
+import { tabs } from '../shared/ui/pages.js';
 
 export const resultTabs = ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲'];
 const storyFields = [['命题','proposition'],['冲突','conflict'],['代价','stakes'],['开局','opening'],['转折','turningPoint'],['高潮','climax'],['结局','ending']];
@@ -76,8 +77,6 @@ export function preparationResults(book, selected, display) {
       ]), chapter(row.id), row.mustDeliver)).join(''));
     }
   }
-  const ready = [storyFields.some(([, key]) => textValue(pick('story')?.[key])), entries.length, rows(pick('timeline')?.events).length,
-    rows(pick('timeline')?.threads).length, rows(pending?.segments ?? pending?.segmentDraft ?? plan?.segments).length || rows(pick('volumes')).length, rows(pick('outlines')).length];
-  const saved = [pending?.story, pending?.world, pending?.timeline, pending?.timeline, pending?.segments ?? pending?.segmentDraft ?? pending?.volumes, pending?.outlines];
-  return '<ul class="prep-results" aria-label="筹备结果">' + resultTabs.map((label, i) => '<li>' + button(label, 'preparation-result', { value: label, style: 'ghost', pressed: tab === label }) + '<span>' + (ready[i] ? saved[i] ? '候选已保存' : '已发布' : '暂无结果') + '</span></li>').join('') + '</ul>' + '<section class="formal-result" aria-labelledby="formal-result-title"><div class="card-head"><h2 id="formal-result-title">' + tab + '</h2>' + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</div><p class="formal-result-summary">' + copy(summary) + '</p>' + (content || empty) + '</section>';
+  return tabs(resultTabs, tab, 'preparation-result', '筹备结果')
+    + '<section class="formal-result" aria-label="' + escape(tab) + '"><p class="formal-result-summary"><span>' + copy(summary) + '</span>' + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</p>' + (content || empty) + '</section>';
 }

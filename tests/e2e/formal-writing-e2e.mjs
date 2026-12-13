@@ -155,7 +155,9 @@ try {
   const panel = consolePanel();
   await panel.getByText('尾章定稿后可用', { exact: true }).waitFor();
   assert.equal(await panel.locator('details[open]').count(), 0);
-  assert.match(await panel.getByRole('region', { name: '全书' }).innerText(), /全书 0\/60 章 · 计划 v1 已放行/u);
+  const bookLine = await panel.getByRole('region', { name: '全书' }).innerText();
+  assert.match(bookLine, /全书 0\/60 章/u);
+  assert.doesNotMatch(bookLine, /计划|放行/u, '正文页不再夹筹备信息');
   const help = panel.locator('summary[aria-label="本章操作说明"]');
   await help.focus();
   await page.keyboard.press('Tab');

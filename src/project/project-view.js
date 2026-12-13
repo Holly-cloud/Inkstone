@@ -19,14 +19,15 @@ export function projectPage(book, { formal = '', rulesOpen } = {}) {
   const bootstrap = canBootstrap(book);
   const edit = style => button('编辑作品', 'edit-project', { style });
   const intro = book.intro?.trim();
-  const hasOutline = book.chapters.some(chapter => chapter.beat?.trim());
+  const outline = book.chapters.filter(chapter => chapter.beat?.trim()).length;
   const rules = ruleItems(book).length;
   const enabled = enabledRuleTexts(book).length;
   const open = (label, value) => button(label, 'navigate', { value, style: 'toolbar' });
-  const row = (label, text, actions = '') => `<div class="prep-row"><div><dt>${label}</dt><dd>${text}</dd></div>${actions ? '<div class="prep-actions">' + actions + '</div>' : ''}</div>`;
+  // 一行三列：名称在左、状态在右、操作贴右；与筹备产出共用同一套行规范。
+  const row = (label, text, actions = '') => `<div class="prep-row"><dt>${label}</dt><dd>${text}</dd>${actions ? '<div class="prep-actions">' + actions + '</div>' : ''}</div>`;
   return `<div class="page preparation-page">
     <header class="prep-header"><div><p>${escape(book.title)} · ${escape(book.genre || '未设置题材')}</p><h1 id="preparation-heading" tabindex="-1">写作准备</h1></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
-    ${formal || `<section class="prep-section prep-next" aria-labelledby="prep-next-heading"><h2 id="prep-next-heading">下一步</h2><p>${!intro ? '先在「编辑作品」里填写简介。' : bootstrap ? '用现有作品信息生成起步方案，审阅后再写入。' : !book.chapters.length ? '在「大纲」规划开篇，或到「正文」新建章节。' : '核对下方资料和规则，准备好后进入「正文」。'}</p>${!intro ? edit('primary') : bootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'primary' }) : button('前往正文', 'navigate', { value: 'write', style: 'primary' })}</section>`}
+    ${formal ? '' : `<section class="prep-section prep-next" aria-labelledby="prep-next-heading"><h2 id="prep-next-heading">下一步</h2><p>${!intro ? '先在「编辑作品」里填写简介。' : bootstrap ? '用现有作品信息生成起步方案，审阅后再写入。' : !book.chapters.length ? '在「大纲」规划开篇，或到「正文」新建章节。' : '核对下方资料和规则，准备好后进入「正文」。'}</p>${!intro ? edit('primary') : bootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'primary' }) : button('前往正文', 'navigate', { value: 'write', style: 'primary' })}</section>`}
     <section class="prep-section" aria-labelledby="prep-basics"><div class="prep-heading"><h2 id="prep-basics">作品与规则</h2>${formal || intro ? edit('toolbar') : ''}</div><dl>
       ${row('内容简介', intro ? escape(book.intro) : '未填写', button('AI 润色', 'ai-intro', { style: 'toolbar' }) + (!intro && bootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'toolbar' }) : ''))}
       ${row(premiseLabel, escape(book.premise || '未设置'))}
@@ -36,8 +37,9 @@ export function projectPage(book, { formal = '', rulesOpen } = {}) {
     <section class="prep-section" aria-labelledby="prep-library"><h2 id="prep-library">故事资料</h2><dl>
       ${row('故事设定', book.entries.length ? book.entries.length + ' 条设定 · ' + (book.relations?.length ?? 0) + ' 条关系' : '尚无设定', open('打开资料', 'library'))}
       ${row('伏笔', book.threads.length ? book.threads.length + ' 条伏笔' : '尚无伏笔', open('打开伏笔', 'threads'))}
-      ${row('剧情大纲', hasOutline ? book.chapters.filter(chapter => chapter.beat?.trim()).length + ' 章已有大纲' : '尚无大纲', open('打开大纲', 'outline'))}
+      ${row('剧情大纲', outline ? outline + ' 章已有大纲' : '尚无大纲', open('打开大纲', 'outline'))}
     </dl></section>
+    ${formal}
   </div>`;
 }
 

@@ -137,7 +137,7 @@ function formalWorkflow(book, current, feedback) {
       ${checks.length ? `<div class="console-row console-checks"><p class="${state.hard ? 'console-error' : 'console-meta'}" role="status">${state.hard ? '需重核，暂不能定稿。已保存的正文不变。' : '有重核提醒。'}</p>${consoleHelp('重核详情', '<ul>' + checks.map(item => '<li>' + (item.hard ? '阻塞' : '提醒') + ' · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
       ${feedback ? `<p class="console-meta" role="status">${escape(feedback)}</p>` : ''}
     </section>
-    <section class="console-layer console-book" aria-label="全书">全书 <span class="console-num">${book.chapters.filter(chapter => chapter.body.trim()).length}/${book.chapters.length}</span> 章 · 计划 <span class="console-num">v${escape(planVersion)}</span> 已放行</section>
+    <section class="console-layer console-book" aria-label="全书">全书 <span class="console-num">${book.chapters.filter(chapter => chapter.body.trim()).length}/${book.chapters.length}</span> 章</section>
     <section class="console-layer console-continuation" aria-label="续篇">
       ${continuation ? `<details id="writing-continuation"><summary><span>续篇</span><small>${append ? '有未发布的追加' : '可追加章节'}</small></summary>
         <div class="console-row"><p>追加章节 · 续篇段</p>${consoleHelp('续篇说明', '<p>追加 1 章只需一条章纲；从 20 章起先准备续篇段。只扩大目标，旧正文与 ID 不变；检查章纲后再发布新计划版。</p>')}</div>

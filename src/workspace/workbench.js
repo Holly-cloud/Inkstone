@@ -84,6 +84,8 @@ let focused = false;
 let directoryOpen = false;
 let directoryQuery = '';
 let resultTab = '';
+// 放行后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
+let resetScroll = false;
 let editingChapter = '';
 let filter = '全部';
 let group = '人物';
@@ -457,7 +459,8 @@ function render({ restoreFocus = false } = {}) {
   const aiOffset = aiVisibleBefore ? previousAI.scrollTop : aiScrollMemory;
   // 面板接管前 AI 控制区还看得见：先把它的滚动位置记下来，隐藏期间才有得恢复。
   if (aiVisibleBefore) aiScrollMemory = aiOffset;
-  const scrollTop = previous?.dataset.viewKey === key ? previous.scrollTop : 0;
+  const scrollTop = resetScroll ? 0 : previous?.dataset.viewKey === key ? previous.scrollTop : 0;
+  resetScroll = false;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
   app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
@@ -741,6 +744,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     view = 'project';
     // 连续筹备停下后，收起助手，让筹备结果可见。
     if (chain) dock = '';
+    // 放行后整页内容换了，回到页首，别把标题和主操作切掉。
+    resetScroll = ['ready', 'writing'].includes(book.production.phase);
     render();
   }
 }
@@ -798,6 +803,7 @@ function confirmFormal(action) {
       releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
       persist(() => { Object.assign(book,previous); db.chapterId = previousChapter; });
       if (!await latestSave) throw new Error('未能保存发布结果，请重试。');
+      resetScroll = true;
       notice('已发布并放行 · 计划 v' + p.planVersion);
     } catch (error) { notice(error.message); }
     finally { formalJob = null; view = 'project'; render(); }

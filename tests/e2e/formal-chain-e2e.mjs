@@ -95,7 +95,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
 
     await page.getByRole('heading', { name: '写作准备' }).waitFor();
-    await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：—/u, '启动筹备');
+    await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：跑完首批再估算/u, '启动筹备');
     const details = page.locator('#formal-preparation-details');
     assert.equal(await details.evaluate(el => el.open), false);
     await details.locator('summary').press('Enter');
@@ -104,6 +104,12 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.screenshot({ path: join(shots, '01-not-started.png') });
     await page.locator('.prep-header button').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
+    const overlap = await page.evaluate(() => {
+      const action = [...document.querySelectorAll('.prep-actions .button')].find(node => node.textContent.includes('打开资料'));
+      return { action: action.getBoundingClientRect().right, panel: document.querySelector('.assistant-floating').getBoundingClientRect().left };
+    });
+    assert.ok(overlap.action <= overlap.panel, '助手停靠时行内操作不被压住：' + JSON.stringify(overlap));
+    await page.screenshot({ path: join(shots, '01b-assistant-open.png') });
     await page.locator('.assistant-floating [data-action=close-dock]').click();
     await page.locator('#formal-preparation-card').waitFor();
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
@@ -204,7 +210,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     assert.equal(paused.attempt, undefined, '停下后不留半截额度占位');
     assert.ok(paused.pendingPlan.story && paused.pendingPlan.world, '已完成的两批照旧保留');
     assert.equal(paused.pendingPlan.timeline, undefined, '被打断的这批没有写进候选');
-    await checkCard(page, /等待继续/u, /调用：3\/45 · 预计剩余：—/u, '继续筹备');
+    await checkCard(page, /等待继续/u, /调用：3\/45 · 预计剩余：跑完首批再估算/u, '继续筹备');
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
     await page.locator('#formal-preparation-card').getByRole('button', { name: '继续筹备', exact: true }).first().click();

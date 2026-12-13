@@ -234,7 +234,8 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await page.locator('#dialog').getByRole('button',{name:'发布并放行',exact:true}).click();
     await page.getByRole('button', { name: '前往正文', exact: true }).click();
     const writing = page.locator('.writing-control');
-    await writing.getByText(/计划 v1 已放行/).waitFor();
+    await writing.getByText(new RegExp('全书 0/' + count + ' 章')).waitFor();
+    assert.doesNotMatch(await writing.innerText(), /计划 v1|放行/u, '正文页不夹筹备信息');
     assert.equal(await writing.locator('[data-action="production-all"]').isEnabled(),true);
     await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
     await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();

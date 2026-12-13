@@ -22,7 +22,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : isFirstPreparation(p) ? '尚未启动筹备' : stop?.state === 'failed' ? '等待重试' : stop?.state === 'paused' ? '等待继续' : stop?.state === 'blocked' ? '筹备未完成' : position + ' · 待筹备';
   const samples = (task?.steps ?? []).filter(step => step.status === 'ok' && step.startedAt)
     .map(step => Date.parse(step.at) - Date.parse(step.startedAt)).filter(ms => Number.isFinite(ms) && ms >= 0);
-  const eta = released || !batch ? '无剩余' : stop?.state === 'failed' ? '' : !ui.running ? '—' : samples.length < 2 ? '估算中'
+  const eta = released || !batch ? '无剩余' : stop?.state === 'failed' ? '' : !ui.running ? '跑完首批再估算' : samples.length < 2 ? '估算中'
     : '约 ' + durationText(new Date(0).toISOString(), new Date(samples.reduce((a, b) => a + b, 0) / samples.length * remaining).toISOString());
   const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const restart = action('production-restart', '按当前资料重建候选');
@@ -37,16 +37,18 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : blockers.length ? '补齐下列缺项后再发布。' : '';
   const block = [...new Set([reason, ...blockers].filter(Boolean))];
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
-  return '<h2 id="formal-console-heading">筹备控制台</h2><p class="preparation-state" role="status">' + escape(status) + '</p>' + (isFirstPreparation(p) && !ui.running ? '<p>点「' + startPreparationLabel + '」生成筹备资料。全部通过校验后自动放行。</p>' : '')
-    + '<p class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + (eta ? ' · 预计剩余：' + eta : '') + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</p>'
-    + primary + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '') + (next ? '<p>' + escape(next) + '</p>' : '')
+  return '<div class="prep-row prep-lead"><dt class="preparation-state" role="status">' + escape(status) + '</dt>'
+    + '<dd class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + (eta ? ' · 预计剩余：' + eta : '') + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</dd>'
+    + '<div class="prep-actions">' + primary + '</div></div>'
+    + (isFirstPreparation(p) && !ui.running ? '<p class="prep-hint">点「' + startPreparationLabel + '」生成筹备资料。全部通过校验后自动放行。</p>' : '')
+    + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '')
+    + (next ? '<p class="prep-hint">' + escape(next) + '</p>' : '')
     + (released ? '' : '<details id="formal-preparation-details"><summary>模型发送范围与筹备方式</summary><p>' + escape(sendingScope) + '</p>'
       + '<p>连续筹备会逐批调用模型；初次筹备全部通过校验后自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + '</p>'
       + (stop ? '<p>此前已完成 ' + done + '/' + total + ' 批。</p>' : '')
       + (secondary ? '<div class="row-actions">' + secondary + '</div>' : '') + '</details>')
     + (warnings.length ? '<details><summary>筹备质量提醒（不阻断） · ' + warnings.length + ' 条</summary><ul>' + warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul></details>' : '');
 }
-
 export function preparationOverview(book, ui, embedded = false) {
   const p = book.production, stop = ui.running ? null : p.preparation;
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
@@ -90,6 +92,10 @@ export function formalView(book, ui) {
   };
   const display = formalDisplayText(book);
   const warnings = formalRhythmWarnings(candidate ?? plan);
-  return '<section class="prep-section preparation-card" id="formal-preparation-card" aria-labelledby="formal-console-heading" tabindex="-1">' + preparationCard(book, ui, batch, errors, action, warnings, released) + preparationOverview(book, ui, true) + '</section>'
-    + '<section class="prep-section" aria-label="筹备产出"><div class="prep-heading"><h2>筹备产出</h2><p class="formal-plan-summary">' + (plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</p></div>' + (blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan)) ? '<p role="status">' + placeholderNotice + ' · 本作品含旧筹备桩内容</p>' : '') + preparationResults(book, ui.resultTab, display) + '</section>';
+  return '<section class="prep-section preparation-card" id="formal-preparation-card" aria-labelledby="formal-console-heading" tabindex="-1">'
+    + '<div class="prep-heading"><h2 id="formal-console-heading">筹备</h2><p class="formal-plan-summary">' + (plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</p></div>'
+    + preparationCard(book, ui, batch, errors, action, warnings, released) + preparationOverview(book, ui, true) + '</section>'
+    + '<section class="prep-section" aria-label="筹备产出"><div class="prep-heading"><h2>筹备产出</h2></div>'
+    + (blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan)) ? '<p role="status">' + placeholderNotice + ' · 本作品含旧筹备桩内容</p>' : '')
+    + preparationResults(book, ui.resultTab, display) + '</section>';
 }
