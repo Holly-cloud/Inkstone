@@ -90,7 +90,7 @@ try {
   const snapshot = () => page.evaluate(async () => (await window.zhijianDesktop.load()).value);
   const body = page.locator('#manuscript');
   const original = await body.inputValue();
-  const confirm = page.getByRole('dialog', { name: '将要执行的操作' });
+  const confirm = page.locator('#dialog[open]');
 
   await send('读');
   await page.getByText('助手建议：搜索章节', { exact: false }).waitFor();
@@ -283,8 +283,9 @@ try {
   console.log('✓ 写：取消后不写入');
 
   await send('危险');
-  // 同样的原因现在也会出现在任务视图的失败步骤里，所以这里只认对话里的那条。
-  await page.locator('.messages').getByText('破坏性操作只能由作者在界面执行。', { exact: true }).waitFor();
+  // 对话只显示统一失败提示；安全边界用无弹窗、无写入与无续跑断言。
+  await page.locator('.messages').getByText(/这一步没有完成。.*作品和此前的对话不变/u).last().waitFor();
+  assert.equal((await calls()).at(-1).request, '危险');
   assert.equal(await confirm.count(), 0);
   assert.equal(await snapshot(), JSON.stringify(data));
   assert.deepEqual(errors, []);
@@ -297,18 +298,20 @@ try {
   if (!(await page.locator('#assistant-input').isVisible())) await page.click('[data-action="dock"][data-value="assistant"]');
   await page.locator('#assistant-input').waitFor();
   const beforeFormal = await snapshot();
+  const replies = page.locator('.messages .message.system');
+  const beforeReplies = await replies.count();
   await send('安排');
-  await page.locator('.messages').getByText('正式档作品的简介、全书指导与章纲由「准备」批次生成', { exact: false }).waitFor();
+  await replies.nth(beforeReplies).waitFor({ timeout: 8000 });
+  assert.match(await replies.last().innerText(), /作品和此前的对话不变|作品没有改动/u);
   assert.equal(await page.getByText('模型建议使用未支持的操作', { exact: false }).count(), 0, '不再是看不懂的兜底句');
-  assert.ok(await page.getByText('作品没有改动', { exact: false }).count(), '仍明确说作品没有改动');
   assert.equal(await snapshot(), beforeFormal, '被拦下的改动没有落库');
   console.log('✓ 正式档：changes 被拦时说明下一步，不落库');
 
   await send('安排二');
   // 准备批次走它自己的确认框：作品、阶段、批次、影响范围、发送范围、调用上限。
-  const batchDialog = page.getByRole('dialog', { name: '确认准备批次' });
-  await batchDialog.getByText('批次：故事骨架', { exact: false }).waitFor();
-  assert.match(await batchDialog.innerText(), /影响范围：仅保存本批候选，不改正典。/u);
+  const batchDialog = page.getByRole('dialog', { name: '准备下一批' });
+  await batchDialog.locator('.dialog-summary').getByText('故事骨架', { exact: false }).waitFor();
+  assert.match(await batchDialog.innerText(), /只保存本批候选，不改正典。/u);
   await batchDialog.getByRole('button', { name: '取消' }).click();
   assert.equal(await snapshot(), beforeFormal);
   console.log('✓ 正式档：输入带作品 id 后，模型可直接提议准备批次');

@@ -97,7 +97,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await openHomeProject(page, boundary.title);
       await page.locator('#formal-preparation-details summary').click();
       await page.click('[data-action="production-run"]');
-      await page.locator('#dialog').getByRole('button', {name:'确认执行', exact:true}).click();
+      await page.locator('#dialog').getByRole('button', {name:'准备下一批', exact:true}).click();
       await page.locator('.preparation-progress').filter({ hasText: '调用：42/42' }).waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       assert.equal(load().production.usedCalls, 42);
@@ -153,13 +153,15 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       const run = i === 0 && offset ? page.locator('[data-action="production-restart"]') : page.getByRole('button', { name: '准备下一批', exact: true });
       await run.click();
       const dialog=page.locator('#dialog');
-      assert.match(await dialog.innerText(),/作品：.*阶段：.*批次：.*影响范围：.*发送范围：.*调用上限：/su);
+      assert.match(await dialog.innerText(), /本次最多.*全作/su);
+      assert.doesNotMatch(await dialog.innerText(), /作品编号|发送范围/u);
+      assert.match(await dialog.locator('.dialog-details').textContent(), /作品编号：.*阶段：.*批次：.*发送范围：/su);
       if(i===0){
         await dialog.getByRole('button',{name:'取消',exact:true}).click();
         assert.equal((await load()).production.usedCalls,0);
         await run.click();
       }
-      await dialog.getByRole('button',{name:'确认执行',exact:true}).click({timeout:4000});
+      await dialog.getByRole('button',{name:i === 0 && offset ? '按当前资料重建候选' : '准备下一批',exact:true}).click({timeout:4000});
       const calls = i + 1 + offset + (i >= 4 ? count / 20 - 1 : 0);
       const progress = page.locator('.workflow-card p').filter({hasText: new RegExp('^调用：'+calls+'/')});
       await progress.waitFor();
@@ -226,7 +228,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await page.screenshot({ path: join(root, '.tmp', 'formal-chain-evidence', '05-ready-to-release.png') });
     }
     await page.click('[data-action="production-release"]');
-    await page.getByRole('button',{name:'确认放行',exact:true}).click();
+    await page.locator('#dialog').getByRole('button',{name:'发布并放行',exact:true}).click();
     const writing = page.getByRole('region',{name:'正文生产进度',exact:true});
     await writing.getByRole('heading',{name:'正式正文 · 计划版本 1',exact:true}).waitFor();
     assert.equal(await writing.locator('[data-action="production-all"]').isEnabled(),true);

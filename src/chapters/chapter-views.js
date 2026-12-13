@@ -57,7 +57,7 @@ export function chapterDirectory(book, current, directoryQuery) {
 export function editChapter(book, current, { showDialog, openChapter }) {
   const picked = current?.referenceIds ?? [];
   const references = book.entries.length ? `<fieldset><legend>引用的故事资料</legend><div class="check-grid">${book.entries.map((item) => `<label><input name="refs" type="checkbox" value="${escape(item.id)}"${picked.includes(item.id) ? ' checked' : ''}>${escape(item.name)}</label>`).join('')}</div></fieldset>` : '';
-  showDialog(current ? '章节设置' : '新建章节',
+  showDialog(current ? '编辑章节' : '新建章节',
     `${field('章节名', 'title', current?.title, 'required maxlength="100"')}${memo('本章核心内容', 'beat', current?.beat)}${select('本章视角', 'povId', [['', '未指定'], ...book.entries.filter((item) => item.group === '人物').map((item) => [item.id, item.name])], current?.povId || '')}<label>目标字数<input name="goal" type="number" min="1" max="1000000" required value="${current?.goal ?? 2500}"></label>${references}`,
     (values) => {
       const title = requireText(values, 'title', '章节名');

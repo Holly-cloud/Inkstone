@@ -1,3 +1,4 @@
+import { dialogCopy } from '../shared/ui/dialog.js';
 import { exportText, legacyStorageKey, maxBackup, mergeBackup, parseBackup } from './backup.js';
 import { escape, button } from '../shared/ui/dom.js';
 import { field, select } from '../shared/ui/fields.js';
@@ -16,7 +17,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
     const backup = parseBackup(raw);
     const preview = mergeBackup(workspace(), backup);
     const summary = `新增 ${preview.added} 部 · 冲突保留副本 ${preview.copied} 部 · 跳过重复 ${preview.skipped} 部`;
-    showDialog('确认导入', `<p>${escape(source)} · ${summary}</p><ul class="backup-preview">${backup.projects.map((book) => `<li>${escape(book.title)}（${book.chapters.length} 章）</li>`).join('')}</ul><p>原作品、原文件和浏览器数据不受影响。</p>`, preview.added ? async () => {
+    showDialog(preview.added ? '导入为新作品' : '没有新作品可导入', dialogCopy(`来源：${escape(source)}。`, [summary, '原作品、原文件和浏览器数据不受影响。'], `<ul class="backup-preview">${backup.projects.map((book) => `<li>${escape(book.title)}（${book.chapters.length} 章）</li>`).join('')}</ul>`), preview.added ? async () => {
       const result = mergeBackup(workspace(), backup);
       if (!result.added) return '作品已存在，没有重复导入。';
       const snapshot = JSON.stringify(result.db);
@@ -29,7 +30,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
       }
       activateImportedWorkspace(result.db);
       return `已导入 ${result.added} 部作品。`;
-    } : null, '导入为新作品');
+    } : null, undefined, '', preview.added ? 'confirm' : 'result');
   }
 
   async function chooseBackup() {
@@ -42,15 +43,15 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
 
   function migrationOptions() {
     if (!desktop) { notice('请在桌面版发起浏览器迁移。'); return; }
-    showDialog('迁移浏览器旧作品', `<p>关闭旧预览服务器，再从原地址读取作品。默认会打开系统浏览器；若不是原来的浏览器或配置，请复制打开的地址到原浏览器。</p>${select('旧预览主机', 'host', [['127.0.0.1', '127.0.0.1'], ['localhost', 'localhost']], '127.0.0.1')}${field('旧预览端口', 'port', 4173, 'type="number" min="1024" max="65535" required')}`, (values) => {
+    showDialog('在浏览器中打开', `${dialogCopy('关闭旧预览服务器后，从原地址读取作品。', ['默认打开系统浏览器；如果不是原浏览器或配置，把打开的地址复制到原浏览器。'])}${select('旧预览主机', 'host', [['127.0.0.1', '127.0.0.1'], ['localhost', 'localhost']], '127.0.0.1')}${field('旧预览端口', 'port', 4173, 'type="number" min="1024" max="65535" required')}`, (values) => {
       const host = values.get('host');
       const port = Number(values.get('port'));
       void startMigration(host, port);
-    }, '在浏览器中打开');
+    });
   }
 
   async function startMigration(host, port) {
-    showDialog('等待浏览器确认', `<p>浏览器将自动打开。请点击「复制作品到桌面版」。迁移不会删除旧数据，五分钟后自动关闭。</p>${button('取消迁移', 'cancel-migration', { style: 'toolbar' })}`);
+    showDialog('等待浏览器确认', dialogCopy('浏览器会自动打开，在那里选择「复制作品到桌面版」。', ['迁移不会删除旧数据；关闭此窗口会停止迁移，等待五分钟也会自动结束。']), null, undefined, '', 'result');
     const modal = dialog.querySelector('form');
     const onClose = () => { if (!dialog.open) void desktop.cancelMigration().catch(() => {}); };
     dialog.addEventListener('close', onClose);
@@ -61,7 +62,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
       if (result.value) previewBackup(result.value, '浏览器旧工作区');
       else dialog.close();
     } catch (error) {
-      if (modal.isConnected && dialog.open) showDialog('未能迁移作品', `<p>${escape(error.message)}</p>${button('返回导入', 'import', { style: 'primary' })}`);
+      if (modal.isConnected && dialog.open) showDialog('未能迁移作品', dialogCopy('这次迁移没有完成。', [], '<p>' + escape(error.message) + '</p>'), null, undefined, '', 'result', button('重试', 'import', { style: 'primary' }));
     } finally { dialog.removeEventListener('close', onClose); }
   }
 

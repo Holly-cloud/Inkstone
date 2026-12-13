@@ -87,17 +87,18 @@ try {
   const targetId = chapter().chapter.id;
   await page.click('.ai-button');
   await page.getByText('已配置 · 三条任务线路').waitFor();
-  const confirm = page.getByRole('dialog', { name: '将要执行的操作' });
+  const confirm = page.getByRole('dialog', { name: '改写草稿 · 雾抵达之前' });
   const propose = async prompt => {
     await page.fill('#assistant-input', prompt);
     await page.locator('#composer [type=submit]').click();
+    await page.locator('.assistant-artifact').filter({ hasText: '改写草稿' }).last().getByRole('button').click();
     await confirm.getByText('采纳后将丢弃本章旧正文与旧候选，无法恢复。').waitFor();
   };
   await propose('把这一章改成新的写法');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   assert.equal(chapter().chapter.body, original);
   await propose('重新改写');
-  await confirm.getByRole('button', { name: '确认执行' }).click();
+  await confirm.getByRole('button', { name: '确认使用' }).click();
   await confirm.waitFor({ state: 'hidden' });
   await until('重写已保存', () => chapter().chapter.body === '替身');
   assert.equal(chapter().chapter.id, targetId);

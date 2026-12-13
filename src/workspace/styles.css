@@ -395,6 +395,25 @@ dialog::backdrop { background: #312c4654; }
 .dialog-body { padding: 14px 18px 17px; display: grid; gap: 11px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dialog-actions { border-top: 1px solid var(--rule); justify-content: flex-end; }
 .dialog-foot { display: grid; flex: none; gap: 6px; padding: 0 18px 12px; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) {
+  width: min(544px, calc(100% - 30px)); border-color: #e4dee7; background: #fff; color: #1f1b18;
+  box-shadow: none; animation: none; font-variant-numeric: tabular-nums;
+  --rule: #e4dee7; --ink: #1f1b18; --muted: #6b6259; --quiet: #6b6259; --accent-strong: #1f1b18;
+}
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update])::backdrop { background: #1f1b1833; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) .dialog-head { padding: 16px 20px; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) h2 { font: 600 20px/1.35 "Songti SC", SimSun, serif; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) .dialog-body { padding: 16px 20px; line-height: 1.6; overflow-wrap: anywhere; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) .dialog-actions { padding: 12px 20px; gap: 8px; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) .dialog-actions .primary { color: #fff; background: var(--dialog-action, #1f1b18); border-color: var(--dialog-action, #1f1b18); transition: none; }
+#dialog[data-dialog-kind]:not([data-dialog-kind="view"], [data-update]) :focus-visible { outline: 2px solid #1f1b18; outline-offset: 2px; }
+#dialog:is([data-dialog-kind="danger"], [data-dialog-kind="danger-form"]) :is(h2, .dialog-summary) { color: #b4322a; }
+#dialog:is([data-dialog-kind="danger"], [data-dialog-kind="danger-form"]) { --dialog-action: #b4322a; }
+.dialog-summary { display: grid; gap: 8px; }
+.dialog-summary ul, .dialog-details ul { margin: 0; padding-inline-start: 1.3em; }
+.dialog-details { border-top: 1px solid #e4dee7; padding-top: 8px; color: #6b6259; }
+.dialog-details summary { width: fit-content; cursor: pointer; }
+.dialog-details[open] summary { margin-bottom: 6px; }
 .dialog-body > .button { justify-self: start; }
 .dialog-body label { display: grid; gap: 5px; font-size: var(--size-small); }
 .dialog-body input:not([type="checkbox"]), .dialog-body textarea, .dialog-body select { width: 100%; min-width: 0; border: 1px solid var(--rule); padding: 8px; background: #fff; color: var(--ink); border-radius: var(--control-radius); }

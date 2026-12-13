@@ -70,7 +70,7 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       } else assert.equal(loaded, null);
       await action(page, 'new-project').click();
       const form = page.locator('dialog[open]');
-      await form.getByText('新建作品', { exact: true }).waitFor();
+      await form.getByRole('heading', { name: '创建作品', exact: true }).waitFor();
       await form.getByRole('button', { name: '取消' }).click();
       await home.getByText(caption, { exact: true }).waitFor();
       assert.deepEqual(snapshot(dir), loaded);
@@ -200,11 +200,12 @@ test('首页删除按钮与 Delete 共用确认框：取消不删，确认才删
     assert.equal(await deletion.isVisible(), true);
     await deletion.click();
     const dialog = page.locator('dialog[open]');
-    await dialog.getByRole('heading', { name: '删除作品？' }).waitFor();
+    await dialog.getByRole('heading', { name: '删除作品' }).waitFor();
     const text = await dialog.innerText();
     assert.ok(text.includes(firstTitle), text);
     assert.match(text, /没有撤销或回收站/);
-    assert.match(text, /writing\.sqlite/);
+    assert.doesNotMatch(text, /writing\.sqlite/);
+    assert.match(await dialog.locator('.dialog-details').textContent(), /writing\.sqlite/);
     await page.screenshot({ path: join(dir, 'home-delete-confirmation.png') });
     assert.equal(await dialog.evaluate((node) => node.querySelector('.dialog-actions button') === document.activeElement), true);
     await dialog.getByRole('button', { name: '取消' }).click();
@@ -215,7 +216,7 @@ test('首页删除按钮与 Delete 共用确认框：取消不删，确认才删
     await page.screenshot({ path: join(dir, 'home-delete-after-cancel.png') });
     await guards.first().focus();
     await page.keyboard.press('Delete');
-    await dialog.getByRole('heading', { name: '删除作品？' }).waitFor();
+    await dialog.getByRole('heading', { name: '删除作品' }).waitFor();
     assert.equal(await dialog.innerText(), text);
     await page.locator('dialog[open]').getByRole('button', { name: '删除作品' }).click();
     await page.locator('#toast', { hasText: '已删除' }).waitFor();

@@ -193,7 +193,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     await openHomeProject(page, '可暂停筹备');
     assert.equal(await page.getByRole('region', { name: '正式档筹备进度' }).count(), 0);
     await page.click('[data-action="production-chain"]');
-    await page.locator('#dialog').getByRole('button', { name: '开始连续筹备', exact: true }).click();
+    await page.locator('#dialog').getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.usedCalls === 3 && load().production.attempt, '第 3 批没有进入等模型状态');
     await page.locator('[data-action="production-pause"]').click();
     await until(() => load().production.preparation, '暂停后没有留下现场');
@@ -209,7 +209,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
     await overview.getByRole('button', { name: '继续筹备' }).click();
-    await page.getByRole('heading', { name: '连续完成全部基础筹备？' }).waitFor();
+    await page.getByRole('heading', { name: '继续筹备' }).waitFor();
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.screenshot({ path: join(shots, '03-paused.png') });
     console.log('✓ 暂停停在第 3 批（等模型时取消），前 2 批候选保留，现场写明批次与原因');
@@ -237,7 +237,7 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     await page.click('[data-action="production-chain"]');
     const dialog = page.locator('#dialog');
     assert.match(await dialog.innerText(), /本次最多 1 次/u);
-    await dialog.getByRole('button', { name: '开始连续筹备', exact: true }).click();
+    await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.preparation, '触顶后没有留下现场');
 
     const stopped = load().production;
@@ -293,9 +293,9 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await page.click('[data-action="production-chain"]');
     const dialog = page.locator('#dialog');
     const offer = await dialog.innerText();
-    assert.match(offer, /剩余批次：15 批/u);
+    assert.match(offer, /剩余 15 批/u);
     assert.match(offer, /全作 45 次，已用 2 次/u);
-    await dialog.getByRole('button', { name: '开始连续筹备', exact: true }).click();
+    await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.preparation, '失败后没有留下现场');
 
     const stopped = load().production;
@@ -329,11 +329,11 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     // 恢复线路后从进度条重试第 3 批，再用原入口跑完剩余批次。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = ''; });
     await overview.getByRole('button', { name: '重试本批' }).click();
-    await dialog.getByRole('button', { name: '确认执行', exact: true }).click();
+    await dialog.getByRole('button', { name: '重试本批', exact: true }).click();
     await until(() => load().production.pendingPlan?.timeline, '进度条没有重试本批');
     assert.equal(load().production.usedCalls, 4, '手动重试只占一次额度');
     await page.click('[data-action="production-chain"]');
-    await dialog.getByRole('button', { name: '开始连续筹备', exact: true }).click();
+    await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
     await overview.getByText(/成功完成 17\/17 批/u).waitFor();
@@ -419,7 +419,7 @@ for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均
       const details = page.locator('#formal-preparation-details');
       if (!(await details.evaluate(el => el.open)) && await details.locator('[data-action=production-run]').count()) await details.locator('summary').click();
       await page.locator('.workflow-card [data-action="production-run"]').click();
-      await page.locator('#dialog').getByRole('button', { name: '确认执行', exact: true }).click();
+      await page.locator('#dialog').getByRole('button', { name: load().production.preparation?.state === 'failed' ? '重试本批' : '准备下一批', exact: true }).click();
     };
     await retry();
     await until(() => load().production.preparation || load().production.pendingPlan?.world, 'world 未到达停止或保存现场');
@@ -464,7 +464,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       const details = view.page.locator('#formal-preparation-details');
       if (await details.locator('[data-action=production-chain]').count()) await details.locator('summary').click();
       await view.page.locator('#formal-preparation-card [data-action=production-chain]').click();
-      await view.page.getByRole('button', { name:'开始连续筹备', exact:true }).click();
+      await view.page.locator('#dialog').getByRole('button', { name:'继续筹备', exact:true }).click();
       await view.until(() => {
         const state = view.load().production;
         return state.phase === 'ready' || (state.usedCalls > 7 && state.preparation) || (twice && mode.endsWith('twice') && state.preparation);

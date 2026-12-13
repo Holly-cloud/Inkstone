@@ -32,7 +32,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
     : `<details class="dialog-more"><summary>更多设置</summary><div class="dialog-more-body">${formal ? `<div data-formal hidden>${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', formalCallLimits.formal60, 'type="number" min="1" max="' + formalCallLimits.formal60 + '"')}<p class="dialog-hint" data-call-hint></p></div>` : ''}${memo('内容简介', 'intro', '')}${memo('全书创作指导', 'guide', '')}</div></details>`;
   // 建项方式的确认是创建的前置条件，放在按钮上方常驻，不随「更多设置」开合消失。
   const consent = formal ? `<label class="consent" data-formal hidden><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限（每批校验失败最多重试 1 次）</label><p class="dialog-hint" data-formal hidden>点击「${startPreparationLabel}」或「${nextPreparationLabel}」后会把书名、题材、${premiseLabel}、目标字数和要准备的章号发给模型，不会发正文、其他作品或你的密钥。</p>` : '';
-  showDialog(book ? '编辑作品' : '新建作品', basics + settings,
+  showDialog(book ? '编辑作品' : '创建作品', basics + settings,
     (values) => {
       const details = { title: requireText(values, 'title', '书名'), genre: values.get('genre').trim(), intro: values.get('intro').trim(), guide: values.get('guide').trim() };
       if (book && values.has('premise')) details.premise = values.get('premise').trim();
@@ -49,5 +49,5 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
         return addProject(newBook);
       }
       return '作品信息已更新';
-    }, book ? '保存' : '创建作品', consent);
+    }, undefined, consent);
 }

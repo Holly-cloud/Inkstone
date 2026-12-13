@@ -100,11 +100,13 @@ try {
 
   // 追加 20 章：先确认基线，再生成续篇段与章纲，最后发布新计划版。
   await action('production-append').click();
-  assert.match(await dialog().innerText(), /尾章：第 80 章 · 潮门重开 · 已定稿 · 正文 v\d+/u);
-  assert.match(await dialog().innerText(), /开放伏笔 1 条/u);
+  assert.match(await dialog().innerText(), /第 80 章 · 潮门重开已定稿/u);
+  assert.doesNotMatch(await dialog().innerText(), /正文 v\d+/u);
+  assert.match(await dialog().locator('.dialog-details').textContent(), /正文 v\d+/u);
+  assert.match(await dialog().locator('.dialog-details').textContent(), /开放伏笔 1 条/u);
   await dialog().locator('[name="count"]').fill('20');
   await dialog().locator('[name="purpose"]').fill('续篇段：航标员的下落与旧印章的收束。');
-  await dialog().getByRole('button', { name: '确认追加', exact: true }).click();
+  await dialog().getByRole('button', { name: '追加章节到原作品', exact: true }).click();
   const staged = await until('20 章续篇候选已保存', (book) => book.production.append?.status === 'review' && book.production.append.outlines.length === 20, 120000);
   assert.equal(staged.production.append.segments.length, 1);
   assert.equal(staged.production.append.baseline.relativeTime, 80);
@@ -115,7 +117,7 @@ try {
   assert.ok(staged.chapters.slice(80).every((chapter) => !chapter.body && chapter.state === '已规划'));
 
   await action('production-append-release').click();
-  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  await dialog().getByRole('button', { name: '发布新计划版', exact: true }).click();
   const published = await until('计划 v2 已发布', (book) => book.production.planVersion === 2 && !book.production.append);
   assert.equal(published.production.plan.kind, 'append');
   assert.equal(published.production.plan.outlines.length, 100);
@@ -138,12 +140,12 @@ try {
   await consolePanel().locator('#writing-continuation > summary').click();
   await action('production-append').click();
   await dialog().locator('[name="count"]').fill('1');
-  await dialog().getByRole('button', { name: '确认追加', exact: true }).click();
+  await dialog().getByRole('button', { name: '追加章节到原作品', exact: true }).click();
   const single = await until('追加 1 章候选已保存', (book) => book.production.append?.status === 'review' && book.production.append.outlines.length === 1);
   assert.equal(single.production.append.segments.length, 0);
   assert.equal(single.chapters.length, 101);
   await action('production-append-release').click();
-  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  await dialog().getByRole('button', { name: '发布新计划版', exact: true }).click();
   const final = await until('计划 v3 已发布', (book) => book.production.planVersion === 3 && !book.production.append);
   assert.equal(final.production.plan.outlines.length, 101);
   assert.equal(final.production.plan.segments.length, 5);

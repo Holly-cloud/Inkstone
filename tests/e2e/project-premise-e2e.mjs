@@ -20,7 +20,7 @@ try {
   const page = await app.firstWindow();
   page.setDefaultTimeout(5000);
   await page.locator('.home [data-action="new-project"]').click();
-  const dialog = page.getByRole('dialog', { name: '新建作品' });
+  const dialog = page.getByRole('dialog', { name: '创建作品' });
   const premise = dialog.getByRole('textbox', { name: '故事主线与结局' });
   assert.equal(await premise.isVisible(), false);
   await dialog.locator('[name="mode"]').selectOption('formal60');

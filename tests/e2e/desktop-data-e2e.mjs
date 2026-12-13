@@ -284,7 +284,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     await page.selectOption('[data-trace-filter="task"]', '');
     assert.equal(await page.locator('.trace-list .trace-entry').count(), 2);
     await page.locator('[data-action="clear-traces"]').click();
-    await page.getByRole('button', { name: '确认清空' }).click();
+    await page.getByRole('button', { name: '清空模型调用记录' }).click();
     await page.getByText('模型调用记录已清空。', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(readFileSync(traceFile, 'utf8')), []);
     // 老记录没有分块字段：仍要照常打开，按整段显示。
@@ -317,7 +317,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     await page.click('[data-action="model-settings"]');
     await page.getByRole('button', { name: '清除整个数据', exact: true }).click();
     const token = page.locator('[name="clear-confirmation"]');
-    const submit = page.getByRole('button', { name: '清除并重启' });
+    const submit = page.locator('#dialog').getByRole('button', { name: '清除整个数据', exact: true });
     assert.equal(await submit.isDisabled(), true);
     await token.fill('不删');
     assert.equal(await submit.isDisabled(), true);
@@ -348,7 +348,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
       await target.click('[data-action="model-settings"]');
       await target.getByRole('button', { name, exact: true }).click();
       const token = target.locator('[name="clear-confirmation"]');
-      const submit = target.getByRole('button', { name: '清除并重启' });
+      const submit = target.locator('#dialog').getByRole('button', { name, exact: true });
       await token.fill('不删');
       assert.equal(await submit.isDisabled(), true);
       assert.equal((await target.evaluate((scope) => window.zhijianDesktop.clearData(scope, '不删'), scope)).ok, false);

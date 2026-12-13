@@ -42,7 +42,7 @@ ${states.map((row, index) => `<details><summary>${escape(row.name)}</summary>${s
 export function editCharacterState(current, index, { showDialog }) {
   const stored = current?.characterStates, row = stored?.entries?.[index];
   if (!row) return;
-  showDialog('改角色状态 · ' + row.name,
+  showDialog('修改角色状态',
     '<p>原句必须是本章正文里连续的一段，用来证明这条状态确实发生在这一章。</p>' + field('角色名', 'name', row.name, 'required maxlength="80"') +
     memo('位置', 'location', row.location || '') + memo('目标', 'goal', row.goal || '') + memo('当前状态', 'state', row.state || '') +
     memo('能力或伤势', 'abilities', row.abilities || '') + memo('关系', 'relationships', row.relationships || '') +
@@ -62,7 +62,7 @@ export function editCharacterState(current, index, { showDialog }) {
 export function editCharacterMention(current, index, { showDialog }) {
   const stored = current?.characterMentions, row = stored?.entries?.[index];
   if (!row) return;
-  showDialog('改他人转述 · ' + row.name,
+  showDialog('修改他人转述',
     '<p>原句必须是本章正文里连续的一段。转述可能不准或过时，写正文时只能据此推断他的动向。</p>' +
     field('角色名', 'name', row.name, 'required maxlength="80"') + field('提到他的人', 'by', row.by) +
     memo('关于他的线索', 'clue', row.clue) + memo('原句', 'quote', row.quote),
