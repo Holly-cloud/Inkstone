@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { responsesFixture } from './fixtures/responses-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,10 +30,10 @@ function host({ own = null, builtin = null } = {}) {
   return store;
 }
 
-test('没有内置也没有自己的密钥：与原来一样是演示模式', async () => {
+test('没有内置也没有自己的密钥：明确不可用', async () => {
   host();
-  assert.deepEqual(status(), { mode: 'demo' });
-  assert.throws(() => resolve('draft'), (error) => error.publicMessage === '请先在「模型线路」中保存 API 密钥。');
+  assert.deepEqual(status(), { mode: 'unavailable' });
+  assert.throws(() => resolve('draft'), (error) => error.publicMessage === '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。');
 });
 
 test('有内置密钥、自己没填过时直接可用，界面与状态拿不到裸密钥', async () => {
@@ -104,7 +105,7 @@ test('内置密钥不进调用记录，也不从别的入口带出', async (t) =
   const trace = createModelTrace(dir);
   trace.setEnabled(true);
   t.mock.method(globalThis, 'fetch', async (_url, options) => Response.json({
-    choices: [{ message: { content: '桩回包' } }], usage: { total_tokens: 1 },
+    ...responsesFixture('deepseek-flash', '桩回包'),
     diagnostic: fakeBuiltin, authorization: options.headers.Authorization,
   }));
   const config = { ...packyModelConfig('deepseek', fakeBuiltin), redaction: createRedaction(fakeBuiltin) };
@@ -141,4 +142,15 @@ test('打包前检查：缺内置密钥就没有安装包；密钥文件本身�
   assert.equal(readBuiltinKey({ packaged: true, resourcesPath: join(dir, 'nowhere') }), null);
   const ignore = readFileSync(join(root, '.gitignore'), 'utf8').replace(/\r\n/gu, '\n').split('\n');
   assert.ok(ignore.includes('/' + builtinFileName));
+});
+
+test('显式切换本机来源不会删除已存密钥，内置缺失时不偷偷用自定义', () => {
+  let selected = 'builtin';
+  attach({ store: { getCredential: () => Buffer.from('cipher') }, builtin: fakeBuiltin,
+    safeStorage: { isEncryptionAvailable: () => true, decryptString: () => fakeOwn }, keySource: () => selected });
+  assert.equal(resolve('draft').headers.Authorization, 'Bearer ' + fakeBuiltin);
+  selected = 'user';
+  assert.equal(resolve('draft').headers.Authorization, 'Bearer ' + fakeOwn);
+  attach({ store: { getCredential: () => Buffer.from('cipher') }, keySource: () => 'builtin' });
+  assert.throws(() => resolve('draft'), /没有可用的密钥/);
 });

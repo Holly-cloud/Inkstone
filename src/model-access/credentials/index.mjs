@@ -34,10 +34,13 @@ export function status(s) {
   if (target !== null && target !== subject()) throw unknownSubject();
   const cloudStatus = cloud.status();
   if (cloudStatus.mode === 'live') return { ...cloudStatus, localMode: localStatus.mode };
-  // 云端不可用时，本机密钥仍可用就不把工作台降级成演示，只把原因带到设置页。
+  // 云端不可用时，本机密钥仍可用就继续使用本机线路，只把原因带到设置页。
   if (localStatus.mode === 'live') return { mode: 'live', source: 'local', localMode: 'live', cloud: cloudStatus, reason: cloudStatus.reason };
   return { ...cloudStatus, localMode: localStatus.mode };
 }
+
+export const localKeyStatus = local.keyStatus;
+export const resolveLocalLine = local.resolveLine;
 
 export function catalog(s) {
   const target = s === undefined ? subject() : checked(s);

@@ -1,5 +1,4 @@
-// 岗位页验收：真实 Electron 里看岗位清单与默认线路、切一个岗位后落盘并在重启后仍在、悬停「i」看到实际职能。
-// 用试用入口的双重隔离启动：不读写真实数据目录，不调用真实模型（离线试用没有密钥）。
+// Windows Electron 正常入口：隔离数据目录、合成密钥，不调用服务商。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,24 +7,23 @@ import { _electron as electron } from 'playwright-core';
 import executablePath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
-import { trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { dir, cleanup } = trialTemp(root, 'trial-model-roles-');
 const profile = path.join(dir, 'profile');
-const fallback = path.join(dir, 'fallback');
 const artifacts = path.join(root, 'tests', 'artifacts');
 fs.mkdirSync(artifacts, { recursive: true });
 
 const config = () => JSON.parse(fs.readFileSync(path.join(profile, 'app-config.json'), 'utf8'));
 let app;
 const launch = async () => {
-  const instance = await electron.launch({ executablePath, cwd: root, args: trialArgs({ root, profile, fallback }), env: trialEnv(process.env, fallback) });
+  const instance = await electron.launch({ executablePath, cwd: root, args: [path.join(root, 'tests/fixtures/line-diagnosis-entry.mjs'), `--user-data-dir=${profile}`, '--inkstone-test-transports'] });
   const page = await instance.firstWindow();
   page.on('pageerror', (error) => { throw error; });
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value="models"]').click();
   await page.locator('.role-row').first().waitFor();
+  await page.getByRole('radio', { name: '内置密钥' }).filter({ visible: true }).waitFor();
   return { instance, page };
 };
 const rowOf = (page, role) => page.locator('.role-row').filter({ has: page.locator('[data-role-line="' + role + '"]') });
@@ -36,6 +34,99 @@ try {
   app = launched.instance;
   let page = launched.page;
 
+  const builtin = () => page.getByRole('radio', { name: '内置密钥', exact: true });
+  const custom = () => page.getByRole('radio', { name: '自定义密钥', exact: true });
+  const input = () => page.locator('#model-key-input');
+  const keyStatus = () => page.locator('.model-key-status');
+  const status = () => page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.localKey);
+  const save = async (key) => {
+    await input().fill(key);
+    await page.getByRole('button', { name: '保存密钥', exact: true }).click();
+    await keyStatus().filter({ hasText: '已配置' }).waitFor();
+    await page.getByText('密钥已加密保存。', { exact: true }).waitFor();
+    assert.equal(await input().inputValue(), '');
+    assert.equal(await input().getAttribute('type'), 'password');
+    assert.equal((await page.content()).includes(key), false);
+    assert.equal(JSON.stringify(await status()).includes(key), false);
+    assert.equal(fs.readFileSync(path.join(profile, 'writing.sqlite')).includes(key), false);
+  };
+  const panel = () => page.locator('.line-diagnosis');
+  const openDiagnosis = async () => { await panel().locator('summary').click(); await panel().getByRole('button', { name: '复制诊断信息' }).waitFor(); };
+  await openDiagnosis();
+  assert.match(await panel().innerText(), /尚无调用记录/);
+  assert.equal(await panel().getByRole('button', { name: '检查连通性' }).isDisabled(), true);
+  await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-01-empty.png') });
+  for (const [line, endpoint] of [['gemini', 'v1beta/models/gemini-4-neon:generateContent'], ['deepseek', 'v1/responses']]) {
+    await panel().locator('select').selectOption(line);
+    await panel().getByText('https://cf.api.fan/' + endpoint, { exact: true }).waitFor();
+  }
+  await panel().locator('summary').click();
+  const firstKey = 'synthetic-model-key-initial';
+  const secondKey = 'synthetic-model-key-replaced';
+  assert.deepEqual(await page.getByRole('radio').evaluateAll(nodes => nodes.map(node => node.labels[0].textContent)), ['内置密钥', '自定义密钥']);
+  assert.equal(await builtin().isChecked(), true);
+  assert.equal(await input().count(), 0);
+  assert.equal(await page.evaluate(() => window.zhijianDesktop.testTransports), true);
+  assert.doesNotMatch(await page.locator('.model-key-sheet').innerText(), /云端|演示|示例/);
+  await custom().check();
+  await input().waitFor();
+  assert.equal(await keyStatus().innerText(), '未保存');
+  await save(firstKey);
+  await builtin().check();
+  await input().waitFor({ state: 'detached' });
+  assert.deepEqual(await status(), { mode: 'unavailable', selected: 'builtin', saved: true });
+  await custom().check();
+  await input().waitFor();
+  assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
+  await save(secondKey);
+  await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
+  const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
+  assert.deepEqual(generated, { ok: true, value: 'OK' });
+  await openDiagnosis();
+  assert.match(await panel().innerText(), /调用成功/);
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 1, '展开不发请求');
+  await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-02-record.png') });
+  await panel().getByRole('button', { name: '检查连通性' }).click();
+  await panel().getByText('检查成功', { exact: false }).waitFor();
+  await panel().getByText('命中模型', { exact: true }).waitFor();
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 2, '成功检查只发一次');
+  await panel().getByRole('button', { name: '检查连通性' }).click();
+  await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 3, '失败检查不重试');
+  assert.doesNotMatch(await panel().innerText(), /最近成功\s*尚未成功/);
+  const checkDisplayedRequest = async protocol => {
+    const intercepted = await app.evaluate(() => globalThis.diagnosisRequests.at(-1));
+    assert.equal(intercepted.method, 'POST');
+    assert.equal(intercepted.url, await panel().locator('code').first().textContent());
+    assert.equal(protocol, await panel().locator('code').nth(1).textContent());
+    if (protocol === 'responses') assert.equal(intercepted.body.store, false);
+    else assert.equal(intercepted.body.contents[0].parts[0].text, 'Reply OK.');
+  };
+  await checkDisplayedRequest('responses');
+  await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-03-failure.png') });
+  await app.evaluate(({ clipboard }) => { clipboard.writeText = (text) => { globalThis.diagnosisCopied = text; }; });
+  await panel().getByRole('button', { name: '复制诊断信息' }).click();
+  await page.getByText('已复制诊断信息。', { exact: true }).waitFor();
+  const copied = await app.evaluate(() => globalThis.diagnosisCopied);
+  assert.match(copied, /gpt-6.2-sol[\s\S]*自定义密钥[\s\S]*HTTP 401/);
+  assert.match(copied, /协议：responses/);
+  for (const [line, protocol] of [['deepseek', 'responses'], ['gemini', 'gemini']]) {
+    await panel().locator('select').selectOption(line);
+    await panel().getByText('尚无调用记录', { exact: true }).waitFor();
+    await panel().getByRole('button', { name: '检查连通性' }).click();
+    await panel().getByText('检查成功', { exact: false }).waitFor();
+    await checkDisplayedRequest(protocol);
+  }
+  await panel().locator('select').selectOption('gpt');
+  await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
+  assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
+  await page.setViewportSize({ width: 490, height: 900 });
+  assert.ok(await panel().evaluate(node => node.scrollWidth - node.clientWidth <= 1));
+  await page.setViewportSize({ width: 1424, height: 921 });
+  await panel().locator('summary').click();
+  console.log('✓ 线路诊断：无记录、正常调用、401、单次请求、复制脱敏和窄窗');
+
+
   const rows = page.locator('.role-row');
   assert.equal(await rows.count(), 9);
   assert.deepEqual(await page.locator('[data-role-line]').evaluateAll((nodes) => nodes.map((node) => [node.dataset.roleLine, node.value])), [
@@ -44,7 +135,7 @@ try {
   ]);
   assert.equal(await page.locator('[data-role-line="draft"] option').count(), 3, '任一岗位都能挑任意一条线路');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
-  await page.screenshot({ path: path.join(artifacts, 'model-roles-01-list.png') });
+  await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });
   console.log('✓ 岗位清单：9 个岗位、默认线路与改造前一致，说明默认收起');
 
   await page.selectOption('[data-role-line="draft"]', 'gemini');
@@ -71,9 +162,20 @@ try {
   assert.equal(await page.locator('[data-role-line="assistant"]').inputValue(), 'deepseek', '没改的岗位回到默认');
   assert.deepEqual(config().roleLines, { draft: 'gemini' });
   console.log('✓ 重启：作者选过的岗位照旧，其余岗位仍走默认');
-  const lineCards = page.locator('.route-settings > div');
-  assert.equal(await lineCards.count(), 3, '三条线路都在，只是不再绑死职能');
-  assert.match(await lineCards.nth(1).innerText(), /Gemini · gemini-4-neon/);
+  await openDiagnosis();
+  await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
+  await panel().locator('summary').click();
+  assert.equal(await custom().isChecked(), true);
+  assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
+  assert.equal(await input().inputValue(), '');
+  await page.screenshot({ path: path.join(artifacts, 'model-lines-02-reopened.png') });
+  await page.getByRole('button', { name: '清除密钥', exact: true }).click();
+  await page.locator('dialog').getByRole('button', { name: '清除', exact: true }).click();
+  await input().waitFor({ state: 'detached' });
+  assert.equal(await builtin().isChecked(), true);
+  assert.deepEqual(await status(), { mode: 'unavailable', selected: 'builtin', saved: false });
+  await page.screenshot({ path: path.join(artifacts, 'model-lines-03-cleared.png') });
+  console.log('✓ 密钥：正常桌面入口保存、替换、切换、重启、清除；测试传输限隔离目录');
   await page.setViewportSize({ width: 620, height: 900 });
   const overflow = await page.locator('.main-scroll').evaluate((element) => element.scrollWidth - element.clientWidth);
   assert.ok(overflow <= 1, '窄窗没有横向溢出：' + overflow);

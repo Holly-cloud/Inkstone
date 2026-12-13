@@ -10,8 +10,8 @@ const subjectOf = (subject) => {
 let host;
 export function attach(next) { host = next; }
 
-// 安装包自带的密钥：作者自己填的优先，没填或清空后才用它。
 const builtin = () => (typeof host?.builtin === 'string' ? host.builtin : null);
+const preference = () => host.keySource?.() ?? 'auto';
 
 const unreadable = '密钥仍保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可清除后重新输入；作品数据不受影响。';
 
@@ -25,14 +25,23 @@ function decrypt() {
 
 export function status(subject) {
   subjectOf(subject);
+  if (preference() === 'builtin') return builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
   try {
-    if (!host.store.getCredential()) return builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'demo' };
+    if (!host.store.getCredential()) return preference() !== 'user' && builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
     return decrypt() ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable };
   } catch { return { mode: 'invalid', reason: unreadable }; }
 }
 
+export function keyStatus() {
+  const current = status('local');
+  const saved = current.mode === 'invalid' || Boolean(host.store.getCredential());
+  const selected = preference() === 'auto' ? (saved ? 'user' : 'builtin') : preference();
+  return { ...current, selected, saved };
+}
+
 export function available(subject) {
   subjectOf(subject);
+  if (preference() !== 'auto') return status(subject).mode === 'live';
   try { return Boolean(decrypt() ?? builtin()); } catch { return Boolean(builtin()); }
 }
 
@@ -45,8 +54,17 @@ export function resolve(task, subject) {
   subjectOf(subject);
   const line = lineFor(task);
   if (!line) throw Object.assign(new Error('未知的模型任务。'), { publicMessage: '模型任务无法启动。' });
-  const key = decrypt() ?? builtin();
-  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { publicMessage: '请先在「模型线路」中保存 API 密钥。' });
+  return resolveLine(line);
+}
+
+export function resolveLine(line) {
+  let key;
+  try {
+    key = preference() === 'builtin' ? builtin() : decrypt() ?? (preference() === 'auto' ? builtin() : null);
+  } catch {
+    throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable });
+  }
+  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { publicMessage: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' });
   return { ...packyModelConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
 }
 

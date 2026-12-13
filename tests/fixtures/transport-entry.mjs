@@ -1,0 +1,16 @@
+import * as formal from '../../src/model-access/formal-stub.mjs';
+import { trialTransport } from '../../src/model-access/trial-stub.mjs';
+
+globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
+  const response = await formal.formalTransport(endpoint, options);
+  const input = JSON.parse(JSON.parse(options.body).messages[1].content);
+  if (input.title !== '潮门 60 · 文案回归' || input.kind !== 'story' || !response.ok) return response;
+  const payload = await response.json();
+  const message = payload.choices[0].message;
+  const { result } = JSON.parse(message.content);
+  if (!input.errors?.some(error => error.includes('含内部 ID，需重写：story.opening'))) result.opening = '从 ' + input.chapters[0] + ' 开始查账。';
+  else result.opening = '从「' + input.chapterNames[input.chapters[0]] + '」开始查账，第 12 次记录出错。';
+  message.content = JSON.stringify({ result });
+  return Response.json(payload);
+}, trialTransport, formalModel: 'formal-stub', trialModel: 'trial20-stub' };
+await import('../../src/desktop/main.mjs');

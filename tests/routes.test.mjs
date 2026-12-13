@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { gateway, lines, lineFor, packyModelConfig } from '../src/model-access/routes.js';
 import { runModel } from '../src/model-access/service.mjs';
-import { aiConfig } from '../tools/preview/model-http.mjs';
+import { aiConfig, handleAi } from '../tools/preview/model-http.mjs';
 
 test('任务路由：十个原有任务加定点修订与写作规则，未知任务不路由', () => {
   assert.deepEqual(
@@ -14,21 +14,28 @@ test('任务路由：十个原有任务加定点修订与写作规则，未知�
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');
 });
 
-test('线路配置：Gemini 走原生接口，其余走 Chat Completions', () => {
+test('线路配置：Gemini 走原生接口，GPT 和 DeepSeek 走 Responses', () => {
   assert.equal(gateway, 'https://cf.api.fan');
   const gemini = packyModelConfig('gemini', 'test-key');
   assert.equal(gemini.protocol, 'gemini');
   assert.equal(gemini.endpoint, gateway + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
   assert.equal(gemini.headers['x-goog-api-key'], 'test-key');
-  const deepseek = packyModelConfig('deepseek', 'test-key');
-  assert.equal(deepseek.protocol, 'chat-completions');
-  assert.equal(deepseek.endpoint, gateway + '/v1/chat/completions');
-  assert.equal(deepseek.headers.Authorization, 'Bearer test-key');
-  assert.equal(deepseek.key, undefined, '边界只给出请求头，不给出可打日志的裸值');
+  for (const line of ['gpt', 'deepseek']) {
+    const config = packyModelConfig(line, 'test-key');
+    assert.equal(config.protocol, 'responses');
+    assert.equal(lines[line].baseUrl, gateway + '/v1');
+    assert.equal(config.endpoint, gateway + '/v1/responses');
+    assert.equal(config.headers.Authorization, 'Bearer test-key');
+    assert.equal(config.key, undefined, '边界只给出请求头，不给出可打日志的裸值');
+    for (const baseUrl of [gateway, lines[line].baseUrl, config.endpoint, gateway + '/v1/chat/completions']) {
+      const { redaction, ...preview } = aiConfig({ WRITING_AI_BASE_URL: baseUrl, WRITING_AI_MODEL: config.model, WRITING_AI_API_KEY: 'test-key' });
+      assert.deepEqual(preview, config);
+    }
+  }
 });
 
-test('aiConfig：没有配置是演示模式，非法配置被拒，本机 HTTP 可用', () => {
-  assert.deepEqual(aiConfig({}), { mode: 'demo' });
+test('aiConfig：没有配置则不可用，非法配置被拒，本机 HTTP 可用', () => {
+  assert.deepEqual(aiConfig({}), { mode: 'unavailable' });
   assert.equal(aiConfig({ WRITING_AI_BASE_URL: 'https://example.test/v1' }).mode, 'invalid', '缺模型名');
   assert.equal(aiConfig({ WRITING_AI_BASE_URL: 'https://user:pw@example.test/v1', WRITING_AI_MODEL: 'm' }).mode, 'invalid', '地址里带凭据');
   assert.equal(aiConfig({ WRITING_AI_BASE_URL: 'https://example.test/v1?x=1', WRITING_AI_MODEL: 'm' }).mode, 'invalid', '带查询串');
@@ -99,27 +106,26 @@ test('runModel：润色将草稿与结构化写法指令分开', async (context)
   const reply = { kind: 'clarification', question: '你想避开哪类转折？' };
   context.mock.method(globalThis, 'fetch', async (endpoint, request) => {
     seen.push({ endpoint, payload: JSON.parse(request.body) });
-    return Response.json({ choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: 'stop' }] });
+    return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(reply) }] }] });
   });
   const task = 'rule-polish';
   const config = packyModelConfig(lineFor(task), 'test-key');
   const input = { text: '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写' };
   assert.deepEqual(JSON.parse(await runModel(config, task, input)), reply);
   assert.equal(seen.length, 1);
-  assert.ok(seen[0].endpoint.endsWith('/v1/chat/completions'));
-  const [system, author] = seen[0].payload.messages;
-  assert.equal(system.role, 'system');
-  assert.match(system.content, /句间逻辑/);
-  assert.match(system.content, /有铺垫或真实对照的转折应保留/);
-  assert.match(system.content, /补足承接或拆句顺叙/);
-  assert.match(system.content, /kind.*suggestion.*explanation.*rule/);
-  assert.match(system.content, /kind.*clarification.*question/);
-  assert.ok(!system.content.includes('最先消失的是街灯'));
+  assert.equal(seen[0].endpoint, gateway + '/v1/responses');
+  const { instructions: system, input: [author] } = seen[0].payload;
+  assert.match(system, /句间逻辑/);
+  assert.match(system, /有铺垫或真实对照的转折应保留/);
+  assert.match(system, /补足承接或拆句顺叙/);
+  assert.match(system, /kind.*suggestion.*explanation.*rule/);
+  assert.match(system, /kind.*clarification.*question/);
+  assert.ok(!system.includes('最先消失的是街灯'));
   assert.deepEqual(author, { role: 'user', content: JSON.stringify(input) });
 });
 
 test('runModel：未配置、未知任务、模型空回复都被拒绝', async () => {
-  await assert.rejects(() => runModel({ mode: 'demo' }, 'revise', {}), /未配置可用的模型服务/);
+  await assert.rejects(() => runModel({ mode: 'unavailable' }, 'revise', {}), /没有可用模型线路，无法生成/);
   await assert.rejects(() => runModel({ mode: 'live', model: 'm', endpoint: 'http://127.0.0.1:1/v1/chat/completions' }, 'nope', {}), /任务或创作资料格式不正确/);
   const server = createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: '   ' }, finish_reason: 'stop' }] }));
@@ -133,4 +139,24 @@ test('runModel：未配置、未知任务、模型空回复都被拒绝', async 
   } finally {
     server.close();
   }
+});
+
+test('预览 HTTP：无线路拒绝普通生成，有线路也拒绝正式和试用任务', async () => {
+  const allowed = new Set(['http://localhost']);
+  let config = aiConfig({});
+  const server = createServer((req, res) => handleAi(req, res, req.url, config, allowed));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const post = (task) => fetch(origin + '/api/ai/generate', { method: 'POST', headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' }, body: JSON.stringify({ task, input: {} }) });
+  try {
+    const missing = await post('draft');
+    assert.equal(missing.status, 503);
+    assert.deepEqual(await missing.json(), { error: '没有可用模型线路，无法生成。请检查 .env 后重启。' });
+    config = { mode: 'live', endpoint: 'http://127.0.0.1:0', model: 'test-only' };
+    for (const task of ['formal-prepare', 'formal-chapter', 'formal-handoff', 'trial-chapter']) {
+      const response = await post(task);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: '此任务只能从对应的桌面入口启动。' });
+    }
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });

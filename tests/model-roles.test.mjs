@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateway, isRoleLine, lineFor, lines, roleCatalog, setRoleLines } from '../src/model-access/routes.js';
+import { modelPage } from '../src/model-access/model-view.js';
 import { roles } from '../src/model-access/roles.js';
 import { createAppConfig } from '../src/desktop/config/app-config.mjs';
 import { runModel } from '../src/model-access/service.mjs';
@@ -64,9 +65,10 @@ test('岗位选择写进现有配置文件，重启后仍生效', () => {
   try {
     const config = createAppConfig(directory);
     assert.deepEqual(config.get().roleLines, {}, '没选过就用默认');
-    config.update({ roleLines: { draft: 'gemini', review: 'gpt' } });
+    config.update({ roleLines: { draft: 'gemini', review: 'gpt' }, localKeySource: 'builtin' });
     const reopened = createAppConfig(directory);
     assert.deepEqual(reopened.get().roleLines, { draft: 'gemini', review: 'gpt' });
+    assert.equal(reopened.get().localKeySource, 'builtin');
     setRoleLines(reopened.get().roleLines);
     assert.equal(lineFor('formal-chapter'), 'gemini');
     assert.equal(lineFor('extract'), 'gpt');
@@ -106,9 +108,21 @@ test('改岗位后，下一次请求真的发到新线路（本地桩记录实�
     setRoleLines({});
     const back = await credentials.resolve('draft');
     assert.equal(back.line, 'deepseek');
-    assert.equal(back.endpoint, gateway + '/v1/chat/completions');
+    assert.equal(back.endpoint, gateway + '/v1/responses');
     assert.equal(back.headers.Authorization, 'Bearer synthetic-key');
   } finally {
     setRoleLines({});
   }
+});
+
+test('模型线路页只有两个本机来源，自定义表单按需展开且不回填', () => {
+  const builtin = modelPage({ key: { mode: 'live', selected: 'builtin' }, editable: true });
+  assert.equal((builtin.match(/type="radio"/g) ?? []).length, 2);
+  assert.match(builtin, /内置密钥/);
+  assert.match(builtin, /自定义密钥/);
+  assert.doesNotMatch(builtin, /model-key-form|云端|可用线路/);
+  const custom = modelPage({ key: { mode: 'live', selected: 'user', saved: true }, editable: true });
+  assert.match(custom, /value="user" checked/);
+  assert.match(custom, /••••••••/);
+  assert.doesNotMatch(custom.match(/<input id="model-key-input"[^>]+>/)[0], /value=/);
 });

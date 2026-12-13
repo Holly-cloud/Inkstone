@@ -13,13 +13,14 @@ const validBaseUrl = (value) => {
 
 export function createAppConfig(directory) {
   const file = join(directory, 'app-config.json');
-  const data = { modelSource: 'local', cloudBaseUrl: defaultCloudBaseUrl, roleLines: {} };
+  const data = { modelSource: 'local', cloudBaseUrl: defaultCloudBaseUrl, roleLines: {}, localKeySource: 'auto' };
   const roleLines = (value) => value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (saved?.modelSource === 'cloud') data.modelSource = 'cloud';
     if (validBaseUrl(saved?.cloudBaseUrl)) data.cloudBaseUrl = String(saved.cloudBaseUrl).trim().replace(/\/+$/u, '');
     data.roleLines = roleLines(saved?.roleLines);
+    if (['builtin', 'user'].includes(saved?.localKeySource)) data.localKeySource = saved.localKeySource;
   } catch {}
   return {
     file,
@@ -31,9 +32,10 @@ export function createAppConfig(directory) {
         if (!validBaseUrl(patch.cloudBaseUrl)) throw Object.assign(new Error('云端服务地址无效。'), { publicMessage: '请填写形如 https://example.com 的云端服务地址。' });
         next.cloudBaseUrl = String(patch.cloudBaseUrl).trim().replace(/\/+$/u, '');
       }
+      if (['auto', 'builtin', 'user'].includes(patch?.localKeySource)) next.localKeySource = patch.localKeySource;
       if (patch?.roleLines !== undefined) next.roleLines = roleLines(patch.roleLines);
       // 岗位线路由调用方校验后再写；这里只保证文件里存的是普通对象。
-      if (next.modelSource === data.modelSource && next.cloudBaseUrl === data.cloudBaseUrl && JSON.stringify(next.roleLines) === JSON.stringify(data.roleLines)) return { ...data, roleLines: { ...data.roleLines } };
+      if (next.localKeySource === data.localKeySource && next.modelSource === data.modelSource && next.cloudBaseUrl === data.cloudBaseUrl && JSON.stringify(next.roleLines) === JSON.stringify(data.roleLines)) return { ...data, roleLines: { ...data.roleLines } };
       mkdirSync(directory, { recursive: true });
       const temp = file + '.tmp';
       try {

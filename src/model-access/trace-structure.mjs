@@ -1,6 +1,8 @@
 // 把一条调用记录切成「软件眼里的结构」：发送侧按拼装来源分块，接收侧按解析结果分块。
 // 纯函数，不读文件、不联网，界面与单测共用。老记录（没有 systemParts）走兼容分支，不出错。
 
+import { responsesText } from './responses.js';
+
 // 输入字段 -> 产生它的功能
 const fieldSources = {
   book: '作品资料', genre: '作品资料', intro: '作品资料', guide: '作品资料', premise: '作品资料', intent: '作品资料', project: '作品资料',
@@ -118,8 +120,9 @@ function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-// 线路回包可能直接是正文，也可能是 chat-completions / gemini 的信封；信封里再取模型文本。
+// 线路回包可能直接是正文，也可能是模型线路的信封；信封里再取模型文本。
 function envelopeBody(envelope) {
+  if (envelope.object === 'response' || Array.isArray(envelope.output)) return responsesText(envelope);
   const content = envelope?.choices?.[0]?.message?.content;
   if (typeof content === 'string') return content;
   const parts = envelope?.candidates?.[0]?.content?.parts;
@@ -163,7 +166,7 @@ export function traceReceive(row = {}) {
   const blocks = [];
   let envelopeBlock = null;
   const parsed = parseJson(response);
-  const envelope = isPlainObject(parsed) && (parsed.choices || parsed.candidates) ? parsed : null;
+  const envelope = isPlainObject(parsed) && (parsed.choices || parsed.candidates || parsed.object === 'response' || Array.isArray(parsed.output)) ? parsed : null;
   let body = typeof parsed === 'string' ? parsed : null;
   if (envelope) {
     envelopeBlock = { title: '线路回包信封', source: null, destination: '软件只取其中的正文，其余字段只用于记录', text: asText(envelope), note: envelopeNote, raw: true };

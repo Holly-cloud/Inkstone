@@ -3,9 +3,9 @@ import { roles } from './roles.js';
 export const gateway = 'https://cf.api.fan';
 
 export const lines = Object.freeze({
-  gpt: { name: 'GPT', model: 'gpt-6.2-sol', purpose: '整理大纲、提取小说信息点' },
-  gemini: { name: 'Gemini', model: 'gemini-4-neon', purpose: '发散构思、撰写台词' },
-  deepseek: { name: 'DeepSeek', model: 'deepseek-flash', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
+  gpt: { name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', baseUrl: `${gateway}/v1`, purpose: '整理大纲、提取小说信息点' },
+  gemini: { name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', baseUrl: gateway, purpose: '发散构思、撰写台词' },
+  deepseek: { name: 'DeepSeek', model: 'deepseek-flash', protocol: 'responses', baseUrl: `${gateway}/v1`, purpose: '初稿、续写、润色、辅助审阅与常规助手' },
 });
 
 // 任务归哪个岗位是固定的，岗位用哪条线路由作者在「按岗位选模型」里选；默认沿用改造前的分工。
@@ -38,7 +38,8 @@ export function roleCatalog() {
 }
 
 export function packyModelConfig(line, key) {
-  const model = lines[line].model;
-  if (line === 'gemini') return { mode: 'live', line, protocol: 'gemini', model, endpoint: `${gateway}/v1beta/models/${encodeURIComponent(model)}:generateContent`, headers: { 'x-goog-api-key': key } };
-  return { mode: 'live', line, protocol: 'chat-completions', model, endpoint: `${gateway}/v1/chat/completions`, headers: { Authorization: `Bearer ${key}` } };
+  const { model, protocol, baseUrl } = lines[line];
+  return { mode: 'live', line, protocol, model, ...(protocol === 'gemini'
+    ? { endpoint: `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`, headers: { 'x-goog-api-key': key } }
+    : { endpoint: `${baseUrl}/responses`, headers: { Authorization: `Bearer ${key}` } }) };
 }

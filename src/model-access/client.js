@@ -4,12 +4,12 @@ export async function modelStatus() {
   try {
     if (globalThis.zhijianDesktop) {
       const status = await globalThis.zhijianDesktop.modelStatus();
-      return status.ok ? status.value : { mode: 'unavailable' };
+      return status.ok && status.value?.mode !== 'demo' ? status.value : { mode: 'unavailable' };
     }
     const response = await fetch('/api/ai/status');
     if (!response.ok) return { mode: 'unavailable' };
     const status = await response.json();
-    if (['demo', 'invalid', 'live'].includes(status.mode)) return status;
+    if (['unavailable', 'invalid', 'live'].includes(status.mode)) return status;
   } catch {}
   return { mode: 'unavailable' };
 }
@@ -67,6 +67,7 @@ export async function generate(task, input, signal) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.error || '工作台无法调用模型服务。');
+  if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return result.text;
   if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('模型没有返回可用文本。');
   return result.text;
 }

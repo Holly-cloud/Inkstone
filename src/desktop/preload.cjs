@@ -17,6 +17,7 @@ ipcRenderer.on('workspace:prepare-close', async () => {
 });
 
 contextBridge.exposeInMainWorld('zhijianDesktop', {
+  testTransports: process.argv.includes('--inkstone-test-transports'),
   load: (scope) => inOrder(async () => {
     const result = await ipcRenderer.invoke('workspace:load', scope);
     if (result.ok) {
@@ -54,6 +55,9 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   saveAssistantSession: (projectId, session) => ipcRenderer.invoke('assistant:session-save', projectId, session),
   modelStatus: () => ipcRenderer.invoke('model:status'),
   modelCatalog: () => ipcRenderer.invoke('model:catalog'),
+  modelDiagnosis: (line) => ipcRenderer.invoke('model:diagnosis', line),
+  checkModelLine: (line) => ipcRenderer.invoke('model:check-line', line),
+  copyModelDiagnosis: (line) => ipcRenderer.invoke('model:copy-diagnosis', line),
   modelRoles: () => ipcRenderer.invoke('model:roles'),
   setRoleLine: (roleId, lineId) => ipcRenderer.invoke('model:set-role-line', roleId, lineId),
   cloudLogin: (baseUrl, username, password) => ipcRenderer.invoke('model:login', baseUrl, username, password),

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { responsesFixture } from './fixtures/responses-fixture.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,12 +39,12 @@ test('关闭开发者模式后不落盘；开启后两种协议均在发送前�
     if (trace.enabled()) {
       const row = createModelTrace(dir).list()[0];
       assert.equal(row.status, 'sent');
-      assert.equal(row.system, native ? body.systemInstruction.parts[0].text : body.messages[0].content);
+      assert.equal(row.system, native ? body.systemInstruction.parts[0].text : body.instructions);
       assert.equal(row.systemParts.map((part) => part.text).join('\n'), row.system);
-      assert.equal(row.user, native ? body.contents[0].parts[0].text : body.messages[1].content);
+      assert.equal(row.user, native ? body.contents[0].parts[0].text : body.input[0].content);
       assert.equal(row.finishedAt, null);
     } else assert.equal(existsSync(file), false);
-    return Response.json({ ...(native ? { candidates: [{ content: { parts: [{ text: '桩回包' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 10 } } : { choices: [{ message: { content: '桩回包' } }], usage: { total_tokens: 10 } }), authorization: options.headers.Authorization, diagnostic: key });
+    return Response.json({ ...(native ? { candidates: [{ content: { parts: [{ text: '桩回包' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 10 } } : responsesFixture(body.model, '桩回包')), authorization: options.headers.Authorization, diagnostic: key });
   });
   const config = liveConfig('deepseek', key);
   await runModel(config, 'intro', input, undefined, trace);
@@ -57,7 +58,8 @@ test('关闭开发者模式后不落盘；开启后两种协议均在发送前�
     assert.equal(row.status, 'ok');
     assert.equal(row.httpStatus, 200);
     assert.equal(row.user, JSON.stringify(input));
-    assert.equal(Object.values(row.usage)[0], 10);
+    assert.equal(row.parameters.protocol, line === 'gemini' ? 'gemini' : 'responses');
+    assert.deepEqual(row.usage, line === 'gemini' ? { totalTokenCount: 10 } : { input_tokens: 20, output_tokens: 12, total_tokens: 32 });
     assert.match(row.response, /桩回包/);
     assert.ok(row.finishedAt && row.durationMs >= 0);
   }
@@ -109,7 +111,7 @@ test('调用记录过滤编码密钥、任意认证方案、查询参数及 usag
     ...variants,
   ].join('\n');
   const usage = { total_tokens: 42, access_token: 'usage-access-secret', apiKey: 'usage-api-secret', key: 'usage-key-secret', client_secret: 'usage-client-secret' };
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content: '正文未变' } }], diagnostics, usage }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...responsesFixture(config.model, '正文未变'), diagnostics, usage }));
   assert.equal(await runModel(config, 'intro', { text: diagnostics }, undefined, trace), '正文未变');
   t.mock.method(globalThis, 'fetch', async () => new Response(diagnostics, { status: 502 }));
   await assert.rejects(runModel(config, 'intro', {}, undefined, trace), /HTTP 502/);

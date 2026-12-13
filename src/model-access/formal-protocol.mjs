@@ -1,5 +1,7 @@
 import { volumeFunctions, arcTensions, arcEmotions, outlineMinimums, pendingDetail } from '../project/formal-production.js';
 
+export const authorCopyRule = '硬约束：所有面向作者的文本字段引用章节、事件、人物或线索时只写名称或标题；事件没有标题时用可读的事件名称。禁止把内部 ID、UUID 或内部版本号写进这些文案。只有契约明确指定的结构化定位字段才使用原 ID。';
+
 const closed = values => '闭集，仅可选：' + values.join('、');
 const contracts = {
   story: 'result = {proposition, conflict, stakes, opening, turningPoint, climax, ending, closed, looseEnds:[{intent,text}]}。按顺序写主题命题、双方冲突、失败代价、引爆事件、改变策略的转折、决定性行动和主线结果；closed 必须是 true。looseEnds 可为空；intent 闭集只有 carry，text 写清具体留给续篇的问题。',
@@ -12,5 +14,5 @@ const contracts = {
 
 export function formalProtocol(kind, isAppend = false) {
   if (!Object.hasOwn(contracts, kind)) return '未知筹备批次，不生成候选。';
-  return '只输出 {"result": ...} JSON，不加 Markdown。章节引用必须逐字使用输入 ID，不用章号代替。errors 如有，逐条修正后重发完整的当前批次。' + contracts[kind] + '可选的角色 anchor/voice/arc 或关系 description 无依据时可用 ' + pendingDetail + '；结构、核心行动及必填事实不可用占位符。' + (isAppend ? '本次是续篇：只覆盖 chapters 中的追加章，沿用旧卷段；不足 20 章的尾段按追加规则，无覆盖时 segmentId 为空。' : '');
+  return '只输出 {"result": ...} JSON，不加 Markdown。章节的结构化引用字段必须逐字使用输入 ID，不用章号代替；文案里的章节名从 chapterNames 查找。errors 如有，逐条修正后重发完整的当前批次。' + authorCopyRule + contracts[kind] + '可选的角色 anchor/voice/arc 或关系 description 无依据时可用 ' + pendingDetail + '；结构、核心行动及必填事实不可用占位符。' + (isAppend ? '本次是续篇：只覆盖 chapters 中的追加章，沿用旧卷段；不足 20 章的尾段按追加规则，无覆盖时 segmentId 为空。' : '');
 }

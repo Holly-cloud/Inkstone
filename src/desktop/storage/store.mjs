@@ -213,6 +213,7 @@ export function openStore(path) {
     db.exec('PRAGMA synchronous = FULL; PRAGMA trusted_schema = OFF;');
     upgrade(db, path, true);
     db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('CREATE TABLE IF NOT EXISTS line_diagnosis (line TEXT PRIMARY KEY, last TEXT NOT NULL, success_at TEXT) STRICT');
     if (!marked) writeNewFile(join(dir, marker), 'Zhijian workspace\n');
   } catch (error) {
     db.close();
@@ -265,6 +266,13 @@ export function openStore(path) {
         try { db.exec('ROLLBACK'); } catch {}
         throw error;
       }
+    },
+    lineDiagnosis(line) {
+      const row = db.prepare("SELECT last, success_at FROM line_diagnosis WHERE line=?").get(line);
+      return row ? { last: JSON.parse(row.last), successAt: row.success_at } : {};
+    },
+    recordLineDiagnosis(line, result) {
+      db.prepare("INSERT INTO line_diagnosis VALUES (?, ?, ?) ON CONFLICT(line) DO UPDATE SET last=excluded.last, success_at=coalesce(excluded.success_at,line_diagnosis.success_at)").run(line, JSON.stringify(result), result.ok ? result.at : null);
     },
     getCredential: () => db.prepare('SELECT encrypted FROM credentials WHERE id=1').get()?.encrypted ?? null,
     putCredential: (encrypted) => db.prepare('INSERT INTO credentials VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted').run(encrypted),

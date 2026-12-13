@@ -20,10 +20,10 @@ attach({
 
 const unknownLine = (error) => error.publicMessage === '找不到这个账号的模型线路。';
 
-test('没有保存密钥时是演示模式；目录给出网关与三条线路', () => {
+test('没有保存密钥时不能生成；目录给出网关与三条线路', () => {
   cipher = null;
   const status = credentials.status();
-  assert.equal(status.mode, 'demo');
+  assert.equal(status.mode, 'unavailable');
   assert.equal(status.source, 'local');
   const catalog = credentials.catalog();
   assert.equal(catalog.gateway, gateway);
@@ -32,7 +32,7 @@ test('没有保存密钥时是演示模式；目录给出网关与三条线路',
   ]);
   assert.ok(catalog.lines.every(({ available }) => available === true));
   assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'lineId', 'model', 'name', 'purpose']);
-  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === '请先在「模型线路」中保存 API 密钥。');
+  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。');
 });
 
 test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原映射', async () => {
@@ -42,8 +42,8 @@ test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原
   assert.equal(deepseek.line, 'deepseek');
   assert.equal(deepseek.name, 'DeepSeek');
   assert.equal(deepseek.model, 'deepseek-flash');
-  assert.equal(deepseek.endpoint, gateway + '/v1/chat/completions');
-  assert.equal(deepseek.protocol, 'chat-completions');
+  assert.equal(deepseek.endpoint, gateway + '/v1/responses');
+  assert.equal(deepseek.protocol, 'responses');
   assert.equal(deepseek.headers.Authorization, 'Bearer ' + secret);
   assert.equal(Object.hasOwn(deepseek, 'key'), false, '调用方拿不到可打日志的裸值');
   assert.deepEqual(Object.keys(deepseek).sort(), ['endpoint', 'headers', 'line', 'mode', 'model', 'name', 'protocol', 'redaction']);
@@ -82,7 +82,21 @@ test('按主体取凭据：本机只接受 local，账号主体转到云端实�
   assert.equal(credentials.status().mode, 'live', '被拒的主体不动本机凭据');
 });
 
-test('清除后回到演示模式', async () => {
+test('清除后没有可用密钥', async () => {
   await credentials.clear();
-  assert.equal(credentials.status().mode, 'demo');
+  assert.equal(credentials.status().mode, 'unavailable');
+});
+
+test('自定义状态仅暴露已存标记，解密错误不回显底层内容', async () => {
+  cipher = Buffer.from('cipher');
+  assert.deepEqual(credentials.localKeyStatus(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
+  locked = true;
+  try {
+    const status = credentials.localKeyStatus();
+    assert.equal(status.mode, 'invalid');
+    assert.equal(status.selected, 'user');
+    assert.equal(status.saved, true);
+    assert.doesNotMatch(JSON.stringify(status), /synthetic-boundary-key|无法解开/);
+    await assert.rejects(credentials.resolve('draft'), error => error.message === '本机密钥无法解开。' && !error.publicMessage.includes(secret));
+  } finally { locked = false; }
 });

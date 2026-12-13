@@ -2,17 +2,18 @@ import { gateway, lines, packyModelConfig } from '../../src/model-access/routes.
 import { createRedaction, maxInput, RequestError, runModel } from '../../src/model-access/service.mjs';
 
 export function aiConfig(env = process.env) {
-  if (![env.WRITING_AI_BASE_URL, env.WRITING_AI_MODEL, env.WRITING_AI_API_KEY].some(Boolean)) return { mode: 'demo' };
+  if (![env.WRITING_AI_BASE_URL, env.WRITING_AI_MODEL, env.WRITING_AI_API_KEY].some(Boolean)) return { mode: 'unavailable' };
   try {
     const model = env.WRITING_AI_MODEL?.trim();
     const base = new URL(env.WRITING_AI_BASE_URL);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
     if (!model || base.username || base.password || base.search || base.hash || !(base.protocol === 'https:' || (base.protocol === 'http:' && local))) throw new Error();
     const key = env.WRITING_AI_API_KEY?.trim() ?? '';
-    if (base.origin === gateway && model === lines.gemini.model) return { ...packyModelConfig('gemini', key), redaction: createRedaction(key) };
+    const line = base.origin === gateway && Object.keys(lines).find(id => lines[id].model === model);
+    if (line) return { ...packyModelConfig(line, key), redaction: createRedaction(key) };
     base.pathname = base.pathname.replace(/\/+$/u, '');
     if (!base.pathname.endsWith('/chat/completions')) base.pathname += '/chat/completions';
-    return { mode: 'live', model, endpoint: base.href, headers: key ? { Authorization: `Bearer ${key}` } : {}, redaction: createRedaction(key) };
+    return { mode: 'live', protocol: 'chat-completions', model, endpoint: base.href, headers: key ? { Authorization: `Bearer ${key}` } : {}, redaction: createRedaction(key) };
   } catch {
     return { mode: 'invalid' };
   }
@@ -52,13 +53,14 @@ export async function handleAi(request, response, route, config, origins) {
     return;
   }
   if (config.mode !== 'live') {
-    jsonResponse(response, 503, { error: '未配置可用的模型服务。请检查 .env 后重启。' });
+    jsonResponse(response, 503, { error: '没有可用模型线路，无法生成。请检查 .env 后重启。' });
     return;
   }
   const controller = new AbortController();
   response.on('close', () => { if (!response.writableEnded) controller.abort(); });
   try {
     const body = await requestJson(request);
+    if (typeof body?.task === 'string' && /^(formal-|trial-)/u.test(body.task)) throw new RequestError(400, '此任务只能从对应的桌面入口启动。');
     const text = await runModel(config, body?.task, body?.input, controller.signal);
     jsonResponse(response, 200, { text });
   } catch (error) {

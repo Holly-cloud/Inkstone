@@ -2,8 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, sh
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runModel } from '../model-access/service.mjs';
-import { isRoleLine, lineFor, roleCatalog, setRoleLines } from '../model-access/routes.js';
+import { checkModelLine, runModel } from '../model-access/service.mjs';
+import { isRoleLine, lineFor, lines, packyModelConfig, roleCatalog, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
 import { readBuiltinKey } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
@@ -19,8 +19,6 @@ import { trialDirectory, trialInput, trialTask } from '../project/trial-producti
 import { formalBasis, formalInput, formalTask, isFormal, nextFormalBatch } from '../project/formal-production.js';
 import { formalHandoffInput, formalWritingInput, writingFingerprint } from '../project/formal-writing.js';
 import { appendInput, nextAppendBatch } from '../project/formal-append.js';
-import { formalHandoffTransport, formalTransport, formalWritingTransport } from '../model-access/formal-stub.mjs';
-import { trialTransport } from '../model-access/trial-stub.mjs';
 import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
 import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_DISPLAY_NAME, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
@@ -42,6 +40,10 @@ if (!process.argv.some((arg) => arg.startsWith('--user-data-dir'))) {
   app.setPath('userData', dataDir);
   app.setPath('sessionData', dataDir);
 }
+const injected = globalThis[Symbol.for('inkstone.testTransports')];
+const isolatedTestProfile = Boolean(injected) && !app.isPackaged && !trial && process.argv.includes('--inkstone-test-transports') && process.argv.some(arg => arg.startsWith('--user-data-dir=')) && !samePath(app.getPath('userData'), officialDataDir(app.getPath('appData')));
+const allowTestProviders = isolatedTestProfile || (!app.isPackaged && offlineTrial && process.argv.includes('--inkstone-test-transports'));
+const testTransports = isolatedTestProfile ? injected : null;
 const requests = new Map();
 const usedFormalAttempts = new Set();
 const usedWritingAttempts = new Set();
@@ -90,6 +92,21 @@ function handle(channel, handler) {
   });
 }
 
+let checkingLine = false;
+function recordDiagnosis(line, result) {
+  try { store.recordLineDiagnosis(line, { ...result, at: new Date().toISOString() }); }
+  catch { console.warn('纸间：线路诊断未能保存。'); }
+}
+
+function lineDiagnosis(line) {
+  if (typeof line !== 'string' || !Object.hasOwn(lines, line)) fail('模型线路不存在。');
+  const { model, endpoint, protocol } = packyModelConfig(line, '');
+  const key = offlineTrial ? { selected: 'builtin', mode: 'unavailable' } : credentials.localKeyStatus();
+  const { last, successAt } = store.lineDiagnosis(line);
+  return { name: lines[line].name, model, endpoint, protocol, source: key.selected === 'user' ? '自定义密钥' : '内置密钥',
+    available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
+}
+
 function fail(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
 
 // 这次的数据目录名和上次不同就停下来问作者：状态文件在 appData 根下、数据目录之外，跟着目录走就永远看不出变化。
@@ -136,7 +153,7 @@ function registerHandlers() {
     trialStore?.close();
     app.exit(0);
   });
-  handle('workspace:load', async (scope) => scope === trialDirectory && !trial ? (await openTrialStore())?.getSnapshot() ?? null : scope === undefined ? store.getSnapshot() : fail('此入口不支持试用生产。'));
+  handle('workspace:load', async (scope) => scope === trialDirectory && !trial ? (isolatedTestProfile ? (await openTrialStore())?.getSnapshot() : null) ?? null : scope === undefined ? store.getSnapshot() : fail('此入口不支持试用生产。'));
   handle('workspace:data-path', () => join(app.getPath('userData'), 'writing.sqlite'));
   handle('developer:status', () => ({ enabled: modelTrace.enabled(), limits: traceLimits, writeFailed: (modelTrace.writeFailed() || trialTrace?.writeFailed() === true) }));
   handle('developer:set', (enabled) => { if (typeof enabled !== 'boolean') fail('开发者模式设置无效。'); return modelTrace.setEnabled(enabled); });
@@ -158,7 +175,7 @@ function registerHandlers() {
   // 改动日志只读：读的是同一张表，试用作品的记录也只从试用库出。
   handle('workspace:changes', async (projectId, chapterId, limit, scope) => {
     if (typeof projectId !== 'string' || typeof chapterId !== 'string' || typeof limit !== 'number') fail('改动记录查询无效。');
-    const isolated = scope === trialDirectory && !trial;
+    const isolated = scope === trialDirectory && isolatedTestProfile;
     if (scope !== undefined && !isolated) fail('此入口不支持试用生产。');
     const target = isolated ? await openTrialStore(false) : store;
     return target?.listChanges(projectId, chapterId, limit) ?? [];
@@ -166,7 +183,7 @@ function registerHandlers() {
   handle('workspace:save', async (snapshot, expectedRevision, scope, changes) => {
     if (typeof snapshot !== 'string' || Buffer.byteLength(snapshot) > 64 * 1024 * 1024) fail('工作区快照无效。');
     const data = JSON.parse(snapshot);
-    const isolated = scope === trialDirectory && !trial;
+    const isolated = scope === trialDirectory && isolatedTestProfile;
     if (scope !== undefined && !isolated) fail('此入口不支持试用生产。');
     if (!Array.isArray(data?.projects) || data.projects.some((book) => (book?.production?.mode === trialDirectory) !== isolated)) fail('试用作品必须保存在隔离目录。');
     const target = isolated ? await openTrialStore(true) : store;
@@ -215,8 +232,30 @@ function registerHandlers() {
   handle('update:status', () => updates?.status() ?? null);
   handle('update:download', () => updates ? updates.download() : fail('此入口不下载更新。'));
   handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
-  handle('model:status', () => offlineTrial ? { mode: 'demo' } : credentials.status());
+  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), localKey: credentials.localKeyStatus() });
   handle('model:catalog', () => credentials.catalog());
+  handle('model:diagnosis', lineDiagnosis);
+  handle('model:check-line', async (line) => {
+    if (checkingLine) fail('已有检查正在进行。');
+    if (!lineDiagnosis(line).available) fail('没有可用的本机密钥。');
+    checkingLine = true;
+    try {
+      const config = credentials.resolveLocalLine(line);
+      const result = await checkModelLine(config, testTransports?.lineCheckTransport);
+      recordDiagnosis(line, { ...result, check: true });
+      return lineDiagnosis(line);
+    } finally { checkingLine = false; }
+  });
+  handle('model:copy-diagnosis', (line) => {
+    const { name, model, endpoint, protocol, source, state, last, successAt } = lineDiagnosis(line);
+    clipboard.writeText([
+      name + ' · ' + model, '请求端点：' + endpoint, '协议：' + protocol, '密钥来源：' + source, '当前状态：' + state,
+      '最近调用：' + (last ? last.at + ' · ' + (last.ok ? '成功' : '失败') : '尚无调用记录'),
+      ...(last && !last.ok ? ['错误：' + (last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '') + last.reason] : []),
+      '最近成功：' + (successAt ?? '尚未成功'),
+    ].join('\n'));
+    return true;
+  });
   handle('model:roles', () => roleCatalog());
   handle('model:set-role-line', (roleId, lineId) => {
     if (!isRoleLine(roleId, lineId)) fail('模型岗位或线路不存在。');
@@ -234,10 +273,21 @@ function registerHandlers() {
   handle('model:logout', async () => { await credentials.logout(); return true; });
   handle('model:configure', async (action, key) => {
     if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
-    if (action === 'clear') { abortAll(); await credentials.clear('local'); return true; }
+    if (action === 'builtin' || action === 'user') {
+      appConfig.update({ localKeySource: action });
+      return true;
+    }
+    if (action === 'clear') {
+      abortAll();
+      await credentials.clear('local');
+      appConfig.update({ localKeySource: 'auto' });
+      return true;
+    }
     if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
-    store.putCredential(safeStorage.encryptString(key));
+    try { store.putCredential(safeStorage.encryptString(key)); }
+    catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
+    appConfig.update({ localKeySource: 'user' });
     return true;
   });
   handle('model:generate', async (requestId, task, input) => {
@@ -246,7 +296,7 @@ function registerHandlers() {
     if (!line || typeof requestId !== 'string' || !/^[a-f\d-]{36}$/u.test(requestId) || requests.has(requestId) || requests.size >= 3) fail('模型任务无法启动。');
     const stub = task === trialTask;
     if (stub) {
-      if (trial) fail('此入口不支持试用生产。');
+      if (!isolatedTestProfile) fail('此入口不支持试用生产。');
       const snapshot = JSON.parse(trialStore?.getSnapshot() ?? 'null');
       const book = snapshot?.projects.find((item) => item.id === input?.projectId);
       const plan = book?.production;
@@ -297,17 +347,17 @@ function registerHandlers() {
       if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。');
       usedHandoffAttempts.add(attempt.id);
     }
-    const local = stub || formal || formalChapter || formalHandoff;
-    // 端点与请求头由凭据边界给出；试用与正式桩不需要凭据。
-    const connection = local ? null : await credentials.resolve(task);
+    const transport = stub ? testTransports.trialTransport
+      : formal ? testTransports?.formalTransport : formalChapter ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : undefined;
+    const connection = transport ? null : await credentials.resolve(task);
     const controller = new AbortController();
     if (stub) controller.trialChapter = input.chapterId;
     if (formal || formalChapter || formalHandoff) controller.formalBook = inputBookId;
     requests.set(requestId, controller);
-    const config = stub ? { mode: 'live', model: 'trial20-stub' } : local ? { mode: 'live', model: 'formal-stub', line } : connection;
+    const config = stub ? { mode: 'live', model: testTransports.trialModel } : transport ? { mode: 'live', model: testTransports.formalModel, line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
     const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
-    try { return await runModel(config, task, input, controller.signal, trace, stub ? trialTransport : formalHandoff ? formalHandoffTransport : formalChapter ? formalWritingTransport : formal ? formalTransport : undefined); }
+    try { return await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined); }
     catch (error) {
       let failure = error;
       // 凭据过期或服务端轮换后，换一次新密钥重试，不要求作者重新登录。
@@ -315,7 +365,7 @@ function registerHandlers() {
         try {
           credentials.invalidate();
           const retry = await credentials.resolve(task);
-          return await runModel(retry, task, input, controller.signal, trace);
+          return await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined);
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
@@ -330,7 +380,7 @@ function createWindow() {
   win = new BrowserWindow({ title: PRODUCT_DISPLAY_NAME + ' · Inkstone 写作工作台', width: 1440, height: 960, minWidth: 490, minHeight: 480, show: false, autoHideMenuBar: true, backgroundColor: '#eeecec',
     // 打包后窗口与任务栏图标由 exe 自带图标承担；design/ 不进 asar，故只在开发态传路径。
     ...(app.isPackaged ? {} : { icon: fileURLToPath(new URL('../../design/icon/inkstone-icon-512.png', import.meta.url)) }),
-    webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+    webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), additionalArguments: allowTestProviders ? ['--inkstone-test-transports'] : [], contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
   });
   const current = win;
   let closePending = false;
@@ -391,7 +441,7 @@ else {
       if (app.isPackaged && !builtinKey && !isolated) console.error('纸间：安装包里没有内置密钥，需要作者自己填密钥。');
       credentials.attach({
         config: appConfig,
-        local: { store, safeStorage, builtin: builtinKey },
+        local: { store, safeStorage, builtin: builtinKey, keySource: () => appConfig.get().localKeySource },
         cloud: {
           secrets: openCloudSession({ file: join(directory, 'account.bin'), safeStorage }),
           fetch: globalThis.fetch,
@@ -404,9 +454,9 @@ else {
         directory: join(directory, 'updates'), openPath: (path) => shell.openPath(path),
         notify: (state) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', state); },
       });
-      if (!trial) await openTrialStore();
+      if (isolatedTestProfile) await openTrialStore();
     } catch (error) {
-      dialog.showErrorBox(PRODUCT_DISPLAY_NAME + ' · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未切换到示例工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
+      dialog.showErrorBox(PRODUCT_DISPLAY_NAME + ' · 无法打开工作区', [error?.publicMessage || '无法安全打开数据库。请检查目录是否可写、数据库是否被占用。', '数据目录：' + directory, '未打开其他工作区。请关闭纸间，并保留现有数据库、旁路文件和升级快照。'].join('\n\n'));
       app.exit(1);
       return;
     }

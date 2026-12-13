@@ -1,16 +1,33 @@
 import { escape, button } from '../shared/ui/dom.js';
 import { page } from '../shared/ui/pages.js';
 
-// 岗位页：一行一个岗位，模型是这一行的选项；职能说明只在悬停或聚焦「i」时展开，不占版面。
-export function modelPage({ roles = [], lines = [], gateway = '', status = '' } = {}) {
+export function diagnosisBody(value) {
+  const { name, model, endpoint, protocol, source, state, last, successAt, available } = value;
+  const time = (date) => escape(new Date(date).toLocaleString('zh-CN', { hour12: false }));
+  const result = last ? (last.check ? '检查' : '调用') + (last.ok ? '成功' : '失败') : '';
+  return `<dl class="line-facts"><dt>线路 / 模型</dt><dd>${escape(name)} · ${escape(model)}</dd><dt>请求端点</dt><dd><code>${escape(endpoint)}</code></dd><dt>协议</dt><dd><code>${escape(protocol)}</code></dd><dt>密钥来源</dt><dd>${escape(source)}</dd><dt>当前状态</dt><dd>${escape(state)}</dd><dt>最近调用</dt><dd>${last ? `${time(last.at)} · ${result} · ${last.durationMs} 毫秒` : '尚无调用记录'}</dd>${last && !last.ok ? `<dt>失败原因</dt><dd>${last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '无 HTTP 响应 · '}${escape(last.reason)}</dd>` : last?.check ? `<dt>命中模型</dt><dd>${last.modelConfirmed ? escape(model) : '服务未确认模型标识（请求：' + escape(model) + '）'}</dd>` : ''}<dt>最近成功</dt><dd>${successAt ? time(successAt) : '尚未成功'}</dd></dl>
+  <p id="line-check-note">会真实请求服务商，消耗一次额度。不发送作品内容。</p>
+  <div class="row-actions"><button type="button" class="button toolbar" data-action="check-model-line" aria-describedby="line-check-note" ${available ? '' : 'disabled'}>检查连通性</button>${button('复制诊断信息', 'copy-model-diagnosis', { style: 'ghost' })}</div>`;
+}
+
+export function modelPage({ roles = [], lines = [], key = {}, editable = false, accountActive = false } = {}) {
   const rows = roles.map((role) => `<div class="role-row">
-      <div class="role-about"><strong>${escape(role.name)}</strong><small>${escape(role.summary)}</small></div>
+      <div class="role-about"><strong>${escape(role.name)}</strong></div>
       <select data-role-line="${escape(role.id)}" aria-label="${escape(role.name)}用哪条线路">${lines.map((line) => `<option value="${escape(line.lineId)}"${line.lineId === role.line ? ' selected' : ''}>${escape(line.name)} · ${escape(line.model)}</option>`).join('')}</select>
       <button class="role-info" type="button" aria-label="${escape(role.name)}在实际承担什么">i<span class="role-info-pop" role="tooltip">${escape(role.detail)}</span></button>
     </div>`).join('');
-  return page('模型', '按岗位选模型',
-    '每个岗位负责一类活，用哪条线路由你定：同一线路可以同时服务多个岗位，换线路也不影响已有作品。',
-    button('密钥与云端线路', 'model-settings', { style: 'toolbar' }),
-    `<section class="sheet"><h2>岗位</h2><p>${escape(status)}</p><div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div>${rows ? '<p>改完即存，下一次这类请求就用新线路。</p>' : ''}</section>
-    <section class="sheet"><h2>可用线路</h2><div class="route-settings">${lines.map((line) => `<div><strong>${escape(line.name)} · ${escape(line.model)}</strong></div>`).join('')}</div><p>统一接口：<code>${escape(gateway || '未配置')}</code></p><p>线路本身没变，这里只是决定由哪个岗位来用。</p></section>`);
+  const diagnosis = editable && lines.length ? `<details class="line-diagnosis"><summary>线路诊断</summary><label for="diagnosis-line">查看线路</label><select id="diagnosis-line">${lines.map((line) => `<option value="${escape(line.lineId)}">${escape(line.name)} · ${escape(line.model)}</option>`).join('')}</select><div class="line-diagnosis-body" aria-live="polite"></div></details>` : '';
+  const { selected, mode, saved } = key;
+  const custom = selected === 'user';
+  const status = !selected ? '正在检查…' : mode === 'invalid' ? '无法解密' : mode === 'live' ? '已配置' : custom ? '未保存' : '不可用';
+  const field = custom ? `<form id="model-key-form"><p>${mode === 'invalid' ? '本机无法解开已存密钥，请替换或清除。' : saved ? '已加密保存：••••••••。尚未验证服务。' : '密钥加密保存在本机。'}</p><label for="model-key-input">${saved ? '替换 API 密钥' : 'API 密钥'}</label><div class="model-key-fields"><input id="model-key-input" type="password" required maxlength="1024" autocomplete="new-password" spellcheck="false"><button class="button primary" type="submit">保存密钥</button>${saved ? button('清除密钥', 'clear-model-key', { style: 'ghost' }) : ''}</div></form>` : '<p>由应用提供，无需输入。</p>';
+  return page('设置', '模型线路', '管理本机密钥，按岗位分配模型。', '',
+    `<section class="sheet model-key-sheet">
+      <div class="model-section-head"><h2 id="model-key-heading">本机密钥</h2><span class="model-key-status" role="status" data-mode="${escape(mode || '')}">${status}</span></div>
+      <fieldset class="model-key-options" aria-labelledby="model-key-heading" ${editable && selected ? '' : 'disabled'}>
+        <label><input type="radio" name="local-key-source" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
+        <label><input type="radio" name="local-key-source" value="user" ${custom ? 'checked' : ''}><span>自定义密钥</span></label>
+      </fieldset>${field}${accountActive ? '<p>账号线路正在使用，本机密钥仅在回退时使用。</p>' : ''}
+    </section>
+    <section class="sheet model-role-sheet"><div class="model-section-head"><h2>岗位模型</h2><p>改完即存，下次调用生效。</p></div>${diagnosis}<div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div></section>`);
 }

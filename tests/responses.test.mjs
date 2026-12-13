@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { packyModelConfig } from '../src/model-access/routes.js';
+import { runModel, checkModelLine } from '../src/model-access/service.mjs';
+import { traceReceive } from '../src/model-access/trace-structure.mjs';
+import { responsesFixture, chapterCall } from './fixtures/responses-fixture.mjs';
+
+for (const [line, field, value] of [['gpt', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
+  const config = packyModelConfig(line, 'synthetic-key');
+  const reply = { [field]: value };
+  const fixture = responsesFixture(config.model, '{"' + field + '":', JSON.stringify(value) + '}');
+  const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
+  const result = await runModel(config, 'formal-chapter', { part: 1 }, undefined, trace, async (url, request) => {
+    assert.equal(url, 'https://cf.api.fan/v1/responses');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.redirect, 'error');
+    assert.equal(request.headers.Authorization, 'Bearer synthetic-key');
+    const body = JSON.parse(request.body);
+    assert.match(body.instructions, /需立即汇报/);
+    assert.deepEqual(body, { model: config.model, instructions: body.instructions, input: [{ role: 'user', content: '{"part":1}' }], store: false, stream: false });
+    return Response.json(fixture);
+  });
+  assert.deepEqual(result, reply);
+  assert.equal(trace.parameters.protocol, 'responses');
+  assert.equal(trace.parameters.timeoutMs, 90000);
+  assert.deepEqual(trace.usage, fixture.usage);
+  assert.equal(traceReceive(trace).blocks[0].text, value);
+});
+
+test('Responses：携带有序历史，不发送 messages', async () => {
+  const config = packyModelConfig('deepseek', 'synthetic-key');
+  const author = { request: '继续' };
+  const result = await runModel(config, 'assistant', { ...author, sessionHistory: [{ role: 'human', text: '先前问题' }, { role: 'system', text: '先前回复' }] }, undefined, undefined, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    assert.deepEqual(body.input, [{ role: 'user', content: '先前问题' }, { role: 'assistant', content: '先前回复' }, { role: 'user', content: JSON.stringify(author) }]);
+    assert.equal(body.messages, undefined);
+    return Response.json(responsesFixture(config.model, '回复'));
+  });
+  assert.deepEqual(result, { text: '回复' });
+});
+
+test('Responses：上游状态与应用错误分别保留，不回退或重复请求', async () => {
+  const config = packyModelConfig('deepseek', 'synthetic-key');
+  for (const [httpStatus, status] of [[400, 502], [401, 502], [429, 429], [504, 504]]) {
+    const calls = [], diagnoses = [];
+    await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, async url => {
+      calls.push(url);
+      return Response.json({ error: '不得显示的合成回包' }, { status: httpStatus });
+    }, row => diagnoses.push(row)), error => error.status === status && error.message.includes('HTTP ' + httpStatus));
+    assert.deepEqual(calls, [config.endpoint]);
+    assert.equal(diagnoses.length, 1);
+    assert.equal(diagnoses[0].httpStatus, httpStatus);
+    assert.doesNotMatch(diagnoses[0].reason, /合成回包/);
+  }
+  const errors = [];
+  await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, async () => { throw Error('synthetic offline'); }, row => errors.push(row)), { status: 502 });
+  assert.equal(errors[0].httpStatus, null);
+});
+
+test('Responses：拒绝截断、无正文和非 Responses 回包', async () => {
+  const config = packyModelConfig('gpt', 'synthetic-key');
+  for (const fixture of [
+    { ...responsesFixture(config.model, '{"text":"截断"}'), status: 'incomplete' },
+    responsesFixture(config.model),
+    { choices: [{ message: { content: '{"text":"旧协议"}' } }] },
+  ]) {
+    const transport = async () => Response.json(fixture);
+    await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, transport), { status: 502, message: '模型没有返回可用的完整文本。' });
+    assert.equal((await checkModelLine(config, transport)).ok, false);
+  }
+});
+
+
+const assistantConfig = packyModelConfig('deepseek', 'synthetic-key');
+const replyTo = (call_id) => ({ type: 'function_call_output', call_id, output: '{"ok":true}' });
+const ask = (output, assistantToolItems = []) => runModel(assistantConfig, 'assistant', { request: '查', assistantToolItems }, undefined, undefined,
+  async () => Response.json({ ...responsesFixture(assistantConfig.model), output }));
+
+test('Responses 助手拒绝多调用、缺失或重用 call_id、伪造回传', async () => {
+  const call = chapterCall('arrive');
+  await assert.rejects(ask([call, chapterCall('map', 'call_2')]), /一次只能给一个工具/);
+  await assert.rejects(ask([{ ...call, call_id: undefined }]), /call_id 缺失/);
+  await assert.rejects(ask([call], [call, replyTo(call.call_id)]), /call_id 缺失、重复/);
+  await assert.rejects(ask([call, replyTo('other')]), /未配对/);
+});
+
+test('Responses 助手发送前拒绝不完整、错配、重复或超限的回传', async () => {
+  const call = chapterCall('arrive');
+  const pair = [call, replyTo(call.call_id)];
+  for (const assistantToolItems of [[call], [call, replyTo('wrong')], [...pair, ...pair], [...pair, ...pair, ...pair]]) {
+    await assert.rejects(runModel(assistantConfig, 'assistant', { request: '查', assistantToolItems }, undefined, undefined,
+      () => assert.fail('不应发送任何请求')), { status: 400 });
+  }
+});
+
+test('Responses 助手取消与本地等待超时不会接受迟到的原生调用', async (t) => {
+  const controller = new AbortController();
+  const cancelled = runModel(assistantConfig, 'assistant', {}, controller.signal, undefined, async () => {
+    controller.abort();
+    return Response.json({ status: 'completed', output: [chapterCall('arrive')] });
+  });
+  await assert.rejects(cancelled, { status: 499 });
+
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
+  await assert.rejects(runModel(assistantConfig, 'assistant', {}, undefined, undefined, async (_url, request) => {
+    timeout.abort();
+    request.signal.throwIfAborted();
+  }), { status: 504, message: '等待模型超时，请重试。' });
+});
