@@ -1,3 +1,4 @@
+import { transportFailureCopy } from '../../src/model-access/failures.js';
 import { gateway, lines, packyModelConfig } from '../../src/model-access/routes.js';
 import { createRedaction, maxInput, RequestError, runModel } from '../../src/model-access/service.mjs';
 
@@ -65,7 +66,7 @@ export async function handleAi(request, response, route, config, origins) {
     jsonResponse(response, 200, { text });
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (error instanceof RequestError) jsonResponse(response, error.status, { error: error.message, failureCode: error.failureCode });
+    if (error instanceof RequestError) jsonResponse(response, error.status, { error: error.transportHint ? transportFailureCopy(error.failureCode, error.transportHint).join(' ') : error.message, failureCode: error.failureCode, transportHint: error.transportHint });
     else jsonResponse(response, 502, { error: '无法读取模型服务响应。请检查网络和服务配置。' });
   }
 }

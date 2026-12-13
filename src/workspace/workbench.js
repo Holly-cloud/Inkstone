@@ -728,7 +728,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   } catch (error) {
     const kind = error.formalStop ?? (controller.signal.aborted ? 'paused' : 'failed');
     const code = controller.signal.aborted ? 'cancelled' : failureCode(error.failureCode);
-    const reason = failureText(code, 'prepare', error.formalStop && code === 'structure' ? error.authorDetail : '');
+    const reason = failureText(code, 'prepare', error.formalStop && code === 'structure' ? error.authorDetail : '', error.transportHint);
     const done = formalProgress(book).done, stalled = nextFormalRequest(book), failure = Math.min(done + 1, total);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
     p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code, reason, at: now() };
@@ -859,7 +859,7 @@ function confirmAppend(action, key, data) {
         notice('追加章纲候选已保存，请检查后发布新计划版。');
       } catch (error) {
         if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
-        notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare'));
+        notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare', '', error.transportHint));
       } finally { formalJob = null; view = 'project'; render(); }
       return false;
     });
@@ -979,7 +979,7 @@ function confirmWriting(action, key, data) {
         if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
         const review = stageHandoff(book,current,result);
         await save(() => { applyFormalHandoff(book,current,review); });
-      } catch (error) { notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'handoff')); }
+      } catch (error) { notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'handoff', '', error.transportHint)); }
       finally { formalJob = null; render(); }
       return false;
     });
@@ -1011,7 +1011,7 @@ async function startFormalWriting(book, batch) {
     }
   } catch (error) {
     const restored = book.production.writingBatch;
-    const reason = failureText(error.failureCode, 'writing');
+    const reason = failureText(error.failureCode, 'writing', '', error.transportHint);
     if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; }
     notice(reason);
   } finally { formalJob = null; render(); }
@@ -1362,7 +1362,7 @@ function startModel(book, label, text, task, targetId = '') {
       } else appendMessage(state, 'system', result.message);
     } catch (error) {
       if (state.job !== job) return;
-      const message = error?.failureCode || !targetId ? failureText(job.controller.signal.aborted ? 'cancelled' : error?.failureCode, 'assistant') : error.message;
+      const message = error?.failureCode || !targetId ? failureText(job.controller.signal.aborted ? 'cancelled' : error?.failureCode, 'assistant', '', error?.transportHint) : error.message;
       if (targetId) state.chapterFeedback.set(targetId, message);
       // 失败单独记一步，步骤列表里不和成功的混在一起。
       state.task = taskStep(state.task, { at: new Date().toISOString(), label: '这一步没有完成', detail: message, status: 'fail' });

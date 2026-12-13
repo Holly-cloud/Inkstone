@@ -59,7 +59,7 @@ export async function generate(task, input, signal) {
     try {
       const result = await globalThis.zhijianDesktop.generate(requestId, task, input);
       signal?.throwIfAborted();
-      if (!result.ok) throw failureError(failureCode(result.failureCode), result.error);
+      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint });
       return result.value;
     } finally { signal?.removeEventListener('abort', cancel); }
   }
@@ -67,7 +67,7 @@ export async function generate(task, input, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, input }), signal,
   }).catch(error => { throw failureError(signal?.aborted ? 'cancelled' : 'network', error.message); });
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw failureError(failureCode(result?.failureCode), result?.error);
+  if (!response.ok) throw Object.assign(failureError(failureCode(result?.failureCode), result?.error), { transportHint: result?.transportHint });
   if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return result.text;
   if (typeof result?.text !== 'string' || !result.text.trim()) throw failureError('incomplete');
   return result.text;

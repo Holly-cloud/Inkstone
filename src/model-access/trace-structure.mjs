@@ -156,6 +156,11 @@ export function traceReceive(row = {}) {
   const failed = row.errorCode !== null && row.errorCode !== undefined;
   const status = traceStatusText(row);
   const destinationFor = (key) => receiveFields[row.task]?.[key] ?? null;
+  if (!response && failed && row.transportStage) {
+    const hint = { 'not-sent': '请求未发出', 'no-response': '已交给网络层，未收到 HTTP 响应',
+      'http-error': '模型服务返回 HTTP 错误', 'invalid-response': '收到响应，但无法使用' }[row.transportStage];
+    if (hint) return { title: '刚刚收到', hint, blocks: [] };
+  }
   if (!response) {
     return {
       title: '刚刚收到',

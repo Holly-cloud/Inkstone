@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import * as formal from '../../src/model-access/formal-stub.mjs';
+import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
@@ -33,6 +34,9 @@ globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTra
   else result.opening = '从「' + input.chapterNames[input.chapters[0]] + '」开始查账，第 12 次记录出错。';
   message.content = JSON.stringify({ result });
   return Response.json(payload);
+}, async formalWritingTransport(endpoint, options) {
+  const scenario = transportFailureCases.find(([mode]) => process.env.ZHIJIAN_FORMAL_STUB === 'transport-' + mode);
+  return scenario ? failTransport(scenario[0], scenario[3], scenario[4]) : formal.formalWritingTransport(endpoint, options);
 }, async revisionTransport(_endpoint, options) {
   const input = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
   const suffix = input.history.some(row => row.changes.some(change => change.rejectReason === '保留原意')) ? '［已采纳拒绝反馈］' : '［段落修订］';

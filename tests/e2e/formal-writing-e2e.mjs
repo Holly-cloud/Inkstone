@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
+import { transportFailureCases } from '../fixtures/transport-failures.mjs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
@@ -160,6 +161,26 @@ try {
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'production-single');
   await proof('01-unstarted');
+  const uniqueReasons = new Set();
+  for (const [mode, failureCode, transportStage, transportCode, httpStatus, happened, next] of transportFailureCases) {
+    await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = 'transport-' + mode; }, mode);
+    await confirmAction('production-single');
+    const failed = await until('传输失败：' + mode, book => book.production.writingBatch?.state === 'paused');
+    const { reason, usedCalls } = failed.production.writingBatch;
+    assert.equal(usedCalls, 1);
+    assert.equal(failed.chapters[0].body, '');
+    assert.equal(reason, happened + ' 此前已保存的章节和检查点仍在。 ' + next);
+    await panel.getByText(reason, { exact: true }).waitFor();
+    assert.doesNotMatch(await panel.innerText(), /\b(?:502|503)\b|ENOTFOUND|ECONNRESET|SELF_SIGNED_CERT_IN_CHAIN/u);
+    uniqueReasons.add(reason);
+    const rows = JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8'));
+    const row = rows.findLast(row => row.task === 'formal-chapter');
+    assert.deepEqual([row.failureCode, row.transportStage, row.transportCode, row.httpStatus], [failureCode, transportStage, transportCode, httpStatus]);
+    assert.doesNotMatch(JSON.stringify(row), /fixture-(?:url|header)-secret|diagnostic\.invalid|FIXTURE_UNKNOWN_SECRET|arbitrary_param/u);
+    await confirmAction('production-close');
+    await until('失败批次已收口：' + mode, book => book.production.writingBatch.state === 'closed');
+  }
+  assert.equal(uniqueReasons.size, 6);
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
   await confirmAction('production-single');
   await panel.getByText('生成中', { exact: true }).waitFor();
@@ -170,6 +191,9 @@ try {
   await proof('03-generated');
   const [first, other] = generated.chapters;
   assert.ok(first.body && !first.pendingDraft && !first.previousBody);
+  const successRow = JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8')).findLast(row => row.task === 'formal-chapter');
+  assert.deepEqual([successRow.status, successRow.transportStage, successRow.transportCode], ['ok', null, null]);
+  console.log('PASS transport diagnosis: 6 distinct renderer failures, 1 successful response');
   assert.ok(generated.facts.some(row => row.chapterId === first.id && row.revision === first.version));
   assert.ok(first.characterStates.entries.length);
   assert.equal(await action('production-adopt').count(), 0);

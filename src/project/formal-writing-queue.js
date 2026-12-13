@@ -53,10 +53,10 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
     await save();
     onProgress?.(batch);
   };
-  const pause = async (code, detail) => {
+  const pause = async (code, detail, transportHint) => {
     batch.state = 'paused';
     batch.failureCode = failureCode(code);
-    batch.reason = failureText(batch.failureCode, 'writing', detail);
+    batch.reason = failureText(batch.failureCode, 'writing', detail, transportHint);
     delete batch.attempt;
     delete batch.extraction;
     await checkpoint();
@@ -123,7 +123,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
 
       if (failure) {
         const { error } = failure;
-        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode);
+        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode, undefined, error?.transportHint);
         if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('budget');
         await backoff(150 * 2 ** retries++, signal);
         if (!ownsAttempt(cursor, attempt)) return batch;
@@ -153,7 +153,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           applyFormalHandoff(book, chapter, review);
           delete batch.extraction;
         }
-        catch (error) { if (!ownsBatch()) throw error; return await pause(signal?.aborted ? stopped : error?.failureCode); }
+        catch (error) { if (!ownsBatch()) throw error; return await pause(signal?.aborted ? stopped : error?.failureCode, undefined, error?.transportHint); }
         batch.cursor += 1;
         batch.chapterUsed = 0;
         batch.parts = [];

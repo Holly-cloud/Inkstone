@@ -4,6 +4,7 @@ import { toolGuide, responsesTools } from '../assistant/tools.js';
 import { historyTurns } from '../assistant/session-model.js';
 import { maxSteps } from '../assistant/agent-loop.js';
 import { responsesText, responsesCall, responsesCallIds } from './responses.js';
+import { transportFailureCopy } from './failures.js';
 
 const instructions = {
   'formal-prepare': '只为指定批次生成计划候选，不写正文。返回 JSON 对象 result，不发布计划。',
@@ -37,6 +38,28 @@ const maxOutput = 1024 * 1024;
 const modelTimeoutMs = { interactive: 90000, formal: 300000 };
 // 60 章时间线实测在 90 秒被本机中止，完成时间未知；先把正式长任务的等待上限放宽到 5 分钟。
 const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-handoff']);
+
+const transportCodes = {
+  dns: ['ENOTFOUND', 'EAI_AGAIN'],
+  connection: ['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'UND_ERR_SOCKET'],
+  tls: ['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ERR_SSL_WRONG_VERSION_NUMBER', 'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE', 'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION'],
+  timeout: ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'TimeoutError', 'AbortError', 'ABORT_ERR'],
+  'not-sent': ['ERR_INVALID_URL'],
+};
+const transportKind = code => Object.keys(transportCodes).find(kind => transportCodes[kind].includes(code));
+
+function transportErrorCode(error) {
+  // shortcut: Undici may wrap socket errors in causes (including an AggregateError); cap inspection and never copy free text.
+  const pending = [error];
+  for (let i = 0; i < pending.length && i < 16; i++) {
+    const item = pending[i];
+    if (transportKind(item?.code)) return item.code;
+    if (item?.name === 'AbortError' || item?.name === 'TimeoutError') return item.name;
+    if (item?.cause) pending.push(item.cause);
+    if (Array.isArray(item?.errors)) pending.push(...item.errors.slice(0, 16));
+  }
+  return null;
+}
 
 export class RequestError extends Error {
   constructor(status, message, failureCode) {
@@ -73,7 +96,8 @@ export async function runModel(config, task, input, signal, trace, transport = f
   const started = performance.now();
   let traceId, response = '', usage = null, httpStatus = null, errorCode = null;
   let sanitize, redact, diagnosticError, timeoutSource = null, responseBytes = null;
-  let sent = false, replyCheck, failureCode;
+  let sent = false, replyCheck, failureCode, transportCode = null;
+  let transportStage = 'not-sent';
   try {
     const continuity = '若输入含场景简报 sceneBrief：已确认事实优先于未发生的章纲计划；遵循人物长期约束、台词声线和有铺垫的变化条件。knownByPOVOnly 的信息不能假定其他人物知道；未注明的人物知情情况不要补全。不要照抄简报。';
     const writingRulesNote = '输入里的 writingRules 是作者为本部作品设定的写作规则：必须遵守，它们是约束，不是可改的内容；与场景简报冲突时以写作规则为准。';
@@ -99,23 +123,25 @@ export async function runModel(config, task, input, signal, trace, transport = f
     } : responses ? { model: config.model, instructions: system, input: [...prior, { role: 'user', content }, ...(assistantTools ? items : [])], store: false, stream: false, ...(assistantTools && { tools: responsesTools, tool_choice: 'auto', parallel_tool_calls: false }) }
       : { model: config.model, messages: [{ role: 'system', content: system }, ...prior, { role: 'user', content }], stream: false };
     const body = JSON.stringify(payload);
-    signal?.throwIfAborted();
     if (trace?.enabled()) {
       try {
         ({ sanitize, redact } = config.redaction ?? createRedaction(null));
-        traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
+        traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null, transportStage });
       } catch {
         console.warn('纸间：本次未能写入模型调用记录。');
         trace.warn?.();
       }
     }
+    signal?.throwIfAborted();
     sent = true;
+    transportStage = 'no-response';
     const upstream = await transport(config.endpoint, {
       method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       headers: { 'Content-Type': 'application/json', ...(config.headers ?? {}) },
       body,
     });
     httpStatus = upstream.status;
+    transportStage = upstream.ok ? 'invalid-response' : 'http-error';
     let result;
     if (upstream.ok || traceId) {
       let raw;
@@ -190,12 +216,19 @@ export async function runModel(config, task, input, signal, trace, transport = f
         : error instanceof RequestError ? error : new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。', 'network');
     errorCode = failure.status;
     failureCode = failure.failureCode;
-    diagnosticError = failure.message;
+    transportCode = transportErrorCode(error);
+    const kind = transportKind(transportCode);
+    // Fetch does not attest to bytes on the wire. Only known pre-send failures refine its handoff stage.
+    if (transportStage === 'no-response' && (['dns', 'tls', 'not-sent'].includes(kind) ||
+        ['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(transportCode))) transportStage = 'not-sent';
+    const hint = ['not-sent', 'no-response'].includes(transportStage) ? kind ?? transportStage : transportStage;
+    if (failure instanceof RequestError) failure.transportHint = hint;
+    diagnosticError = transportFailureCopy(failureCode, hint)[0];
     throw failure;
   } finally {
     if (sent) onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) });
     if (traceId) {
-      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, failureCode, ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
+      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, failureCode, transportStage: errorCode ? transportStage : null, transportCode, ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
       catch { console.warn('纸间：无法补全本机模型调用记录。'); }
     }
   }

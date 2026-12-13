@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { failures, failureText } from '../src/model-access/failures.js';
 import { runModel } from '../src/model-access/service.mjs';
+import { failTransport, transportFailureCases } from './fixtures/transport-failures.mjs';
 import { parsePlan } from '../src/model-access/client.js';
 
 const live = { mode: 'live', model: 'stub' };
@@ -25,6 +26,40 @@ test('取消和本机超时走不同分类，不等真实计时器', async t => 
   t.mock.method(AbortSignal, 'timeout', () => stop);
   await assert.rejects(runModel(live, 'formal-chapter', {}, undefined, undefined, (_, { signal }) => signal.throwIfAborted()), { failureCode: 'local-timeout' });
   assert.notEqual(failures.cancelled[0], failures['local-timeout'][0]);
+});
+
+const capture = () => {
+  const row = {};
+  const trace = { enabled: () => true, start: start => (Object.assign(row, start), 1), finish: (_, result) => Object.assign(row, result) };
+  return { trace, row };
+};
+
+for (const [mode, failureCode, transportStage, transportCode, httpStatus, happened, next] of transportFailureCases) {
+  test('传输诊断区分 ' + mode, async () => {
+    for (const status of mode === 'http' ? [404, httpStatus] : [httpStatus]) {
+      const { trace, row } = capture();
+      const config = { ...live, endpoint: 'https://diagnostic.invalid/?arbitrary_param=fixture-url-secret', headers: { 'X-Fixture': 'fixture-header-secret' } };
+      await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, trace, () => failTransport(mode, transportCode, status)), error => {
+        assert.equal(error.failureCode, failureCode);
+        const message = failureText(error.failureCode, 'writing', '', error.transportHint);
+        assert.equal(message, happened + ' 此前已保存的章节和检查点仍在。 ' + next);
+        assert.doesNotMatch(message, /\b(?:404|502|503)\b/u);
+        return true;
+      });
+      assert.deepEqual([row.failureCode, row.transportStage, row.transportCode, row.httpStatus], [failureCode, transportStage, transportCode, status]);
+      assert.doesNotMatch(JSON.stringify(row), /fixture-(?:url|header)-secret|diagnostic\.invalid|FIXTURE_UNKNOWN_SECRET|arbitrary_param|X-Fixture/u);
+    }
+  });
+}
+
+test('发出前取消、底层超时以及正常回包分别记录', async () => {
+  const { trace, row } = capture();
+  await assert.rejects(runModel(live, 'intro', {}, AbortSignal.abort(), trace, () => assert.fail('不应发出')), { failureCode: 'cancelled' });
+  assert.deepEqual([row.status, row.transportStage, row.transportCode], ['cancelled', 'not-sent', 'AbortError']);
+  await assert.rejects(runModel(live, 'intro', {}, undefined, trace, () => failTransport('timeout', 'ETIMEDOUT')), { failureCode: 'network', transportHint: 'timeout' });
+  assert.deepEqual([row.status, row.transportStage, row.transportCode], ['error', 'no-response', 'ETIMEDOUT']);
+  assert.equal(await runModel(live, 'intro', {}, undefined, trace, reply('正文')), '正文');
+  assert.deepEqual([row.status, row.transportStage, row.transportCode], ['ok', null, null]);
 });
 
 test('助手区分非法 JSON 和不是对象的结果', () => {

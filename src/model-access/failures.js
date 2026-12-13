@@ -28,8 +28,25 @@ const retained = {
   assistant: '作品和此前的对话不变。',
 };
 
-export function failureText(code, context, detail = '') {
-  const [, , happened, next] = failures[failureCode(code)];
+const transportCopy = {
+  dns: ['域名解析失败，可能是网络或代理拦截。', '请检查网络和代理设置后重试。'],
+  connection: ['连接被中断。', '请重试，或检查代理规则。'],
+  tls: ['安全连接建立失败。', '请检查代理或系统证书后重试。'],
+  timeout: ['等待模型服务时连接超时。', '请检查网络后重试；已发出的调用可能已计费。'],
+  'not-sent': ['请求未发出。', '请检查模型线路设置后重试。'],
+  'no-response': ['请求已发出，服务没有回应。', '请重试，并留意代理是否丢包。'],
+  'http-error': ['模型服务返回了错误，没有提供有效响应。', '请稍后重试；若反复失败，请检查模型线路。'],
+  'invalid-response': ['模型服务返回的数据无法读取。', '可以重试；若反复失败，请检查模型线路。'],
+};
+
+export function transportFailureCopy(code, hint) {
+  // 已有明确下一步的分类（如鉴权、限流、取消）优先，不用阶段覆盖。
+  if ((code === 'network' || code === 'envelope' || code === 'incomplete') && Object.hasOwn(transportCopy, hint)) return transportCopy[hint];
+  return failures[failureCode(code)].slice(2);
+}
+
+export function failureText(code, context, detail = '', transportHint) {
+  const [happened, next] = transportFailureCopy(code, transportHint);
   if (code === 'structure' && context === 'prepare' && detail) return detail.replace(/。$/u, '') + '，本批候选未保存。 ' + retained[context] + ' ' + next;
   return happened + (detail ? ' ' + detail : '') + ' ' + retained[context] + ' ' + next;
 }
