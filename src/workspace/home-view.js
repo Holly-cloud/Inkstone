@@ -32,7 +32,8 @@ export function mountHome(app, { onDelete = null } = {}) {
     return slice.map(({ book, current, stage, detail, words }) => {
       const time = stamp(book.updatedAt);
       const meta = [book.genre?.trim(), current ? '上次打开' : ''].filter(Boolean).join(' · ');
-      return '<li><button class="home-card" type="button" data-action="open-project" data-value="' + escape(book.id) + '"><span class="home-card-top">' + (meta ? '<span class="home-meta">' + escape(meta) + '</span>' : '') + '<span class="home-pill">' + stage + '</span></span><strong class="home-book-name">' + escape(book.title) + '</strong><span class="home-chapter">' + escape(detail) + '</span><span class="home-card-base"><span>' + book.chapters.length + ' 章 · <span data-home-words>' + (words === undefined ? '字数计算中' : fmt(words) + ' 字') + '</span></span><span>' + (time === -Infinity ? '编辑时间未知' : day.format(time)) + '</span></span></button></li>';
+      return '<li><button class="home-card" type="button" data-action="open-project" data-value="' + escape(book.id) + '"><span class="home-card-top">' + (meta ? '<span class="home-meta">' + escape(meta) + '</span>' : '') + '<span class="home-pill">' + stage + '</span></span><strong class="home-book-name">' + escape(book.title) + '</strong><span class="home-chapter">' + escape(detail) + '</span><span class="home-card-base"><span>' + book.chapters.length + ' 章 · <span data-home-words>' + (words === undefined ? '字数计算中' : fmt(words) + ' 字') + '</span></span><span>' + (time === -Infinity ? '编辑时间未知' : day.format(time)) + '</span></span></button>'
+        + (onDelete ? '<button class="button subtle home-delete" type="button" data-home-delete="' + escape(book.id) + '" aria-label="删除作品：' + escape(book.title) + '">删除作品</button>' : '') + '</li>';
     }).join('');
   }
 
@@ -110,6 +111,8 @@ export function mountHome(app, { onDelete = null } = {}) {
     if (next) { event.preventDefault(); next.focus({ preventScroll: true }); }
   });
   root.addEventListener('click', (event) => {
+    const deletion = event.target.closest('[data-home-delete]');
+    if (deletion) { void onDelete(deletion.dataset.homeDelete); return; }
     const trigger = event.target.closest('[data-action="open-project"]');
     if (!trigger) return;
     offset = scroll.scrollTop;

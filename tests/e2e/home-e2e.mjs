@@ -174,7 +174,7 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
   });
 });
 
-test('首页卡片选中后按 Delete：取消不删，确认才删，列表与库同步', timeout, async () => {
+test('首页删除按钮与 Delete 共用确认框：取消不删，确认才删，列表与库同步', timeout, async () => {
   await desktop('delete-card', small, async (page, _app, dir) => {
     const guards = page.locator('.home button.home-card');
     const ids = () => guards.evaluateAll((nodes) => nodes.map((node) => node.dataset.value));
@@ -195,21 +195,28 @@ test('首页卡片选中后按 Delete：取消不删，确认才删，列表与�
     await page.keyboard.press('Delete');
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.deepEqual(await ids(), [firstId, secondId]);
-    await guards.first().focus();
-    await page.keyboard.press('Delete');
+    const before = snapshot(dir);
+    const deletion = page.getByRole('button', { name: '删除作品：' + firstTitle, exact: true });
+    assert.equal(await deletion.isVisible(), true);
+    await deletion.click();
     const dialog = page.locator('dialog[open]');
     await dialog.getByRole('heading', { name: '删除作品？' }).waitFor();
     const text = await dialog.innerText();
     assert.ok(text.includes(firstTitle), text);
     assert.match(text, /没有撤销或回收站/);
     assert.match(text, /writing\.sqlite/);
+    await page.screenshot({ path: join(dir, 'home-delete-confirmation.png') });
     assert.equal(await dialog.evaluate((node) => node.querySelector('.dialog-actions button') === document.activeElement), true);
     await dialog.getByRole('button', { name: '取消' }).click();
     assert.deepEqual(await ids(), [firstId, secondId]);
     assert.equal((snapshot(dir)).projects.length, 2);
     assert.equal(existsSync(join(dir, 'assistant', firstId + '.json')), true);
-    await page.waitForFunction((id) => document.activeElement?.dataset?.value === id, firstId);
+    assert.deepEqual(snapshot(dir), before);
+    await page.screenshot({ path: join(dir, 'home-delete-after-cancel.png') });
+    await guards.first().focus();
     await page.keyboard.press('Delete');
+    await dialog.getByRole('heading', { name: '删除作品？' }).waitFor();
+    assert.equal(await dialog.innerText(), text);
     await page.locator('dialog[open]').getByRole('button', { name: '删除作品' }).click();
     await page.locator('#toast', { hasText: '已删除' }).waitFor();
     assert.deepEqual(await ids(), [secondId]);
