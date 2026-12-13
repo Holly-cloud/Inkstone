@@ -1,6 +1,6 @@
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
-import { formalCopyErrors } from './formal-copy.js';
+import { formalCopyErrors, hasInternalId } from './formal-copy.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 
@@ -101,6 +101,9 @@ export function formalInput(book, batch) {
 }
 const filled = v => typeof v === 'string' && !!v.trim();
 const list = v => Array.isArray(v) ? v : [];
+// shortcut: 报错只用前 40 个字符定位条目，完整文本仍在回包里。
+const rowLabel = (i, kind, title) => '第 ' + (i + 1) + ' ' + kind + (filled(title) && !hasInternalId(title) ? '「' + title.trim().replace(/\s+/gu, ' ').slice(0, 40) + (title.trim().length > 40 ? '…' : '') + '」' : '');
+const fieldIssue = (label, field, rule) => label + '的' + rule + '（字段：' + field + '）。';
 
 export const outlineMinimums = Object.freeze({ title: 2, beat: 14, writingBrief: 14, mustDeliver: 4, hold: 4, action: 4, cause: 6 });
 export const pendingDetail = '[待补充]';
@@ -149,16 +152,16 @@ export function normalizeFormalResult(book, batch, result) {
 }
 
 export function validateSegmentRequest(book, batch, result, includeIds = true) {
-  const prefix = '第 ' + (batch.start / segmentSize + 1) + ' 段';
+  const prefix = rowLabel(batch.start / segmentSize, '段', result?.[0]?.title);
   if (!Array.isArray(result) || result.length !== 1 || !objectRow(result[0])) return [prefix + '：result 必须是仅含一个叙事段对象的数组。'];
   const [row] = result, scope = segmentScope(book, batch), p = book.production.pendingPlan;
   const errors = formalCopyErrors({ segments: result });
   const check = (ok, field, rule, expected) => {
-    if (!ok) errors.push(prefix + ' ' + field + '：' + rule + (includeIds && expected !== undefined ? '；应使用 ' + JSON.stringify(expected) : '') + '。');
+    if (!ok) errors.push(fieldIssue(prefix, field, rule + (includeIds && expected !== undefined ? '；应使用 ' + JSON.stringify(expected) : '')));
   };
   check(filled(row.id) && !list(p.segmentDraft).some(s => s.id === row.id), 'id', '段 ID 缺失或重复，请换用唯一段 ID');
-  check(row.firstChapterId === scope.chapters[0], 'firstChapterId', '须等于本段首章', scope.chapters[0]);
-  check(row.lastChapterId === scope.chapters.at(-1), 'lastChapterId', '须等于本段末章', scope.chapters.at(-1));
+  check(row.firstChapterId === scope.chapters[0], 'firstChapterId', '首章须为第 ' + (batch.start + 1) + ' 章', scope.chapters[0]);
+  check(row.lastChapterId === scope.chapters.at(-1), 'lastChapterId', '末章须为第 ' + batch.end + ' 章', scope.chapters.at(-1));
   for (const field of ['title','goal','turn','entryState','exitState','readerExpectation']) check(filled(row[field]), field, '须填写具体文本');
   if (scope.previousExitState !== undefined) check(row.entryState === scope.previousExitState, 'entryState', '须逐字承接 previousExitState');
   for (const [key, field] of [['setupIds','setupId'], ['payoffIds','payoffId']]) {
@@ -166,16 +169,16 @@ export function validateSegmentRequest(book, batch, result, includeIds = true) {
     check(Array.isArray(row[key]) && JSON.stringify([...row[key]].sort()) === JSON.stringify([...expected].sort()), key, '须准确列出本段相应的伏笔 ID', expected);
   }
   if (list(p.volumes).length) check(Boolean(scope.volume) && row.volumeId === scope.volume?.id, 'volumeId', '须使用覆盖本段的卷 ID', scope.volume?.id);
-  for (const key of ['quarter','midpoint','threeQuarter','climax']) {
+  for (const [key, name] of [['quarter','1/4'], ['midpoint','中点'], ['threeQuarter','3/4'], ['climax','高潮']]) {
     const atEnd = key === 'climax' && scope.volumeFinal;
     check(atEnd ? row.beats?.[key] === scope.chapters.at(-1) : scope.chapters.includes(row.beats?.[key]), 'beats.' + key,
-      atEnd ? '本段收卷，须指向卷末章' : '须引用本段章节', atEnd ? scope.chapters.at(-1) : undefined);
+      atEnd ? '高潮落点须在卷末章' : name + '落点不在本段章节内', atEnd ? scope.chapters.at(-1) : undefined);
   }
   for (const key of ['openNow','holdNow']) check(Array.isArray(row[key]) && row[key].every(filled), key, '须为非空文本条目组成的数组（允许空数组）');
   check(list(row.arc).length > 0, 'arc', '须为非空数组');
   list(row.arc).forEach((item, i) => {
     const field = 'arc[' + i + '].';
-    check(scope.chapters.includes(item?.chapterId), field + 'chapterId', '须引用本段章节');
+    check(scope.chapters.includes(item?.chapterId), field + 'chapterId', '第 ' + (i + 1) + ' 个情绪弧线落点不在本段章节内');
     check(arcTensions.includes(item?.tension), field + 'tension', '须使用闭集张力');
     check(arcEmotions.includes(item?.emotion), field + 'emotion', '须使用闭集情绪');
     check(Number.isSafeInteger(item?.intensity) && item.intensity >= 1 && item.intensity <= 10, field + 'intensity', '须为 1–10 的整数');
@@ -201,7 +204,10 @@ export function inspectFormalReply(book, batch, text) {
   const markSemantic = () => { semantic = true; };
   const validate = includeIds => batch.kind === 'segments' ? validateSegmentRequest(book, batch, result, includeIds) : validateBatch(book, batch.kind, result, includeIds, markSemantic);
   const errors = validate(true);
-  return errors.length ? { failureCode: semantic ? 'semantic' : 'structure', failure: 'fields', detail: '回包字段不符合批次契约：' + validate(false).join('；'), errors } : { result, errors };
+  if (!errors.length) return { result, errors };
+  const safe = validate(false);
+  return { failureCode: semantic ? 'semantic' : 'structure', failure: 'fields', detail: safe.join(' '), errors,
+    authorDetail: ['world','timeline','segments'].includes(batch.kind) ? safe[0].replace(/（字段：[^）]+）(?=。$)/u, '') : undefined };
 }
 
 function outlineIds(p) {
@@ -228,7 +234,6 @@ export function validateBatch(book, kind, result, includeIds = true, markSemanti
       outlineInformation(row, prefix, errors);
     });
   }
-  if (kind === 'timeline' && list(result.events).some(e => e?.day !== ids.indexOf(e?.chapterId) + 1)) errors.add('events.day 请填对应 chapterId 在 allChapters 中的 1 基序号。');
   if (kind === 'volumes' && (result.at(-1)?.lastChapterId !== ids.at(-1) || result.some(v => (ids.indexOf(v?.lastChapterId) + 1) % 20 !== 0))) errors.add('请按每 20 章的段边界切卷，并覆盖至全书末章。');
   if (kind === 'world') list(result.entries).forEach((entry, i) => {
     if (!information(entry?.description, 8)) errors.add('entries[' + i + '].description 请写至少 8 个字母或数字，具体说明人物目标或世界规则。');
@@ -262,23 +267,75 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
   }
   if (check('world')) {
     fail(people.size && places.size && Array.isArray(p.world?.relations) && list(p.world?.entries).every(c => filled(c?.id) && filled(c.name) && filled(c.description)) && people.size + places.size === list(p.world?.entries).length, '请各补至少一条人物和世界规则、填写名称描述和唯一 ID，并提供 relations 数组。');
-    fail(list(p.world?.relations).every(r => people.has(r?.from) && people.has(r?.to) && r.from !== r.to && filled(r.id) && filled(r.label)), '人物关系引用越界：from/to 改成两个不同的现有人物 ID，并填写 id 和 label。');
+    list(p.world?.relations).forEach((r, i) => {
+      const label = rowLabel(i, '条人物关系', r?.label);
+      const issue = (ok, field, rule) => fail(ok, fieldIssue(label, field, rule));
+      issue(people.has(r?.from), 'from', '起点不是本书人物');
+      issue(people.has(r?.to), 'to', '终点不是本书人物');
+      if (people.has(r?.from) && people.has(r?.to)) issue(r.from !== r.to, 'from/to', '起点和终点必须是不同人物');
+      issue(filled(r?.id), 'id', '关系标识不能为空');
+      issue(filled(r?.label), 'label', '关系名称不能为空');
+    });
   }
   if (check('timeline')) {
-    fail(list(p.timeline?.events).length && list(p.timeline?.events).every((e,i,a) => index(e?.chapterId) >= 0 && Number.isSafeInteger(e.day) && e.day >= 1 && (!i || (e.day >= a[i-1]?.day && index(e.chapterId) >= index(a[i-1]?.chapterId))) && (!rows[index(e.chapterId)] || rows[index(e.chapterId)]?.day === e.day) && filled(e.event) && list(e.subjectIds).length && e.subjectIds.every(x => people.has(x))), '时间线冲突或引用越界：按章与日排序，使用有效 chapterId、正整数 day、事件及人物 ID。');
-    fail(threads.length && threads.length === threadIds.size, '缺伏笔或伏笔 ID 重复：请至少提供一条伏笔并保证 ID 唯一。');
-    for (const t of threads) {
+    const events = list(p.timeline?.events);
+    fail(events.length, '时间线至少需要一条事件（events）。');
+    events.forEach((e, i) => {
+      const at = index(e?.chapterId), day = e?.day, previous = events[i - 1];
+      const label = rowLabel(i, '条时间线事件', e?.event);
+      const issue = (ok, field, rule) => fail(ok, fieldIssue(label, field, rule));
+      issue(at >= 0, 'chapterId', '章节不在本书章序内');
+      const validDay = Number.isSafeInteger(day) && day >= 1;
+      issue(validDay, 'events.day', '日序必须是正整数');
+      if (at >= 0 && validDay && kind === 'timeline') issue(day === at + 1, 'events.day', '日序须等于对应章序 ' + (at + 1));
+      if (i && at >= 0) issue(at >= index(previous?.chapterId), 'chapterId', '章节不得早于上一条事件');
+      if (i && validDay) issue(day >= previous?.day, 'events.day', '日序不得早于上一条事件');
+      if (at >= 0 && rows[at]) issue(rows[at].day === day, 'events.day', '日序须与对应章纲一致');
+      issue(filled(e?.event), 'event', '事件描述不能为空');
+      const subjects = list(e?.subjectIds);
+      issue(subjects.length, 'subjectIds', '人物列表至少需要一位本书人物');
+      subjects.forEach((id, j) => issue(people.has(id), 'subjectIds[' + j + ']', '第 ' + (j + 1) + ' 个人物引用不在本书人物表内'));
+    });
+    fail(threads.length, '至少需要一条伏笔（threads）。');
+    const seen = new Set();
+    threads.forEach((t, i) => {
       const setup = index(t?.setupId), payoff = index(t?.payoffId);
-      fail(filled(t?.id) && filled(t.title) && filled(t.clue) && filled(t.secret) && setup >= 0 && (t.closureIntent === 'carry' ? t.payoffId === '' : t.closureIntent === 'close' && payoff >= 0), '伏笔引用越界或未标记收束方式：补齐标题、线索、真相，close 用有效回收章，carry 用空 payoffId。');
-      fail(!(setup >= 0 && payoff >= 0 && payoff < setup), '伏笔回收早于埋设：请改到埋设章或之后。');
-    }
+      const label = rowLabel(i, '条伏笔', t?.title);
+      const issue = (ok, field, rule) => fail(ok, fieldIssue(label, field, rule));
+      issue(filled(t?.id), 'id', '伏笔标识不能为空');
+      issue(!seen.has(t?.id), 'id', '伏笔标识必须唯一，不能与前面的伏笔重复');
+      seen.add(t?.id);
+      for (const [field, name] of [['title','标题'], ['clue','线索'], ['secret','真相']]) issue(filled(t?.[field]), field, name + '不能为空');
+      issue(setup >= 0, 'setupId', '埋设章节不在本书章序内');
+      issue(t?.closureIntent === 'close' || t?.closureIntent === 'carry', 'closureIntent', '收束方式必须是本书回收（close）或留待续篇（carry）');
+      if (t?.closureIntent === 'close') issue(payoff >= 0, 'payoffId', filled(t.payoffId) ? '回收章节不在本书章序内' : '收束方式为本书回收，必须填写有效回收章节');
+      if (t?.closureIntent === 'carry') issue(t.payoffId === '', 'payoffId', '收束方式为留待续篇，回收章节必须留空');
+      if (setup >= 0 && payoff >= 0) issue(payoff >= setup, 'payoffId', '回收早于埋设，须改为埋设章或之后');
+    });
   }
   const segments = list(p.segments), covered = new Map();
   segments.forEach((s, i) => {
     const first = index(s?.firstChapterId), last = index(s?.lastChapterId);
     const inRange = key => { const at = index(key); return at >= first && at <= last; };
-    if (check('segments')) fail(filled(s?.id) && first >= 0 && last >= first && last - first < 20 && ['title','goal','turn','entryState','exitState'].every(k => filled(s[k])) && (!i || s.entryState === segments[i-1]?.exitState) && [['setupIds','setupId'],['payoffIds','payoffId']].every(([k,field]) => Array.isArray(s[k]) && JSON.stringify([...s[k]].sort()) === JSON.stringify(threads.filter(t => inRange(t?.[field])).map(t => t.id).sort())), '叙事段范围、出入段状态或伏笔安排不符：用有效章 ID 划段，补齐目标与转折，入段逐字承接上一段并列齐段内伏笔。');
-    if (first >= 0 && last >= first) for (let j = first; j <= last; j++) { if (check('segments')) fail(!covered.has(j), '叙事段范围重叠：请改为相邻且不重叠的 20 章区间。'); covered.set(j, s?.id); }
+    const label = rowLabel(i, '段', s?.title);
+    const issue = (ok, field, rule) => fail(ok, fieldIssue(label, field, rule));
+    if (check('segments')) {
+      issue(first >= 0, 'firstChapterId', '首章不在本书章序内');
+      issue(last >= 0, 'lastChapterId', '末章不在本书章序内');
+      if (first >= 0 && last >= 0) {
+        issue(last >= first, 'lastChapterId', '末章不得早于首章');
+        issue(last - first < 20, 'firstChapterId/lastChapterId', '范围不得超过连续 20 章');
+      }
+      for (const [field, name] of [['id','段标识'], ['title','标题'], ['goal','目标'], ['turn','转折'], ['entryState','入段状态'], ['exitState','出段状态']]) issue(filled(s?.[field]), field, name + '不能为空');
+      if (i) issue(s?.entryState === segments[i - 1]?.exitState, 'entryState', '入段状态须逐字承接上一段的出段状态');
+      for (const [key, field, name] of [['setupIds','setupId','埋设'], ['payoffIds','payoffId','回收']]) {
+        issue(Array.isArray(s?.[key]) && JSON.stringify([...s[key]].sort()) === JSON.stringify(threads.filter(t => inRange(t?.[field])).map(t => t.id).sort()), key, '伏笔列表须准确列齐本段' + name + '的伏笔');
+      }
+    }
+    if (first >= 0 && last >= first) for (let j = first; j <= last; j++) {
+      if (check('segments')) issue(!covered.has(j), 'firstChapterId/lastChapterId', '范围与其他叙事段重叠');
+      covered.set(j, s?.id);
+    }
   });
   if (check('segments') && p.kind !== 'append') fail(segments.length === Math.floor(ids.length / 20) && covered.size === segments.length * 20, '叙事段数量与目标章数不符：每段应覆盖连续 20 章，覆盖全书。');
   // 卷是可选的上一层：老作品没有 volumes 就整段跳过，读写、校验与放行照旧。
@@ -307,18 +364,30 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
     if (check('segments')) segments.forEach((s, i) => {
       const first = index(s?.firstChapterId), last = index(s?.lastChapterId), at = volumeIndex.get(s?.volumeId);
       const volume = at === undefined ? null : volumes[at];
-      const label = '第 ' + (i + 1) + ' 段「' + (s?.title ?? '') + '」';
-      fail(Boolean(volume) && first >= index(volume.firstChapterId) && last <= index(volume.lastChapterId),
-        label + (volume ? '（' + chapter(first) + '–' + chapter(last) + '）越出第 ' + (at + 1) + ' 卷「' + volume.title + '」（' + chapter(index(volume.firstChapterId)) + '–' + chapter(index(volume.lastChapterId)) + '）的区间。' : '未归属到任何卷。'));
-      const beats = s?.beats ?? {};
-      const beat = key => index(beats[key]);
-      fail(['quarter', 'midpoint', 'threeQuarter', 'climax'].every(key => beat(key) >= first && beat(key) <= last), label + '的 1/4、中点、3/4 或卷末高潮落点不在本段章节内。');
-      fail(filled(s?.readerExpectation) && Array.isArray(s.openNow) && s.openNow.every(filled) && Array.isArray(s.holdNow) && s.holdNow.every(filled)
-        && list(s?.arc).length > 0 && list(s.arc).every(row => index(row?.chapterId) >= first && index(row?.chapterId) <= last && arcTensions.includes(row?.tension) && arcEmotions.includes(row?.emotion) && Number.isSafeInteger(row?.intensity) && row.intensity >= 1 && row.intensity <= 10),
-        label + '请补读者期待、揭与不揭数组和段内 arc；按闭集填写情绪和张力，intensity 取 1–10 的整数。');
+      const label = rowLabel(i, '段', s?.title);
+      const issue = (ok, field, rule) => fail(ok, fieldIssue(label, field, rule));
+      issue(Boolean(volume), 'volumeId', '归属卷不存在');
+      if (volume) {
+        const owner = rowLabel(at, '卷', volume.title);
+        issue(first >= index(volume.firstChapterId), 'firstChapterId', '首章越出' + owner + '，不得早于卷首');
+        issue(last <= index(volume.lastChapterId), 'lastChapterId', '末章越出' + owner + '，不得晚于卷末');
+      }
+      const inRange = id => index(id) >= first && index(id) <= last;
+      for (const [key, name] of [['quarter','1/4'], ['midpoint','中点'], ['threeQuarter','3/4'], ['climax','高潮']]) issue(inRange(s?.beats?.[key]), 'beats.' + key, name + '落点不在本段章节内');
+      issue(filled(s?.readerExpectation), 'readerExpectation', '读者期待不能为空');
+      for (const [key, name] of [['openNow','本段揭晓'], ['holdNow','本段保留']]) issue(Array.isArray(s?.[key]) && s[key].every(filled), key, name + '列表须由非空文本组成（允许空列表）');
+      const arc = list(s?.arc);
+      issue(arc.length, 'arc', '情绪弧线至少需要一个落点');
+      arc.forEach((row, j) => {
+        const field = 'arc[' + j + '].', point = '第 ' + (j + 1) + ' 个情绪弧线落点的';
+        issue(inRange(row?.chapterId), field + 'chapterId', point + '章节不在本段内');
+        issue(arcTensions.includes(row?.tension), field + 'tension', point + '张力不在允许范围内');
+        issue(arcEmotions.includes(row?.emotion), field + 'emotion', point + '情绪不在允许范围内');
+        issue(Number.isSafeInteger(row?.intensity) && row.intensity >= 1 && row.intensity <= 10, field + 'intensity', point + '强度须为 1–10 的整数');
+      });
     });
     if (check('segments')) volumes.forEach((v, i) => {
-      const own = segments.filter(s => s?.volumeId === v?.id), label = '第 ' + (i + 1) + ' 卷「' + (v?.title ?? '') + '」';
+      const own = segments.filter(s => s?.volumeId === v?.id), label = rowLabel(i, '卷', v?.title);
       fail(own.some(s => index(s?.beats?.quarter) >= 0), label + '缺少 1/4 落点。');
       fail(own.some(s => index(s?.beats?.climax) === index(v?.lastChapterId)), label + '缺少卷末高潮落点（' + chapter(index(v?.lastChapterId)) + '）。');
     });

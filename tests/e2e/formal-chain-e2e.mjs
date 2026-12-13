@@ -338,10 +338,10 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
     const view = await launch(dir);
     ({ app } = view);
     const { page, load, until } = view;
-    await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? '429-validation-twice' : '429-validation');
+    await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? '' : '429-validation');
     await page.click('.home [data-action="new-project"]');
     await page.selectOption('[name="mode"]', 'formal60');
-    await page.fill('[name="title"]', '潮门 · 校验回灌');
+    await page.fill('[name="title"]', twice ? '潮门 · 伏笔回灌' : '潮门 · 校验回灌');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
     await page.check('[name="formalConsent"]');
@@ -354,9 +354,18 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
       assert.equal(state.phase, 'plan');
       assert.equal(state.usedCalls, 4);
       assert.equal(state.preparation.index, 3);
-      assert.match(state.preparation.reason, /模型返回的内容缺少必需信息或格式不对/u);
+      const reason = '第 6 条伏笔「旧台图上的后院库房」的埋设章节不在本书章序内，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以重试，让模型按要求修正本次结果。';
+      assert.equal(state.preparation.reason, reason);
+      const overview = page.getByRole('region', { name: '正式档筹备进度' });
+      await overview.getByText(/失败回看/u).click();
+      await overview.getByText('原因：' + reason, { exact: true }).waitFor();
       const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value;
-      assert.equal(traces.filter(row => row.replyCheck?.failure === 'fields').length, 2);
+      const [second, first] = traces.filter(row => row.replyCheck?.failure === 'fields');
+      assert.match(first.replyCheck.detail, /第 6 条伏笔「旧台图上的后院库房」.*回收章节.*payoffId/u);
+      assert.match(second.replyCheck.detail, /第 6 条伏笔「旧台图上的后院库房」.*埋设章节.*setupId/u);
+      assert.deepEqual(JSON.parse(second.user).errors, [first.replyCheck.detail]);
+      assert.ok(![first.replyCheck.detail, second.replyCheck.detail, reason].join(' ').includes('12345678-aaaa-4321-bbbb-1234567890ab'));
+      assert.ok(state.pendingPlan.story && state.pendingPlan.world);
       assert.equal(state.pendingPlan.timeline, undefined);
       console.log('校验失败停下：第 3 批，第 2 次尝试，usedCalls=4，phase=plan');
     } else {
@@ -444,7 +453,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.equal(stopped.usedCalls, 7, '前四批加第 1 段一次、第 2 段两次');
       assert.equal(stopped.preparation.index, 5);
       assert.equal(stopped.preparation.start, 20);
-      assert.match(stopped.preparation.reason, /模型返回的内容缺少必需信息或格式不对/u);
+      assert.match(stopped.preparation.reason, /第 2 段「追查代价」的中点落点不在本段章节内，本批候选未保存/u);
       assert.equal(stopped.pendingPlan.segments, undefined);
       assert.equal(stopped.pendingPlan.segmentDraft.length, 1);
       [saved] = stopped.pendingPlan.segmentDraft;

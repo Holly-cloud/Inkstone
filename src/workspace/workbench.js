@@ -634,7 +634,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const now = () => new Date().toISOString();
   const context = () => JSON.stringify([formalBasis(book), p]);
   const save = async rollback => { persist(rollback); if (!await latestSave) throw failureError('save'); };
-  const stop = (kind, code) => { throw Object.assign(failureError(code), { formalStop: kind }); };
+  const stop = (kind, code, authorDetail) => { throw Object.assign(failureError(code), { formalStop: kind, authorDetail }); };
   const previousTask = !restart && state.task?.label === formalChainLabel ? state.task : null;
   const started = now();
   state.task = { ...beginTask({ label: formalChainLabel, phase: '共 ' + total + ' 批 · 从「' + formalBatchLabel(batch) + '」开始', at: started }),
@@ -663,11 +663,11 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       state.task = taskNote(state.task, { at: now(), phase: label + ' · 校验中' });
       render();
       if (project() !== book || context() !== snapshot) stop('failed', 'stale');
-      let { result, errors, failureCode: replyFailure } = inspectFormalReply(book, request, response);
+      let { result, errors, failureCode: replyFailure, authorDetail } = inspectFormalReply(book, request, response);
       batchErrors = errors;
       if (batchErrors.length) {
-        if (attempt === 2) stop('failed', replyFailure);
-        state.task = taskStep(state.task, { at: now(), label, detail: failureText(replyFailure, 'prepare'), status: 'fail' });
+        if (attempt === 2) stop('failed', replyFailure, authorDetail);
+        state.task = taskStep(state.task, { at: now(), label, detail: failureText(replyFailure, 'prepare', authorDetail), status: 'fail' });
         attempt++;
         continue;
       }
@@ -719,7 +719,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   } catch (error) {
     const kind = error.formalStop ?? (controller.signal.aborted ? 'paused' : 'failed');
     const code = controller.signal.aborted ? 'cancelled' : failureCode(error.failureCode);
-    const reason = failureText(code, 'prepare');
+    const reason = failureText(code, 'prepare', error.formalStop && code === 'structure' ? error.authorDetail : '');
     const done = formalProgress(book).done, stalled = nextFormalRequest(book), failure = Math.min(done + 1, total);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
     p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code, reason, at: now() };

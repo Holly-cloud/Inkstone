@@ -9,7 +9,7 @@ export const failures = Object.freeze({
   envelope: ['transport', true, '模型线路返回的数据无法读取。', '可以重试；若反复失败，请检查模型线路。'],
   incomplete: ['transport', true, '模型没有返回可用的完整文本。', '可以重试。'],
   syntax: ['syntax', true, '模型返回的内容无法解析。', '可以重试，让模型重新返回完整结果。'],
-  structure: ['structure', true, '模型返回的内容缺少必需信息或格式不对。', '可以重试，让模型补全本次结果。'],
+  structure: ['structure', true, '模型返回的内容缺少必需信息或格式不对。', '可以重试，让模型按要求修正本次结果。'],
   semantic: ['semantic', true, '模型返回的内容不符合本次写作或计划约束。', '可以重试；若反复失败，请检查写作依据。'],
   'author-review': ['semantic', false, '发现需要你裁决的冲突。', '请先处理冲突，再决定是否继续。'],
   budget: ['runtime', false, '已达本次调用上限，没有追加额度。', '请检查剩余工作，再决定是否开始新一轮。'],
@@ -30,5 +30,6 @@ const retained = {
 
 export function failureText(code, context, detail = '') {
   const [, , happened, next] = failures[failureCode(code)];
+  if (code === 'structure' && context === 'prepare' && detail) return detail.replace(/。$/u, '') + '，本批候选未保存。 ' + retained[context] + ' ' + next;
   return happened + (detail ? ' ' + detail : '') + ' ' + retained[context] + ' ' + next;
 }

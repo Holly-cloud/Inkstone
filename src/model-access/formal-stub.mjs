@@ -89,7 +89,7 @@ export async function formalTransport(_endpoint, { body, signal }) {
   if (mode?.startsWith('scoped-repair') && kind === 'segments' && volumeFinal !== undefined) {
     if (chapters.length !== 20 || allChapters || timeline || segments || (start > 0 && !previousExitState) || !threads) return new Response(null, { status: 400 });
     if (start === 0) Object.assign(result[0], { arc: undefined, readerExpectation: undefined, openNow: '原始签章仍在', holdNow: null, setupIds: threads[0]?.id });
-    if (start === 20 && (mode === 'scoped-repair-twice' || !errors?.some(e => e.includes('第 2 段 beats.midpoint')))) result[0].beats.midpoint = 'outside-this-segment';
+    if (start === 20 && (mode === 'scoped-repair-twice' || !errors?.some(e => e.includes('第 2 段') && e.includes('beats.midpoint')))) result[0].beats.midpoint = 'outside-this-segment';
     if (start === 40) result[0].arc[0].intensity = '12.2';
   }
   if (mode === 'scoped-repair' && kind === 'outlines' && start === 0) {

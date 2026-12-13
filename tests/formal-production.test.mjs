@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formalProject, formalBasis, nextFormalRequest, validateSegmentRequest, validateBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft, formalPreparationCalls, formalCallLimits, formalProgress } from '../src/project/formal-production.js';
+import { formalProject, formalBasis, nextFormalRequest, inspectFormalReply, validateSegmentRequest, validateBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft, formalPreparationCalls, formalCallLimits, formalProgress } from '../src/project/formal-production.js';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 
@@ -46,6 +46,70 @@ test('资料未编辑时请求不变；修改后同 ID 的候选旧值不再进�
   }
   assert.equal(book.production.pendingPlan.world.entries[0].description, '原设定');
   assert.equal(book.production.plan.world.entries[0].description, '原设定');
+});
+
+
+for (const kind of ['world', 'timeline', 'segments']) test('筹备定位诊断：' + kind, async () => {
+  const book = await prepare(60), plan = book.production.pendingPlan;
+  const foreign = '12345678-aaaa-4321-bbbb-1234567890ab';
+  const [first, second] = book.chapters;
+  const title = '旧台图上的后院库房';
+  const original = structuredClone(plan[kind]);
+  delete plan[kind];
+  if (kind === 'world') delete plan.outlines;
+  if (kind === 'timeline') {
+    original.threads = Array.from({ length: 6 }, (_, i) => ({ ...original.threads[0], title, id: 'thread-' + i }));
+  }
+  const batch = nextFormalRequest(book);
+  const inspect = result => inspectFormalReply(book, batch, JSON.stringify({ result }));
+  const valid = kind === 'segments' ? original.slice(0, 1) : original;
+  assert.deepEqual(inspect(valid).errors, []);
+  const cases = kind === 'world' ? [
+    [r => Object.assign(r.relations[0], { from: foreign, to: foreign }), [/第 1 条人物关系「共同值守」的起点.*字段：from/u, /第 1 条人物关系「共同值守」的终点.*字段：to/u]],
+    [r => r.relations[0].to = r.relations[0].from, [/第 1 条人物关系「共同值守」.*不同人物.*from\/to/u]],
+  ] : kind === 'timeline' ? [
+    [r => r.threads[5].setupId = foreign, [/第 6 条伏笔「旧台图上的后院库房」的埋设章节不在本书章序内.*setupId/u]],
+    [r => r.threads[5].payoffId = foreign, [/第 6 条伏笔「旧台图上的后院库房」的回收章节不在本书章序内.*payoffId/u]],
+    [r => delete r.threads[5].payoffId, [/第 6 条伏笔「旧台图上的后院库房」.*本书回收.*必须填写有效回收章节.*payoffId/u]],
+    [r => r.threads[5].closureIntent = 'carry', [/第 6 条伏笔「旧台图上的后院库房」.*留待续篇.*必须留空.*payoffId/u]],
+    [r => r.threads[5].closureIntent = 'other', [/第 6 条伏笔「旧台图上的后院库房」.*close.*carry.*closureIntent/u]],
+    [r => Object.assign(r.threads[5], { setupId: second.id, payoffId: first.id }), [/第 6 条伏笔「旧台图上的后院库房」.*回收早于埋设.*payoffId/u]],
+    [r => Object.assign(r.threads[5], { id: r.threads[0].id, clue: '', secret: '' }), [/第 6 条伏笔「旧台图上的后院库房」.*唯一.*字段：id/u, /第 6 条伏笔「旧台图上的后院库房」.*线索.*clue/u, /第 6 条伏笔「旧台图上的后院库房」.*真相.*secret/u]],
+    [r => delete r.threads[5].title, [/第 6 条伏笔的标题不能为空.*title/u]],
+    [r => Object.assign(r.threads[5], { title: foreign, setupId: foreign }), [/第 6 条伏笔的埋设章节不在本书章序内.*setupId/u]],
+    [r => Object.assign(r.events[0], { chapterId: foreign, day: 0, subjectIds: [foreign] }), [/第 1 条时间线事件「发现半枚印章」.*章节.*chapterId/u, /第 1 条时间线事件「发现半枚印章」.*日序.*events.day/u, /第 1 条时间线事件「发现半枚印章」.*人物引用.*subjectIds\[0\]/u]],
+    [r => r.events.reverse(), [/第 2 条时间线事件「发现半枚印章」.*章节不得早于.*chapterId/u, /第 2 条时间线事件「发现半枚印章」.*日序不得早于.*events.day/u]],
+  ] : [
+    [r => Object.assign(r[0].beats, { midpoint: foreign, quarter: foreign }), [/第 1 段「疑案开局」的中点落点不在本段章节内.*beats.midpoint/u, /第 1 段「疑案开局」的1\/4落点不在本段章节内.*beats.quarter/u]],
+  ];
+  for (const [mutate, patterns] of cases) {
+    const bad = structuredClone(valid);
+    mutate(bad);
+    const reply = inspect(bad);
+    assert.equal(reply.failureCode, 'structure');
+    assert.equal(reply.result, undefined);
+    book.production.attempt = { errors: reply.errors };
+    for (const pattern of patterns) {
+      assert.match(reply.detail, pattern);
+      assert.ok(formalInput(book, batch).errors.some(error => pattern.test(error)), pattern.source);
+    }
+    assert.doesNotMatch([reply.detail, reply.authorDetail, ...reply.errors].join(' '), /[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/iu);
+  }
+  if (kind === 'timeline') {
+    const carry = structuredClone(valid);
+    Object.assign(carry.threads[5], { closureIntent: 'carry', payoffId: '' });
+    assert.deepEqual(inspect(carry).errors, []);
+  }
+  if (kind === 'segments') {
+    original[0].lastChapterId = book.chapters[20].id;
+    original[0].beats.midpoint = foreign;
+    original[0].arc[0].chapterId = foreign;
+    const errors = validateBatch(book, kind, original, false).join(' ');
+    assert.match(errors, /第 1 段「疑案开局」.*范围不得超过连续 20 章.*范围与其他叙事段重叠/u);
+    assert.match(errors, /第 1 段「疑案开局」.*中点落点.*beats.midpoint/u);
+    assert.match(errors, /第 1 段「疑案开局」.*情绪弧线落点.*arc\[0\].chapterId/u);
+    assert.ok(!errors.includes(foreign));
+  }
 });
 
 test('非正式档没有准备批次',()=>{assert.equal(formalPreparationCalls('manual'),0);});

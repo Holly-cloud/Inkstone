@@ -13,6 +13,18 @@ globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTra
     payload.choices[0].message.content = sample ? readFileSync(new URL('formal-world-' + sample + '.txt', import.meta.url), 'utf8') : '{}';
     return Response.json(payload);
   }
+  if (input.title === '潮门 · 伏笔回灌' && input.kind === 'timeline' && response.ok) {
+    const payload = await response.json(), message = payload.choices[0].message;
+    const { result } = JSON.parse(message.content);
+    const foreign = '12345678-aaaa-4321-bbbb-1234567890ab';
+    const thread = { ...result.threads[0], id: 'archive', title: '旧台图上的后院库房' };
+    for (let i = 2; i <= 5; i++) result.threads.push({ ...thread, id: 'archive-' + i });
+    if (input.errors?.some(error => /第 6 条伏笔「旧台图上的后院库房」.*回收章节不在本书章序内.*payoffId/u.test(error))) thread.setupId = foreign;
+    else thread.payoffId = foreign;
+    result.threads.push(thread);
+    message.content = JSON.stringify({ result });
+    return Response.json(payload);
+  }
   if (input.title !== '潮门 60 · 文案回归' || input.kind !== 'story' || !response.ok) return response;
   const payload = await response.json();
   const message = payload.choices[0].message;
