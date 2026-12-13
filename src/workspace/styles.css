@@ -882,39 +882,44 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 
 .preparation-page { --prep-ink: #1f1b18; width: min(calc(100% - 36px), 820px); color: var(--prep-ink); }
 .prep-header, .prep-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
-.prep-header { padding-bottom: 12px; }
-.prep-header h1 { font: 700 clamp(28px, 4vw, 38px)/1.25 "Songti SC", "Noto Serif SC", serif; }
+.prep-header { padding-bottom: 8px; }
+.prep-header h1 { font: 700 clamp(26px, 3.4vw, 32px)/1.2 "Songti SC", "Noto Serif SC", serif; }
 .prep-header p, .prep-row dd, .prep-heading p { color: var(--muted); font-size: var(--size-small); }
-.prep-section { padding: 10px 0 12px; border-top: 1px solid var(--rule); }
+.prep-section { padding: 8px 0 9px; border-top: 1px solid var(--rule); }
 .prep-section h2, .preparation-card h2 { color: var(--prep-ink); font-size: var(--size-medium); }
-.prep-section dl { margin: 4px 0 0; padding: 0; }
-/* 一行三列：名称 · 状态 · 操作。状态与操作同基线，窄窗才折行。 */
-.prep-row { display: grid; grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr) auto; align-items: baseline; column-gap: 14px; row-gap: 2px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.prep-section dl { margin: 0; padding: 0; }
+/* 名称—状态是 dt/dd 的键值对；dd 里再分「状态 | 操作」两列。 */
+.prep-row { display: grid; grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr); align-items: baseline; column-gap: 14px; padding: 2px 0; border-bottom: 1px solid var(--rule); }
 .prep-row dt { font-weight: 650; }
-.prep-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prep-row dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 14px; margin: 0; }
+.prep-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .prep-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .prep-next p, .prep-next .primary { margin-top: 8px; }
-.prep-hint { margin: 8px 0 0; color: var(--muted); font-size: var(--size-small); }
-.preparation-blocker h3 { font-size: var(--size-small); }
+.prep-hint { margin: 6px 0 0; color: var(--muted); font-size: var(--size-small); }
 .preparation-page .button.primary { background: var(--prep-ink); border-color: var(--prep-ink); }
 .preparation-page .button.primary:hover { background: #42372e; }
 .preparation-blocker { color: #862e2c; }
-.preparation-blocker ul { padding: 0; margin: 6px 0; list-style: none; }
-.preparation-blocker li { padding: 5px 0; border-bottom: 1px solid var(--rule); }
+.preparation-blocker h3 { font-size: var(--size-small); }
+.preparation-blocker ul { padding: 0; margin: 4px 0 0; list-style: none; }
+.preparation-blocker li { padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .preparation-page .formal-result { margin-top: 4px; }
-.preparation-page .formal-result-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.preparation-page .formal-result-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
 /* 次要折叠块只是展开入口，不画成被选中的主控件；键盘聚焦仍留一条下划线。 */
 .preparation-card details > summary:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }
-.preparation-page .formal-overview { position: static; padding: 0; margin: 8px 0 0; border: 0; border-radius: 0; background: none; }
+.preparation-page .formal-overview { position: static; padding: 0; margin: 6px 0 0; border: 0; border-radius: 0; background: none; }
 .prep-locked { padding: 24px; }
 .prep-locked p { margin: 12px 0; }
-/* 助手停靠时给右列让位，行内操作不被浮层压住。 */
+.prep-locked { padding: 24px; }
+.prep-locked p { margin: 12px 0; }
+/* 助手停靠时给右列让位：窄窗收窄浮层，行内操作始终在内容列里。 */
+@media (min-width: 621px) and (max-width: 899px) {
+  .dock.assistant-floating:not(.is-collapsed) { --float-width: min(300px, calc(100% - 24px)); }
+  .workspace:has(> .assistant-floating:not(.is-collapsed)) > .main-scroll { padding-right: 324px; }
+}
 @media (min-width: 900px) {
-  .workspace:has(> .assistant-floating:not(.is-collapsed)) > .main-scroll { padding-right: 392px; }
+  .workspace:has(> .assistant-floating:not(.is-collapsed)) > .main-scroll { padding-right: 400px; }
 }
 @media (max-width: 620px) {
-  .prep-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .prep-row dd { grid-column: 1; grid-row: 2; }
-  .prep-row .prep-actions { grid-column: 2; grid-row: 1; }
+  .prep-row { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 836px) { .locked-manuscript { grid-template-columns: minmax(165px, 238px) minmax(0, 1fr); } }

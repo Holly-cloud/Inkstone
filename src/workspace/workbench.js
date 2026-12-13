@@ -738,7 +738,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + (stalled ? formalBatchLabel(stalled) : '收尾') + ' · 没有完成', detail: reason, status: kind === 'failed' ? 'fail' : kind });
     state.task = endTask(state.task, { at: now(), outcome: kind === 'paused' ? 'cancelled' : 'failed' });
     await save(() => {}).catch(() => {});
-    notice(reason);
+    // 原因已经写进页面上的阻塞项，不再弹同一条 toast 压住内容。
   } finally {
     formalJob = null;
     view = 'project';

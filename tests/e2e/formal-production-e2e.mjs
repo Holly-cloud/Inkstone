@@ -223,7 +223,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       const details = card.locator('#formal-preparation-details');
       if (await details.evaluate(el => el.open)) await details.locator('summary').click();
       assert.equal(await card.locator('.preparation-state').innerText(), '筹备完成，待放行');
-      assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/45 · 预计剩余：无剩余');
+      assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/45');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);
       assert.equal(await card.locator('.button.primary').count(), 1);
       assert.equal(await card.locator('.button.primary').innerText(), '发布并放行');

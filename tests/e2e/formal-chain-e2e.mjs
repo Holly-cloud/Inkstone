@@ -101,15 +101,31 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await details.locator('summary').press('Enter');
     await details.getByText(/不含正文、其他作品或密钥/u).waitFor();
     await details.locator('summary').press('Enter');
+    // 首屏（1424×921）要能看到产出一行摘要，别让作者以为那块是空的。
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    const firstScreen = await page.evaluate(() => {
+      const line = document.querySelector('.formal-result-summary');
+      return { bottom: Math.round(line.getBoundingClientRect().bottom), height: innerHeight, text: line.innerText };
+    });
+    assert.ok(firstScreen.bottom <= firstScreen.height, '首屏能看到产出一行摘要：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
     await page.locator('.prep-header button').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
+    // 621–899px 是助手让位的盲区：在这个区间实测，行内操作不能被浮层盖住。
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
+    await page.waitForFunction(() => innerWidth === 760);
     const overlap = await page.evaluate(() => {
       const action = [...document.querySelectorAll('.prep-actions .button')].find(node => node.textContent.includes('打开资料'));
-      return { action: action.getBoundingClientRect().right, panel: document.querySelector('.assistant-floating').getBoundingClientRect().left };
+      const panel = document.querySelector('.assistant-floating').getBoundingClientRect();
+      const scroll = document.querySelector('.main-scroll');
+      return { action: Math.round(action.getBoundingClientRect().right), panel: Math.round(panel.left), width: innerWidth, overflow: scroll.scrollWidth - scroll.clientWidth };
     });
     assert.ok(overlap.action <= overlap.panel, '助手停靠时行内操作不被压住：' + JSON.stringify(overlap));
+    assert.ok(overlap.overflow <= 1, '窄窗助手停靠时没有横向溢出：' + JSON.stringify(overlap));
     await page.screenshot({ path: join(shots, '01b-assistant-open.png') });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
+    await page.waitForFunction(() => innerWidth === 1424);
     await page.locator('.assistant-floating [data-action=close-dock]').click();
     await page.locator('#formal-preparation-card').waitFor();
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
@@ -165,7 +181,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1), '每章可写、正文仍空');
     await overview.getByText(/成功完成 17\/17 批/).waitFor();
     assert.match(await overview.innerText(), /成功完成 17\/17 批.*总耗时/su);
-    await checkCard(page, /已放行/u, /调用：19\/45 · 预计剩余：无剩余/u, '前往正文');
+    await checkCard(page, /已放行/u, /^调用：19\/45$/u, '前往正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
     await page.getByRole('button', { name: '前往正文', exact: true }).click();

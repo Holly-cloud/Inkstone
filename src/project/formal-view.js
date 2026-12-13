@@ -22,8 +22,9 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : isFirstPreparation(p) ? '尚未启动筹备' : stop?.state === 'failed' ? '等待重试' : stop?.state === 'paused' ? '等待继续' : stop?.state === 'blocked' ? '筹备未完成' : position + ' · 待筹备';
   const samples = (task?.steps ?? []).filter(step => step.status === 'ok' && step.startedAt)
     .map(step => Date.parse(step.at) - Date.parse(step.startedAt)).filter(ms => Number.isFinite(ms) && ms >= 0);
-  const eta = released || !batch ? '无剩余' : stop?.state === 'failed' ? '' : !ui.running ? '跑完首批再估算' : samples.length < 2 ? '估算中'
-    : '约 ' + durationText(new Date(0).toISOString(), new Date(samples.reduce((a, b) => a + b, 0) / samples.length * remaining).toISOString());
+  // 放行后不会再调用，剩余时间无从谈起；只留调用计数，别和「无剩余」自相矛盾。
+  const eta = released || !batch || stop?.state === 'failed' ? '' : !ui.running ? ' · 预计剩余：跑完首批再估算' : samples.length < 2 ? ' · 预计剩余：估算中'
+    : ' · 预计剩余：约 ' + durationText(new Date(0).toISOString(), new Date(samples.reduce((a, b) => a + b, 0) / samples.length * remaining).toISOString());
   const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const restart = action('production-restart', '按当前资料重建候选');
   const primary = released ? button('前往正文', 'navigate', { value: 'write', style: 'primary' })
@@ -37,9 +38,9 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : blockers.length ? '补齐下列缺项后再发布。' : '';
   const block = [...new Set([reason, ...blockers].filter(Boolean))];
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
-  return '<div class="prep-row prep-lead"><dt class="preparation-state" role="status">' + escape(status) + '</dt>'
-    + '<dd class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + (eta ? ' · 预计剩余：' + eta : '') + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</dd>'
-    + '<div class="prep-actions">' + primary + '</div></div>'
+  return '<dl class="prep-lead"><div class="prep-row"><dt class="preparation-state" role="status">' + escape(status) + '</dt>'
+    + '<dd><span class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</span>'
+    + (primary ? '<span class="prep-actions">' + primary + '</span>' : '') + '</dd></div></dl>'
     + (isFirstPreparation(p) && !ui.running ? '<p class="prep-hint">点「' + startPreparationLabel + '」生成筹备资料。全部通过校验后自动放行。</p>' : '')
     + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '')
     + (next ? '<p class="prep-hint">' + escape(next) + '</p>' : '')
@@ -76,7 +77,7 @@ export function preparationOverview(book, ui, embedded = false) {
     + (lastAt ? '<span>最近活动：<time datetime="' + escape(lastAt) + '" data-task-clock="' + escape(lastAt) + '">' + escape(relativeTime(lastAt, Date.now())) + '</time></span>' : '')
     + (embedded ? '' : button('查看筹备', 'preparation-details', { style: 'toolbar' }))
     + (!embedded && shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
-    + '</div>' + (stop ? '' : '<progress aria-label="已完成筹备批次" max="' + total + '" value="' + (complete ? total : done) + '"></progress>')
+    + '</div>' + (stop || complete ? '' : '<progress aria-label="已完成筹备批次" max="' + total + '" value="' + done + '"></progress>')
     + (reason ? '<details class="formal-overview-failures"><summary>' + (complete ? '筹备记录' : '失败回看 · ' + failures.size + ' 批') + '</summary>' + (complete ? '<p>以下是已处理的历史记录，不影响本次放行。</p>' : '') + reason + '</details>' : '') + '</section>';
 }
 

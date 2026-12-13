@@ -65,7 +65,7 @@ test('空作品有且只有一个主操作，且读取不改作品', () => {
   const book = { title: '<新作>', chapters: [], entries: [], relations: [], threads: [] };
   const html = projectPage(book);
   assert.match(html, /写作准备.*先在「编辑作品」里填写简介。/s);
-  assert.match(html, /&lt;新作&gt;|尚无规则/);
+  assert.match(html, /&lt;新作&gt;|暂无/);
   assert.equal((html.match(/class="button primary/g) ?? []).length, 1);
   assert.equal(book.rules, undefined);
 });
