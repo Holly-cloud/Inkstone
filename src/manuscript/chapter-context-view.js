@@ -1,3 +1,4 @@
+import { capabilityPolicy, capabilityState, formalPremiseHint } from '../workspace/capability-policy.js';
 import { escape, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, requireText } from '../shared/ui/fields.js';
 import { chapterContext } from './chapter-context.js';
@@ -13,6 +14,11 @@ const basisLine = (row) => [row.source, row.chapter ? '第 ' + row.chapter + ' �
 
 export function contextDock(book, current) {
   if (!current) return '<p class="empty">尚未选择章节。</p>';
+  const state = capabilityState(book);
+  const action = (label, name, options) => {
+    const decision = capabilityPolicy(name, state, 'context');
+    return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
+  };
   const context = chapterContext(book, current);
   const brief = draftContext(book, current).sceneBrief;
   const stored = current.characterStates, states = stored?.entries ?? [];
@@ -20,15 +26,17 @@ export function contextDock(book, current) {
   const mentionStore = current.characterMentions, mentions = mentionStore?.entries ?? [];
   const mentionStale = Boolean(mentionStore && mentionStore.revision !== current.version);
   // 起稿依据只说明模型会看到的来源与「当时」的记载，不在这里给出现状判断。
-  const basis = isFormal(book) ? characterStateSection(book, current) : null;
-  return `<div class="dock-intro"><p class="eyebrow">第 ${pad(chapterNumber(book, current.id))} 章</p><h3>${escape(current.title)}</h3><p>初稿、续写和台词共用这里的场景简报。</p></div>
+  const formal = isFormal(book);
+  const basis = formal ? characterStateSection(book, current) : null;
+  return `<div class="dock-intro"><p class="eyebrow">第 ${pad(chapterNumber(book, current.id))} 章</p><h3>${escape(current.title)}</h3>${formal ? `<p>只读查看本章的筹备资料。${formalPremiseHint}</p>${button('编辑作品', 'edit-project', { style: 'ghost' })}` : '<p>初稿、续写和台词共用这里的场景简报。</p>'}</div>
     <section class="dock-section"><h4>场景简报</h4><p>视角：${escape(brief.pov || '未指定（不带入受限知情事实）')}</p>${brief.characters.map((item) => `<details><summary>${escape(item.name)}</summary><p>${escape([item.fixedTraits, item.voice, item.changeBoundary, item.profile].filter(Boolean).join('\n'))}</p></details>`).join('')}${brief.relations.map((item) => `<p>${escape(`${item.from} → ${item.to}：${item.label}`)}</p>`).join('')}${brief.facts.map((item) => `<p>${escape(`第 ${item.sourceChapter} 章 · ${item.claim}`)}</p>`).join('') || '<p>没有符合本章条件的已确认事实。</p>'}${button('打开事实账本', 'ledger', { style: 'ghost' })}</section>
 <section class="dock-section"><h4>本章角色状态</h4>
 ${states.length ? `<p>${stale ? '正文已改版，需重新提取并确认。' : '确认过的状态会进入下一章起稿输入。'}</p>` : '<p>定稿后提取并确认；未确认的不进入起稿输入。</p>'}
-${states.map((row, index) => `<details><summary>${escape(row.name)}</summary>${stateLines(row)}<p>原句：${escape(row.quote)}</p>${stale ? '' : button('改这一条', 'edit-character-state', { value: String(index), style: 'ghost subtle' })}</details>`).join('')}${mentions.length ? `<p>他人转述（听来的说法${mentionStale ? ' · 正文已改版，需重新确认' : ''}）</p>` + mentions.map((row, index) => `<details><summary>${escape(row.name)}${row.by ? ' · ' + escape(row.by) + ' 提到' : ''}</summary>${row.clue ? `<p>${escape('线索：' + row.clue)}</p>` : ''}<p>原句：${escape(row.quote)}</p>${mentionStale ? '' : button('改这一条', 'edit-character-mention', { value: String(index), style: 'ghost subtle' })}</details>`).join('') : ''}${basis ? '<p>起稿依据（按来源标注，回溯与转述不是现状）</p>' + basis.map(row => `<p>${escape(basisLine(row))}</p>`).join('') : ''}</section>
-    <section class="dock-section"><h4>核心内容</h4><p>${escape(current.beat || '未设置')}</p>${button('编辑章纲', 'edit-chapter', { value: current.id, graphic: 'pen', style: 'ghost' })}</section>
+${states.map((row, index) => `<details><summary>${escape(row.name)}</summary>${stateLines(row)}<p>原句：${escape(row.quote)}</p>${!capabilityPolicy('edit-character-state', { stale }, 'context').visible ? '' : button('改这一条', 'edit-character-state', { value: String(index), style: 'ghost subtle' })}</details>`).join('')}${mentions.length ? `<p>他人转述（听来的说法${mentionStale ? ' · 正文已改版，需重新确认' : ''}）</p>` + mentions.map((row, index) => `<details><summary>${escape(row.name)}${row.by ? ' · ' + escape(row.by) + ' 提到' : ''}</summary>${row.clue ? `<p>${escape('线索：' + row.clue)}</p>` : ''}<p>原句：${escape(row.quote)}</p>${!capabilityPolicy('edit-character-mention', { stale: mentionStale }, 'context').visible ? '' : button('改这一条', 'edit-character-mention', { value: String(index), style: 'ghost subtle' })}</details>`).join('') : ''}${basis ? '<p>起稿依据（按来源标注，回溯与转述不是现状）</p>' + basis.map(row => `<p>${escape(basisLine(row))}</p>`).join('') : ''}</section>
+    <section class="dock-section"><h4>核心内容</h4><p>${escape(current.beat || '未设置')}</p>${action('编辑章纲', 'edit-chapter', { value: current.id, graphic: 'pen', style: 'ghost' })}</section>
     <section class="dock-section"><h4>本章资料</h4>${context.references.map((item) => `<details><summary>${escape(item.name)} <small>${escape(item.group)}</small></summary><p>${escape(item.description)}</p></details>`).join('') || '<p>没有引用资料。</p>'}</section>
-    <section class="dock-section"><h4>本章伏笔</h4>${context.threads.map((item) => `<div class="dock-thread"><strong>${escape(item.title)}</strong>${badge(item.position, 'chapter-state')}<p>${escape(item.clue)}</p>${item.secret ? `<p class="secret">本章可揭晓：${escape(item.secret)}</p>` : ''}${button('查看计划', 'edit-thread', { value: item.id, style: 'ghost subtle' })}</div>`).join('') || '<p>没有需要跟进的伏笔。</p>'}</section>`;
+    <section class="dock-section"><h4>本章伏笔</h4>${context.threads.map((item) => `<div class="dock-thread"><strong>${escape(item.title)}</strong>${badge(item.position, 'chapter-state')}<p>${escape(item.clue)}</p>${item.secret ? `<p class="secret">本章可揭晓：${escape(item.secret)}</p>` : ''}${formal ? button('查看计划', 'navigate', { value: 'threads', style: 'ghost subtle' }) : action('查看计划', 'edit-thread', { value: item.id, style: 'ghost subtle' })}</div>`).join('') || '<p>没有需要跟进的伏笔。</p>'}</section>
+    ${formal ? '<p id="formal-context-action-hint" role="status"></p>' : ''}`;
 }
 // 手工改一条已确认状态：原句仍须是本章正文里的连续文字；改完仍按当前正文版本生效。
 export function editCharacterState(current, index, { showDialog }) {

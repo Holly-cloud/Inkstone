@@ -1,3 +1,4 @@
+import { capabilityPolicy, capabilityState, formalPremiseHint } from '../workspace/capability-policy.js';
 import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
@@ -23,15 +24,20 @@ export const formalChapterFilters = ['未生成', '生成中', '待审', '写作
 
 export function chapterPage(book, isOutline, filter) {
   const formal = isFormal(book);
+  const state = capabilityState(book);
+  const action = (label, name, options) => {
+    const decision = capabilityPolicy(name, state, isOutline ? 'outline' : 'chapters');
+    return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
+  };
   const filters = ['全部', ...(formal ? formalChapterFilters : workflowStages)];
   if (!filters.includes(filter)) filter = '全部';
   const visible = book.chapters.filter(item => isOutline || filter === '全部' || (formal
     ? (filter === '需重核' ? item.recheck?.length : formalChapterStatus(book, item) === filter)
     : chapterStatus(item) === filter));
-  return page('故事结构', isOutline ? '剧情大纲' : '全部章节', isOutline ? '敲定每章的核心情节；在这里改名，也会更新正文。' : '查看各章进度、调整顺序，或直接打开正文。',
-    button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }),
+  return page('故事结构', isOutline ? '剧情大纲' : '全部章节', formal ? (isOutline ? '只读查看各章的核心情节。' : '查看各章进度，或打开章节。章序与章纲不在这里修改。') + formalPremiseHint : isOutline ? '敲定每章的核心情节；在这里改名，也会更新正文。' : '查看各章进度、调整顺序，或直接打开正文。',
+    formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }),
     `${isOutline ? '' : tabs(filters, filter, 'filter', '章节进度')}
-    <div class="list">${visible.map((item) => `<article class="list-row"><span class="row-number">${pad(chapterNumber(book, item.id))}</span><div class="row-main"><button class="row-title" data-action="write" data-value="${escape(item.id)}">${escape(item.title)}</button><p>${escape(isOutline ? item.beat || '还没有设置章节核心内容。' : `${fmt(countWords(item.body))} / ${fmt(item.goal)} 字`)}</p></div>${badge(formal ? formalStatusText(book, item) : chapterStatus(item), item.pendingDraft ? 'chapter-state' : '')}<div class="row-actions">${isOutline ? '' : `${button('上移', 'reorder-up', { value: item.id, style: 'ghost' })}${button('下移', 'reorder-down', { value: item.id, style: 'ghost' })}`}${button('', 'edit-chapter', { value: item.id, graphic: 'pen', title: '编辑章节', style: 'icon-button' })}</div></article>`).join('') || '<p class="empty">这里还没有符合条件的章节。</p>'}</div>`);
+    <div class="list">${visible.map((item) => `<article class="list-row"><span class="row-number">${pad(chapterNumber(book, item.id))}</span><div class="row-main"><button class="row-title" data-action="write" data-value="${escape(item.id)}">${escape(item.title)}</button><p>${escape(isOutline ? item.beat || (formal && !state.released ? '章纲将在筹备放行后显示。' : '暂无章节核心内容。') : `${fmt(countWords(item.body))} / ${fmt(item.goal)} 字`)}</p></div>${badge(formal ? formalStatusText(book, item) : chapterStatus(item), item.pendingDraft ? 'chapter-state' : '')}<div class="row-actions">${action('上移', 'reorder-up', { value: item.id, style: 'ghost' })}${action('下移', 'reorder-down', { value: item.id, style: 'ghost' })}${action('', 'edit-chapter', { value: item.id, graphic: 'pen', title: '编辑章节', style: 'icon-button' })}</div></article>`).join('') || '<p class="empty">这里还没有符合条件的章节。</p>'}</div>`);
 }
 
 export function directoryRows(book, current, directoryQuery) {
@@ -44,7 +50,7 @@ export function directoryRows(book, current, directoryQuery) {
 }
 
 export function chapterDirectory(book, current, directoryQuery) {
-  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><div><h2>章节目录</h2><p>共 ${book.chapters.length} 章</p></div>${book.production ? '' : button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' })}</div>
+  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><div><h2>章节目录</h2><p>共 ${book.chapters.length} 章</p></div>${capabilityPolicy('add-chapter', capabilityState(book), 'directory').visible ? button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' }) : ''}</div>
     <label class="directory-search">${icon('search')}<span class="sr-only">搜索章节</span><input id="directory-search" type="search" value="${escape(directoryQuery)}" placeholder="搜索章名或章号"></label>
     <nav class="chapter-nav" aria-label="切换章节">${directoryRows(book, current, directoryQuery)}</nav></aside>`;
 }

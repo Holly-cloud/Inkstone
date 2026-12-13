@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
+import { mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const { dir, cleanup } = trialTemp(root, 'formal-writing-e2e-');
 const profile = join(dir, 'Inkstone');
+const artifacts = join(root, 'tests', 'artifacts');
 const executablePath = (await import('electron')).default;
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(key)));
 let app;
@@ -66,7 +68,37 @@ async function launch() {
 }
 
 try {
+  seedDesktopFixture(profile);
+  mkdirSync(artifacts, { recursive: true });
   await launch();
+  await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value="library"]').click();
+  await action('edit-entry').filter({ hasNotText: '新建' }).first().click();
+  await dialog().getByRole('heading', { name: '编辑人物' }).waitFor();
+  await page.screenshot({ path: join(artifacts, 'entry-free-character-edit.png') });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '新建人物' }).click();
+  await dialog().getByRole('heading', { name: '新建人物' }).waitFor();
+  await page.screenshot({ path: join(artifacts, 'entry-free-character-new.png') });
+  await page.keyboard.press('Escape');
+  await page.locator('.nav [data-value="threads"]').click();
+  await action('edit-thread').last().click();
+  await dialog().getByRole('heading', { name: '编辑伏笔' }).waitFor();
+  await page.screenshot({ path: join(artifacts, 'entry-free-thread.png') });
+  await page.keyboard.press('Escape');
+  await page.locator('.nav [data-value="write"]').click();
+  assert.equal(await page.getByText('这是正式档：请用下面的「采纳本章」「定稿本章」或「重写本章」按钮。', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: '章节资料', exact: true }).click();
+  const context = page.getByRole('complementary', { name: '章节资料', exact: true });
+  await context.getByRole('heading', { name: '雾抵达之前' }).waitFor();
+  assert.doesNotMatch(await context.innerText(), /正文档|右侧「正式正文」/u);
+  await context.getByRole('heading', { name: '本章伏笔' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(artifacts, 'entry-hint-free-context.png'), animations: 'disabled' });
+  await context.getByRole('button', { name: '编辑章纲', exact: true }).click();
+  await dialog().locator('[name="beat"]').waitFor();
+  await page.screenshot({ path: join(artifacts, 'entry-free-outline-edit.png') });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '返回首页' }).click();
   await page.click('.home [data-action="new-project"]');
   await page.selectOption('[name="mode"]', 'formal60');
   await page.fill('[name="title"]', '潮门正文专项');
@@ -84,11 +116,53 @@ try {
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
   await page.getByRole('region', { name: '正文生产进度', exact: true }).getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
 
+  const published = load();
+  for (const [view, editor, message] of [
+    ['library', 'edit-entry', /故事资料已随计划发布/u],
+    ['threads', 'edit-thread', /伏笔的埋设和回收已随计划发布/u],
+    ['chapters', 'add-chapter', /正式档不能直接插章/u],
+    ['outline', 'edit-chapter', /章纲已随计划发布/u],
+  ]) {
+    await page.locator('.nav [data-value="' + view + '"]').click();
+    const content = page.locator('.page');
+    assert.equal(await content.locator('[data-action="edit-entry"], [data-action="edit-thread"], [data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
+    await content.getByText(/作者能填写的筹备素材只有.*故事主线与结局/u).waitFor();
+    await content.getByRole('button', { name: '编辑作品', exact: true }).press('Enter');
+    assert.equal(await dialog().locator('[name="premise"]').inputValue(), '选择的代价');
+    await page.keyboard.press('Escape');
+    // Simulate a stale renderer control, not a click on a hidden app button.
+    await content.evaluate((node, action) => {
+      const button = document.createElement('button');
+      button.dataset.action = action;
+      node.append(button);
+      button.click();
+      button.remove();
+    }, editor);
+    await page.locator('#toast').filter({ hasText: message }).waitFor();
+    await dialog().waitFor({ state: 'hidden' });
+  }
+  assert.deepEqual(load(), published);
+  await page.locator('.nav [data-value="write"]').click();
+
   await openChapter(0);
   await confirmAction('production-single');
   await until('本章候选已保存', (book) => batchDone(book, 1) && book.chapters[0].pendingDraft);
   await page.getByText('候选尚未写入正文。采纳不等于定稿。', { exact: true }).waitFor();
   assert.equal(load().chapters[0].body, '');
+  await page.getByRole('complementary', { name: 'AI 控制区' })
+    .getByRole('region', { name: '正文生产进度' })
+    .getByText('这是正式档：请用下面的「采纳本章」「定稿本章」或「重写本章」按钮。', { exact: true }).waitFor();
+  await page.locator('#toast').waitFor({ state: 'hidden' });
+  await page.screenshot({ path: join(artifacts, 'entry-hint-formal-writing.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '章节资料', exact: true }).click();
+  await context.waitFor();
+  assert.doesNotMatch(await context.innerText(), /正文档|右侧「正式正文」/u);
+  assert.equal(await context.locator('[data-action="edit-chapter"], [data-action="edit-thread"]').count(), 0);
+  await context.getByRole('button', { name: '编辑作品', exact: true }).press('Enter');
+  assert.equal(await dialog().locator('[name="premise"]').inputValue(), '选择的代价');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await context.waitFor({ state: 'hidden' });
 
   await openChapter(1);
   await confirmAction('production-range', { count: 2 });

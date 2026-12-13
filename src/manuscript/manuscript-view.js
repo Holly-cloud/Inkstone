@@ -1,3 +1,4 @@
+import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderBody, placeholderHandoff, placeholderNotice, placeholderPlan } from '../project/legacy-placeholder.js';
 import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
@@ -26,12 +27,12 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
     <div class="editor-pane" data-chapter="${escape(current.id)}">
       <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
       <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : pending ? 'files' : 'pen')}<span>${reviewMode ? '审阅' : pending ? '待审稿' : '当前手稿'}</span></div>
-        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${formal ? '' : button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
+        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${!capabilityPolicy('review-toggle', capabilityState(book), 'manuscript').visible ? '' : button('审阅', 'review-toggle', { graphic: 'check', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '进入审阅：批注与定点修订', pressed: reviewMode })}${button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
       </div>
       <div class="paper-content">
         <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(formal ? formalChapterStatus(book, current) : chapterStatus(current), 'chapter-state')}</div>
         <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
-        ${formal ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
+        ${!capabilityPolicy('edit-chapter', capabilityState(book), 'manuscript').visible ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
         ${blockPlaceholder(placeholderBody(pending?.body ?? current.body) || placeholderPlan({ outlines: [current] })) ? '<p role="status">' + placeholderNotice + '</p>' : ''}
         <div class="paper-rule"></div>
         ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${blockPlaceholder(placeholderBody(pending.body)) ? placeholderNotice : pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '还没有正文。先从 AI 控制区生成全文候选。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
@@ -83,64 +84,67 @@ function proseCheckPanel(check) {
 
 const formalDraft = chapter => chapter?.pendingDraft?.contextVersion === 4;
 const canStart = chapter => chapter && !chapter.pendingDraft && !chapter.body.trim() && chapter.state !== '已完成';
-const pausedBatch = batch => ['paused', 'blocked', 'interrupted'].includes(batch?.state) && batch.cursor < batch.chapterIds.length;
 
-export function productionBatchControls(book, current) {
+export function productionBatchControls(book, current, inWritingDesk = false) {
   const p = book.production;
   const batch = p.writingBatch;
   const running = batch?.state === 'running';
-  const resumable = pausedBatch(batch);
+  const { resumable } = capabilityState(book, current);
   const target = batch && book.chapters.find(chapter => chapter.id === batch.chapterIds[batch.cursor]);
   const generated = book.chapters.filter(chapter => formalDraft(chapter) || chapter.adoption || chapter.state === '已完成').length;
   const hasPending = batch?.chapterIds.some(id => formalDraft(book.chapters.find(chapter => chapter.id === id)));
-  const action = (label, name, value, disabled = false) => button(label, 'production-' + name, { value, style: 'toolbar', disabled });
+  const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart), hasBatchCandidates: hasPending });
+  const action = (label, name, value) => productionButton(state, name, label, value);
   return `<section aria-label="正文生产进度">
-    <div class="workflow-heading" role="status"><div><h3>正式正文 · 计划版本 ${escape(p.planVersion)}</h3><p>全书已生成或定稿 ${generated}/${book.chapters.length} 章</p>
+    <div class="workflow-heading" role="status"><div><h3>正式正文 · 计划版本 ${escape(p.planVersion)}</h3>${inWritingDesk ? '<p>这是正式档：请用下面的「采纳本章」「定稿本章」或「重写本章」按钮。</p>' : ''}<p>全书已生成或定稿 ${generated}/${book.chapters.length} 章</p>
     ${batch ? `<p>本批已保存 ${escape(batch.cursor)}/${batch.chapterIds.length} 章 · 调用 ${escape(batch.usedCalls)}/${escape(batch.callLimit)} · 剩余 ${Math.max(0, batch.callLimit - batch.usedCalls)} 次</p><p>${running ? '生成中' : resumable ? '已暂停' : batch.cursor >= batch.chapterIds.length ? '生成已结束' : '已停止'}${target ? ` · ${escape(chapterLabel(book, target.id))}${running && Array.isArray(batch.parts) ? ` · 正在写第 ${batch.parts.length + 1} 段` : ''}` : ''}</p>${batch.reason ? `<p class="workflow-feedback">${escape(batch.reason)}</p>` : ''}` : '<p>选定生成范围后，只保存全文候选，不采纳、不定稿。</p>'}</div></div>
     <div class="workflow-actions">
-      ${running ? action('暂停正文生成', 'write-pause', book.id) : resumable ? action('继续正文生成', 'resume', book.id) : `${current ? action('生成本章', 'single', current.id, !canStart(current)) + action('从本章起连续生成', 'range', current.id) : ''}${action('生成全部未生成章', 'all', book.id, !book.chapters.some(canStart))}`}
-      ${hasPending && !running ? action('全部采纳', 'adopt-all', book.id) : ''}${batch && !running && batch.state !== 'closed' ? action('收口本批审阅', 'close', book.id) : ''}
+      ${action('暂停正文生成', 'write-pause', book.id)}${action('继续正文生成', 'resume', book.id)}${action('生成本章', 'single', current?.id)}${action('从本章起连续生成', 'range', current?.id)}${action('生成全部未生成章', 'all', book.id)}
+      ${action('全部采纳', 'adopt-all', book.id)}${action('收口本批审阅', 'close', book.id)}
     </div>
-    ${appendCard(book, p, running)}</section>`;
+    ${appendCard(book, p)}</section>`;
 }
 
-function appendCard(book, p, running) {
+function appendCard(book, p) {
   if (!p.plan) return '';
   const append = p.append;
   const tail = book.chapters.at(-1);
   const open = appendOpenThreads(book);
   const copyErrors = formalCopyErrors(append);
-  const ready = append?.status === 'review' && !validateAppendPlan(book).length;
-  const action = (label, name, disabled = false) => button(label, 'production-' + name, { value: book.id, style: 'toolbar', disabled });
+  const state = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
+  const action = (label, name) => productionButton(state, name, label, book.id);
   return `<section class="workflow-card" aria-label="追加章节">
     <div class="workflow-heading"><div><h3>追加章节 · 续篇段</h3><p>尾章：${tail ? escape(chapterLabel(book, tail.id)) + ' · ' + (tail.state === '已完成' ? '已定稿 · 正文 v' + tail.version : '未定稿，需先定稿') : '无'}</p><p>开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>${append ? `<p>已追加 ${append.requestedCount} 章 · 章纲 ${append.outlines.length}/${append.requestedCount}${append.segments.length ? ' · 续篇段 ' + append.segments.length : ''}</p>` : '<p>追加 1 章只需一条章纲；约 20 章作为续篇段准备。只扩大目标，旧正文与 ID 不变。</p>'}</div></div>
     ${copyErrors.length ? `<p role="status">${escape(copyErrors[0])} 请取消追加后重新生成。</p>` : ''}
     <div class="workflow-actions">
-      ${append ? `${append.status === 'review' ? action('发布新计划版 v' + (p.planVersion + 1), 'append-release', running || !ready) : ''}${action('取消追加', 'append-cancel', running)}` : action('追加章节', 'append', running)}
+      ${action('发布新计划版 v' + (p.planVersion + 1), 'append-release')}${action('取消追加', 'append-cancel')}${action('追加章节', 'append')}
     </div>
   </section>`;
 }
 
+function productionButton(state, name, label, value, style = 'toolbar') {
+  const action = 'production-' + name;
+  const decision = capabilityPolicy(action, state, 'formal');
+  return decision.visible ? button(label, action, { value, style, disabled: !decision.clickable }) : '';
+}
+
 function formalWorkflow(book, current, feedback) {
-  const batch = book.production.writingBatch;
-  const running = batch?.state === 'running';
   const status = formalChapterStatus(book, current);
   const checks = current.recheck ?? [];
-  const blocked = checks.some(item => item.hard);
   const handoffPlaceholder = blockPlaceholder(placeholderHandoff(current));
   const draftPlaceholder = blockPlaceholder(placeholderBody(current.pendingDraft?.body));
-  const action = (label, name, disabled = false, style = 'toolbar') => button(label, 'production-' + name, { value: current.id, style, disabled });
+  const state = capabilityState(book, current, { handoffPlaceholder, draftPlaceholder });
+  const action = (label, name, style) => productionButton(state, name, label, current.id, style);
   const next = book.chapters.slice(chapterNumber(book, current.id)).find(formalDraft);
   return `<section class="workflow-card" aria-label="章节工作流">
-    ${productionBatchControls(book, current)}
+    ${productionBatchControls(book, current, true)}
     <div class="workflow-heading"><div><h3>本章 · ${status}</h3><p>${formalDraft(current) ? '候选尚未写入正文。采纳不等于定稿。' : status === '已定稿' ? '要修改或回退正文，请先重开本章。' : current.body.trim() ? '可定稿本章，再提取交接和事实。' : '生成整章全文后，可审阅候选稿。'}</p></div></div>
     ${handoffPlaceholder ? '<p role="status">' + placeholderNotice + ' · 交接候选不可确认</p>' : ''}
     ${checks.length ? `<div class="workflow-feedback"><strong>需重核</strong><ul>${checks.map(item => `<li>${item.hard ? '阻塞' : '提醒'} · ${escape(item.key)}${item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : ''}：${escape(item.reason)}</li>`).join('')}</ul></div>` : ''}
     <div class="workflow-actions">
-      ${status === '已定稿' ? action('重开本章', 'reopen', running) + (current.handoffReview?.revision === current.version ? action('确认交接及事实', 'confirm-handoff', running || blocked || handoffPlaceholder) : current.confirmedHandoff?.revision === current.version ? '' : action('提取交接候选', 'handoff', running || blocked)) : `
-        ${formalDraft(current) ? `${action('编辑候选', 'edit', running)}${action('采纳本章', 'adopt', running || blocked || draftPlaceholder, 'primary')}` : current.body.trim() ? `${action('编辑正文', 'body', running)}${action('定稿本章', 'finalize', running || blocked, 'primary')}` : ''}
-        ${formalDraft(current) || current.body.trim() ? action('重写本章', 'rewrite', running || pausedBatch(batch)) : ''}
-        ${current.adoption?.snapshotId ? action('回退到采纳前', 'rollback', running) : ''}`}
+      ${action('重开本章', 'reopen')}${action('确认交接及事实', 'confirm-handoff')}${action('提取交接候选', 'handoff')}
+      ${action('编辑候选', 'edit')}${action('采纳本章', 'adopt', 'primary')}${action('编辑正文', 'body')}${action('定稿本章', 'finalize', 'primary')}
+      ${action('重写本章', 'rewrite')}${action('回退到采纳前', 'rollback')}
       ${next ? button('下一待审章', 'write', { value: next.id, style: 'ghost' }) : ''}
     </div>
     ${feedback ? `<p class="workflow-feedback" role="status">${escape(feedback)}</p>` : ''}

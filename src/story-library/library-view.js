@@ -1,3 +1,4 @@
+import { capabilityPolicy, capabilityState, formalPremiseHint } from '../workspace/capability-policy.js';
 import { escape, badge, button } from '../shared/ui/dom.js';
 import { page, tabs } from '../shared/ui/pages.js';
 import { field, memo, select, choices, requireText } from '../shared/ui/fields.js';
@@ -6,12 +7,17 @@ import { entryGroups } from '../project/project-model.js';
 import { factStatus, confirmFact, factKinds, factScopes } from './continuity.js';
 
 export function libraryPage(book, group, factChapterId, currentChapterId, state) {
+  const capabilities = capabilityState(book);
+  const action = (label, name, options) => {
+    const decision = capabilityPolicy(name, capabilities, 'library');
+    return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
+  };
   if (group === '事实账本') return ledgerPage(book, group, factChapterId, currentChapterId, state);
   const entryName = (key) => book.entries.find((item) => item.id === key)?.name || '未知条目';
   const rows = group === '关系' ? book.relations.map((relation) => ({ ...relation, name: `${entryName(relation.from)} → ${entryName(relation.to)}` })) : book.entries.filter((entry) => entry.group === group);
-  return page('故事设定', '故事资料', '整理人物、世界观、组织以及它们之间的联系。',
-    button(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }),
-    `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${button('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || '<p class="empty">还没有这类条目。</p>'}</div>`);
+  return page('故事设定', '故事资料', capabilities.formal ? '只读查看筹备生成的人物、世界观、组织和关系。' + formalPremiseHint : '整理人物、世界观、组织以及它们之间的联系。',
+    capabilities.formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }),
+    `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${action('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || `<p class="empty">${capabilities.formal && !capabilities.released ? '筹备放行后，如有这类资料会在此显示。' : '还没有这类条目。'}</p>`}</div>`);
 }
 
 function ledgerPage(book, group, factChapterId, currentChapterId, state) {

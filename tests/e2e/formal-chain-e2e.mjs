@@ -112,7 +112,7 @@ test('60 章新建后一口气跑完，自动放行进入可写正文', { timeou
     const book = load();
     const state = book.production;
     assert.equal(state.callLimit, 45);
-    assert.equal(state.usedCalls, 17, '60 章共 17 批，每批一次调用');
+    assert.equal(state.usedCalls, 19, '60 章共 17 批，叙事段分三次调用');
     assert.equal(state.pendingPlan, null, '放行后候选清空');
     assert.equal(state.planVersion, 1);
     assert.equal(state.plan.status, 'confirmed');
@@ -125,7 +125,7 @@ test('60 章新建后一口气跑完，自动放行进入可写正文', { timeou
     await page.getByRole('heading', { name: '正式正文 · 计划版本 1', exact: true }).waitFor();
     assert.equal(await page.locator('.workflow-card [data-action="production-all"]').isEnabled(), true, '放行后可以直接生成正文');
     await overview.getByText(/已完成/).waitFor();
-    assert.match(await overview.innerText(), /第 17\/17 批.*调用 17\/45.*总耗时.*无失败记录/su);
+    assert.match(await overview.innerText(), /第 17\/17 批.*调用 19\/45.*总耗时.*无失败记录/su);
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '3-released-window.png') });
     await page.getByRole('region', { name: '正文生产进度', exact: true }).screenshot({ path: join(shots, '4-released-writing.png') });
@@ -229,7 +229,7 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
 
-test('某批失败立刻停下：已完成批次保留，界面写明批次与原因，可续跑', { timeout: 120000 }, async () => {
+test('第 3 批本机超时立刻停下：已完成批次保留，界面写明批次与原因，可续跑', { timeout: 120000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-fail-');
   let app;
   try {
@@ -249,7 +249,15 @@ test('某批失败立刻停下：已完成批次保留，界面写明批次与�
     await openHomeProject(page, '半程筹备');
     await page.getByRole('heading', { name: '正式档准备度' }).waitFor();
 
-    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = '429'; });
+    await app.evaluate(() => {
+      process.env.ZHIJIAN_FORMAL_STUB = 'slow';
+      const original = AbortSignal.timeout;
+      AbortSignal.timeout = (ms) => {
+        if (ms !== 300000) return original(ms);
+        AbortSignal.timeout = original;
+        return original(20);
+      };
+    });
     await page.click('[data-action="production-chain"]');
     const dialog = page.locator('#dialog');
     const offer = await dialog.innerText();
@@ -261,19 +269,19 @@ test('某批失败立刻停下：已完成批次保留，界面写明批次与�
     const stopped = load().production;
     assert.equal(stopped.phase, 'plan', '失败不放行');
     assert.equal(stopped.usedCalls, 3, '第 3 批占了额度但没有收进来');
-    assert.ok(stopped.pendingPlan.story && stopped.pendingPlan.world, '已完成的两批候选保留');
+    for (const kind of ['story', 'world']) assert.deepEqual(stopped.pendingPlan[kind], p.pendingPlan[kind]);
     assert.equal(stopped.pendingPlan.timeline, undefined, '失败批次没有写入候选');
     assert.equal(stopped.attempt, undefined, '现场不留半截额度占位');
     assert.equal(stopped.preparation.state, 'failed');
     assert.equal(stopped.preparation.index, 3);
     assert.equal(stopped.preparation.total, 17);
     assert.equal(stopped.preparation.kind, 'timeline');
-    assert.match(stopped.preparation.reason, /限流或额度不足/u);
+    assert.match(stopped.preparation.reason, /等待模型 300 秒后，本机超时/u);
 
     const card = page.locator('.workflow-card');
     await card.getByText('停在第 3/17 批 · 时间线与伏笔', { exact: false }).waitFor();
     const text = await card.innerText();
-    assert.match(text, /原因：.*限流或额度不足/u);
+    assert.match(text, /原因：.*等待模型 300 秒后，本机超时/u);
     assert.match(text, /已完成 2 批候选已保存/u);
     assert.match(text, /可以继续/u);
     assert.equal(await card.locator('[data-action="production-chain"]').count(), 1, '保留继续入口');
@@ -281,7 +289,7 @@ test('某批失败立刻停下：已完成批次保留，界面写明批次与�
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await overview.getByText(/批次失败/).waitFor();
     await overview.getByText(/失败回看|查看停止原因/).click();
-    assert.match(await overview.innerText(), /原因：.*限流或额度不足/u);
+    assert.match(await overview.innerText(), /原因：.*等待模型 300 秒后，本机超时/u);
     await overview.getByRole('button', { name: '查看详情' }).click();
     assert.equal(await card.evaluate(el => document.activeElement === el), true);
     await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
@@ -293,18 +301,19 @@ test('某批失败立刻停下：已完成批次保留，界面写明批次与�
     await overview.getByRole('button', { name: '重试本批' }).click();
     await dialog.getByRole('button', { name: '确认执行', exact: true }).click();
     await until(() => load().production.pendingPlan?.timeline, '进度条没有重试本批');
+    assert.equal(load().production.usedCalls, 4, '手动重试只占一次额度');
     await page.click('[data-action="production-chain"]');
     await dialog.getByRole('button', { name: '开始连续筹备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
     await overview.getByText(/失败回看 · 1 批/).click();
-    assert.match(await overview.innerText(), /第 3.*限流或额度不足/su);
-    assert.equal(resumed.production.usedCalls, 18, '失败那次不重跑，剩下 15 批续上');
+    assert.match(await overview.innerText(), /第 3.*等待模型 300 秒后，本机超时/su);
+    assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
     assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');
     assert.deepEqual(validateReleasedPlan(resumed, resumed.production.plan), []);
     assert.equal(resumed.chapters.filter(chapter => chapter.writingBrief).length, 60);
-    console.log('✓ 失败停在第 3 批（限流），已完成 2 批保留；恢复后续跑到放行，共 18 次调用');
+    console.log('✓ 失败停在第 3 批（本机超时），已完成 2 批保留；恢复后续跑到放行，共 20 次调用');
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
@@ -331,17 +340,126 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
       assert.equal(state.phase, 'plan');
       assert.equal(state.usedCalls, 4);
       assert.equal(state.preparation.index, 3);
-      assert.match(state.preparation.reason, /第 2 次尝试.*events.day/u);
+      assert.match(state.preparation.reason, /第 2 次尝试.*回包字段不符合.*events.day/u);
+      const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value;
+      assert.equal(traces.filter(row => row.replyCheck?.failure === 'fields').length, 2);
       assert.equal(state.pendingPlan.timeline, undefined);
       console.log('校验失败停下：第 3 批，第 2 次尝试，usedCalls=4，phase=plan');
     } else {
       // 桩只有读到请求中的 events.day 校验错误才返回合格时间线。
       assert.equal(state.phase, 'ready');
-      assert.equal(state.usedCalls, 18);
+      assert.equal(state.usedCalls, 20);
       assert.equal(state.plan.timeline.events[0].day, 1);
       assert.equal(state.plan.outlines.length, 60);
       assert.notEqual(state.plan.status, 'draft');
-      console.log('校验回灌断言通过：events.day 进入下一请求，usedCalls=18/45，phase=ready');
+      console.log('校验回灌断言通过：events.day 进入下一请求，usedCalls=20/45，phase=ready');
     }
+  } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+
+for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均不落盘，手动重试可继续' : '原始 world 语法定位进入第二次请求并接受完整重发', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-world-json-');
+  let app;
+  try {
+    const book = formalProject({ title: '离线 world 回包', genre: '悬疑', premise: '选择的代价' });
+    const p = book.production;
+    const { result: story } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, formalInput(book, { kind: 'story' }), undefined, undefined, formalTransport));
+    p.pendingPlan = { id: 'world-json', status: 'draft', basePlanVersion: 0, basis: formalBasis(book), story };
+    p.usedCalls = 1;
+    seedDesktopFixture(join(dir, 'Inkstone'), [book]);
+    const { app: launched, page, load, until } = await launch(dir);
+    app = launched;
+    await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? 'world-twice' : 'world-retry');
+    await openHomeProject(page, book.title);
+    const retry = async () => {
+      await page.locator('.workflow-card [data-action="production-run"]').click();
+      await page.locator('#dialog').getByRole('button', { name: '确认执行', exact: true }).click();
+    };
+    await retry();
+    await until(() => load().production.preparation || load().production.pendingPlan?.world, 'world 未到达停止或保存现场');
+    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    if (twice) {
+      assert.equal(load().production.pendingPlan.world, undefined);
+      assert.match(load().production.preparation.reason, /回包 JSON 语法错误：第 1192 个字符附近/u);
+      await overview.getByText(/失败回看/u).click();
+      assert.match(await overview.innerText(), /回包 JSON 语法错误：第 909 个字符附近/u);
+      await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'world-valid'; });
+      await retry();
+      await until(() => load().production.pendingPlan?.world, '合法重发没有保存');
+    }
+    const state = load().production;
+    assert.equal(state.pendingPlan.world.entries.length, 8);
+    assert.equal(state.pendingPlan.world.relations.length, 4);
+    assert.equal(state.usedCalls, twice ? 4 : 3);
+    const rows = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value.reverse();
+    assert.deepEqual(rows.map(row => row.replyCheck?.failure ?? 'accepted'), twice ? ['syntax', 'syntax', 'accepted'] : ['syntax', 'accepted']);
+    assert.equal(rows[0].replyCheck.detail, '回包 JSON 语法错误：第 909 个字符附近');
+    assert.match(JSON.parse(rows[1].user).errors[0], /不是合法 JSON：第 909 个字符附近.*完整重发当前批次.*不要只补片段/u);
+  } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+
+for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启仅续跑未通过的段' : '叙事段仅重跑第 2 段，章纲精确回灌，规范化不计调用', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-scoped-repair-');
+  let app;
+  try {
+    const seeded = formalProject({ title:'逐段筹备', genre:'悬疑', premise:'选择的代价' });
+    const p = seeded.production;
+    p.pendingPlan = { id:'scoped', status:'draft', basePlanVersion:0, basis:formalBasis(seeded) };
+    for (const kind of ['story','world','timeline','volumes']) {
+      const { result } = JSON.parse(await runModel({ mode:'live', model:'stub' }, formalTask, formalInput(seeded, { kind }), undefined, undefined, formalTransport));
+      p.pendingPlan[kind] = result;
+      p.usedCalls++;
+    }
+    seedDesktopFixture(join(dir, 'Inkstone'), [seeded]);
+    let view = await launch(dir);
+    ({ app } = view);
+    const run = async mode => {
+      await app.evaluate((_, value) => { process.env.ZHIJIAN_FORMAL_STUB = value; }, mode);
+      await openHomeProject(view.page, '逐段筹备');
+      await view.page.click('[data-action="production-chain"]');
+      await view.page.getByRole('button', { name:'开始连续筹备', exact:true }).click();
+      await view.until(() => {
+        const state = view.load().production;
+        return state.phase === 'ready' || (state.usedCalls > 7 && state.preparation) || (twice && mode.endsWith('twice') && state.preparation);
+      }, '没有到达停止或放行现场');
+    };
+    let saved;
+    if (twice) {
+      await run('scoped-repair-twice');
+      const stopped = view.load().production;
+      assert.equal(stopped.usedCalls, 7, '前四批加第 1 段一次、第 2 段两次');
+      assert.equal(stopped.preparation.index, 5);
+      assert.equal(stopped.preparation.start, 20);
+      assert.match(stopped.preparation.reason, /第 2 段 beats.midpoint/u);
+      assert.equal(stopped.pendingPlan.segments, undefined);
+      assert.equal(stopped.pendingPlan.segmentDraft.length, 1);
+      [saved] = stopped.pendingPlan.segmentDraft;
+      await stopApp(app);
+      view = await launch(dir);
+      ({ app } = view);
+    }
+    await run('scoped-repair');
+    const state = view.load().production;
+    assert.equal(state.phase, 'ready');
+    assert.equal(state.usedCalls, twice ? 23 : 21, '只给失败的第 2 段和首批章纲各修一次');
+    assert.equal(state.pendingPlan, null);
+    const [first, second, third] = state.plan.segments;
+    if (saved) assert.deepEqual(first, saved);
+    assert.equal(second.entryState, first.exitState);
+    assert.equal(third.entryState, second.exitState);
+    assert.deepEqual(first.setupIds, ['stamp']);
+    assert.deepEqual(first.openNow, ['原始签章仍在']);
+    assert.deepEqual(first.holdNow, []);
+    assert.equal(first.readerExpectation, first.goal);
+    assert.equal(first.arc[0].placeholder, true);
+    assert.equal(third.arc[0].intensity, 10);
+    assert.deepEqual(state.plan.outlines[0].threadIds, []);
+    assert.deepEqual(state.plan.outlines[1].referenceIds, ['port']);
+    assert.deepEqual(validateReleasedPlan(view.load(), state.plan), []);
+    const overview = view.page.getByRole('region', { name:'正式档筹备进度' });
+    await overview.getByText(/失败回看/u).click();
+    const shown = await overview.innerText();
+    assert.match(shown, /第 2 章 referenceIds\[0\]/u);
+    assert.ok(!shown.includes('missing-reference'), '错误 ID 只进入模型回灌');
   } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });
