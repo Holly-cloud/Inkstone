@@ -2,6 +2,7 @@ import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
 import { chapterLabel } from '../chapters/chapter-model.js';
 import { toHistory } from './session-model.js';
+import { taskView, taskLimits } from './task-model.js';
 
 function proposalCard(book, proposal) {
   if (!proposal) return '';
@@ -21,6 +22,29 @@ function proposalCard(book, proposal) {
     <div class="proposal-actions">${button('舍弃', 'discard', { style: 'ghost' })}${button('采纳修改', 'apply', { graphic: 'check', style: 'primary' })}</div></section>`;
 }
 
+// 任务视图：当前在做什么、第几步、最近一次活动，以及这次任务的步骤序列；结束后不清空，留到下一次任务或新会话。
+const taskStateText = { running: '仍在进行', stale: '没有新动静', done: '已完成', failed: '未完成', cancelled: '已取消' };
+const clockText = (at) => {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? '' : new Date(time).toLocaleTimeString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' });
+};
+
+function taskPanel(currentSession) {
+  const view = taskView(currentSession.task, Date.now());
+  if (!view) return '';
+  const stateText = taskStateText[view.state] ?? taskStateText.running;
+  const tone = view.state === 'stale' ? ' is-stale' : '';
+  const running = view.state === 'running' || view.state === 'stale';
+  const label = (index, limit) => `${running ? '第' : '走到第'} ${index}${limit ? ' / ' + limit : ''} 步`;
+  const index = view.step ? label(view.step.index, view.step.limit) : '';
+  const activity = running
+    ? `最近活动：<span data-task-clock="${escape(view.lastAt)}">${escape(view.activity)}</span><span class="task-hint"> · 可能在等模型返回，也可能已经卡住；可以取消请求重试。</span>`
+    : `结束${view.duration ? '，用时 ' + escape(view.duration) : ''}`;
+  const steps = view.steps.length ? '<ol class="task-steps">' + view.steps.map((item, order) => `<li class="task-step${item.status === 'fail' ? ' is-fail' : ''}"><span class="task-step-mark">${order + 1}</span><span class="task-step-label" title="${escape(item.label)}">${escape(item.label)}</span><time>${escape(clockText(item.at))}</time>${item.detail ? `<span class="task-step-detail" title="${escape(item.detail)}">${escape(item.detail)}</span>` : ''}</li>`).join('') + '</ol>' : '';
+  const clock = running ? ` data-task-stale-after="${taskLimits.staleMs}" data-task-last-at="${Date.parse(view.lastAt)}"` : '';
+  return `<section class="task-view${tone}" id="assistant-task" data-task-state="${view.state}"${clock} aria-label="这次任务的进度"><div class="task-head"><span class="task-dot" aria-hidden="true"></span><strong>${escape(view.label)}</strong>${index ? `<span class="task-index">${escape(index)}</span>` : ''}<span class="task-tail"><span class="task-state" data-task-state-label>${escape(stateText)}</span></span></div>${running ? `<p class="task-phase" role="status">${escape(view.phase)}</p>` : ''}<p class="task-activity"><span class="task-activity-text">${activity}</span>${running ? button('取消请求', 'cancel-ai', { style: 'ghost' }) : ''}</p>${steps}</section>`;
+}
+
 export function assistantDock(book, currentSession, desktop, modelConnection) {
   const configured = modelConnection.mode === 'live'
     ? modelConnection.source === 'cloud'
@@ -30,6 +54,6 @@ export function assistantDock(book, currentSession, desktop, modelConnection) {
   const connection = configured ?? { demo: '本地演示 · 未配置模型', invalid: '模型配置有误', unavailable: '模型服务状态不可用', loading: '正在检查模型设置' }[modelConnection.mode];
   return `<div class="assistant-scroll" id="assistant-scroll"><div class="dock-intro"><span class="assistant-symbol">${icon('sparkle')}</span><p class="eyebrow model-status">${escape(connection)}</p><h3>你的写作助手</h3><p>${modelConnection.mode === 'live' ? '执行 AI 任务时，所需的作品片段会发送给配置的模型服务。所有写入都由你确认。' : '未配置模型时可体验示例续写、章节资料与伏笔回收流程。'}</p></div>
     ${currentSession.messages.length ? `<div class="assistant-session"><span>已带入最近 ${toHistory(currentSession.messages).turns.length} 轮</span>${button('新会话', 'new-assistant-session', { style: 'ghost' })}</div><div class="messages" aria-live="polite">${currentSession.messages.map(({ role, text }) => `<p class="message ${role}">${escape(text)}</p>`).join('')}</div>` : `<div class="suggestions">${button('本章会参考哪些资料？', 'prompt', { value: '本章资料', graphic: 'arrow', style: 'suggestion' })}${button('预览本章续写', 'continue', { graphic: 'arrow', style: 'suggestion' })}${book.id === 'fog' ? button('把三号栈桥伏笔移到第 4 章回收', 'prompt', { value: '把三号栈桥伏笔移到第 4 章回收', graphic: 'arrow', style: 'suggestion' }) : ''}</div>`}
-    ${currentSession.job ? `<div class="job-row" role="status"><span>正在${escape(currentSession.job.label)}…</span>${button('取消请求', 'cancel-ai', { style: 'ghost' })}</div>` : ''}${proposalCard(book, currentSession.proposal)}</div>
+    ${taskPanel(currentSession)}${proposalCard(book, currentSession.proposal)}</div>
     <form class="composer" id="composer"><label class="sr-only" for="assistant-input">给助手的指令</label><textarea rows="2" id="assistant-input" name="prompt" placeholder="给助手一个指令…" required>${escape(currentSession.draft)}</textarea>${button('', '', { graphic: 'send', title: '发送指令', style: 'primary icon-button', type: 'submit' })}</form>`;
 }

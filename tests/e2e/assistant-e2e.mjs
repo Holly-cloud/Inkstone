@@ -135,7 +135,8 @@ try {
   console.log('✓ 写：取消后不写入');
 
   await send('危险');
-  await page.getByText('破坏性操作只能由作者在界面执行。', { exact: true }).waitFor();
+  // 同样的原因现在也会出现在任务视图的失败步骤里，所以这里只认对话里的那条。
+  await page.locator('.messages').getByText('破坏性操作只能由作者在界面执行。', { exact: true }).waitFor();
   assert.equal(await confirm.count(), 0);
   assert.equal(await snapshot(), JSON.stringify(data));
   assert.deepEqual(errors, []);
@@ -149,7 +150,7 @@ try {
   await page.locator('#assistant-input').waitFor();
   const beforeFormal = await snapshot();
   await send('安排');
-  await page.getByText('正式档作品的简介、全书指导与章纲由「准备」批次生成', { exact: false }).waitFor();
+  await page.locator('.messages').getByText('正式档作品的简介、全书指导与章纲由「准备」批次生成', { exact: false }).waitFor();
   assert.equal(await page.getByText('模型建议使用未支持的操作', { exact: false }).count(), 0, '不再是看不懂的兜底句');
   assert.ok(await page.getByText('作品没有改动', { exact: false }).count(), '仍明确说作品没有改动');
   assert.equal(await snapshot(), beforeFormal, '被拦下的改动没有落库');

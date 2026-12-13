@@ -9,6 +9,7 @@ const files = new Map([
     'assistant/agent-loop.js',
     'assistant/guide.js',
     'assistant/session-model.js',
+    'assistant/task-model.js',
     'chapters/chapter-views.js',
     'foreshadowing/thread-view.js',
     'manuscript/chapter-context-view.js',
