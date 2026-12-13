@@ -559,15 +559,17 @@ await run('面板接管 AI 控制区那一列', async () => {
   check('关闭面板后 AI 控制区滚动位置与展开状态保留', closed.aiScroll === before.aiScroll && closed.aiExpanded === before.aiExpanded, `滚动 ${before.aiScroll}→${closed.aiScroll} / 展开 ${before.aiExpanded}→${closed.aiExpanded}`);
 });
 
-await run('真实线路：没有密钥时只打开模型线路对话框，不发请求', async () => {
+await run('真实线路：没有密钥时跳到模型线路页，不生成提案', async () => {
   await openPanel(page);
   check('默认修订模型是纸间线路', (await page.inputValue('#review-provider')) === 'zhijian');
   await cardOf(page, styleAnn).locator('[data-action="review-generate"]').click();
-  await waitFor(page, 'dialog[open]');
-  check('没有密钥时打开模型线路对话框', (await page.textContent('dialog[open]')).includes('模型线路'));
-  check('没有产生提案', (await page.locator('.review-proposal').count()) === 0);
+  await waitFor(page, '.nav [data-value="models"][aria-current="page"]');
+  check('没有密钥时跳到模型线路页而非打开弹窗', (await page.locator('dialog[open]').count()) === 0);
+  await page.locator('.nav [data-value="write"]').click();
+  await waitFor(page, '.review-paragraphs .review-para');
+  await openPanel(page);
+  check('返回写作后保留原批注且没有产生提案', (await cardOf(page, styleAnn).count()) === 1 && (await page.locator('.review-proposal').count()) === 0);
   check('正文未变', same(await paraTexts(page), original));
-  await page.click('dialog[open] [data-action="close-dialog"]');
   await page.selectOption('#review-provider', 'fake');
   await waitToast(page, '已切换修订模型');
   check('可切换到离线假实现', (await page.inputValue('#review-provider')) === 'fake');
@@ -640,11 +642,11 @@ await run('拒绝并填理由，再生成一次', async () => {
   await waitFor(page, '.review-proposals .review-proposal');
   const next = proposalOf(page, emotionAnn);
   // 开发者模式默认开启：先显式关掉，确认正常模式不显示输入摘要，再打开。
-  await page.locator('[data-action="model-settings"]').click();
+  await page.locator('.top-actions [data-action="model-settings"]').click();
   await page.locator('#developer-mode').uncheck();
   await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   if (await next.locator('[data-action="review-toggle-input"]').count()) throw new Error('正常模式不应显示输入摘要');
-  await page.locator('[data-action="model-settings"]').click();
+  await page.locator('.top-actions [data-action="model-settings"]').click();
   await page.locator('#developer-mode').check();
   await page.locator('[data-action="model-traces"]').waitFor();
   await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
