@@ -5,13 +5,17 @@ import { productionBatchControls, writingWorkflow } from '../src/manuscript/manu
 import { seed } from '../src/project/example-project.js';
 import { formalProject } from '../src/project/formal-production.js';
 
-test('正文入口提示只出现在正式档写作卡，资料浮层默认没有正文操作说明', () => {
+test('正文说明只收在正式写作台的问号里，资料浮层默认没有正文操作说明', () => {
   const formal = formalProject({ title: '正式档测试' });
   const free = seed.projects[0];
   const options = { state: { chapterFeedback: new Map() } };
-  const hint = /生成通过检查后直接写入正本。/u;
-  assert.match(writingWorkflow(formal, formal.chapters[0], options), hint);
-  assert.doesNotMatch(productionBatchControls(formal, formal.chapters[0]), hint);
+  const hint = /生成通过检查后写入正本，不自动定稿。/u;
+  const html = writingWorkflow(formal, formal.chapters[0], options);
+  assert.match(html.match(/<details class="console-help">.*?<\/details>/u)[0], hint);
+  assert.match(html, /0 \/ 2,500/u);
+  assert.match(html, /尾章定稿后可用/u);
+  assert.equal((html.match(/class="button console-main/gu) ?? []).length, 1);
+  assert.doesNotMatch(productionBatchControls(formal, formal.chapters[0]), /console-help/u);
   assert.doesNotMatch(writingWorkflow(free, free.chapters[0], options), hint);
   assert.ok(contextDock(formal, formal.chapters[0]).includes('id="formal-context-action-hint" role="status"></p>'));
   const freeDock = contextDock(free, free.chapters[0]);

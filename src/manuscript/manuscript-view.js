@@ -35,15 +35,15 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
         ${!capabilityPolicy('edit-chapter', capabilityState(book), 'manuscript').visible ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
         ${blockPlaceholder(placeholderBody(pending?.body ?? current.body) || placeholderPlan({ outlines: [current] })) ? '<p role="status">' + placeholderNotice + '</p>' : ''}
         <div class="paper-rule"></div>
-        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${blockPlaceholder(placeholderBody(pending.body)) ? placeholderNotice : pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '还没有正文。先从 AI 控制区生成正文。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
+        ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${blockPlaceholder(placeholderBody(pending.body)) ? placeholderNotice : pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '本章还没有正文。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
 ${escape(current.body)}</textarea>`}
       </div>
       <div class="paper-foot"><button class="context-link" data-action="dock" data-value="context">${icon('link')}<span>引用 ${context.references.length} 条资料、${context.threads.length} 条伏笔</span></button></div>
       </article>
     </div>
-    <aside class="ai-control" aria-label="AI 控制区">
-      <div class="ai-control-head"><h2>AI 控制区</h2><div class="paper-tools"><button class="button ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化">${icon('sparkle')}<span>AI 助手</span>${badge('实验性')}</button>${button('写作规则', 'dock', { value: 'rules', graphic: 'outline', style: 'ghost labeled-tool rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: rulesOpen })}</div></div>
-      <div class="ai-control-body"><div class="ai-control-scroll"${assistantPanel ? ' inert' : ''}><div class="project-masthead"><div><p class="eyebrow"><span class="signal"></span>${escape(book.title)}<span class="masthead-divider"></span>写作工作台</p><h2>${pending ? '人工审阅' : 'AI 写作'}</h2></div>${button('作品信息', 'navigate', { value: 'project', graphic: 'book', style: 'toolbar' })}</div>${writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning })}${formal ? '' : changeLogCard(current)}</div><div class="assistant-region" id="assistant-region"${assistantPanel ? '' : ' hidden'}>${assistantPanel ?? ''}</div></div>
+    <aside class="ai-control writing-control" aria-label="写作控制台">
+      <div class="ai-control-head"><h2>写作控制台</h2><div class="paper-tools"><button class="button ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化"><span>AI 助手</span>${badge('实验性')}</button>${button('写作规则', 'dock', { value: 'rules', style: 'console-text rules-button', title: '写作规则：保存并启用的规则会随续写与修订发给模型', pressed: rulesOpen })}${button('作品信息', 'navigate', { value: 'project', style: 'console-text' })}</div></div>
+      <div class="ai-control-body"><div class="ai-control-scroll"${assistantPanel ? ' inert' : ''}>${writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning })}${formal ? '' : changeLogCard(current)}</div><div class="assistant-region" id="assistant-region"${assistantPanel ? '' : ' hidden'}>${assistantPanel ?? ''}</div></div>
     </aside>
     ${reviewPanel ?? ''}
   </div>`;
@@ -84,7 +84,7 @@ function proseCheckPanel(check) {
 
 const canStart = chapter => chapter && !chapter.body.trim() && chapter.state !== '已完成';
 
-export function productionBatchControls(book, current, inWritingDesk = false) {
+export function productionBatchControls(book, current) {
   const p = book.production;
   const batch = p.writingBatch;
   const running = batch?.state === 'running';
@@ -94,7 +94,7 @@ export function productionBatchControls(book, current, inWritingDesk = false) {
   const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart) });
   const action = (label, name, value) => productionButton(state, name, label, value);
   return `<section aria-label="正文生产进度">
-    <div class="workflow-heading" role="status"><div><h3>正式正文 · 计划版本 ${escape(p.planVersion)}</h3>${inWritingDesk ? '<p>生成通过检查后直接写入正本。</p>' : ''}<p>全书已生成或定稿 ${generated}/${book.chapters.length} 章</p>
+    <div class="workflow-heading" role="status"><div><h3>正式正文 · 计划版本 ${escape(p.planVersion)}</h3><p>全书已生成或定稿 ${generated}/${book.chapters.length} 章</p>
     ${batch ? `<p>本批已保存 ${escape(batch.cursor)}/${batch.chapterIds.length} 章 · 调用 ${escape(batch.usedCalls)}/${escape(batch.callLimit)} · 剩余 ${Math.max(0, batch.callLimit - batch.usedCalls)} 次</p><p>${running ? '生成中' : resumable ? '已暂停' : batch.cursor >= batch.chapterIds.length ? '生成已结束' : '已停止'}${target ? ` · ${escape(chapterLabel(book, target.id))}${running && Array.isArray(batch.parts) ? ` · 正在写第 ${batch.parts.length + 1} 段` : ''}` : ''}</p>${batch.reason ? `<p class="workflow-feedback">${escape(batch.reason)}</p>` : ''}` : '<p>选定生成范围后，生成通过检查后写入正本，不自动定稿。</p>'}</div></div>
     <div class="workflow-actions">
       ${action('暂停正文生成', 'write-pause', book.id)}${action('继续正文生成', 'resume', book.id)}${action('生成本章', 'single', current?.id)}${action('从本章起连续生成', 'range', current?.id)}${action('生成全部未生成章', 'all', book.id)}
@@ -126,22 +126,56 @@ function productionButton(state, name, label, value, style = 'toolbar') {
   return decision.visible ? button(label, action, { value, style, disabled: !decision.clickable }) : '';
 }
 
+function consoleHelp(label, html) {
+  return `<details class="console-help"><summary aria-label="${label}">?</summary><div>${html}</div></details>`;
+}
+
 function formalWorkflow(book, current, feedback) {
-  const status = formalChapterStatus(book, current);
+  const { planVersion, writingBatch: batch, append } = book.production;
+  const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart) });
+  const action = (label, name, style = 'console-text', value = current.id) => productionButton(state, name, label, value, style);
+  const running = batch?.state === 'running';
+  const status = state.generatingChapter ? '生成中' : state.finalized ? '已定稿' : state.hasBody ? '已生成' : '未生成';
+  const primary = running ? action('暂停正文生成', 'write-pause', 'console-main', book.id)
+    : state.resumable ? action('继续正文生成', 'resume', 'console-main', book.id)
+    : state.finalized ? action('重新提取事实', 'handoff', 'console-main') || button('重新提取事实', '', { style: 'console-main', disabled: true })
+    : state.hasBody ? action('重写本章', 'rewrite', 'console-main') : action('生成本章', 'single', 'console-main');
+  const strip = (items, type = '') => {
+    const row = items.filter(Boolean).join('<span aria-hidden="true">·</span>');
+    return row ? '<div class="console-links ' + type + '">' + row + '</div>' : '';
+  };
   const checks = current.recheck ?? [];
-  const state = capabilityState(book, current);
-  const action = (label, name, style) => productionButton(state, name, label, current.id, style);
-  return `<section class="workflow-card" aria-label="章节工作流">
-    ${productionBatchControls(book, current, true)}
-    <div class="workflow-heading"><div><h3>本章 · ${status}</h3><p>${status === '已定稿' ? '正本已锁定，需修改时先重开。' : current.body.trim() ? '这里显示当前正本，可编辑、重写或定稿。' : '通过检查后直接写入正本。'}</p></div></div>
-    ${state.hasBody && !state.handoffCurrent ? '<p role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
-    ${checks.length ? `<div class="workflow-feedback"><strong>需重核</strong><ul>${checks.map(item => `<li>${item.hard ? '阻塞' : '提醒'} · ${escape(item.key)}${item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : ''}：${escape(item.reason)}</li>`).join('')}</ul></div>` : ''}
-    <div class="workflow-actions">
-      ${action('重开本章', 'reopen')}${action('重新提取事实与角色状态', 'handoff')}
-      ${action('编辑正文', 'body')}${action('定稿本章', 'finalize', 'primary')}${action('重写本章', 'rewrite')}
-    </div>
-    ${feedback ? `<p class="workflow-feedback" role="status">${escape(feedback)}</p>` : ''}
-  </section>`;
+  const tail = append ? book.chapters.find(chapter => chapter.id === append.baseTailId) : book.chapters.at(-1);
+  const continuation = append || tail?.state === '已完成';
+  const appendState = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
+  const appendAction = (label, name) => productionButton(appendState, name, label, book.id, 'console-text');
+  const copyErrors = formalCopyErrors(append);
+  return `<div class="writing-console">
+    <section class="console-layer" aria-label="本章">
+      <div class="console-row"><span class="console-meta">本章</span><span class="console-meta console-status" role="status">${status}</span>${consoleHelp('本章操作说明', '<p>生成通过检查后写入正本，不自动定稿。重写通过后替换正本并保留一版旧稿。定稿后若需修改，先重开本章。重新提取事实也会更新角色状态。</p>')}</div>
+      <h3>${escape(chapterLabel(book, current.id))}</h3>
+      <p class="console-meta"><span class="console-num">${fmt(countWords(current.body))} / ${fmt(current.goal)}</span> 字</p>
+      <div class="console-primary">${primary}</div>
+      ${strip([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), action('收口本批生成', 'close', 'console-text', book.id)], 'console-chapter-actions')}
+      ${strip([action('从本章起连续生成', 'range'), action('生成全部未生成章', 'all', 'console-text', book.id)], 'console-range')}
+      ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}/${escape(batch.callLimit)}</span></p>` : ''}
+      ${batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
+      ${state.hasBody && !state.handoffCurrent ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
+      ${checks.length ? `<div class="console-row console-checks"><p class="${state.hard ? 'console-error' : 'console-meta'}" role="status">${state.hard ? '需重核，暂不能定稿。已保存的正文不变。' : '有重核提醒。'}</p>${consoleHelp('重核详情', '<ul>' + checks.map(item => '<li>' + (item.hard ? '阻塞' : '提醒') + ' · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
+      ${feedback ? `<p class="console-meta" role="status">${escape(feedback)}</p>` : ''}
+    </section>
+    <section class="console-layer console-book" aria-label="全书">全书 <span class="console-num">${book.chapters.filter(chapter => chapter.body.trim()).length}/${book.chapters.length}</span> 章 · 计划 <span class="console-num">v${escape(planVersion)}</span> 已放行</section>
+    <section class="console-layer console-continuation" aria-label="续篇">
+      ${continuation ? `<details id="writing-continuation"><summary><span>续篇</span><small>${append ? '有未发布的追加' : '可追加章节'}</small></summary>
+        <div class="console-row"><p>追加章节 · 续篇段</p>${consoleHelp('续篇说明', '<p>追加 1 章只需一条章纲；从 20 章起先准备续篇段。只扩大目标，旧正文与 ID 不变；检查章纲后再发布新计划版。</p>')}</div>
+        <p class="console-meta">尾章：${escape(chapterLabel(book, tail?.id))} · 已定稿</p>
+        ${append ? `<p class="console-meta">已追加 <span class="console-num">${append.requestedCount}</span> 章 · 章纲 <span class="console-num">${append.outlines.length}/${append.requestedCount}</span></p>` : ''}
+        ${tail?.pendingDraft || tail?.recheck?.some(item => item.hard) ? '<p class="console-error" role="status">尾章需重核。已保存的正文不变。</p>' : ''}
+        ${copyErrors.length ? `<p class="console-error" role="status">${escape(copyErrors[0])} 已发布的计划与正文不变。</p>` : ''}
+        ${strip([appendAction('发布新计划版 v' + (planVersion + 1), 'append-release'), appendAction('取消追加', 'append-cancel'), appendAction('追加章节', 'append')])}
+      </details>` : '<div class="console-row"><span>续篇</span><small>尾章定稿后可用</small></div>'}
+    </section>
+  </div>`;
 }
 
 export function writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning }) {

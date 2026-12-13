@@ -25,6 +25,12 @@ function load() {
     return snapshot.projects.find((book) => book.id === snapshot.projectId);
   } finally { db.close(); }
 }
+const consolePanel = () => page.getByRole('complementary', { name: '写作控制台' });
+const proof = async name => {
+  const folder = join(root, '.tmp', 'writing-console');
+  mkdirSync(folder, { recursive: true });
+  await page.screenshot({ path: join(folder, name + '.png'), animations: 'disabled' });
+};
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const action = (name) => page.locator('[data-action="' + name + '"]');
 const dialog = () => page.locator('#dialog');
@@ -144,8 +150,23 @@ try {
   await page.locator('.nav [data-value="write"]').click();
 
   await openChapter(0);
+  const panel = consolePanel();
+  await panel.getByText('尾章定稿后可用', { exact: true }).waitFor();
+  assert.equal(await panel.locator('details[open]').count(), 0);
+  assert.match(await panel.getByRole('region', { name: '全书' }).innerText(), /全书 0\/60 章 · 计划 v1 已放行/u);
+  const help = panel.locator('summary[aria-label="本章操作说明"]');
+  await help.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'production-single');
+  await proof('01-unstarted');
+  await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
   await confirmAction('production-single');
+  await panel.getByText('生成中', { exact: true }).waitFor();
+  await proof('02-running');
+  await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
   const generated = await until('正本与事实同时写入', book => batchDone(book, 1));
+  await panel.getByText('已生成', { exact: true }).waitFor();
+  await proof('03-generated');
   const [first, other] = generated.chapters;
   assert.ok(first.body && !first.pendingDraft && !first.previousBody);
   assert.ok(generated.facts.some(row => row.chapterId === first.id && row.revision === first.version));
@@ -212,8 +233,18 @@ try {
   await until('批次收口', book => book.production.writingBatch.state === 'closed');
   await confirmAction('production-finalize');
   await until('作者定稿', book => book.chapters[0].state === '已完成');
+  await panel.getByText('已定稿', { exact: true }).waitFor();
+  await proof('04-finalized');
   assert.equal(await action('production-body').count(), 0);
   await action('previous-body').waitFor();
+  await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = '429'; });
+  await openChapter(2);
+  await confirmAction('production-single');
+  await panel.getByText(/此前已保存的章节和检查点仍在/u).waitFor();
+  await proof('05-failed');
+  await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
+  await confirmAction('production-close');
+  await until('失败批次已收口', book => book.production.writingBatch.state === 'closed');
   const preRebuild = load();
   await page.locator('.nav [data-value="library"]').click();
   await action('production-restart').click();

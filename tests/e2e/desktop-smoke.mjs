@@ -189,14 +189,14 @@ try {
   const closedColumns = await columns();
   check('弹窗覆盖式：打开不改三栏宽度与正文滚动位置，Esc 关闭后焦点回到触发按钮', scrollBefore > 0 && JSON.stringify(openedColumns) === JSON.stringify(baseline) && JSON.stringify(closedColumns) === JSON.stringify(baseline) && scrollDuring === scrollBefore && (await paperTop()) === scrollBefore && focused, `打开 ${JSON.stringify(openedColumns)} / 关闭 ${JSON.stringify(closedColumns)} / 滚动 ${scrollBefore}→${scrollDuring}→${await paperTop()} / 焦点 ${focused}`);
   await page.locator('.ai-button').click();
-  await page.locator('[data-action="model-settings"]').click();
+  await page.getByRole('button', { name: '高级设置', exact: true }).click();
   check('默认开启：开关已勾选、状态栏有提示、诊断入口在 DOM', (await page.locator('#developer-mode').isChecked()) && (await page.locator('[data-action="model-traces"]').count()) === 1 && (await page.locator('.dock-bar [data-action="latest-trace"]').count()) === 1 && (await page.locator('.statusbar [data-action="dev-mode"]').count()) === 1 && JSON.stringify(await columns()) === JSON.stringify(baseline));
   await page.locator('[data-action="model-traces"]').click();
   await page.locator('.trace-list').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
   await page.locator('.trace-list').waitFor({ state: 'detached' });
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-dev-default-on.png') });
-  await page.locator('[data-action="model-settings"]').click();
+  await page.getByRole('button', { name: '高级设置', exact: true }).click();
   await page.locator('#developer-mode').uncheck();
   await page.locator('[data-action="model-traces"]').waitFor({ state: 'detached' });
   check('关闭即时移除诊断 DOM、状态栏提示与保持三栏宽度', !(await page.locator('[data-action="latest-trace"], [data-action="developer-runtime"], [data-trace-warning], .trace-list, .statusbar [data-action="dev-mode"]').count()) && JSON.stringify(await columns()) === JSON.stringify(baseline));
@@ -206,7 +206,7 @@ try {
   first = await launch();
   page = first.page;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.locator('[data-action="model-settings"]').click();
+  await page.getByRole('button', { name: '高级设置', exact: true }).click();
   check('显式关闭后重启仍是关闭', !(await page.locator('#developer-mode').isChecked()) && !(await page.locator('[data-action="model-traces"], .statusbar [data-action="dev-mode"]').count()));
   await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   await page.click('[data-action="switcher"]');

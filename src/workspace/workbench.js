@@ -451,6 +451,7 @@ function render({ restoreFocus = false } = {}) {
   // 面板接管时 AI 控制区是 display:none，读不到 scrollTop：沿用上一次记下的位置。
   const previousAI = previous?.dataset.viewKey === key ? previous.querySelector('.ai-control-scroll') : null;
   const preparationDetailsOpen = previousAI?.querySelector('#formal-preparation-details')?.open;
+  const continuationOpen = previousAI?.querySelector('#writing-continuation')?.open;
   const aiVisibleBefore = Boolean(previousAI && previousAI.getClientRects().length);
   const aiOffset = aiVisibleBefore ? previousAI.scrollTop : aiScrollMemory;
   // 面板接管前 AI 控制区还看得见：先把它的滚动位置记下来，隐藏期间才有得恢复。
@@ -461,6 +462,8 @@ function render({ restoreFocus = false } = {}) {
   app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
+  const continuation = document.getElementById('writing-continuation');
+  if (continuation && continuationOpen) continuation.open = true;
   const rail = document.querySelector('.chapter-nav');
   if (rail) {
     rail.scrollTop = railOffset;
@@ -900,6 +903,7 @@ function confirmWriting(action, key, data) {
   }
   if (['single','range','all','rewrite','resume'].includes(action)) {
     const resume = action === 'resume';
+    const label = { single: '生成本章', range: '从本章起连续生成', all: '生成全部未生成章', rewrite: '重写本章', resume: '继续正文生成' }[action];
     const preview = count => {
       const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], estimated: batch.chapterIds.slice(batch.cursor).reduce((sum, id) => sum + (Math.ceil(book.chapters.find(c => c.id === id).goal / 1250) + 1), 0) - batch.parts.length, callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
       const targets = budget.chapterIds.map(id => book.chapters.find(c => c.id === id));
@@ -910,16 +914,16 @@ function confirmWriting(action, key, data) {
         const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
         assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
       } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
-      modal(resume ? '从检查点继续？' : action === 'rewrite' ? '确认重写本章全文？' : '确认正文生成范围', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 起稿，GPT 提取事实与角色状态；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。校验和提取成功后直接写入正本，替换时保留一版旧稿。</p>', async () => {
+      modal(label + '？', '<ul class="backup-preview">' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<details><summary>跳过已有稿或保护章 · ' + skipped.length + '</summary><ul>' + skipped.map(target).join('') + '</ul></details>' : '') + assumptions + '<p>DeepSeek 起稿，GPT 提取事实与角色状态；发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p><p>预计 ' + budget.estimated + ' 次；每章上限 ' + budget.perChapterLimit + ' 次；' + (resume ? '本批剩余 ' : '本批总上限 ') + budget.callLimit + ' 次。冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费。校验和提取成功后直接写入正本，替换时保留一版旧稿。</p>', async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
         await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, callLimit:budget.callLimit, chapterUsed:0, perChapterLimit:budget.perChapterLimit, parts:[], rewrite:action === 'rewrite' });
         return false;
-      }, resume ? '确认续跑' : '确认生成');
+      }, label);
     };
     try {
-      if (action === 'range') showDialog('选择连续章节数', header + '<label>从当前章起<input name="count" type="number" min="1" max="' + (book.chapters.length - chapterNumber(book, current.id) + 1) + '" value="' + (data?.count ?? 2) + '" required></label>', values => { guard(); preview(Number(values.get('count'))); return false; }, '预览范围');
+      if (action === 'range') showDialog(label, header + '<label>从当前章起<input name="count" type="number" min="1" max="' + (book.chapters.length - chapterNumber(book, current.id) + 1) + '" value="' + (data?.count ?? 2) + '" required></label>', values => { guard(); preview(Number(values.get('count'))); return false; }, '预览范围');
       else preview(1);
     } catch (error) { notice(error.message); }
     return;
@@ -941,7 +945,7 @@ function confirmWriting(action, key, data) {
     modal('定稿本章？', details + '<p>锁定当前正本，需修改时先重开。</p>', () => { guard(); return save(() => finalizeFormal(book,current)); }, '确认定稿');
   } else if (action === 'handoff') {
     const input = formalHandoffInput(book,current);
-    modal('重新提取事实与角色状态？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 1 次调用。发送本章正文、计划键、在场角色名单与当前手填资料。提取成功后自动更新本章资料。</p>', async () => {
+    modal('重新提取事实？', '<ul>' + target(current) + '</ul><p>GPT 固定路线 · 1 次调用。发送本章正文、计划键、在场角色名单与当前手填资料。提取成功后自动更新本章资料。</p>', async () => {
       guard();
       const controller = new AbortController();
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
@@ -956,7 +960,7 @@ function confirmWriting(action, key, data) {
       } catch (error) { notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'handoff')); }
       finally { formalJob = null; render(); }
       return false;
-    }, '确认提取');
+    }, '重新提取事实');
 
   }
 }
@@ -2376,7 +2380,7 @@ function dispatchAction(name, value, data) {
   const decision = capabilityPolicy(name, capabilityState(project(), null, { activeTask: Boolean(formalJob) }));
   if (!decision.allowed) {
     const hint = dock === 'context' && decision.feedback === 'context' && document.getElementById('formal-context-action-hint');
-    if (hint) hint.textContent = decision.message;
+    if (hint) notice(decision.reason);
     else notice(decision.message);
     return;
   }

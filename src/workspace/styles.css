@@ -829,3 +829,42 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
   #formal-preparation-card { scroll-margin-top: 110px; }
 }
 @media (max-width: 620px) { .formal-overview { margin-bottom: 8px; } }
+
+.writing-control { --proof-ink: #1F1B18; --proof-muted: #6B6259; --proof-rule: #E4DEE7; --proof-red: #B4322A; --proof-serif: "Songti SC", "Noto Serif SC", serif; box-shadow: none; }
+.writing-control .ai-control-head { border-color: var(--proof-rule); column-gap: 12px; }
+.writing-control .ai-control-head h2 { color: var(--proof-ink); font: 700 18px/1.4 var(--proof-serif); }
+.writing-control .ai-control-scroll { padding: 0; background: #fff; color: var(--proof-ink); border-radius: 0 0 var(--card-radius) var(--card-radius); }
+.writing-control .workflow-card { background: none; border: 0; border-radius: 0; box-shadow: none; }
+.writing-control .workflow-steps { display: none; }
+.writing-console { font-size: 13px; line-height: 1.55; }
+.console-layer { padding: 12px clamp(10px, 1.25vw, 18px); }
+.console-layer + .console-layer { border-top: 1px solid var(--proof-rule); }
+.console-layer h3 { font: 700 clamp(17px, 1.5vw, 23px)/1.35 var(--proof-serif); letter-spacing: normal; overflow-wrap: anywhere; margin: 4px 0 8px; }
+.console-meta, .console-layer small { color: var(--proof-muted); font-size: 12px; }
+.console-num { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.console-row, #writing-continuation > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.console-primary { margin-top: 12px; }
+.writing-control .button.console-main { min-height: 34px; padding: 4px 12px; border: 1px solid var(--proof-ink); border-radius: 3px; background: var(--proof-ink); color: #fff; box-shadow: none; }
+.writing-control .button.console-main:hover:not(:disabled) { filter: brightness(.92); }
+.console-links { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; margin-top: 5px; }
+.console-range { flex-wrap: nowrap; }
+.console-chapter-actions + .console-range { margin-top: 10px; }
+.console-status { margin-inline-start: auto; }
+.writing-control .button.console-text { min-height: 28px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--proof-ink); font-size: 12px; text-align: left; }
+.writing-control .button.console-text:hover:not(:disabled) { text-decoration: underline; }
+.writing-control .ai-control-head .paper-tools { gap: 10px; }
+.writing-control .ai-control-head .button { padding: 0; min-height: 28px; border: 0; background: none; box-shadow: none; color: var(--proof-muted); font-size: 12px; font-weight: 400; }
+.writing-control .ai-control-head .button:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) { text-decoration: underline; color: var(--proof-ink); }
+.writing-control .ai-control-head .badge { background: none; border: 0; padding: 0; color: inherit; font-size: 10px; }
+.writing-control :is(.console-main, .console-text, summary):focus-visible { outline: 2px solid var(--proof-ink); outline-offset: 2px; }
+.console-layer p + p, .console-layer .console-links + p, .console-checks { margin-top: 6px; }
+.console-error { color: var(--proof-red); overflow-wrap: anywhere; }
+.console-help { position: relative; flex: none; }
+.console-help summary { display: grid; place-items: center; cursor: pointer; width: 22px; height: 22px; border: 1px solid var(--proof-rule); border-radius: 50%; font: 12px/1 ui-monospace, monospace; }
+.console-help summary::-webkit-details-marker { display: none; }
+.console-help > div { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; width: min(240px, 48vw); padding: 8px 10px; background: #fff; border: 1px solid var(--proof-rule); color: var(--proof-ink); overflow-wrap: anywhere; }
+.console-help ul { margin: 0; padding-inline-start: 16px; }
+#writing-continuation > summary { cursor: pointer; }
+#writing-continuation > summary span::before { content: '▸'; display: inline-block; margin-inline-end: 6px; }
+#writing-continuation[open] > summary span::before { content: '▾'; }
+#writing-continuation[open] > summary { margin-bottom: 8px; }

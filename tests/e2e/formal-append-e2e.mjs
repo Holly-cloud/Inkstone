@@ -25,6 +25,12 @@ function load() {
     return snapshot.projects.find((book) => book.id === snapshot.projectId);
   } finally { db.close(); }
 }
+const consolePanel = () => page.getByRole('complementary', { name: '写作控制台' });
+const proof = async name => {
+  const folder = join(root, '.tmp', 'writing-console');
+  mkdirSync(folder, { recursive: true });
+  await page.screenshot({ path: join(folder, name + '.png'), animations: 'disabled' });
+};
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const action = (name) => page.locator('[data-action="' + name + '"]');
 const dialog = () => page.locator('#dialog');
@@ -84,6 +90,14 @@ try {
   const tailBody = tail.chapters[79].body;
   const tailVersion = tail.chapters[79].version;
 
+  const continuation = consolePanel().locator('#writing-continuation');
+  await continuation.getByText('可追加章节', { exact: true }).waitFor();
+  assert.equal(await continuation.evaluate(el => el.open), false);
+  assert.equal(await action('production-append').isVisible(), false);
+  await continuation.locator('summary').first().press('Enter');
+  await continuation.getByText('追加章节 · 续篇段', { exact: true }).waitFor();
+  await proof('06-continuation');
+
   // 追加 20 章：先确认基线，再生成续篇段与章纲，最后发布新计划版。
   await action('production-append').click();
   assert.match(await dialog().innerText(), /尾章：第 80 章 · 潮门重开 · 已定稿 · 正文 v\d+/u);
@@ -121,6 +135,7 @@ try {
   await submit().click();
   await until('第 100 章已定稿', (book) => book.chapters[99].state === '已完成');
 
+  await consolePanel().locator('#writing-continuation > summary').click();
   await action('production-append').click();
   await dialog().locator('[name="count"]').fill('1');
   await dialog().getByRole('button', { name: '确认追加', exact: true }).click();
