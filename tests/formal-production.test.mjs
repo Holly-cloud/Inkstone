@@ -26,6 +26,28 @@ async function prepare(count) {
   c.status='review';
   return book;
 }
+test('资料未编辑时请求不变；修改后同 ID 的候选旧值不再进入输入', () => {
+  const book = formalProject({ title: '当前资料' });
+  const entry = { id: 'lead', group: '人物', name: '许灯', description: '原设定' };
+  const world = { entries: [entry], relations: [] };
+  book.production.plan = { world };
+  book.production.pendingPlan = { world: structuredClone(world) };
+  book.entries = [{ ...entry, label: '', character: { anchor: '', voice: '', arc: '' } }];
+  const batch = { kind: 'timeline' };
+  const original = formalInput(book, batch);
+  assert.deepEqual(original.world, world);
+  assert.equal(Object.hasOwn(original, 'worldIncludesLibraryEdits'), false);
+  assert.equal(formalInput(book, { kind: 'segments', start: 0, end: 20 }).world, undefined);
+  book.entries[0].description = '当前设定';
+  for (const request of [batch, { kind: 'story' }, { kind: 'world' }, { kind: 'segments', start: 0, end: 20 }]) {
+    const input = formalInput(book, request);
+    assert.equal(input.world.entries.length, 1);
+    assert.equal(input.world.entries[0].description, '当前设定');
+  }
+  assert.equal(book.production.pendingPlan.world.entries[0].description, '原设定');
+  assert.equal(book.production.plan.world.entries[0].description, '原设定');
+});
+
 test('非正式档没有准备批次',()=>{assert.equal(formalPreparationCalls('manual'),0);});
 for (const count of [60,80]) test('正式 '+count+' 章：批次候选至放行',async()=>{
   const book=await prepare(count), p=book.production, c=p.pendingPlan;

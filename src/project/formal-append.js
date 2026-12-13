@@ -3,6 +3,7 @@ import { id, makeChapter } from '../chapters/chapter-model.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
 import { formalCopyErrors } from './formal-copy.js';
 import { formalBasis, validatePlanStructure } from './formal-production.js';
+import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 
 const filled = value => typeof value === 'string' && !!value.trim();
 const list = value => Array.isArray(value) ? value : [];
@@ -61,6 +62,7 @@ export function nextAppendBatch(book) {
 
 export function appendInput(book, batch) {
   const p = book.production, append = p.append, plan = p.plan;
+  const edits = libraryEdits(book);
   const whole = ['volumes', 'segments'].includes(batch.kind);
   const offset = whole ? 0 : batch.start;
   const start = plan.outlines.length + offset;
@@ -71,7 +73,11 @@ export function appendInput(book, batch) {
     end: start + (whole ? append.requestedCount : batch.end - batch.start),
     chapters, allChapters: [...plan.outlines.map(outline => outline.id), ...append.chapterIds],
     chapterNames: Object.fromEntries(book.chapters.map(c => [c.id, c.title])), errors: p.attempt?.errors,
-    world: plan.world, timeline: plan.timeline, volumes: [...(plan.volumes ?? []), ...(append.volumes ?? [])], segments: [...plan.segments, ...append.segments],
+    world: withLibraryEdits(plan.world, edits), ...(edits && { worldIncludesLibraryEdits: true }), ...(edits && batch.kind === 'outlines' && { allowedIds: {
+      people: plan.world.entries.filter(row => row.group === '人物').map(row => row.id),
+      places: plan.world.entries.filter(row => row.group === '世界观').map(row => row.id),
+      segments: [...plan.segments, ...append.segments].map(row => row.id), threads: plan.timeline.threads.map(row => row.id),
+    } }), timeline: plan.timeline, volumes: [...(plan.volumes ?? []), ...(append.volumes ?? [])], segments: [...plan.segments, ...append.segments],
   };
 }
 
