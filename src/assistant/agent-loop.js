@@ -14,6 +14,15 @@ export function nextAction(plan, { used = 0, limit = maxSteps, formal = false } 
   if (plan.kind === 'message') {
     return typeof plan.text === 'string' && plan.text.trim() ? { kind: 'message', text: plan.text.trim().slice(0, 2500) } : { kind: 'invalid', message: '模型返回了空消息。' };
   }
+  if (plan.kind === 'artifact') {
+    const { title, type, text } = plan;
+    if (Object.keys(plan).every(key => ['kind', 'title', 'type', 'text'].includes(key)) &&
+        [title, type, text].every(value => typeof value === 'string' && value.trim()) &&
+        title.length <= 80 && type.length <= 24 && text.length <= 24000) {
+      return { kind: 'artifact', title: title.trim(), type: type.trim(), text };
+    }
+    return { kind: 'invalid', message: '产物格式错误或超过长度限制。作品没有改动。' };
+  }
   if (plan.kind === 'changes') return formal ? { kind: 'invalid', message: formalChangesText() } : { kind: 'changes' };
   if (plan.kind !== 'tool') return { kind: 'invalid', message: '模型的回包格式无法识别' + (typeof plan.kind === 'string' ? '（类型「' + plan.kind.slice(0, 20) + '」）' : '') + '，这一轮没有执行任何操作。可以再说一次要做什么，或换个说法。作品没有改动。' };
   if (Array.isArray(plan.tools) || Array.isArray(plan.tool) || typeof plan.tool !== 'string') return { kind: 'invalid', message: '一次只能给一个工具，模型给了多个。本轮不做任何修改。' };

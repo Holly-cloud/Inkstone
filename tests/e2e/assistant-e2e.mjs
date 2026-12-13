@@ -33,6 +33,7 @@ try {
     ipcMain.handle('model:status', () => ({ ok: true, value: { mode: 'live' } }));
     ipcMain.removeHandler('model:generate');
     ipcMain.handle('model:generate', (_event, _requestId, task, input) => {
+      if (task === 'draft') return { ok: true, value: '合成夹具：预览续写，未写入。' };
       if (task !== 'assistant') throw new Error('Unexpected model task');
       const turns = Array.isArray(input.sessionHistory) ? input.sessionHistory : [];
       const feeds = turns.flatMap((turn) => {
@@ -58,6 +59,12 @@ try {
       }
       // 超过步数上限：每次都还要再取一次。
       if (input.request === '多查') return reply({ kind: 'tool', tool: 'get-chapter', id: 'arrive' });
+      if (input.request === '准备资料') {
+        if (!feeds.length) return reply({ kind: 'tool', tool: 'get-chapter', id: 'arrive' });
+        return reply({ kind: 'artifact', title: '合成资料', type: '资料条目', text: '长资料段落\n'.repeat(120) + '合成资料末尾。' });
+      }
+      if (input.request === '准备章纲') return reply({ kind: 'changes', items: [{ action: 'outline', chapterId: input.currentChapter, text: '合成章纲新内容。' }] });
+      if (input.request === '续写') return reply({ kind: 'tool', tool: 'continue', id: input.currentChapter });
       if (input.request === '写') return reply({ kind: 'tool', tool: 'save-manuscript', id: input.currentChapter, fields: { body: '合成夹具：确认后写入的新稿。' } });
       if (input.request === '危险') return reply({ kind: 'tool', tool: 'clear-data' });
       // 正式档：模型按旧习惯回 changes，正是截图那次的回包形状。
@@ -195,14 +202,65 @@ try {
 
   // 每次 desktop.load() 都会把 preload 的修订号基线刷成库里的值，其后保存必撞冲突；
   // 所以写入期间不读存储，读只放在最后一次写入之后。
+  await send('准备资料');
+  const infoCard = page.locator('.messages .assistant-artifact').filter({ hasText: '合成资料' });
+  await infoCard.waitFor();
+  const info = page.getByRole('dialog', { name: '合成资料' });
+  const chat = page.locator('.messages');
+  assert.match(await chat.innerText(), /要使用这份产物吗/);
+  assert.doesNotMatch(await chat.innerText(), /长资料段落|合成资料末尾/);
+  assert.equal(await info.count(), 0);
+  await infoCard.getByRole('button').click();
+  const contents = info.getByRole('region', { name: '产物内容' });
+  assert.equal(await contents.locator('.proposal-text').textContent(), '长资料段落\n'.repeat(120) + '合成资料末尾。');
+  assert.ok(await contents.evaluate(el => el.scrollHeight > el.clientHeight));
+  assert.deepEqual(await info.getByRole('button').allTextContents(), ['']);
+  await info.getByRole('button', { name: '关闭' }).click();
+  await info.waitFor({ state: 'hidden' });
+  await infoCard.getByRole('button').press('Enter');
+  await info.waitFor();
+  await page.keyboard.press('Escape');
+  await info.waitFor({ state: 'hidden' });
+  assert.deepEqual((await calls()).filter(({ request }) => request === '准备资料').map(({ fed, tool }) => [fed, tool]), [[0, 'get-chapter'], [1, 'artifact']]);
+  console.log('✓ 资料产物：取数后出卡，全文仅在可滚动预览，支持关闭和键盘重开');
+
+  await send('准备章纲');
+  const outlineCard = chat.locator('.assistant-artifact').filter({ hasText: '章纲 · 雾抵达之前' });
+  await outlineCard.waitFor();
+  assert.doesNotMatch(await chat.innerText(), /合成章纲新内容/);
+  await outlineCard.getByRole('button').click();
+  const outline = page.getByRole('dialog', { name: '章纲 · 雾抵达之前' });
+  await outline.getByText('合成章纲新内容。', { exact: true }).waitFor();
+  await outline.getByRole('button', { name: '确认使用' }).click();
+  await outline.waitFor({ state: 'hidden' });
+  assert.equal(await body.inputValue(), original);
+  console.log('✓ 章纲产物：仅确认后采纳，不改正文');
+
+  await send('续写');
+  const continuation = page.getByRole('dialog', { name: '续写草稿 · 雾抵达之前' });
+  await chat.locator('.assistant-artifact').filter({ hasText: '续写草稿' }).getByRole('button').click();
+  await continuation.getByText('合成夹具：预览续写，未写入。', { exact: false }).waitFor();
+  await continuation.getByRole('button', { name: '取消' }).click();
+  assert.equal(await body.inputValue(), original);
+  console.log('✓ 助手续写：产物可预览，关闭不进入待审稿区');
+
   const written = '合成夹具：确认后写入的新稿。';
+  const writeView = page.getByRole('dialog', { name: '改写草稿 · 雾抵达之前' });
+  const writeCard = chat.locator('.assistant-artifact').filter({ hasText: '改写草稿' });
   const beforeWrite = (await calls()).length;
   await send('写');
-  await confirm.getByText('影响范围：', { exact: false }).waitFor();
+  await writeCard.getByRole('button').click();
+  await writeView.getByText('影响范围：', { exact: false }).waitFor();
+  assert.doesNotMatch(await chat.innerText(), /确认后写入的新稿/);
   assert.equal(await body.inputValue(), original);
+  assert.match(await page.locator('.workflow-card').innerText(), /^(?![\s\S]*请审阅本章稿件)/u);
+  await writeView.getByRole('button', { name: '关闭', exact: true }).click();
+  assert.equal(await body.inputValue(), original);
+  await writeCard.getByRole('button').click();
+  await writeView.getByText(written, { exact: true }).waitFor();
   assert.equal((await calls()).length, beforeWrite + 1, '写操作不自动连跑第二步');
-  await confirm.getByRole('button', { name: '确认执行' }).click();
-  await confirm.waitFor({ state: 'hidden' });
+  await writeView.getByRole('button', { name: '确认使用' }).click();
+  await writeView.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => !document.querySelector('[data-saved]')?.textContent.includes('正在保存'));
   assert.match(await page.locator('[data-saved]').textContent(), /已保存到本地/);
   assert.equal((await calls()).length, beforeWrite + 1, '确认执行后本轮立即结束');
@@ -210,13 +268,16 @@ try {
   const chapter = data.projects.find(({ id }) => id === data.projectId).chapters.find(({ id }) => id === data.chapterId);
   assert.equal(await body.inputValue(), written);
   assert.equal(chapter.body, written);
-  assert.equal(chapter.history[0].body, original);
-  console.log('✓ 写：确认前不写入，确认后落库并立即结束本轮，原稿保留为快照');
+  assert.deepEqual(chapter.history, [], '现行替换操作清理旧版本，不在交付层改变');
+  assert.equal(chapter.beat, '合成章纲新内容。');
+  assert.equal(chapter.pendingDraft, undefined);
+  console.log('✓ 写：确认前不写入，确认后落库并立即结束本轮，保留现有替换语义');
 
   await send('写');
-  await confirm.getByText('影响范围：', { exact: false }).waitFor();
+  await writeCard.last().getByRole('button').click();
+  await writeView.getByText('影响范围：', { exact: false }).waitFor();
   assert.equal(await body.inputValue(), written);
-  await confirm.getByRole('button', { name: '取消' }).click();
+  await writeView.getByRole('button', { name: '取消' }).click();
   assert.equal(await body.inputValue(), written);
   assert.equal(await snapshot(), JSON.stringify(data));
   console.log('✓ 写：取消后不写入');

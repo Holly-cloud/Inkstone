@@ -342,9 +342,11 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .message { font-size: var(--size-small); padding: 8px 9px; border-radius: var(--control-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message.human { justify-self: end; background: #ece2fa; color: var(--accent-strong); }
 .message.system { justify-self: start; border: 1px solid var(--rule); background: #ffffffb8; }
-.proposal { margin: 0 16px 10px; padding: 11px; border: 1px solid #d9cbed; border-radius: var(--control-radius); background: #ffffffdc; }
-.proposal-head { display: flex; align-items: center; gap: 7px; font-size: var(--size-small); }
-.proposal-head strong { overflow-wrap: anywhere; }
+.assistant-artifact { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--rule); white-space: normal; }
+.assistant-artifact span { color: var(--muted); }
+.assistant-artifact .button { margin-left: auto; }
+#dialog[data-artifact] { width: min(680px, calc(100% - 30px)); }
+#dialog[data-artifact] .dialog-body { align-content: start; overflow-wrap: anywhere; }
 .proposal-text { white-space: pre-wrap; font: var(--size-medium)/1.65 var(--serif); margin-top: 9px; overflow-wrap: anywhere; }
 .proposal-diff { display: grid; grid-template-columns: auto 1fr; gap: 4px 9px; margin-top: 8px; }
 .proposal-note { color: var(--muted); font-size: var(--size-small); margin-top: 6px; }

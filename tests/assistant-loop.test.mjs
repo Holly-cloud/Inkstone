@@ -23,6 +23,14 @@ test('循环只认单个取数工具，写与导航分开处理', () => {
   assert.equal(nextAction({ kind: 'changes', items: [] }).kind, 'changes');
 });
 
+test('产物保留完整正文，但不能夹带写入字段', () => {
+  const plan = { kind: 'artifact', title: '线索', type: '资料条目', text: '长'.repeat(5000) + '<原文>' };
+  assert.deepEqual(nextAction(plan, { formal: true }), plan);
+  for (const invalid of [{ ...plan, apply: 'save-manuscript' }, { ...plan, text: ' ' }, { ...plan, title: '长'.repeat(81) }, { ...plan, text: '长'.repeat(24001) }]) {
+    assert.equal(nextAction(invalid).kind, 'invalid');
+  }
+});
+
 test('模型一次给多个工具、或坏格式都被拒绝', () => {
   for (const plan of [{ kind: 'tool', tools: [{ tool: 'get-chapter' }] }, { kind: 'tool', tool: ['get-chapter'] }, { kind: 'tool' }, [], null]) {
     assert.equal(nextAction(plan).kind, 'invalid');

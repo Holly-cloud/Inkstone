@@ -12,13 +12,13 @@ import { libraryPage, editEntry, editFact } from '../story-library/library-view.
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
 import { contextDock, editCharacterState, editCharacterMention } from '../manuscript/chapter-context-view.js';
 import { editor, writingWorkflow, changeLogBody, changeLine } from '../manuscript/manuscript-view.js';
-import { assistantDock } from '../assistant/assistant-view.js';
+import { assistantDock, artifactText, planArtifact } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
 import { icon } from '../shared/ui/icons.js';
 import { entryGroups, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
 import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
-import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../manuscript/draft-workflow.js';
+import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter } from '../manuscript/draft-workflow.js';
 import { recordBodyWrite, replaceChapterBody, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
@@ -136,7 +136,7 @@ const session = () => {
   const book = project();
   let state = sessions.get(book);
   if (!state) {
-    state = { messages: [], proposal: null, draft: '', job: null, task: null, chapterFeedback: new Map() };
+    state = { projectId: book.id, messages: [], draft: '', job: null, task: null, chapterFeedback: new Map() };
     sessions.set(book, state);
     void restoreSession(state, book.id);
   }
@@ -159,10 +159,10 @@ async function restoreSession(state, projectId) {
 // 写会话按顺序排队，避免同一轮里两次落盘互相覆盖。
 let sessionWrite = Promise.resolve();
 function saveSession(state) {
-  const book = project();
-  if (!desktop?.saveAssistantSession || !book) return;
-  const body = JSON.stringify({ messages: state.messages });
-  sessionWrite = sessionWrite.then(() => desktop.saveAssistantSession(book.id, body)).catch(() => {});
+  if (!desktop?.saveAssistantSession) return;
+  // 正文和可执行确认只留在当前会话内存，不写入会话旁路文件。
+  const body = JSON.stringify({ messages: state.messages.map(({ role, text, at, artifact }) => ({ role, text: artifact ? '已准备' + artifact.type + '（临时产物未保存）。' : text, at })) });
+  sessionWrite = sessionWrite.then(() => desktop.saveAssistantSession(state.projectId, body)).catch(() => {});
 }
 
 function hasValidSelection(data) {
@@ -504,6 +504,7 @@ function showDialog(title, contents, submit = null, submitLabel = '保存', foot
   dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' })}</div><div class="dialog-body">${contents}${foot ? '' : error}</div>${foot ? `<div class="dialog-foot">${error}${foot}</div>` : ''}${submit ? `<div class="dialog-actions">${button('取消', 'close-dialog', { style: 'ghost' })}${button(submitLabel, '', { style: 'primary', type: 'submit' })}</div>` : ''}</form>`;
   delete dialog.dataset.trace;
   delete dialog.dataset.update;
+  delete dialog.dataset.artifact;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   if (!dialog.open) dialog.showModal();
   // 确认类弹窗没有输入框，默认焦点落在「取消」（无取消时落在「关闭」），不停在页面上或确认按钮上。
@@ -1245,8 +1246,8 @@ async function modelSettings() {
   }
 }
 
-function appendMessage(state, role, text, proposal) {
-  state.messages.push({ role, text, at: new Date().toISOString(), ...(proposal ? { proposal } : {}) });
+function appendMessage(state, role, text, artifact) {
+  state.messages.push({ role, text, at: new Date().toISOString(), ...(artifact ? { artifact } : {}) });
   if (state.messages.length > historyLimits.keep) state.messages.splice(0, state.messages.length - historyLimits.keep);
   saveSession(state);
 }
@@ -1275,10 +1276,10 @@ function refreshAi(book) {
 function startModel(book, label, text, task, targetId = '') {
   if (project().id !== book.id || !modelAvailable()) return;
   const state = session();
-  if (state.job || state.proposal) {
+  if (state.job) {
     dock = 'assistant';
     refreshAi(book);
-    notice(state.job ? '已有模型任务在运行。' : '请先采纳或舍弃待审阅方案。');
+    notice('已有模型任务在运行。');
     return;
   }
   if (!targetId) dock = 'assistant';
@@ -1307,7 +1308,7 @@ function startModel(book, label, text, task, targetId = '') {
         if (!persist()) notice('审阅建议尚未保存到本地。');
       } else if (result.factBatch) {
         state.factBatch = result.factBatch;
-      } else state.proposal = result.proposal ?? null;
+      }
       if (result.tool) {
         if (book !== project() || result.tool.view !== view || result.tool.chapterId !== db.chapterId || dock !== 'assistant' || dialog.open || rulesEditor.open) throw new Error('工作区位置已变，请重新请求。');
         state.job = null;
@@ -1320,7 +1321,11 @@ function startModel(book, label, text, task, targetId = '') {
         return;
       }
       settle('done');
-      appendMessage(state, 'system', result.message, result.proposal ? { kind: result.proposal.kind, chapterId: result.proposal.chapterId ?? '' } : null);
+      if (result.artifact) {
+        const { artifact } = result;
+        appendMessage(state, 'system', '已准备' + artifact.type + '。要使用这份产物吗？' +
+          (artifact.apply ? ' 确认使用前不会写入作品。' : ' 可打开查看，供参考，不会写入作品。'), artifact);
+      } else appendMessage(state, 'system', result.message);
     } catch (error) {
       if (state.job !== job) return;
       const message = error instanceof Error && error.message !== 'Failed to fetch' ? error.message : '无法调用模型，请检查本地服务。';
@@ -1357,7 +1362,7 @@ function projectAi(task) {
     const proposal = task === 'intro' ? stageBatch(book, [{ action: 'intro', text }]) : stageBootstrap(book, parsePlan(text));
     if (!proposal) throw new Error('模型未返回符合要求的新方案，作品没有改动。');
     if (task === 'intro') proposal.closeOnApply = true;
-    return { proposal, message: '方案已生成，请审阅后决定是否采纳。' };
+    return { artifact: preparePlanArtifact(book, proposal) };
   });
 }
 
@@ -1401,14 +1406,14 @@ function runSpecialist(task) {
       if (secrets.some((secret) => text.includes(secret))) throw new Error('章纲包含尚不能揭晓的伏笔，请调整要求后重试。');
       const proposal = stageBatch(book, [{ action: 'outline', chapterId: current.id, text }]);
       if (!proposal) throw new Error('没有生成可审阅的章纲变更。');
-      return { proposal, message: 'GPT 已整理章纲。确认采纳后才会更新。' };
+      return { artifact: preparePlanArtifact(book, proposal) };
     }
     if (task === 'dialogue') {
       if (current.version !== version || JSON.stringify(draftContext(book, current)) !== JSON.stringify(context) || text.length > 8000) throw new Error('台词依据已变更或内容过长，请重试。');
-      return { proposal: stageDraft(book, current, text), message: 'Gemini 台词已送入章节待审，尚未写入正文。' };
+      return { artifact: textArtifact('台词草稿 · ' + current.title, '台词草稿', redact(text)) };
     }
     if (task === 'extract' && (current.version !== version || current.pendingDraft !== pending)) throw new Error('提取期间稿件有更新，请重新提取。');
-    return { message: `${label} · ${context.title}（仅供参考，未修改作品）\n${redact(text).slice(0, 6000)}` };
+    return { artifact: textArtifact(label + ' · ' + context.title, task === 'extract' ? '信息条目' : '构思草稿', redact(text)) };
   }, task === 'dialogue' ? current.id : '');
 }
 
@@ -1496,6 +1501,7 @@ function assistantSend(text, mode = '') {
       }
       const action = nextAction(plan, { used, formal: isFormal(book) });
       if (action.kind === 'message') return { message: action.text };
+      if (action.kind === 'artifact') return { artifact: textArtifact(action.title, action.type, action.text) };
       if (action.kind === 'invalid') {
         // 未知工具交给白名单校验给出准确原因（破坏性操作与拼写错误不同）。
         if (typeof plan?.tool === 'string') validateTool(plan, { db, book, chapter: current });
@@ -1525,12 +1531,17 @@ function assistantSend(text, mode = '') {
       }
       if (action.kind === 'write') {
         validateTool(plan, { db, book, chapter: current });
+        if (plan.tool === 'continue') return previewContinuation(book, current, draft, signal);
+        if (typeof (plan.fields?.body ?? plan.fields?.text) === 'string') {
+          if (book !== project() || db.chapterId !== fromChapter) throw new Error('工作区位置已变，请重新请求。');
+          return { artifact: prepareAssistantWrite(plan, book, current) };
+        }
         return { tool: { plan, view: fromView, chapterId: fromChapter }, message: '已核对助手操作。' };
       }
       if (action.kind === 'changes') {
         if (isFormal(book)) throw new Error(formalChangesText());
         const proposal = stageBatch(book, plan.items);
-        if (proposal) return { proposal, message: '已整理待审阅的变更。尚未写入作品。' };
+        if (proposal) return { artifact: preparePlanArtifact(book, proposal) };
         throw new Error('模型提交的改动没有通过校验：' + stageBatchProblem(book, plan.items) + '作品没有改动。');
       }
       throw new Error('模型返回的方案无法执行。作品没有改动。');
@@ -1538,12 +1549,41 @@ function assistantSend(text, mode = '') {
   });
 }
 
-function runAssistantTool(plan) {
-  const book = project();
-  const current = chapter();
-  const { level, label } = validateTool(plan, { db, book, chapter: current });
-  const execute = () => dispatchAction(plan.tool, plan.id, plan.tool === 'restore' ? { assistantConfirmed: true } : plan.fields);
-  if (level === 'read' || plan.tool.startsWith('production-')) { execute(); return; }
+async function previewContinuation(book, current, draft, signal) {
+  if (!draft || book.production?.mode === trialDirectory) throw new Error('当前章节不能生成续写草稿。');
+  const { proposal } = await draft(signal);
+  signal.throwIfAborted();
+  if (project() !== book || chapter() !== current) throw new Error('工作区位置已变，请重新请求。');
+  const write = prepareAssistantWrite({ kind: 'tool', tool: 'save-manuscript', id: current.id, fields: { body: proposal.body } }, book, current);
+  return { artifact: { ...write, title: (current.body.trim() ? '续写草稿 · ' : '初稿 · ') + current.title, async apply() {
+    if (!draftIsCurrent(book, current, proposal)) throw new Error('正文或续写依据已变化，请重新生成。');
+    await write.apply();
+  } } };
+}
+
+function textArtifact(title, type, text) {
+  return { title, type, summary: fmt(text.length) + ' 字', contents: artifactText(text) };
+}
+
+function preparePlanArtifact(book, proposal) {
+  return { ...planArtifact(book, proposal), async apply() {
+    if (switching || closing || trialJob || formalJob || project() !== book) throw new Error('当前工作区不允许执行该操作。');
+    const previous = structuredClone(book);
+    const chapterId = db.chapterId;
+    if (!applyPlanProposal(book, proposal)) throw new Error('作品资料或计划已变化，未应用，请重新生成。');
+    if (proposal.kind === 'bootstrap') db.chapterId = book.chapters[0]?.id ?? '';
+    if (!persist(() => { Object.assign(book, previous); db.chapterId = chapterId; }) || (desktop && !await latestSave)) {
+      render();
+      throw new Error('保存失败，未应用此方案。');
+    }
+    if (proposal.closeOnApply && view === 'project') dock = '';
+    render();
+    notice('已采纳修改');
+  } };
+}
+
+function prepareAssistantWrite(plan, book, current) {
+  const { label } = validateTool(plan, { db, book, chapter: current });
   const scope = book.chapters.find((item) => item.id === plan.id) ?? current;
   const fingerprint = () => JSON.stringify([scope, book.rules, book.review, book.chapters.map((item) => item.id)]);
   const before = fingerprint();
@@ -1551,13 +1591,29 @@ function runAssistantTool(plan) {
   const change = book.review?.proposals?.find((item) => item.id === plan.fields?.proposal)?.changes.find((item) => item.id === plan.fields?.change);
   const preview = plan.fields?.text ?? plan.fields?.body ?? change?.after ?? (plan.tool === 'approve-chapter' ? current.pendingDraft.after : null);
   const target = book.title + (plan.tool.startsWith('rule-') || !scope ? '' : ' / ' + scope.title) + (plan.id ? ' · ' + plan.id : '');
-  showDialog('将要执行的操作', '<p><strong>' + escape(label) + '</strong></p><p>影响范围：' + escape(target) + '</p>' + (plan.tool === 'save-manuscript' && scope.body.trim() && scope.body !== preview ? '<p><strong>采纳后将丢弃本章旧正文与旧候选，无法恢复。</strong></p>' : '') + [oldRule?.text, preview].filter(Boolean).map((item) => '<p class="proposal-text">' + escape(item) + '</p>').join(''), async () => {
-    if (project() !== book || chapter() !== current || before !== fingerprint()) throw new Error('操作目标已变化，请重新请求。');
-    validateTool(plan, { db, book, chapter: current });
-    await execute();
-    return false;
-  }, '确认执行');
-  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
+  const manuscript = plan.tool === 'save-manuscript';
+  return {
+    title: manuscript ? '改写草稿 · ' + scope.title : label,
+    type: manuscript ? '正文草稿' : '写入方案',
+    summary: fmt(preview?.length ?? 0) + ' 字',
+    contents: '<p><strong>' + escape(label) + '</strong></p><p>影响范围：' + escape(target) + '</p>' +
+      (manuscript && scope.body.trim() && scope.body !== preview ? '<p><strong>采纳后将丢弃本章旧正文与旧候选，无法恢复。</strong></p>' : '') +
+      [oldRule?.text, preview].filter(Boolean).map(artifactText).join(''),
+    async apply() {
+      if (project() !== book || chapter() !== current || before !== fingerprint()) throw new Error('操作目标已变化，请重新请求。');
+      validateTool(plan, { db, book, chapter: current });
+      if (switching || closing || (trialJob && manuscript) || !capabilityPolicy(plan.tool, capabilityState(book, null, { activeTask: Boolean(formalJob) })).allowed) throw new Error('当前工作区不允许执行该操作。');
+      await dispatchAction(plan.tool, plan.id, plan.tool === 'restore' ? { assistantConfirmed: true } : plan.fields);
+    },
+  };
+}
+
+function runAssistantTool(plan) {
+  const book = project(), current = chapter();
+  const { level } = validateTool(plan, { db, book, chapter: current });
+  if (level === 'read' || plan.tool.startsWith('production-')) { dispatchAction(plan.tool, plan.id, plan.fields); return; }
+  const { contents, apply } = prepareAssistantWrite(plan, book, current);
+  showDialog('将要执行的操作', contents, async () => { await apply(); return false; }, '确认执行');
 }
 
 function refreshChapter(book) {
@@ -1933,7 +1989,7 @@ const actions = {
     const state = session();
     if (state.job) { notice('先取消正在进行的请求，再开新会话。'); return; }
     if (!state.messages.length) return;
-    showDialog('开始新会话？', '<p>本会话的对话会从界面和本机记录里清掉；待审的修改与作品内容不受影响。</p>', () => {
+    showDialog('开始新会话？', '<p>本会话的对话和临时产物会清掉；作品内容不受影响。</p>', () => {
       state.messages = [];
       state.task = null;
       saveSession(state);
@@ -1941,6 +1997,12 @@ const actions = {
     }, '开始新会话');
   },
   continue: generateChapter,
+  'preview-continuation': () => {
+    const book = project(), current = chapter();
+    const draft = draftRequest(book, current);
+    if (!draft || book.production?.mode === trialDirectory) { notice('当前章节不能生成续写草稿。'); return; }
+    startModel(book, '预览本章续写', '预览本章续写', signal => previewContinuation(book, current, draft, signal));
+  },
   'cancel-ai': () => {
     const state = session();
     // 筹备链也在「这次任务」里：面板上的取消要能停它，不能停不了还看着像在跑。
@@ -1953,23 +2015,22 @@ const actions = {
     if (job.targetId) state.chapterFeedback.set(job.targetId, '已取消请求，作品没有改动。');
     render();
   },
-  discard: () => { session().proposal = null; render(); notice('已舍弃，正文与计划均未改动'); },
-  apply: () => {
-    const proposal = session().proposal;
-    if (!proposal) return;
-    const apply = proposal.kind === 'draft' ? applyDraft : applyPlanProposal;
-    if (!apply(project(), proposal)) {
-      session().proposal = null;
-      appendMessage(session(), 'system', '正文、相关资料或计划已更新。旧建议没有应用，请重新生成。');
-      render();
-      notice('检测到版本冲突，未覆盖现有内容');
-      return;
-    }
-    session().proposal = null;
-    if (proposal.kind === 'bootstrap') db.chapterId = project().chapters[0]?.id ?? '';
-    if (proposal.closeOnApply && view === 'project') dock = '';
-    appendMessage(session(), 'system', proposal.kind === 'draft' ? '稿件已采纳。此前正文可在版本历史中恢复。' : '方案已采纳，已有正文没有修改。');
-    saveAndRender('已采纳修改');
+  'view-artifact': (index) => {
+    const state = session();
+    const artifact = state.messages[index]?.artifact;
+    if (!artifact || dialog.open) return;
+    showDialog(artifact.title, artifact.contents, view !== 'home' && artifact.apply ? async () => {
+      await artifact.apply();
+      delete artifact.apply;
+      appendMessage(state, 'system', '已执行所确认的操作。');
+      refreshAi(project());
+      return false;
+    } : null, '确认使用');
+    dialog.dataset.artifact = '';
+    const body = dialog.querySelector('.dialog-body');
+    body.tabIndex = 0;
+    body.setAttribute('role', 'region');
+    body.setAttribute('aria-label', '产物内容');
   },
 };
 
@@ -2302,7 +2363,7 @@ document.addEventListener('pointerdown', (event) => {
 
 function dispatchAction(name, value, data) {
   if (switching || closing) return;
-  if (dock === 'assistant' && ['collapse-assistant', 'close-dock'].includes(name)) return actions[name]();
+  if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
   if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-download', 'update-install'].includes(name)) return;
   const decision = capabilityPolicy(name, capabilityState(project(), null, { activeTask: Boolean(formalJob) }));
   if (!decision.allowed) {
@@ -2317,7 +2378,7 @@ function dispatchAction(name, value, data) {
 }
 
 async function dispatchAssistantAction(name, value) {
-  if (view === 'home' && !['collapse-assistant', 'close-dock'].includes(name)) {
+  if (view === 'home' && !['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) {
     const book = homeAssistantBook;
     if (!book || book !== project() || !await openProject(book.id, normalDb)) return;
   }
