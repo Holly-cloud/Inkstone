@@ -1,3 +1,4 @@
+import { failureText } from '../../src/model-access/failures.js';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,7 @@ const pair = (index, id, summary) => {
   return [{ type: 'function_call', name: 'get-chapter', arguments: JSON.stringify({ id }), call_id },
     { type: 'function_call_output', call_id, output: JSON.stringify({ tool: 'get-chapter', ok: true, summary }) }];
 };
-const final = '本轮已走 2 步（上限 2 步），助手还想继续取数。还需要 1 步，是否继续？回复「继续」我再接着查，不会自行往下跑。';
+const final = failureText('budget', 'assistant', '本轮已走 2 步（上限 2 步），助手还想继续取数。还需要 1 步，是否继续？回复「继续」我再接着查，不会自行往下跑。');
 let app;
 try {
   seedDesktopFixture(profile);
@@ -120,7 +121,7 @@ try {
       assert.match(failure.summary, /章节 ID/);
     }
   }
-  for (const [prompt, message] of [['限流', 'HTTP 429'], ['超时', 'HTTP 504']]) {
+  for (const [prompt, message] of [['限流', '模型服务限流或额度不足'], ['超时', '模型服务等待超时']]) {
     await send(prompt);
     await page.locator('.messages').getByText(message, { exact: false }).last().waitFor();
     assert.equal(await task.getAttribute('data-task-state'), 'failed');

@@ -42,7 +42,7 @@ try {
         return { ok: true, value: JSON.stringify({ kind: 'message', text: '合成夹具：两步都做完了。' }) };
       }
       // 走真实的失败通道：主进程回 ok:false，客户端抛错，界面显示干净的原因。
-      if (input.request === '坏') return { ok: false, error: '合成夹具：模型线路不可用。' };
+      if (input.request === '坏') return { ok: false, error: '合成夹具：模型线路不可用。', failureCode: 'no-route' };
       return { ok: true, value: JSON.stringify({ kind: 'message', text: '合成夹具：只答一句。' }) };
     });
   });
@@ -101,7 +101,7 @@ try {
   assert.equal(await task.locator('.task-step').count(), 1, '新的一次任务从空步骤开始，不继承上一次');
   assert.equal(await task.locator('.task-step.is-fail').count(), 1, '失败的那一步单独标记');
   assert.match(failed, /这一步没有完成/u);
-  assert.match(failed, /合成夹具：模型线路不可用。/u, '失败原因写在面板里');
+  assert.match(failed, /当前没有可用的模型线路。/u, '失败原因写在面板里');
   await shot(page, 'task-failed.png', task);
   console.log('✓ 失败：那一步标成失败并写明原因，成功步骤不会被混进来');
 

@@ -1,3 +1,4 @@
+import { failureError } from '../model-access/failures.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
@@ -88,16 +89,16 @@ const withinAppend = (book, append, chapterId) => {
 
 export function stageAppendBatch(book, batch, result) {
   const p = book.production, append = p.append;
-  if (!append || append.status !== 'draft') throw new Error('追加候选已结束。');
-  if (!Array.isArray(result)) throw new Error('模型没有返回完整批次。');
+  if (!append || append.status !== 'draft') throw failureError('stale', '追加候选已结束。');
+  if (!Array.isArray(result)) throw failureError('structure', '模型没有返回完整批次。');
   const copyErrors = formalCopyErrors({ [batch.kind]: result });
-  if (copyErrors.length) throw new Error(copyErrors.join('；'));
+  if (copyErrors.length) throw failureError('semantic', copyErrors.join('；'));
   if (batch.kind === 'volumes') {
-    if (!result.length) throw new Error('模型没有返回完整续篇卷。');
+    if (!result.length) throw failureError('structure', '模型没有返回完整续篇卷。');
     append.volumes = result.map(volume => ({ ...volume, id: id() }));
   } else if (batch.kind === 'segments') {
     const expected = Math.max(1, Math.floor(append.requestedCount / 20));
-    if (result.length !== expected) throw new Error('模型没有返回完整续篇段。');
+    if (result.length !== expected) throw failureError('structure', '模型没有返回完整续篇段。');
     const previous = p.plan.segments.at(-1);
     append.segments = result.map((segment, index) => ({
       ...segment, id: id(),
@@ -106,7 +107,7 @@ export function stageAppendBatch(book, batch, result) {
       payoffIds: list(segment.payoffIds).filter(key => withinAppend(book, append, book.threads.find(thread => thread.id === key)?.payoffId)),
     }));
   } else {
-    if (result.length !== batch.end - batch.start) throw new Error('模型没有返回完整批次。');
+    if (result.length !== batch.end - batch.start) throw failureError('structure', '模型没有返回完整批次。');
     append.outlines.push(...result.map((outline, index) => ({ ...outline, id: append.chapterIds[batch.start + index] })));
   }
   if (!nextAppendBatch(book)) append.status = 'review';

@@ -65,7 +65,7 @@ export async function handleAi(request, response, route, config, origins) {
     jsonResponse(response, 200, { text });
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (error instanceof RequestError) jsonResponse(response, error.status, { error: error.message });
+    if (error instanceof RequestError) jsonResponse(response, error.status, { error: error.message, failureCode: error.failureCode });
     else jsonResponse(response, 502, { error: '无法读取模型服务响应。请检查网络和服务配置。' });
   }
 }

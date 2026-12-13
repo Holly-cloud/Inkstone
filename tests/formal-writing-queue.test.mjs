@@ -1,3 +1,4 @@
+import { failureError } from '../src/model-access/failures.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
@@ -68,7 +69,7 @@ test('限流和超时只重试两次，每次有新尝试并扣额度', async ()
   const ids = [];
   await runFormalWriting(book, batch, { save: async () => {}, generate: async ({ attemptId }) => {
     ids.push(attemptId);
-    throw new Error(ids.length === 1 ? '模型服务限流' : '等待模型超时');
+    throw failureError(ids.length === 1 ? 'rate-limit' : 'local-timeout');
   } });
   assert.equal(ids.length, 3);
   assert.equal(new Set(ids).size, 3);
@@ -82,7 +83,7 @@ test('重试触顶不扩额，报告无需重试', async () => {
   const { book, batch, chapters } = fixture(1000);
   batch.callLimit = 1;
   const save = async () => {};
-  await runFormalWriting(book, batch, { save, generate: async () => { throw new Error('模型服务限流'); } });
+  await runFormalWriting(book, batch, { save, generate: async () => { throw failureError('rate-limit'); } });
   assert.equal(batch.callLimit, 1);
   assert.equal(batch.usedCalls, 1);
   assert.equal(batch.state, 'paused');
@@ -91,7 +92,8 @@ test('重试触顶不扩额，报告无需重试', async () => {
   await runFormalWriting(next.book, next.batch, { save, generate: async () => ({ report: '需要作者裁决' }) });
   assert.equal(next.batch.state, 'paused');
   assert.equal(next.batch.usedCalls, 1);
-  assert.equal(next.batch.reason, '需要作者裁决');
+  assert.equal(next.batch.failureCode, 'author-review');
+  assert.match(next.batch.reason, /需要作者裁决/);
   assert.equal(chapters[0].pendingDraft, undefined);
   assert.equal(next.chapters[0].pendingDraft, undefined);
 });
@@ -209,4 +211,15 @@ test('提取失败或取消不发布，连续写入仅留下上一版，手改�
   replaceFormalManually(book,chapter,previous+' 她走了。');
   assert.equal(chapter.previousBody,previous);
   assert.equal(formalWritingInput(book,other,{planVersion:1,parts:[]}).sceneBrief.facts.length,0);
+});
+
+test('保存检查点失败：不发模型、不写正文', async () => {
+  const { book, batch, chapters } = fixture(1000);
+  let calls = 0;
+  await assert.rejects(runFormalWriting(book, batch, {
+    save: async () => { throw failureError('save'); },
+    generate: async () => { calls++; },
+  }), { failureCode: 'save' });
+  assert.equal(calls, 0);
+  assert.equal(chapters[0].body, '');
 });

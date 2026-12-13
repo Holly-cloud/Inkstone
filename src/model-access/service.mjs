@@ -39,14 +39,15 @@ const modelTimeoutMs = { interactive: 90000, formal: 300000 };
 const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-handoff']);
 
 export class RequestError extends Error {
-  constructor(status, message) {
+  constructor(status, message, failureCode) {
     super(message);
     this.status = status;
+    this.failureCode = failureCode;
   }
 }
 
 export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
-  if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。');
+  if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。', 'no-route');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
   // 历史作为独立的对话轮次发送，不塞进当前这句的内容里；没有历史时请求体与改动前逐字一致。
   const protocol = config.protocol ?? 'chat-completions';
@@ -72,7 +73,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   const started = performance.now();
   let traceId, response = '', usage = null, httpStatus = null, errorCode = null;
   let sanitize, redact, diagnosticError, timeoutSource = null, responseBytes = null;
-  let sent = false, replyCheck;
+  let sent = false, replyCheck, failureCode;
   try {
     const continuity = '若输入含场景简报 sceneBrief：已确认事实优先于未发生的章纲计划；遵循人物长期约束、台词声线和有铺垫的变化条件。knownByPOVOnly 的信息不能假定其他人物知道；未注明的人物知情情况不要补全。不要照抄简报。';
     const writingRulesNote = '输入里的 writingRules 是作者为本部作品设定的写作规则：必须遵守，它们是约束，不是可改的内容；与场景简报冲突时以写作规则为准。';
@@ -122,7 +123,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
         responseBytes = Buffer.byteLength(raw);
         result = JSON.parse(raw);
       } catch (error) {
-        if (upstream.ok) throw error;
+        if (upstream.ok) throw error instanceof SyntaxError ? new RequestError(502, '线路响应不是合法 JSON。', 'envelope') : error;
       }
       if (traceId) {
         try {
@@ -134,24 +135,24 @@ export async function runModel(config, task, input, signal, trace, transport = f
     if (!upstream.ok) {
       if ([401, 403].includes(upstream.status)) {
         // 上层据此重取一次凭据；只加标记，不改变原有失败处理。
-        const failure = new RequestError(502, responses ? `模型服务返回 HTTP ${upstream.status}：凭据未获授权或没有模型访问权限。` : '模型服务拒绝了凭据或模型权限。');
+        const failure = new RequestError(502, responses ? `模型服务返回 HTTP ${upstream.status}：凭据未获授权或没有模型访问权限。` : '模型服务拒绝了凭据或模型权限。', 'auth');
         failure.upstreamStatus = upstream.status;
         throw failure;
       }
       if ((assistantTools || longTask) && upstream.status === 504) {
         timeoutSource = 'upstream';
         const seconds = ((performance.now() - started) / 1000).toFixed(1);
-        throw new RequestError(504, `${batchLabel}等待约 ${seconds} 秒后，上游返回超时（HTTP 504）。${retry}`);
+        throw new RequestError(504, `${batchLabel}等待约 ${seconds} 秒后，上游返回超时（HTTP 504）。${retry}`, 'upstream-timeout');
       }
-      if (upstream.status === 429) throw new RequestError(429, responses ? '模型服务限流或额度不足（HTTP 429）。' : '模型服务限流或额度不足。');
-      throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`);
+      if (upstream.status === 429) throw new RequestError(429, responses ? '模型服务限流或额度不足（HTTP 429）。' : '模型服务限流或额度不足。', 'rate-limit');
+      throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`, upstream.status === 504 ? 'upstream-timeout' : 'network');
     }
     signal?.throwIfAborted();
     timeout.throwIfAborted();
     if (assistantTools) {
       let call;
       try { call = responsesCall(result, priorIds); }
-      catch (error) { throw new RequestError(502, error.message); }
+      catch (error) { throw new RequestError(502, error.message, 'envelope'); }
       if (call) return { call };
     }
     const choice = result?.choices?.[0];
@@ -159,40 +160,41 @@ export async function runModel(config, task, input, signal, trace, transport = f
     const parts = candidate?.content?.parts;
     const text = native ? (Array.isArray(parts) ? parts.filter((part) => part?.thought !== true && typeof part?.text === 'string').map((part) => part.text).join('') : '') : responses ? responsesText(result) : choice?.message?.content;
     const blocked = native ? (candidate?.finishReason && candidate.finishReason !== 'STOP') || (result?.promptFeedback?.blockReason && result.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') : ['length', 'content_filter'].includes(choice?.finish_reason);
-    if (typeof text !== 'string' || !text.trim() || text.length > 28000 || blocked) throw new RequestError(502, '模型没有返回可用的完整文本。');
+    if (typeof text !== 'string' || !text.trim() || text.length > 28000 || blocked) throw new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete');
     if (task === 'formal-chapter') {
       let result;
-      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式正文模型返回格式无效。'); }
-      if ((!result || (!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim()))) throw new RequestError(502, '正式正文模型未返回正文或汇报。');
+      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式正文模型返回格式无效。', 'syntax'); }
+      if ((!result || (!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim()))) throw new RequestError(502, '正式正文模型未返回正文或汇报。', 'structure');
       return result;
     }
     if (task === 'formal-handoff') {
       let result;
-      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式交接模型返回格式无效。'); }
-      if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) throw new RequestError(502, '正式交接模型未返回候选列表。');
+      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式交接模型返回格式无效。', 'syntax'); }
+      if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) throw new RequestError(502, '正式交接模型未返回候选列表。', 'structure');
       return result;
     }
     if (traceId && inspectReply) {
       // 这是应用层校验，不把 HTTP 成功记成线路故障。
       try {
-        const { failure, detail } = inspectReply(text.trim());
-        if (failure) replyCheck = { failure, detail };
+        const { failure, detail, failureCode } = inspectReply(text.trim());
+        if (failure) replyCheck = { failure, detail, failureCode };
       } catch { trace.warn?.(); }
     }
     return assistantTools ? { text: text.trim() } : text.trim();
   } catch (error) {
     if (signal?.aborted) timeoutSource = null;
     else if (timeout.aborted && !(error instanceof RequestError)) timeoutSource = 'local';
-    const failure = signal?.aborted ? new RequestError(499, '已取消模型请求。')
-      : timeoutSource === 'local' ? new RequestError(504, `${batchLabel}等待模型 ${timeoutMs / 1000} 秒后，本机超时。${retry}`)
-        : error instanceof RequestError ? error : new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。');
+    const failure = signal?.aborted ? new RequestError(499, '已取消模型请求。', 'cancelled')
+      : timeoutSource === 'local' ? new RequestError(504, `${batchLabel}等待模型 ${timeoutMs / 1000} 秒后，本机超时。${retry}`, 'local-timeout')
+        : error instanceof RequestError ? error : new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。', 'network');
     errorCode = failure.status;
+    failureCode = failure.failureCode;
     diagnosticError = failure.message;
     throw failure;
   } finally {
     if (sent) onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) });
     if (traceId) {
-      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
+      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, failureCode, ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
       catch { console.warn('纸间：无法补全本机模型调用记录。'); }
     }
   }

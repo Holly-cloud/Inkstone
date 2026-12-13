@@ -298,9 +298,9 @@ test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产',
         trial: await d.generate(crypto.randomUUID(), 'trial-chapter', {}),
         trialData: await d.load('trial20') };
     }, request);
-    const unavailable = { ok: false, error: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' };
+    const unavailable = { ok: false, failureCode: 'no-route', error: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' };
     assert.deepEqual(result, { testTransports: false, status: 'unavailable', formal: unavailable, draft: unavailable,
-      trial: { ok: false, error: '此入口不支持试用生产。' }, trialData: { ok: true, value: null } });
+      trial: { ok: false, error: '此入口不支持试用生产。', failureCode: 'operation' }, trialData: { ok: true, value: null } });
     assert.deepEqual(await app.evaluate(() => globalThis.testCalls), []);
     const key = 'synthetic-e2e-key';
     const response = await page.evaluate(async ({ request, key }) => {

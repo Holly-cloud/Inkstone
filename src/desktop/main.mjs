@@ -1,3 +1,4 @@
+import { failureCode } from '../model-access/failures.js';
 import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell, clipboard } from 'electron';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -89,7 +90,7 @@ function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!win || event.sender !== win.webContents || !event.senderFrame || event.sender.mainFrame !== event.senderFrame || event.senderFrame.url !== home) return { ok: false, error: '无权限执行此操作。' };
     try { return { ok: true, value: await handler(...args) }; }
-    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。' }; }
+    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。', ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode) }) }; }
   });
 }
 
@@ -108,7 +109,7 @@ function lineDiagnosis(line) {
     available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
 }
 
-function fail(publicMessage) { throw Object.assign(new Error(publicMessage), { publicMessage }); }
+function fail(publicMessage, failureCode) { throw Object.assign(new Error(publicMessage), { publicMessage, failureCode }); }
 
 // 这次的数据目录名和上次不同就停下来问作者：状态文件在 appData 根下、数据目录之外，跟着目录走就永远看不出变化。
 // 只提示，不搬家、不切换、不删除——旧目录原样留着，怎么处理由作者决定。提示出现在打开数据库与建窗口之前。
@@ -322,7 +323,7 @@ function registerHandlers() {
       const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
       if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || attempt.used !== usedCalls || batch.parts.length >= chapterUsed) fail('正式正文没有已预留的调用额度。');
       input = formalWritingInput(book, chapter, batch);
-      if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。');
+      if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。', 'stale');
       usedWritingAttempts.add(attempt.id);
       if (input.part === input.parts) completedWriting = { book, batch, chapter, attempt };
     }
@@ -351,8 +352,8 @@ function registerHandlers() {
       const attempt = generating ? batch.extraction : chapter?.handoffAttempt;
       if (generating && (!chapter || !attempt || batch.chapterIds?.[batch.cursor] !== chapter?.id || batch.planVersion !== plan?.planVersion || chapter?.planVersion !== batch.planVersion || chapter.state === '已完成' || !Array.isArray(batch.parts) || !batch.attempt || completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, attempt.body]) || batch.attempt.used + 1 !== attempt?.used || attempt.used !== batch.usedCalls || ![batch.usedCalls,batch.callLimit,batch.chapterUsed,batch.perChapterLimit].every(Number.isSafeInteger) || batch.usedCalls > batch.callLimit || batch.chapterUsed > batch.perChapterLimit || batch.chapterUsed < batch.parts.length + 2 || typeof attempt.body !== 'string' || (batch.parts.length && !attempt.body.startsWith(batch.parts.join('\n\n') + '\n\n')))) fail('正式交接没有已保存的正文调用额度或输入。');
       if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || !chapter || (!generating && chapter.confirmedHandoff?.revision === chapter.version) || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || usedHandoffAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
-      try { input = formalHandoffInput(book, chapter, generating ? attempt.body : chapter.body); } catch (error) { fail(error.message); }
-      if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。');
+      try { input = formalHandoffInput(book, chapter, generating ? attempt.body : chapter.body); } catch (error) { fail(error.message, error.failureCode); }
+      if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。', 'stale');
       usedHandoffAttempts.add(attempt.id);
       if (generating) completedWritingParts.delete(batch.attempt.id);
     }
@@ -386,7 +387,7 @@ function registerHandlers() {
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
-      fail(name ? `${name}：${failure.message}` : failure.message);
+      fail(name ? `${name}：${failure.message}` : failure.message, failure.failureCode);
     }
     finally { requests.delete(requestId); }
   });

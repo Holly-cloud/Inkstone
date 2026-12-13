@@ -172,12 +172,12 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     const card = page.locator('.workflow-card');
     await card.getByText('停在第 3/17 批 · 时间线与伏笔', { exact: false }).waitFor();
     const text = await card.innerText();
-    assert.match(text, /原因：已暂停，保留已保存批次/u);
+    assert.match(text, /原因：已按你的操作停止/u);
     assert.match(text, /可以继续/u);
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await overview.getByRole('status').filter({ hasText: '已暂停' }).waitFor();
     await overview.getByText('查看停止原因').click();
-    assert.match(await overview.innerText(), /保留已保存批次/u);
+    assert.match(await overview.innerText(), /此前已保存的候选和已发布计划不变/u);
     await overview.getByRole('button', { name: '继续筹备' }).click();
     await page.getByRole('heading', { name: '连续完成全部基础筹备？' }).waitFor();
     await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -218,12 +218,12 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     assert.equal(stopped.preparation.state, 'blocked');
     assert.equal(stopped.preparation.index, 4);
     assert.equal(stopped.preparation.kind, 'volumes');
-    assert.match(stopped.preparation.reason, /已达调用上限 3 次/u);
+    assert.match(stopped.preparation.reason, /已达本次调用上限/u);
     const card = page.locator('.workflow-card');
     await card.getByText('停在第 4/17 批 · 分卷', { exact: false }).waitFor();
     const text = await card.innerText();
     assert.match(text, /调用上限已用尽，不能继续/u);
-    assert.match(text, /已达调用上限，尚有未完成批次/u);
+    assert.match(text, /已达本次调用上限/u);
     assert.equal(await card.locator('[data-action="production-chain"]').count(), 0, '额度用尽时不再给连续入口');
     await card.screenshot({ path: join(shots, '7-limit-card.png') });
     console.log('✓ 调用上限 3 次：第 3 批后用尽额度即停，第 4 批（分卷）没有请求');
@@ -278,12 +278,12 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(stopped.preparation.index, 3);
     assert.equal(stopped.preparation.total, 17);
     assert.equal(stopped.preparation.kind, 'timeline');
-    assert.match(stopped.preparation.reason, /等待模型 300 秒后，本机超时/u);
+    assert.match(stopped.preparation.reason, /等待模型返回时，本机超时/u);
 
     const card = page.locator('.workflow-card');
     await card.getByText('停在第 3/17 批 · 时间线与伏笔', { exact: false }).waitFor();
     const text = await card.innerText();
-    assert.match(text, /原因：.*等待模型 300 秒后，本机超时/u);
+    assert.match(text, /原因：.*等待模型返回时，本机超时/u);
     assert.match(text, /已完成 2 批候选已保存/u);
     assert.match(text, /可以继续/u);
     assert.equal(await card.locator('[data-action="production-chain"]').count(), 1, '保留继续入口');
@@ -298,7 +298,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     }
     assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
     await overview.getByText(/失败回看|查看停止原因/).click();
-    assert.match(await overview.innerText(), /原因：.*等待模型 300 秒后，本机超时/u);
+    assert.match(await overview.innerText(), /原因：.*等待模型返回时，本机超时/u);
     await overview.getByRole('button', { name: '查看详情' }).click();
     assert.equal(await card.evaluate(el => document.activeElement === el), true);
     await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
@@ -320,7 +320,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(await history.getAttribute('open'), null);
     assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|本机超时|重试本批/u);
     await history.getByText('筹备记录', { exact: true }).click();
-    assert.match(await overview.innerText(), /已处理的历史记录.*第 3.*等待模型 300 秒后，本机超时/su);
+    assert.match(await overview.innerText(), /已处理的历史记录.*第 3.*等待模型返回时，本机超时/su);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
     assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');
@@ -354,7 +354,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
       assert.equal(state.phase, 'plan');
       assert.equal(state.usedCalls, 4);
       assert.equal(state.preparation.index, 3);
-      assert.match(state.preparation.reason, /第 2 次尝试.*回包字段不符合.*events.day/u);
+      assert.match(state.preparation.reason, /模型返回的内容缺少必需信息或格式不对/u);
       const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value;
       assert.equal(traces.filter(row => row.replyCheck?.failure === 'fields').length, 2);
       assert.equal(state.pendingPlan.timeline, undefined);
@@ -394,9 +394,9 @@ for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     if (twice) {
       assert.equal(load().production.pendingPlan.world, undefined);
-      assert.match(load().production.preparation.reason, /回包 JSON 语法错误：第 1192 个字符附近/u);
+      assert.match(load().production.preparation.reason, /模型返回的内容无法解析/u);
       await overview.getByText(/失败回看/u).click();
-      assert.match(await overview.innerText(), /回包 JSON 语法错误：第 909 个字符附近/u);
+      assert.match(await overview.innerText(), /模型返回的内容无法解析/u);
       await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'world-valid'; });
       await retry();
       await until(() => load().production.pendingPlan?.world, '合法重发没有保存');
@@ -444,7 +444,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.equal(stopped.usedCalls, 7, '前四批加第 1 段一次、第 2 段两次');
       assert.equal(stopped.preparation.index, 5);
       assert.equal(stopped.preparation.start, 20);
-      assert.match(stopped.preparation.reason, /第 2 段 beats.midpoint/u);
+      assert.match(stopped.preparation.reason, /模型返回的内容缺少必需信息或格式不对/u);
       assert.equal(stopped.pendingPlan.segments, undefined);
       assert.equal(stopped.pendingPlan.segmentDraft.length, 1);
       [saved] = stopped.pendingPlan.segmentDraft;
@@ -473,7 +473,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
     const overview = view.page.getByRole('region', { name:'正式档筹备进度' });
     await overview.getByText('筹备记录', { exact: true }).click();
     const shown = await overview.innerText();
-    assert.match(shown, /第 2 章 referenceIds\[0\]/u);
+    assert.match(shown, /模型返回的内容不符合本次写作或计划约束/u);
     assert.ok(!shown.includes('missing-reference'), '错误 ID 只进入模型回灌');
   } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });

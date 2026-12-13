@@ -1,3 +1,5 @@
+import { formalDisplayText } from './formal-copy.js';
+import { failureCode, failureError, failureText } from '../model-access/failures.js';
 import { id } from '../chapters/chapter-model.js';
 import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts } from './formal-writing.js';
 
@@ -24,10 +26,9 @@ export function rangeBudget(book, startId, kind, count) {
   return { chapterIds, skippedIds, estimated, perChapterLimit, callLimit: estimated + 2 * chapterIds.length };
 }
 
-const retryable = error => [429, 504].includes(error?.status) || /限流|超时|\b429\b|timed?\s*out|timeout/iu.test(error?.message ?? String(error));
-const reason = error => (error?.message || String(error)).slice(0, 2000);
-const stale = '正式正文输入或目标已变化，请重新确认后再试。';
-const stopped = '正文生成已暂停；已发出的调用可能已计费。';
+const retryable = error => ['rate-limit', 'local-timeout', 'upstream-timeout'].includes(error?.failureCode);
+const stale = 'stale';
+const stopped = 'cancelled';
 const activeRuns = new WeakSet();
 
 function backoff(delay, signal) {
@@ -52,9 +53,10 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
     await save();
     onProgress?.(batch);
   };
-  const pause = async message => {
+  const pause = async (code, detail) => {
     batch.state = 'paused';
-    batch.reason = message;
+    batch.failureCode = failureCode(code);
+    batch.reason = failureText(batch.failureCode, 'writing', detail);
     delete batch.attempt;
     delete batch.extraction;
     await checkpoint();
@@ -90,13 +92,14 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
         const base = batch.parts.length ? formalWritingInput(book, chapter, { ...batch, parts: [] }) : input;
         chapterFingerprint = writingFingerprint({ base, revision: chapter.version, body: existingBody, draft: existingDraft });
       } catch (error) {
-        return await pause(reason(error));
+        return await pause(error?.failureCode);
       }
       if ((batch.chapterFingerprint !== undefined && batch.chapterFingerprint !== chapterFingerprint) ||
           input.part !== batch.parts.length + 1 || !Number.isSafeInteger(input.parts) || input.parts < input.part) return await pause(stale);
-      if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('已达正文调用上限，未自动追加额度。');
+      if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('budget');
       batch.chapterFingerprint = chapterFingerprint;
       delete batch.reason;
+      delete batch.failureCode;
       batch.chapterUsed += 1;
       const attempt = { id: id(), fingerprint, revision: chapter.version, used: ++batch.usedCalls };
       batch.attempt = { ...attempt };
@@ -120,21 +123,21 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
 
       if (failure) {
         const { error } = failure;
-        if (!retryable(error) || retries >= 2) return await pause(reason(error));
-        if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('已达正文调用上限，未自动追加额度。');
+        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode);
+        if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('budget');
         await backoff(150 * 2 ** retries++, signal);
         if (!ownsAttempt(cursor, attempt)) return batch;
         if (!stillMatches()) return await pause(stale);
         continue;
       }
-      if (typeof result?.report === 'string' && result.report.trim()) return await pause(result.report.trim().slice(0, 2000));
+      if (typeof result?.report === 'string' && result.report.trim()) return await pause('author-review', formalDisplayText(book)(result.report.trim().slice(0, 2000)));
       const text = typeof result?.text === 'string' && result.text.trim();
-      if (!text) return await pause('模型未返回可用正文。');
+      if (!text) return await pause('structure');
       if (input.part === input.parts) {
         try {
           const body = [...batch.parts, text].join('\n\n');
           validateGeneratedBody(book, chapter, body);
-          if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) throw new Error('已达正文调用上限，未自动追加额度。');
+          if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) throw failureError('budget');
           const fingerprint = writingFingerprint(formalHandoffInput(book, chapter, body));
           batch.chapterUsed++;
           const extraction = { id: id(), fingerprint, body, revision: chapter.version, used: ++batch.usedCalls };
@@ -150,7 +153,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           applyFormalHandoff(book, chapter, review);
           delete batch.extraction;
         }
-        catch (error) { if (!ownsBatch()) throw error; return await pause(signal?.aborted ? stopped : reason(error)); }
+        catch (error) { if (!ownsBatch()) throw error; return await pause(signal?.aborted ? stopped : error?.failureCode); }
         batch.cursor += 1;
         batch.chapterUsed = 0;
         batch.parts = [];

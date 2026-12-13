@@ -1,3 +1,4 @@
+import { failureCode, failureError } from './failures.js';
 import { isFormal, nextFormalBatch } from '../project/formal-production.js';
 
 export async function modelStatus() {
@@ -58,17 +59,17 @@ export async function generate(task, input, signal) {
     try {
       const result = await globalThis.zhijianDesktop.generate(requestId, task, input);
       signal?.throwIfAborted();
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw failureError(failureCode(result.failureCode), result.error);
       return result.value;
     } finally { signal?.removeEventListener('abort', cancel); }
   }
   const response = await fetch('/api/ai/generate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, input }), signal,
-  });
+  }).catch(error => { throw failureError(signal?.aborted ? 'cancelled' : 'network', error.message); });
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(result?.error || '工作台无法调用模型服务。');
+  if (!response.ok) throw failureError(failureCode(result?.failureCode), result?.error);
   if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return result.text;
-  if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('模型没有返回可用文本。');
+  if (typeof result?.text !== 'string' || !result.text.trim()) throw failureError('incomplete');
   return result.text;
 }
 
@@ -77,8 +78,11 @@ export function parsePlan(text) {
     const unfenced = text.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, '$1').trim();
     const result = JSON.parse(unfenced);
     if (result && typeof result === 'object' && !Array.isArray(result)) return result;
-  } catch {}
-  throw new Error('模型返回的方案格式不正确。未应用任何修改。');
+  } catch (error) {
+    if (error instanceof SyntaxError) throw failureError('syntax', '模型返回的方案格式不正确。未应用任何修改。');
+    throw error;
+  }
+  throw failureError('structure', '模型返回的方案格式不正确。未应用任何修改。');
 }
 
 export function projectInput(project) {

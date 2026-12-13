@@ -1,3 +1,4 @@
+import { failureError } from '../model-access/failures.js';
 import { blockPlaceholder, placeholderBody, placeholderHandoff, placeholderNotice } from './legacy-placeholder.js';
 import { chapterNumber, id, saveVersion, writeBody } from '../chapters/chapter-model.js';
 import { draftContext } from '../manuscript/draft-workflow.js';
@@ -117,7 +118,7 @@ export function buildPlannedHandoffs(book, plan) {
 
 export function formalWritingInput(book, chapter, batch) {
   const plan = book.production.plan;
-  if (!plan || plan.planVersion !== batch.planVersion || chapter.planVersion !== batch.planVersion || protectedChapter(chapter)) throw new Error('章节未放行或需要显式重开。');
+  if (!plan || plan.planVersion !== batch.planVersion || chapter.planVersion !== batch.planVersion || protectedChapter(chapter)) throw failureError('stale', '章节未放行或需要显式重开。');
   const index = chapterNumber(book, chapter.id) - 1;
   const outline = plan.outlines[index];
   const secrets = protectedSecrets(book, chapter);
@@ -128,7 +129,7 @@ export function formalWritingInput(book, chapter, batch) {
     const actual = activeHandoff(from, row.key);
     if (row.reveal > index + 1 || !row.povIds.includes(outline.povId) || row.day > outline.day || secrets.some(secret => row.value.includes(secret))) continue;
     const invalid = from.recheck?.some(item => item.hard) || (actual && (actual.status === 'missing' || canonical(actual.value) !== canonical(row.value) || secrets.some(secret => (actual.value + actual.quote).includes(secret))));
-    if (invalid && row.hard) throw new Error('必需交接冲突：' + row.category + '，先请作者裁决。');
+    if (invalid && row.hard) throw failureError('author-review', '必需交接冲突：' + row.category + '，先请作者裁决。');
     if (invalid || (from?.confirmedHandoff?.revision === from.version && !actual)) continue;
     const { key, chapterId, hard, day, povIds } = row;
     inputs.push({ key, chapterId, hard, day, povIds, value: actual?.value ?? row.value, source: actual ? 'confirmed' : 'plan', ...(actual ? { revision: from.version } : {}) });
@@ -162,7 +163,7 @@ export function formalWritingInput(book, chapter, batch) {
     ...(currentLibrary && { currentLibrary }), writingRules: enabledRuleTexts(book).map(scrub), inputs,
     '计划假设，未确认实现': inputs.filter(row => row.source === 'plan').map(({key,value}) => ({key,value})),
     ...(batch.parts.length ? { continuation: scrub(batch.parts.at(-1).slice(-800)) } : {}) };
-  if (new TextEncoder().encode(JSON.stringify(input)).length > 192 * 1024) throw new Error('本章必需依据过长，请先缩减相关资料。');
+  if (new TextEncoder().encode(JSON.stringify(input)).length > 192 * 1024) throw failureError('budget', '本章必需依据过长，请先缩减相关资料。');
   return input;
 }
 
@@ -172,7 +173,7 @@ export function stageFormalDraft(book, chapter, batch, text, inputs) {
 }
 
 export function validateFormalText(book, chapter, text) {
-  if (typeof text !== 'string' || !text.trim() || text.length > 1000000 || protectedSecrets(book, chapter).some(secret => text.includes(secret))) throw new Error('全文为空、过长或包含尚未允许揭示的伏笔。');
+  if (typeof text !== 'string' || !text.trim() || text.length > 1000000 || protectedSecrets(book, chapter).some(secret => text.includes(secret))) throw failureError('semantic', '全文为空、过长或包含尚未允许揭示的伏笔。');
 }
 
 export function refreshWritingChecks(book) {
@@ -328,7 +329,7 @@ function mentionCandidates(result, body, present) {
 export function stageHandoff(book, chapter, result, body = chapter.body) {
   validateFormalText(book, chapter, body);
   chapter = { ...chapter, body };
-  if (!Array.isArray(result?.handoffs)) throw new Error('模型没有返回可核对的交接列表。');
+  if (!Array.isArray(result?.handoffs)) throw failureError('structure', '模型没有返回可核对的交接列表。');
   const { excerpt } = handoffExcerpt(book, chapter);
   const returned = new Map(result.handoffs.filter(item => item && typeof item.key === 'string').map(item => [item.key, item]));
   const rows = outgoingHandoffs(book, chapter).map(plan => {
@@ -403,7 +404,7 @@ export function finalizeFormal(book, chapter, rows = []) {
 
 export function validateGeneratedBody(book, chapter, body) {
   validateFormalText(book, chapter, body);
-  if (chapter.recheck?.some(row => row.hard) || blockPlaceholder(placeholderBody(body)) || proseCheckBlocked(checkChapter(body))) throw new Error('正文未通过形态或冲突检查，请重试。');
+  if (chapter.recheck?.some(row => row.hard) || blockPlaceholder(placeholderBody(body)) || proseCheckBlocked(checkChapter(body))) throw failureError('semantic', '正文未通过形态或冲突检查，请重试。');
 }
 
 export function writeFormalBody(book, chapter, body, inputs) {

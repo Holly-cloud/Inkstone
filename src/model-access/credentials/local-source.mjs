@@ -64,7 +64,7 @@ export function resolveLine(line) {
   } catch {
     throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable });
   }
-  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { publicMessage: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' });
+  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' });
   return { ...packyModelConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
 }
 

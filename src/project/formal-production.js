@@ -193,13 +193,15 @@ export function inspectFormalReply(book, batch, text) {
     const match = /\bat position (\d+) \(line \d+ column \d+\)$/u.exec(error.message);
     const offset = match ? Number(match[1]) : error.message === 'Unexpected end of JSON input' ? json.length : -1;
     const location = offset >= 0 && offset <= json.length ? '：第 ' + (offset + 1) + ' 个字符附近' : '';
-    return { failure: 'syntax', detail: '回包 JSON 语法错误' + location,
+    return { failure: 'syntax', failureCode: 'syntax', detail: '回包 JSON 语法错误' + location,
       errors: ['上一个回包不是合法 JSON' + location + '有语法错误，请完整重发当前批次，不要只补片段。'] };
   }
   const result = normalizeFormalResult(book, batch, objectRow(envelope) ? envelope.result : undefined);
-  const validate = includeIds => batch.kind === 'segments' ? validateSegmentRequest(book, batch, result, includeIds) : validateBatch(book, batch.kind, result, includeIds);
+  let semantic = false;
+  const markSemantic = () => { semantic = true; };
+  const validate = includeIds => batch.kind === 'segments' ? validateSegmentRequest(book, batch, result, includeIds) : validateBatch(book, batch.kind, result, includeIds, markSemantic);
   const errors = validate(true);
-  return errors.length ? { failure: 'fields', detail: '回包字段不符合批次契约：' + validate(false).join('；'), errors } : { result, errors };
+  return errors.length ? { failureCode: semantic ? 'semantic' : 'structure', failure: 'fields', detail: '回包字段不符合批次契约：' + validate(false).join('；'), errors } : { result, errors };
 }
 
 function outlineIds(p) {
@@ -208,7 +210,7 @@ function outlineIds(p) {
     segments: list(p?.segments).map(s => s.id), threads: list(p?.timeline?.threads).map(t => t.id) };
 }
 
-export function validateBatch(book, kind, result, includeIds = true) {
+export function validateBatch(book, kind, result, includeIds = true, markSemantic) {
   const batch = nextFormalBatch(book), p = book.production.pendingPlan ?? {};
   if (batch?.kind !== kind) return ['请返回当前批次 ' + (batch?.kind ?? '（无）') + ' 的完整候选。'];
   const array = ['volumes', 'segments', 'outlines'].includes(kind);
@@ -220,6 +222,7 @@ export function validateBatch(book, kind, result, includeIds = true) {
     candidate.outlines = [...list(p.outlines), ...result];
     result.forEach((row, i) => {
       const at = batch.start + i, prefix = '第 ' + (at + 1) + ' 章';
+      if (row?.id !== ids[at] && typeof row?.id === 'string' && row.id) markSemantic?.();
       if (row?.id !== ids[at]) errors.add(prefix + '：id 请逐字复制 chapters 中对应的章节 ID。');
       if (row?.day !== at + 1) errors.add(prefix + '：day 请设为 ' + (at + 1) + '（start + 批内索引 + 1）。');
       outlineInformation(row, prefix, errors);
@@ -233,7 +236,7 @@ export function validateBatch(book, kind, result, includeIds = true) {
   if (kind === 'story') for (const key of ['proposition','conflict','stakes','opening','turningPoint','climax','ending']) {
     if (!information(result[key], key === 'proposition' ? 2 : 6)) errors.add('story.' + key + ' 请写明具体命题或行动与结果，不要用占位符。');
   }
-  validatePlanStructure(book, candidate, ids, errors, kind, batch.start ?? 0, includeIds);
+  validatePlanStructure(book, candidate, ids, errors, kind, batch.start ?? 0, includeIds, markSemantic);
   return [...errors];
 }
 
@@ -247,7 +250,7 @@ function outlineInformation(row, prefix, errors) {
 }
 
 // 计划结构校验：初始计划与续篇合并计划共用；段按连续章区间核对，续篇段可追加。
-export function validatePlanStructure(book, p, ids, errors, kind, start = 0, includeIds = false) {
+export function validatePlanStructure(book, p, ids, errors, kind, start = 0, includeIds = false, markSemantic) {
   const fail = (ok, message) => { if (!ok) errors.add(message); };
   const check = key => !kind || key === kind;
   const index = id => ids.indexOf(id);
@@ -324,6 +327,7 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
     const c = rows[i];
     const segment = covered.get(i) ?? '';
     const reference = (ok, field, value, expected, rule = '引用越界') => {
+      if (!ok && typeof value === 'string' && value) markSemantic?.();
       const actual = value === undefined ? '缺失' : JSON.stringify(value);
       fail(ok, '第 ' + (i + 1) + ' 章 ' + field + '：' + rule + (includeIds ? '，收到 ' + actual + '，可用 ' + JSON.stringify([...expected]) : '') + '。');
     };
