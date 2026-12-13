@@ -3,6 +3,7 @@ const files = new Map([
   ['/workspace/styles.css', ['workspace/styles.css', 'text/css']],
   ...[
     'workspace/workbench.js',
+    'workspace/capability-policy.js',
     'workspace/home-view.js',
     'assistant/assistant-view.js',
     'assistant/tools.js',

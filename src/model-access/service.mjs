@@ -1,3 +1,4 @@
+import { batchLabels } from '../project/formal-production.js';
 import { authorCopyRule, formalProtocol } from './formal-protocol.mjs';
 import { toolGuide, responsesTools } from '../assistant/tools.js';
 import { historyTurns } from '../assistant/session-model.js';
@@ -33,6 +34,9 @@ const instructions = {
 
 export const maxInput = 192 * 1024;
 const maxOutput = 1024 * 1024;
+const modelTimeoutMs = { interactive: 90000, formal: 300000 };
+// 60 章时间线实测在 90 秒被本机中止，完成时间未知；先把正式长任务的等待上限放宽到 5 分钟。
+const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-handoff']);
 
 export class RequestError extends Error {
   constructor(status, message) {
@@ -41,7 +45,7 @@ export class RequestError extends Error {
   }
 }
 
-export async function runModel(config, task, input, signal, trace, transport = fetch, onResult) {
+export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
   if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
   // 历史作为独立的对话轮次发送，不塞进当前这句的内容里；没有历史时请求体与改动前逐字一致。
@@ -60,12 +64,15 @@ export async function runModel(config, task, input, signal, trace, transport = f
   const content = JSON.stringify(author);
   const bytes = Buffer.byteLength(content) + turns.reduce((sum, turn) => sum + Buffer.byteLength(turn.text), 0) + (items.length ? Buffer.byteLength(JSON.stringify(items)) : 0);
   if (bytes > maxInput) throw new RequestError(413, '发送给模型的内容过长。');
-  const timeoutMs = 90000;
+  const longTask = longTasks.has(task);
+  const timeoutMs = longTask ? modelTimeoutMs.formal : modelTimeoutMs.interactive;
+  const batchLabel = task === 'formal-prepare' && Object.hasOwn(batchLabels, input.kind) ? `「${batchLabels[input.kind]}」` : '';
+  const retry = task === 'formal-prepare' ? '已保存的候选不受影响，可以重试本批。' : '请重试。';
   const timeout = AbortSignal.timeout(timeoutMs);
   const started = performance.now();
   let traceId, response = '', usage = null, httpStatus = null, errorCode = null;
-  let sanitize, redact, diagnosticError;
-  let sent = false;
+  let sanitize, redact, diagnosticError, timeoutSource = null, responseBytes = null;
+  let sent = false, replyCheck;
   try {
     const continuity = '若输入含场景简报 sceneBrief：已确认事实优先于未发生的章纲计划；遵循人物长期约束、台词声线和有铺垫的变化条件。knownByPOVOnly 的信息不能假定其他人物知道；未注明的人物知情情况不要补全。不要照抄简报。';
     const writingRulesNote = '输入里的 writingRules 是作者为本部作品设定的写作规则：必须遵守，它们是约束，不是可改的内容；与场景简报冲突时以写作规则为准。';
@@ -87,11 +94,12 @@ export async function runModel(config, task, input, signal, trace, transport = f
       contents: [...prior, { role: 'user', parts: [{ text: content }] }],
     } : responses ? { model: config.model, instructions: system, input: [...prior, { role: 'user', content }, ...(assistantTools ? items : [])], store: false, stream: false, ...(assistantTools && { tools: responsesTools, tool_choice: 'auto', parallel_tool_calls: false }) }
       : { model: config.model, messages: [{ role: 'system', content: system }, ...prior, { role: 'user', content }], stream: false };
+    const body = JSON.stringify(payload);
     signal?.throwIfAborted();
     if (trace?.enabled()) {
       try {
         ({ sanitize, redact } = config.redaction ?? createRedaction(null));
-        traceId = trace.start({ task, line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
+        traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null });
       } catch {
         console.warn('纸间：本次未能写入模型调用记录。');
         trace.warn?.();
@@ -101,7 +109,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
     const upstream = await transport(config.endpoint, {
       method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       headers: { 'Content-Type': 'application/json', ...(config.headers ?? {}) },
-      body: JSON.stringify(payload),
+      body,
     });
     httpStatus = upstream.status;
     let result;
@@ -109,6 +117,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
       let raw;
       try {
         raw = await upstreamText(upstream);
+        responseBytes = Buffer.byteLength(raw);
         result = JSON.parse(raw);
       } catch (error) {
         if (upstream.ok) throw error;
@@ -127,11 +136,16 @@ export async function runModel(config, task, input, signal, trace, transport = f
         failure.upstreamStatus = upstream.status;
         throw failure;
       }
-      if ((assistantTools || ['formal-chapter', 'formal-handoff'].includes(task)) && upstream.status === 504) throw new RequestError(504, responses ? '等待模型超时，请重试（HTTP 504）。' : '等待模型超时，请重试。');
+      if ((assistantTools || longTask) && upstream.status === 504) {
+        timeoutSource = 'upstream';
+        const seconds = ((performance.now() - started) / 1000).toFixed(1);
+        throw new RequestError(504, `${batchLabel}等待约 ${seconds} 秒后，上游返回超时（HTTP 504）。${retry}`);
+      }
       if (upstream.status === 429) throw new RequestError(429, responses ? '模型服务限流或额度不足（HTTP 429）。' : '模型服务限流或额度不足。');
       throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`);
     }
     signal?.throwIfAborted();
+    timeout.throwIfAborted();
     if (assistantTools) {
       let call;
       try { call = responsesCall(result, priorIds); }
@@ -156,10 +170,19 @@ export async function runModel(config, task, input, signal, trace, transport = f
       if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) throw new RequestError(502, '正式交接模型未返回候选列表。');
       return result;
     }
+    if (traceId && inspectReply) {
+      // 这是应用层校验，不把 HTTP 成功记成线路故障。
+      try {
+        const { failure, detail } = inspectReply(text.trim());
+        if (failure) replyCheck = { failure, detail };
+      } catch { trace.warn?.(); }
+    }
     return assistantTools ? { text: text.trim() } : text.trim();
   } catch (error) {
+    if (signal?.aborted) timeoutSource = null;
+    else if (timeout.aborted && !(error instanceof RequestError)) timeoutSource = 'local';
     const failure = signal?.aborted ? new RequestError(499, '已取消模型请求。')
-      : timeout.aborted ? new RequestError(504, '等待模型超时，请重试。')
+      : timeoutSource === 'local' ? new RequestError(504, `${batchLabel}等待模型 ${timeoutMs / 1000} 秒后，本机超时。${retry}`)
         : error instanceof RequestError ? error : new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。');
     errorCode = failure.status;
     diagnosticError = failure.message;
@@ -167,7 +190,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   } finally {
     if (sent) onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) });
     if (traceId) {
-      try { trace.finish(traceId, { response, usage, httpStatus, errorCode, status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
+      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
       catch { console.warn('纸间：无法补全本机模型调用记录。'); }
     }
   }

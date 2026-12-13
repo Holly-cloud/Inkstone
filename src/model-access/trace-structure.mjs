@@ -163,6 +163,11 @@ export function traceReceive(row = {}) {
       blocks: [{ title: '没有回包', source: null, destination: failed ? '丢弃：本次调用失败或取消' : '等待中', text: '记录停在发送时刻（' + status + '）。', note: '' }],
     };
   }
+  if (row.replyCheck?.failure && typeof row.replyCheck.detail === 'string') return {
+    title: '刚刚收到', hint: '批次校验未通过',
+    blocks: [{ title: '批次未采用', source: null, destination: '丢弃：未保存到候选', text: row.replyCheck.detail, note: '' },
+      { title: '线路原始回包', source: null, destination: null, text: response, note: '', raw: true }],
+  };
   const blocks = [];
   let envelopeBlock = null;
   const parsed = parseJson(response);

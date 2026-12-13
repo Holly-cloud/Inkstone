@@ -64,6 +64,23 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await openHomeProject(page, title);
     await page.getByRole('heading',{name:'正式档准备度'}).waitFor();
     assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
+    if (count === 80) {
+      const before = load();
+      for (const [view, copy] of [
+        ['library', /筹备放行后，如有这类资料/u], ['threads', /筹备放行后，如有伏笔安排/u],
+        ['outline', /章纲将在筹备放行后显示/u], ['chapters', /章序与章纲不在这里修改/u],
+      ]) {
+        await page.locator('.nav [data-value="' + view + '"]').press('Enter');
+        const content = page.locator('.page');
+        await content.getByText(copy).first().waitFor();
+        assert.equal(await content.locator('[data-action="edit-entry"], [data-action="edit-thread"], [data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
+        await content.getByRole('button', { name: '编辑作品', exact: true }).press('Enter');
+        assert.equal(await page.locator('#dialog [name="premise"]').inputValue(), before.premise);
+        await page.keyboard.press('Escape');
+      }
+      await page.locator('.nav [data-value="write"]').press('Enter');
+      assert.deepEqual(load(), before);
+    }
     if (count === 60) {
       await page.getByText('故事骨架差异', {exact:true}).click();
       const prose = page.getByText('从 第 1 章 到 未知条目：第 12 号记账册失踪。', {exact:true});
@@ -94,7 +111,8 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         await run.click();
       }
       await dialog.getByRole('button',{name:'确认执行',exact:true}).click({timeout:4000});
-      const progress = page.locator('.workflow-card p').filter({hasText: new RegExp('^调用：'+(i+1+offset)+'/')});
+      const calls = i + 1 + offset + (i >= 4 ? count / 20 - 1 : 0);
+      const progress = page.locator('.workflow-card p').filter({hasText: new RegExp('^调用：'+calls+'/')});
       await progress.waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
@@ -110,7 +128,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         assert.match(await page.locator('[role="status"]').first().innerText(),/已准备 5/u);
       }
       const book=await load();
-      assert.equal(book.production.usedCalls,i+1+offset);
+      assert.equal(book.production.usedCalls,calls);
       if (i === 0 && offset) assert.equal(book.production.pendingPlan.story.opening, '从「第 1 章」开始查账，第 12 次记录出错。');
       assert.equal(book.production.phase,'plan');
       assert.equal(book.entries.length,0);

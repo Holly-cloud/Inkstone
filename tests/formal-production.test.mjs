@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft, formalPreparationCalls, formalCallLimits, formalProgress } from '../src/project/formal-production.js';
+import { formalProject, formalBasis, nextFormalRequest, validateSegmentRequest, validateBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft, formalPreparationCalls, formalCallLimits, formalProgress } from '../src/project/formal-production.js';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 
@@ -11,10 +11,17 @@ async function prepare(count) {
   const p = book.production;
   const c = p.pendingPlan = {id:'candidate',status:'draft',basePlanVersion:0,basis:formalBasis(book)};
   let batch;
-  while ((batch=nextFormalBatch(book))) {
+  while ((batch=nextFormalRequest(book))) {
     const {result} = JSON.parse(await runModel({mode:'live',model:'stub'},formalTask,formalInput(book,batch),undefined,undefined,formalTransport));
     p.usedCalls++;
-    c[batch.kind] = batch.kind==='outlines' ? [...(c.outlines??[]),...result] : result;
+    if (batch.kind === 'segments') {
+      assert.deepEqual(validateSegmentRequest(book, batch, result), []);
+      (c.segmentDraft ??= []).push(...result);
+      if (batch.end !== count) continue;
+      assert.deepEqual(validateBatch(book, 'segments', c.segmentDraft), []);
+      c.segments = c.segmentDraft;
+      delete c.segmentDraft;
+    } else c[batch.kind] = batch.kind==='outlines' ? [...(c.outlines??[]),...result] : result;
   }
   c.status='review';
   return book;
@@ -23,7 +30,7 @@ test('非正式档没有准备批次',()=>{assert.equal(formalPreparationCalls('
 for (const count of [60,80]) test('正式 '+count+' 章：批次候选至放行',async()=>{
   const book=await prepare(count), p=book.production, c=p.pendingPlan;
   assert.equal(c.segments.length,count/20);
-  assert.equal(p.usedCalls,5+count/5);
+  assert.equal(p.usedCalls,4+count/20+count/5);
   // 弹窗里「大约需要几次」必须等于真实批次次数，不是另估。
   assert.equal(formalPreparationCalls('formal'+count),p.usedCalls);
   assert.ok(formalPreparationCalls('formal'+count) <= formalCallLimits['formal'+count]);

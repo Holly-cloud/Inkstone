@@ -51,7 +51,7 @@ export async function formalHandoffTransport(_endpoint, { body, signal }) {
 
 export async function formalTransport(_endpoint, { body, signal }) {
   signal.throwIfAborted();
-  const { kind, chapters, allChapters, count, start, world, timeline, volumes, segments, intent, errors } = JSON.parse(JSON.parse(body).messages[1].content);
+  const { kind, chapters, allChapters, count, start, world, timeline, volumes, segments, intent, errors, volume: scopedVolume, volumeFinal, previousExitState, threads } = JSON.parse(JSON.parse(body).messages[1].content);
   // 与正文、交接桩同一套模式开关：连续筹备要能在隔离验收里放慢、并验证某批失败后停下。
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   if (mode === 'slow') await setTimeout(1500, undefined, { signal });
@@ -74,18 +74,29 @@ export async function formalTransport(_endpoint, { body, signal }) {
         entryState: i ? '已收束第' + (base + i) + ' 卷' : prior?.exitState ?? '交接未开始', exitState: last === chapters.length-1 ? '全书收束' : '已收束第' + number + ' 卷', payoff: '第 ' + number + ' 卷兑现：证据链补齐一环。' };
     });
   }
-  if (kind === 'segments') result = Array.from({length: count/20}, (_,i) => {
-    const at = (start ?? 0) + i*20, first = chapters[i*20], last = chapters[i*20+19];
+  if (kind === 'segments') result = Array.from({length: count === undefined ? 1 : count/20}, (_,i) => {
+    const at = (start ?? 0) + i*20, number = at / 20, first = chapters[i*20], last = chapters[i*20+19];
     // 老作品没有卷：段照旧出，只是不挂卷。
-    const volume = (volumes ?? []).find(v => allChapters.indexOf(v.firstChapterId) <= at && at <= allChapters.indexOf(v.lastChapterId)) ?? volumes?.[0];
-    return { id: 'segment-' + i, title: ['疑案开局','追查代价','准备交接','潮门收束'][i], firstChapterId: first, lastChapterId: last, ...(volume ? { volumeId: volume.id } : {}),
-      goal: '确保第 ' + (i+1) + ' 批港务证据得到核实', turn: '复核结果改变行动权限', entryState: i ? '已核实第' + i + '批证据' : '交接未开始', exitState: i===count/20-1 ? '主线收束' : '已核实第' + (i+1) + '批证据',
-      setupIds: i ? [] : [timeline.threads[0].id], payoffIds: i===count/20-1 ? [timeline.threads[0].id] : [],
+    const volume = scopedVolume ?? (volumes ?? []).find(v => allChapters.indexOf(v.firstChapterId) <= at && at <= allChapters.indexOf(v.lastChapterId)) ?? volumes?.[0];
+    return { id: 'segment-' + number, title: ['疑案开局','追查代价','准备交接','潮门收束'][number] ?? '港务交接', firstChapterId: first, lastChapterId: last, ...(volume ? { volumeId: volume.id } : {}),
+      goal: '确保第 ' + (i+1) + ' 批港务证据得到核实', turn: '复核结果改变行动权限', entryState: previousExitState ?? (i ? '已核实第' + i + '批证据' : '交接未开始'), exitState: i===count/20-1 ? '主线收束' : '已核实第' + (number+1) + '批证据',
+      setupIds: threads ? threads.filter(t => t.setupId).map(t => t.id) : i ? [] : [timeline.threads[0].id], payoffIds: threads ? threads.filter(t => t.payoffId).map(t => t.id) : i===count/20-1 ? [timeline.threads[0].id] : [],
       readerExpectation: '看许灯在没有签章权的情况下把证据链补齐。', openNow: ['第二枚印章的下落'], holdNow: ['航标员下一站'],
       beats: { quarter: chapters[i*20+4], midpoint: chapters[i*20+9], threeQuarter: chapters[i*20+14], climax: last },
       arc: [{ chapterId: first, tension: '推进', emotion: '紧', intensity: 3 }, { chapterId: chapters[i*20+9], tension: '爆发', emotion: '燃', intensity: 7 }, { chapterId: last, tension: '爆发', emotion: '爽', intensity: 9 }] };
   });
   if (kind === 'outlines') result = chapters.map((id,i) => { const day = start+i+1; const last = day===count; return { id, day, title: last ? '潮门重开' : '核验第 ' + day + ' 份港务记录', povId: world.entries[0].id, placeId: world.entries[2].id, referenceIds: world.entries.map(e=>e.id), segmentId: segments[Math.floor((day-1)/20)]?.id ?? '', threadIds: day===1 || last ? [timeline.threads[0].id] : [], beat: last ? '补齐印章并放行；失联船安全返港。' : '复核签章遇阻，许灯换一个证据来源，章尾锁定下一份记录。', actions: [{ actorId: lead.id, action: last ? '打开潮门' : '核验证据', cause: '闭港前必须确认返港手续' }], writingBrief: '跟随许灯在潮门港核查记录，写清阻力、行动和章尾结果。', mustDeliver: last ? '失联船返港' : '确认一个可复查的证据', hold: last ? '不解释航标员下一站' : '不揭晓第二枚印章去向' }; });
+  if (mode?.startsWith('scoped-repair') && kind === 'segments' && volumeFinal !== undefined) {
+    if (chapters.length !== 20 || allChapters || timeline || segments || (start > 0 && !previousExitState) || !threads) return new Response(null, { status: 400 });
+    if (start === 0) Object.assign(result[0], { arc: undefined, readerExpectation: undefined, openNow: '原始签章仍在', holdNow: null, setupIds: threads[0]?.id });
+    if (start === 20 && (mode === 'scoped-repair-twice' || !errors?.some(e => e.includes('第 2 段 beats.midpoint')))) result[0].beats.midpoint = 'outside-this-segment';
+    if (start === 40) result[0].arc[0].intensity = '12.2';
+  }
+  if (mode === 'scoped-repair' && kind === 'outlines' && start === 0) {
+    result[0].threadIds = null;
+    if (!errors?.some(e => e.includes('第 2 章 referenceIds[0]') && e.includes('missing-reference') && e.includes('port'))) result[1].referenceIds = 'missing-reference';
+    else result[1].referenceIds = 'port';
+  }
   // HTTP 429 仍走原场景；其校验场景先造坏数据，并以真实请求 errors 决定是否修好。
   if (kind === 'timeline' && (mode === '429-validation' || mode === '429-validation-twice')
     && (mode === '429-validation-twice' || !errors?.some(error => error.includes('events.day')))) result.events[0].day = 0;

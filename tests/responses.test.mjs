@@ -15,6 +15,7 @@ for (const [line, field, value] of [['gpt', 'text', '正文'], ['deepseek', 'rep
     assert.equal(request.method, 'POST');
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.Authorization, 'Bearer synthetic-key');
+    assert.equal(trace.requestBytes, Buffer.byteLength(request.body));
     const body = JSON.parse(request.body);
     assert.match(body.instructions, /需立即汇报/);
     assert.deepEqual(body, { model: config.model, instructions: body.instructions, input: [{ role: 'user', content: '{"part":1}' }], store: false, stream: false });
@@ -22,7 +23,9 @@ for (const [line, field, value] of [['gpt', 'text', '正文'], ['deepseek', 'rep
   });
   assert.deepEqual(result, reply);
   assert.equal(trace.parameters.protocol, 'responses');
-  assert.equal(trace.parameters.timeoutMs, 90000);
+  assert.equal(trace.parameters.timeoutMs, 300000);
+  assert.equal(trace.responseBytes, Buffer.byteLength(JSON.stringify(fixture)));
+  assert.equal(trace.timeoutSource, null);
   assert.deepEqual(trace.usage, fixture.usage);
   assert.equal(traceReceive(trace).blocks[0].text, value);
 });
@@ -106,5 +109,52 @@ test('Responses 助手取消与本地等待超时不会接受迟到的原生调�
   await assert.rejects(runModel(assistantConfig, 'assistant', {}, undefined, undefined, async (_url, request) => {
     timeout.abort();
     request.signal.throwIfAborted();
-  }), { status: 504, message: '等待模型超时，请重试。' });
+  }), { status: 504, message: '等待模型 90 秒后，本机超时。请重试。' });
+});
+
+test('模型调用按任务分配时限，助手不等待超过 90 秒', async (t) => {
+  const deadlines = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    deadlines.push(ms);
+    const clock = new AbortController();
+    if (ms <= 90000) queueMicrotask(() => clock.abort());
+    return clock.signal;
+  });
+  const transport = async (_url, { signal }) => {
+    await Promise.resolve(); // 模拟响应在短时限之后、长时限之前抵达。
+    signal.throwIfAborted();
+    return Response.json(responsesFixture(assistantConfig.model, '{"result":{}}'));
+  };
+  assert.equal(await runModel(assistantConfig, 'formal-prepare', { kind: 'timeline' }, undefined, undefined, transport), '{"result":{}}');
+  await assert.rejects(runModel(assistantConfig, 'assistant', {}, undefined, undefined, transport), { status: 504 });
+  assert.deepEqual(deadlines, [300000, 90000]);
+});
+
+test('正式筹备区分本机中止、上游 504、取消与凭据拒绝', async (t) => {
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
+  const trace = { enabled: () => true, start: () => 'id', finish(_id, row) { Object.assign(this, row); } };
+  const prepare = (transport, signal) => runModel(assistantConfig, 'formal-prepare', { kind: 'timeline' }, signal, trace, transport);
+  await assert.rejects(prepare(async () => new Response('gateway timeout', { status: 504 })), {
+    status: 504, message: /时间线与伏笔.*等待约 .* 秒.*上游.*HTTP 504.*已保存的候选不受影响/u,
+  });
+  assert.equal(trace.timeoutSource, 'upstream');
+  assert.equal(trace.httpStatus, 504);
+  assert.equal(trace.responseBytes, 15);
+  for (const upstreamStatus of [401, 403]) {
+    await assert.rejects(prepare(async () => new Response(null, { status: upstreamStatus })), { status: 502, upstreamStatus });
+  }
+  await assert.rejects(prepare(async (_url, { signal }) => {
+    timeout.abort();
+    signal.throwIfAborted();
+  }), { status: 504, message: /时间线与伏笔.*300 秒.*本机超时.*已保存的候选不受影响.*重试本批/u });
+  assert.equal(trace.timeoutSource, 'local');
+  assert.equal(trace.httpStatus, null);
+  assert.equal(trace.responseBytes, null);
+  const user = new AbortController();
+  await assert.rejects(prepare(async () => {
+    user.abort();
+    return new Response(null, { status: 504 });
+  }, user.signal), { status: 499 });
+  assert.equal(trace.timeoutSource, null);
 });

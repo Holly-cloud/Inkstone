@@ -1,9 +1,18 @@
+import { readFileSync } from 'node:fs';
 import * as formal from '../../src/model-access/formal-stub.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
   const response = await formal.formalTransport(endpoint, options);
   const input = JSON.parse(JSON.parse(options.body).messages[1].content);
+  if (input.title === '离线 world 回包' && input.kind === 'world' && response.ok) {
+    const mode = process.env.ZHIJIAN_FORMAL_STUB;
+    const sample = mode === 'world-valid' ? 'valid' : !input.errors ? 'bad-1'
+      : /第 909 个字符附近.*完整重发当前批次.*不要只补片段/u.test(input.errors[0]) ? mode === 'world-twice' ? 'bad-2' : 'valid' : null;
+    const payload = await response.json();
+    payload.choices[0].message.content = sample ? readFileSync(new URL('formal-world-' + sample + '.txt', import.meta.url), 'utf8') : '{}';
+    return Response.json(payload);
+  }
   if (input.title !== '潮门 60 · 文案回归' || input.kind !== 'story' || !response.ok) return response;
   const payload = await response.json();
   const message = payload.choices[0].message;

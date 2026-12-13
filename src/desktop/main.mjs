@@ -16,7 +16,7 @@ import { browserMigration } from '../project-transfer/migrate.mjs';
 import { maxBackup, parseBackup } from '../project-transfer/backup.js';
 import { assetFor } from '../workspace/assets.mjs';
 import { trialDirectory, trialInput, trialTask } from '../project/trial-production.js';
-import { formalBasis, formalInput, formalTask, isFormal, nextFormalBatch } from '../project/formal-production.js';
+import { formalBasis, formalInput, formalTask, inspectFormalReply, isFormal, nextFormalRequest } from '../project/formal-production.js';
 import { formalHandoffInput, formalWritingInput, writingFingerprint } from '../project/formal-writing.js';
 import { appendInput, nextAppendBatch } from '../project/formal-append.js';
 import { inspectTrialPath } from './trial/files.mjs';
@@ -323,14 +323,16 @@ function registerHandlers() {
       if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。');
       usedWritingAttempts.add(attempt.id);
     }
+    let inspectReply;
     if (formal) {
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input?.projectId);
       const p = book?.production, attempt = p?.attempt;
       const appendBatch = isFormal(book) && p?.append ? nextAppendBatch(book) : null;
-      const batch = appendBatch ?? (p?.phase === 'plan' ? nextFormalBatch(book) : null);
+      const batch = appendBatch ?? (p?.phase === 'plan' ? nextFormalRequest(book) : null);
       const basis = appendBatch ? p?.append?.basis : p?.pendingPlan?.basis;
       if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
       input = appendBatch ? appendInput(book, appendBatch) : formalInput(book, batch);
+      if (!appendBatch) inspectReply = text => inspectFormalReply(book, batch, text);
       if (usedFormalAttempts.has(attempt.id)) fail('此批次调用已使用。');
       usedFormalAttempts.add(attempt.id);
       if (usedFormalAttempts.size > 1000) usedFormalAttempts.delete(usedFormalAttempts.values().next().value);
@@ -357,7 +359,7 @@ function registerHandlers() {
     const config = stub ? { mode: 'live', model: testTransports.trialModel } : transport ? { mode: 'live', model: testTransports.formalModel, line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
     const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
-    try { return await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined); }
+    try { return await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined, inspectReply); }
     catch (error) {
       let failure = error;
       // 凭据过期或服务端轮换后，换一次新密钥重试，不要求作者重新登录。
@@ -365,7 +367,7 @@ function registerHandlers() {
         try {
           credentials.invalidate();
           const retry = await credentials.resolve(task);
-          return await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined);
+          return await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply);
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
