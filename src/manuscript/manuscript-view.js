@@ -51,7 +51,7 @@ ${escape(current.body)}</textarea>`}
       </article>
     </div>
     <aside class="ai-control writing-control" aria-label="写作控制台">
-      <div class="ai-control-head"><h2>写作控制台</h2><div class="paper-tools"><button class="button ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化"><span>AI 助手</span>${badge('实验性')}</button>}</div></div>
+      <div class="ai-control-head"><h2>写作控制台</h2><div class="paper-tools"><button class="button compact ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化"><span>AI 助手</span>${badge('实验性')}</button>}</div></div>
       <div class="ai-control-body"><div class="ai-control-scroll"${assistantPanel ? ' inert' : ''}>${writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning })}${formal ? '' : changeLogCard(current)}</div><div class="assistant-region" id="assistant-region"${assistantPanel ? '' : ' hidden'}>${assistantPanel ?? ''}</div></div>
     </aside>
     ${reviewPanel ?? ''}
@@ -106,7 +106,7 @@ function consoleHelp(label, html) {
 function formalWorkflow(book, current, feedback) {
   const { planVersion, writingBatch: batch, append } = book.production;
   const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart) });
-  const action = (label, name, style = 'console-text', value = current.id) => productionButton(state, name, label, value, style);
+  const action = (label, name, style = 'compact console-text', value = current.id) => productionButton(state, name, label, value, style);
   const running = batch?.state === 'running';
   const status = state.generatingChapter ? '生成中' : state.finalized ? '已定稿' : state.hasBody ? '已生成' : '未生成';
   const primary = running ? action('暂停正文生成', 'write-pause', 'console-main', book.id)
@@ -121,7 +121,7 @@ function formalWorkflow(book, current, feedback) {
   const tail = append ? book.chapters.find(chapter => chapter.id === append.baseTailId) : book.chapters.at(-1);
   const continuation = append || tail?.state === '已完成';
   const appendState = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
-  const appendAction = (label, name) => productionButton(appendState, name, label, book.id, 'console-text');
+  const appendAction = (label, name) => productionButton(appendState, name, label, book.id, 'compact console-text');
   const copyErrors = formalCopyErrors(append);
   return `<div class="writing-console">
     <section class="console-layer" aria-label="本章">

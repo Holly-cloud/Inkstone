@@ -18,6 +18,7 @@
   --radius-card: 16px;
   --radius-dialog: 16px;
   --radius-pill: 999px;
+  --control-height-compact: 28px;
 
   --shadow-surface: 0 12px 40px #35304a0a, 0 1px 3px #35304a0a;
   --shadow-floating: 0 20px 70px #30274134, 0 3px 12px #3027411a;

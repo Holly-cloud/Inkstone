@@ -109,7 +109,6 @@
 .draft-brief textarea { width: 100%; resize: vertical; padding: 6px 8px; color: var(--ink); border: 1px solid var(--rule); border-radius: 9px; background: #ffffffbd; }
 .workflow-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 8px; }
 .workflow-actions .button.primary { border-color: #5b4593; }
-.button:disabled { opacity: .58; cursor: not-allowed; }
 .chapter-job.job-row { margin: 7px 0 0; }
 .workflow-feedback { color: #694826; background: #fff2de; padding: 6px 8px; border-radius: 7px; margin-top: 7px; }
 .review-feedback { margin-top: 9px; border-left: 2px solid #c7b5ea; padding: 4px 9px; }
@@ -797,16 +796,16 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .console-num { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .console-row, #writing-continuation > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .console-primary { margin-top: 12px; }
-.writing-control .button.console-main { min-height: 34px; padding: 4px 12px; border: 1px solid var(--proof-ink); border-radius: 3px; background: var(--proof-ink); color: #fff; box-shadow: none; }
+.writing-control .button.console-main { padding: 4px 12px; border-color: var(--proof-ink); background: var(--proof-ink); color: #fff; box-shadow: none; }
 .writing-control .button.console-main:hover:not(:disabled) { filter: brightness(.92); }
 .console-links { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; margin-top: 5px; }
 .console-range { flex-wrap: nowrap; }
 .console-chapter-actions + .console-range { margin-top: 10px; }
 .console-status { margin-inline-start: auto; }
-.writing-control .button.console-text { min-height: 28px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--proof-ink); font-size: 12px; text-align: left; }
+.writing-control .button.console-text { padding: 0; border: 0; background: none; box-shadow: none; color: var(--proof-ink); text-align: left; }
 .writing-control .button.console-text:hover:not(:disabled) { text-decoration: underline; }
 .writing-control .ai-control-head .paper-tools { gap: 10px; }
-.writing-control .ai-control-head .button { padding: 0; min-height: 28px; border: 0; background: none; box-shadow: none; color: var(--proof-muted); font-size: 12px; font-weight: 400; }
+.writing-control .ai-control-head .button { padding: 0; border: 0; background: none; box-shadow: none; color: var(--proof-muted); font-weight: 400; }
 .writing-control .ai-control-head .button:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) { text-decoration: underline; color: var(--proof-ink); }
 .writing-control .ai-control-head .badge { background: none; border: 0; padding: 0; color: inherit; font-size: 10px; }
 .writing-control :is(.console-main, .console-text, summary):focus-visible { outline: 2px solid var(--proof-ink); outline-offset: 2px; }
