@@ -73,7 +73,7 @@ async function checkCard(page, status, calls, action, blocker = null) {
     if (await shortcut.count()) assert.equal(await shortcut.innerText(), action);
   }
   assert.equal(await card.getByRole('button', { name: 'AI 助手' }).count(), 0);
-  assert.equal(await page.locator('.prep-header').getByRole('button', { name: 'AI 助手' }).isVisible(), true);
+  assert.equal(await page.locator('.page-title').getByRole('button', { name: 'AI 助手' }).isVisible(), true);
 }
 
 test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 180000 }, async () => {
@@ -102,15 +102,15 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     const firstScreen = await page.evaluate(() => {
-      const items = [...document.querySelectorAll('.prep-index-item')];
-      const results = document.querySelector('.prep-index-item[data-value="results"]');
+      const items = [...document.querySelectorAll('.page-rail-item')];
+      const results = document.querySelector('.page-rail-item[data-value="results"]');
       const area = document.querySelector('.main-scroll').getBoundingClientRect();
       return { count: items.length, bottom: Math.round(results.getBoundingClientRect().bottom), area: Math.round(area.bottom), note: results.innerText };
     });
     assert.equal(firstScreen.count, 4, '四组都在索引里');
     assert.ok(firstScreen.bottom <= firstScreen.area, '首屏看得到产出组：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
-    await page.locator('.prep-header button').click();
+    await page.locator('.page-title button').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
     // 621–899px 是助手让位的盲区：在这个区间实测，行内操作不能被浮层盖住。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
@@ -190,32 +190,81 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     const tops = [];
     for (const [id, name] of [['basics', '07-group-basics'], ['library', '08-group-library'], ['prep', '09-group-prep'], ['results', '10-group-results']]) {
-      await page.locator('.prep-index-item[data-value="' + id + '"]').click();
-      await page.waitForFunction((key) => document.querySelector('.prep-index-item[aria-current="true"]')?.dataset.value === key, id);
-      tops.push(Math.round(await page.locator('.prep-main').evaluate(el => el.getBoundingClientRect().top)));
+      await page.locator('.page-rail-item[data-value="' + id + '"]').click();
+      await page.waitForFunction((key) => document.querySelector('.page-rail-item[aria-current="true"]')?.dataset.value === key, id);
+      tops.push(Math.round(await page.locator('.page-main').evaluate(el => el.getBoundingClientRect().top)));
       await page.screenshot({ path: join(shots, name + '.png') });
     }
     // 切组时主区顶部基线不动；侧栏是骨架，贴左缘并通到窗口底部。
     console.log('✓ 切组基线：' + JSON.stringify(tops));
     assert.equal(new Set(tops).size, 1, '切组时主区顶部基线不动：' + JSON.stringify(tops));
-    const rail = await page.locator('.prep-index').boundingBox();
+    // 三页共用度量：左栏是留白里的卡片，主区与左栏同一顶部基线。
+    const box = async (selector) => page.locator(selector).first().evaluate((el) => {
+      const rect = el.getBoundingClientRect(), style = getComputedStyle(el);
+      return { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height), radius: style.borderTopLeftRadius, shadow: style.boxShadow !== 'none' };
+    });
+    const rail = await box('.page-rail');
     const area = await page.locator('.main-scroll').boundingBox();
-    assert.ok(Math.abs(rail.x - area.x) <= 1 && Math.abs(rail.y - area.y) <= 1 && Math.abs(rail.height - area.height) <= 1, '侧栏贴左缘、通高：' + JSON.stringify({ rail, area }));
-    await page.locator('.prep-index-item[data-value="basics"]').click();
+    assert.equal(rail.x, Math.round(area.x) + 16, '左栏距窗口左缘 16px：' + rail.x);
+    assert.equal(rail.y, Math.round(area.y) + 26, '左栏距内容区顶边 26px：' + rail.y);
+    const prepCard = await box('.page-body > *');
+    const prepTitle = await box('.page-title h1');
+    await page.locator('.page-rail-item[data-value="basics"]').click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
     await page.waitForFunction(() => innerWidth <= 470);
     await page.screenshot({ path: join(shots, '11-narrow.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424);
-    await page.locator('.prep-index-item[data-value="prep"]').click();
+    await page.locator('.page-rail-item[data-value="prep"]').click();
     await page.getByRole('button', { name: '前往正文', exact: true }).click();
     assert.equal(await page.locator('.writing-control [data-action=production-all]').isEnabled(), true);
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
     await page.screenshot({ path: join(shots, '4-released-writing.png') });
-    // 两个页面的左栏用同一条宽度公式，1424 下应当一致。
-    const directory = await page.locator('.chapter-directory').boundingBox();
-    console.log('✓ 左栏宽度：写作准备 ' + Math.round(rail.width) + 'px，正文目录 ' + Math.round(directory.width) + 'px');
-    assert.ok(Math.abs(rail.width - directory.width) <= 2, '两个页面左栏宽度一致：' + rail.width + ' / ' + directory.width);
+    // 三页共用一套度量：左栏同宽同起点，标题与首卡同一顶部基线，卡片同一半径。
+    const directory = await box('.chapter-directory');
+    const paper = await box('.paper');
+    assert.equal(directory.w, rail.w, '左栏宽度一致：' + directory.w + ' / ' + rail.w);
+    assert.equal(directory.x, rail.x, '左栏左边距一致：' + directory.x + ' / ' + rail.x);
+    assert.equal(directory.y, rail.y, '主区顶部基线一致：' + directory.y + ' / ' + rail.y);
+    assert.equal(directory.h, rail.h, '左栏上下边一致：' + directory.h + ' / ' + rail.h);
+    assert.equal(directory.radius, rail.radius, '左栏圆角一致：' + directory.radius + ' / ' + rail.radius);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
+    await page.waitForFunction(() => innerWidth <= 470);
+    await page.screenshot({ path: join(shots, '16-writing-narrow.png') });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    await page.locator('.nav [data-value="models"]').click();
+    await page.locator('.model-page').waitFor();
+    const modelRail = await box('.model-page .page-rail');
+    const modelTitle = await box('.model-page .page-title h1');
+    const modelCard = await box('.model-page .page-body .sheet');
+    assert.equal(modelRail.w, rail.w, '三页左栏同宽：' + modelRail.w + ' / ' + rail.w);
+    assert.equal(modelRail.x, rail.x, '三页左栏同一左边距：' + modelRail.x + ' / ' + rail.x);
+    assert.equal(modelRail.y, directory.y, '三页同一顶部基线：' + modelRail.y + ' / ' + directory.y);
+    assert.equal(modelCard.radius, paper.radius, '中部卡片半径一致：' + modelCard.radius + ' / ' + paper.radius);
+    assert.equal(modelCard.radius, prepCard.radius, '写作准备卡片半径一致：' + modelCard.radius + ' / ' + prepCard.radius);
+    assert.equal(modelTitle.y, prepTitle.y, '标题基线一致：' + modelTitle.y + ' / ' + prepTitle.y);
+    assert.equal(prepTitle.y, paper.y, '第一块内容同一基线（标题或卡片）：' + prepTitle.y + ' / ' + paper.y);
+    assert.equal(modelCard.y, prepCard.y, '标题块下的卡片顶边一致：' + modelCard.y + ' / ' + prepCard.y);
+    assert.equal(modelCard.x, prepCard.x, '卡片左边距一致：' + modelCard.x + ' / ' + prepCard.x);
+    assert.equal(paper.x, prepCard.x, '正文卡片与另两页同一左边距：' + paper.x + ' / ' + prepCard.x);
+    console.log('✓ 三页度量：' + JSON.stringify({ rail, prepCard, prepTitle, paper, modelRail, modelCard, modelTitle }));
+    // 一次只显示一组，切组只换右侧的卡。
+    assert.equal(await page.locator('.model-page .page-body > *').count(), 1);
+    await page.screenshot({ path: join(shots, '12-models.png') });
+    await page.locator('.page-rail-item[data-value="roles"]').click();
+    await page.waitForFunction(() => document.querySelector('.page-rail-item[aria-current="true"]')?.dataset.value === 'roles');
+    assert.equal(await page.locator('.model-role-sheet').count(), 1);
+    assert.equal(await page.locator('.model-key-sheet').count(), 0);
+    assert.equal((await box('.model-page .page-title h1')).y, modelTitle.y, '切组不动标题基线');
+    assert.equal((await box('.model-page .page-rail')).h, modelRail.h, '切组不动左栏高度');
+    await page.screenshot({ path: join(shots, '13-models-roles.png') });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
+    await page.waitForFunction(() => innerWidth <= 470);
+    await page.screenshot({ path: join(shots, '14-models-narrow.png') });
+    await page.locator('.nav [data-value="project"]').click();
+    await page.locator('#preparation-heading').waitFor();
+    await page.screenshot({ path: join(shots, '15-prep-narrow.png') });
     console.log('✓ 60 章 17 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
@@ -362,7 +411,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const card = page.locator('#formal-preparation-card');
     await checkCard(page, /等待重试/u, /^调用：3\/45 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
-    await page.locator('.prep-index-item[data-value="results"]').click();
+    await page.locator('.page-rail-item[data-value="results"]').click();
     for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
       const row = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: label }) });
       await row.locator('summary .badge').getByText(
@@ -370,7 +419,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
       ).waitFor();
     }
     assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
-    await page.locator('.prep-index-item[data-value="prep"]').click();
+    await page.locator('.page-rail-item[data-value="prep"]').click();
     await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
     await page.screenshot({ path: join(shots, 'failed-timeout.png') });
     await card.screenshot({ path: join(shots, '6-failed-card.png') });
@@ -530,11 +579,11 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      assert.match(await view.page.locator('.prep-index-item[data-value="results"]').innerText(), /候选待放行/u, '产出组现状在索引里就能看到');
+      assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /候选待放行/u, '产出组现状在索引里就能看到');
       assert.match(await view.page.locator('#formal-preparation-card').innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
-      assert.equal(await view.page.locator(".preparation-page .chapter-directory").count(), 0);
+      assert.equal(await view.page.locator(".page-shell .chapter-directory").count(), 0);
       const failedScreen = await view.page.evaluate(() => {
-        const item = document.querySelector('.prep-index-item[data-value="results"]');
+        const item = document.querySelector('.page-rail-item[data-value="results"]');
         const area = document.querySelector('.main-scroll').getBoundingClientRect();
         return { bottom: Math.round(item.getBoundingClientRect().bottom), area: Math.round(area.bottom), text: item.innerText };
       });

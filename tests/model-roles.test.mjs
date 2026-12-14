@@ -132,9 +132,15 @@ test('模型线路页按两条线路分组，各带网关与组内模型，密�
   assert.doesNotMatch(gc, /gemini-4-neon|deepseek-flash/);
   // 岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路；线路名只出现一次，不再套一层分组。
   assert.doesNotMatch(builtin, /<optgroup/);
-  assert.match(builtin, /<option value="gc" selected>GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
-  assert.match(builtin, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
-  assert.match(builtin, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
+  // 左栏选组，右侧一次只显示一组：密钥页只有线路，岗位页只有岗位行。
+  assert.match(builtin, /data-value="keys" aria-current="true"/);
+  assert.doesNotMatch(builtin, /data-role-line/);
+  const roleHtml = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true, group: 'roles' });
+  assert.match(roleHtml, /data-value="roles" aria-current="true"/);
+  assert.doesNotMatch(roleHtml, /gateway-card/);
+  assert.match(roleHtml, /<option value="gc" selected>GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
+  assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
+  assert.match(roleHtml, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
 
   const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
   assert.match(custom, /value="user" checked/);

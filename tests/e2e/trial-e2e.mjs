@@ -131,7 +131,7 @@ async function normalTrial() {
   const profile = path.join(base, 'profile');
   const fallback = path.join(base, 'fallback');
   const options = { executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile, fallback }), cwd: ROOT, env: trialEnv(process.env, fallback), timeout: 90000 };
-  const rulesButton = (page) => page.locator('.preparation-page [data-action="dock"][data-value="rules"]');
+  const rulesButton = (page) => page.locator('.page-shell [data-action="dock"][data-value="rules"]');
   seedDesktopFixture(profile);
   let app = await electron.launch(options);
   try {

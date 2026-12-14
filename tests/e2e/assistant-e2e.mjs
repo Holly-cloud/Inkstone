@@ -135,7 +135,7 @@ try {
   await navigate('models');
   const pageBounds = await page.locator('.main-scroll').boundingBox();
   const model = await floating.boundingBox();
-  const cards = await page.locator('.main-scroll .page').boundingBox();
+  const cards = await page.locator('.model-page .page-body').boundingBox();
   assert.ok(model.x >= cards.x + cards.width, '宽屏默认不盖模型岗位卡片');
   assert.equal(await floating.locator('#assistant-task').getAttribute('data-task-state'), 'done', '任务进度跟随助手');
   if (normal) await page.screenshot({ path: path.join(root, 'tests', 'artifacts', 'assistant-floating-normal.png') });

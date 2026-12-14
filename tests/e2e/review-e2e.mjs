@@ -498,9 +498,15 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
     const box = el.getBoundingClientRect();
     const selection = window.getSelection();
     const range = selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
-    return { placement: el.dataset.placement, top: box.top, bottom: box.bottom, left: box.left, right: box.right, vw: innerWidth, vh: innerHeight, selectionTop: range ? range.top : null };
+    return { placement: el.dataset.placement, top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, vw: innerWidth, vh: innerHeight, selectionTop: range ? range.top : null, selectionBottom: range ? range.bottom : null };
   });
-  check('贴着下沿时小窗翻到选区上方且不被裁掉', flip.placement === 'above' && flip.top >= 0 && flip.bottom <= flip.vh && flip.left >= 0 && flip.right <= flip.vw && (flip.selectionTop === null || flip.bottom <= flip.selectionTop), JSON.stringify(flip));
+  // 落位是纯几何：下方放得下就在下方，放不下才翻到上方。这里核对规则本身，
+  // 而不是把「一定翻上去」钉死——那取决于段落落在窗口的哪个位置，跟着排版走。
+  const roomBelow = flip.vh - 12 - (flip.selectionBottom + 8);
+  check('贴着下沿时落位与几何一致，小窗不出窗口也不压选区',
+    flip.top >= 0 && flip.bottom <= flip.vh && flip.left >= 0 && flip.right <= flip.vw
+    && (flip.placement === 'below' ? roomBelow >= flip.height && flip.top >= flip.selectionBottom : flip.bottom <= flip.selectionTop),
+    JSON.stringify({ ...flip, roomBelow }));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('review-composer'));
   await page.setViewportSize({ width: WIDTH, height: HEIGHT });

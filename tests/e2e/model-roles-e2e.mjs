@@ -22,11 +22,16 @@ const launch = async () => {
   page.on('pageerror', (error) => { throw error; });
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value="models"]').click();
-  await page.locator('.role-row').first().waitFor();
+  await page.locator('.page-rail-item[data-value="keys"][aria-current="true"]').waitFor();
   await page.getByRole('radio', { name: '内置密钥' }).filter({ visible: true }).waitFor();
   return { instance, page };
 };
 const rowOf = (page, role) => page.locator('.role-row').filter({ has: page.locator('[data-role-line="' + role + '"]') });
+// 两组共用左栏，一次只显示一组：每段断言先切到它要的那组。
+const showGroup = async (target, key) => {
+  await target.locator('.page-rail-item[data-value="' + key + '"]').click();
+  await target.waitForFunction((value) => document.querySelector('.page-rail-item[aria-current="true"]')?.dataset.value === value, key);
+};
 
 try {
   seedDesktopFixture(profile);
@@ -52,6 +57,7 @@ try {
   };
   const panel = () => page.locator('.line-diagnosis');
   const openDiagnosis = async () => { await panel().locator('summary').click(); await panel().getByRole('button', { name: '复制诊断信息' }).waitFor(); };
+  await showGroup(page, 'roles');
   await openDiagnosis();
   assert.match(await panel().innerText(), /尚无调用记录/);
   assert.equal(await panel().getByRole('button', { name: '检查连通性' }).isDisabled(), true);
@@ -61,6 +67,7 @@ try {
     await panel().getByText('https://cf.api.fan/' + endpoint, { exact: true }).waitFor();
   }
   await panel().locator('summary').click();
+  await showGroup(page, 'keys');
   const firstKey = 'synthetic-model-key-initial';
   const secondKey = 'synthetic-model-key-replaced';
   assert.deepEqual(await page.getByRole('radio').evaluateAll(nodes => nodes.map(node => node.labels[0].textContent)), ['内置密钥', '自定义密钥']);
@@ -86,6 +93,7 @@ try {
   await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
   const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
   assert.deepEqual(generated, { ok: true, value: 'OK' });
+  await showGroup(page, 'roles');
   await openDiagnosis();
   await panel().locator('select').selectOption('gc');
   assert.match(await panel().innerText(), /调用成功/);
@@ -140,12 +148,14 @@ try {
   ]);
   assert.equal(await page.locator('[data-role-line="draft"] option').count(), 3, '任一岗位都能挑任意一条线路');
   // 两条线路各带自己的网关，组内只列这条线路的模型。
+  await showGroup(page, 'keys');
   const cards = page.locator('.gateway-card');
   assert.equal(await cards.count(), 2);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [node.dataset.gateway, node.querySelector('code').textContent])),
     [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
     [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol']]);
+  await showGroup(page, 'roles');
   assert.deepEqual(await page.locator('[data-role-line="plan"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
     ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
   console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）与 GC 线路（GPT）各带网关，岗位下拉按线路分组');
@@ -173,6 +183,7 @@ try {
   launched = await launch();
   app = launched.instance;
   page = launched.page;
+  await showGroup(page, 'roles');
   assert.equal(await page.locator('[data-role-line="draft"]').inputValue(), 'gemini', '重启后仍是作者选过的线路');
   assert.equal(await page.locator('[data-role-line="assistant"]').inputValue(), 'deepseek', '没改的岗位回到默认');
   assert.deepEqual(config().roleLines, { draft: 'gemini' });
@@ -181,6 +192,7 @@ try {
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   await panel().locator('summary').click();
+  await showGroup(page, 'keys');
   assert.equal(await custom().isChecked(), true);
   assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
   assert.equal(await input().inputValue(), '');

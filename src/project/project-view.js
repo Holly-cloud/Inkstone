@@ -69,12 +69,12 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
   ];
   // 没选过就按作品类型给个起点：正式档先看筹备，自由档先看作品与规则。
   const shown = groups.find(item => item.id === group) ?? groups.find(item => item.id === (hasPlan ? 'prep' : 'basics')) ?? groups[0];
-  // 侧栏是页面骨架：贴左缘、通高，主区从固定顶部基线开始，切组不动。
-  return `<div class="preparation-page">
-    <nav class="prep-index" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="prep-index-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="prep-dot" data-todo="${item.todo}"></span><span class="prep-index-name">${item.label}</span><span class="prep-index-note">${escape(item.note)}</span></button>`).join('')}</nav>
-    <div class="prep-main">
-      <header class="prep-header"><div><h1 id="preparation-heading" tabindex="-1">写作准备</h1><p>${escape(book.title)} · ${escape(book.genre || '暂无题材')}</p></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
-      <div class="prep-detail">${shown.html}</div>
+  // 左栏是骨架：切组只换右侧的卡，主区顶部基线不动。
+  return `<div class="page-shell">
+    <nav class="page-rail" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="page-rail-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name"><span class="rail-dot" data-todo="${item.todo}"></span>${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
+    <div class="page-main">
+      <header class="page-title"><div><h1 id="preparation-heading" tabindex="-1">写作准备</h1><p>${escape(book.title)} · ${escape(book.genre || '暂无题材')}</p></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
+      <div class="page-body">${shown.html}</div>
     </div>
   </div>`;
 }

@@ -85,6 +85,7 @@ let directoryOpen = false;
 let directoryQuery = '';
 let resultTab = '';
 let prepGroup = '';
+let modelGroup = '';
 // 放行后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
 let resetScroll = false;
 let editingChapter = '';
@@ -437,7 +438,7 @@ function render({ restoreFocus = false } = {}) {
     outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
-    models: () => modelPage({ ...(roleSettings ?? {}), keys: modelConnection.localKeys ?? {}, editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live' }),
+    models: () => modelPage({ ...(roleSettings ?? {}), keys: modelConnection.localKeys ?? {}, editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live', group: modelGroup }),
   };
   // 审阅表单里的输入框在重绘后要保住焦点与光标。
   const active = document.activeElement;
@@ -1979,6 +1980,7 @@ const actions = {
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
   'prep-group': (key) => { prepGroup = key; render(); },
+  'model-group': (key) => { modelGroup = key; render(); },
   'reorder-up': (key) => reorder(key, -1),
   'reorder-down': (key) => reorder(key, 1),
   'close-dialog': () => dialog.close(),
@@ -2454,7 +2456,7 @@ async function dispatchAssistantAction(name, value) {
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
-  if (target.dataset.action === 'preparation-result' && target.closest('.preparation-page')) {
+  if (target.dataset.action === 'preparation-result' && target.closest('.page-shell')) {
     resultTab = target.dataset.value;
     render();
     app.querySelector('[data-action="preparation-result"][aria-pressed="true"]')?.focus();

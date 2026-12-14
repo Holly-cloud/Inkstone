@@ -1,5 +1,4 @@
 import { escape, button } from '../shared/ui/dom.js';
-import { page } from '../shared/ui/pages.js';
 
 export function diagnosisBody(value) {
   const { label, model, endpoint, protocol, source, state, last, successAt, available } = value;
@@ -32,7 +31,7 @@ function gatewayCard(gateway, lines, keys, editable) {
     </div>`;
 }
 
-export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, editable = false, accountActive = false } = {}) {
+export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, editable = false, accountActive = false, group = '' } = {}) {
   // 每一行直接写清线路名与模型，不必展开下拉才知道走哪条线路。
   const options = (current) => lines.map((line) => `<option value="${escape(line.lineId)}"${line.lineId === current ? ' selected' : ''}>${escape(line.label)}</option>`).join('');
   const rows = roles.map((role) => `<div class="role-row">
@@ -41,11 +40,21 @@ export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, ed
       <button class="role-info" type="button" aria-label="${escape(role.name)}在实际承担什么">i<span class="role-info-pop" role="tooltip">${escape(role.detail)}</span></button>
     </div>`).join('');
   const diagnosis = editable && lines.length ? `<details class="line-diagnosis"><summary>线路诊断</summary><label for="diagnosis-line">查看线路</label><select id="diagnosis-line">${options('')}</select><div class="line-diagnosis-body" aria-live="polite"></div></details>` : '';
-  return page('设置', '模型线路', '管理本机密钥，按岗位分配模型。', '',
-    `<section class="sheet model-key-sheet">
+  // 和写作准备同一套骨架：左栏选一组，右侧只显示这一组。
+  const groups = [
+    { id: 'keys', label: '线路与密钥', note: gateways.length + ' 条线路', html: `<section class="sheet model-key-sheet">
       <div class="model-section-head"><h2>线路与密钥</h2><p>两条线路的密钥分开保存，互不覆盖。</p></div>
       <div class="gateway-list">${gateways.map((gateway) => gatewayCard(gateway, lines, keys, editable)).join('') || '<p>正在读取线路设置…</p>'}</div>
       ${accountActive ? '<p>账号线路正在使用，本机密钥仅在回退时使用。</p>' : ''}
-    </section>
-    <section class="sheet model-role-sheet"><div class="model-section-head"><h2>岗位模型</h2><p>改完即存，下次调用生效。</p></div>${diagnosis}<div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div></section>`);
+    </section>` },
+    { id: 'roles', label: '岗位模型', note: roles.length + ' 个岗位', html: `<section class="sheet model-role-sheet"><div class="model-section-head"><h2>岗位模型</h2><p>改完即存，下次调用生效。</p></div>${diagnosis}<div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div></section>` },
+  ];
+  const shown = groups.find((item) => item.id === group) ?? groups[0];
+  return `<div class="page-shell model-page">
+    <nav class="page-rail" aria-label="模型线路分组">${groups.map((item) => `<button type="button" class="page-rail-item" data-action="model-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name">${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
+    <div class="page-main">
+      <header class="page-title"><div><h1>模型线路</h1><p>管理本机密钥，按岗位分配模型。</p></div></header>
+      <div class="page-body">${shown.html}</div>
+    </div>
+  </div>`;
 }

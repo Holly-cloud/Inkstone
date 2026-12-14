@@ -90,7 +90,8 @@ try {
     const restored = !(await panel.isVisible()) && await launcher.getAttribute('aria-expanded') === 'false' && await launcher.evaluate((element) => element === document.activeElement);
     const [left, paper, right] = during.columns;
     const assistant = during.assistant;
-    const aligned = [paper, right].every((column) => column.top === left.top && column.bottom === left.bottom) && left.left === 16 && right.right === width - 16 && paper.left - left.right === 16 && right.left - paper.right === 16;
+    // 左栏固定 204px，其余两栏按 60:25 分，除不尽时会有零点几像素的取整差。
+    const aligned = [paper, right].every((column) => Math.abs(column.top - left.top) <= 1 && Math.abs(column.bottom - left.bottom) <= 1) && Math.abs(left.left - 16) <= 1 && Math.abs(right.right - (width - 16)) <= 1 && Math.abs(paper.left - left.right - 16) <= 1 && Math.abs(right.left - paper.right - 16) <= 1;
     const contained = assistant && assistant.left >= right.left && assistant.right <= right.right && assistant.top >= right.top && assistant.bottom <= right.bottom;
     check(`助手徽标可见且可读、打开不抢正文、关闭复位（${width}px）`, visible && badgesVisible && titleHint && fits && focusVisible && opened && restored && aligned && contained && [before, during, after].every(({ columns, overflow }) => JSON.stringify(columns) === JSON.stringify(before.columns) && overflow.every((extra) => extra <= 1)));
     console.log(`  布局实测 ${width}px：${JSON.stringify(during)}`);
@@ -175,7 +176,8 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   const columns = () => page.locator('.chapter-directory, .editor-pane, .ai-control').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
   const baseline = await columns();
-  check('1440px 三栏宽度在 206/826/344 px 附近', baseline.length === 3 && baseline.every((width, i) => Math.abs(width - [206, 826, 344][i]) < 1), JSON.stringify(baseline));
+  const rest = 1440 - 32 - 32 - 204;
+  check('1440px 三栏宽 204 / 827 / 345 px（左栏固定，其余按 60:25 分）', baseline.length === 3 && Math.abs(baseline[0] - 204) < 1 && Math.abs(baseline[1] - rest * 60 / 85) < 1 && Math.abs(baseline[2] - rest * 25 / 85) < 1, JSON.stringify(baseline));
   console.log('  开发者模式切换前基准宽度：' + JSON.stringify(baseline));
   // 弹窗是覆盖式：打开/关闭不改三栏宽度、不动正文滚动位置，Esc 关闭后焦点回到触发按钮。
   await page.waitForTimeout(300); // 等窗口尺寸调整和正文高度重算落定

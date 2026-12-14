@@ -52,7 +52,7 @@ const paraTexts = (target) => target.$$eval('.review-text', (els) => els.map((el
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const cardOf = (target, annotationId) => target.locator('.review-card[data-annotation-id="' + annotationId + '"]');
 const shot = (name) => path.join(ARTIFACTS, 'rules-' + name + '.png');
-const rulesButton = (target) => target.locator('.preparation-page [data-action="dock"][data-value="rules"]');
+const rulesButton = (target) => target.locator('.page-shell [data-action="dock"][data-value="rules"]');
 
 async function launch(title) {
   const app = await electron.launch({ executablePath: ELECTRON, args: [...trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), '--inkstone-test-transports'], cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
@@ -138,7 +138,7 @@ const exactRule = '字'.repeat(599) + '尾';
 const exactSuggestion = '字'.repeat(598) + '建议';
 const reopen = async () => {
   // 写作规则按钮在「作品与规则」卡里；正式档默认停在筹备组，先切过去。
-  if (!(await rulesButton(page).count())) await page.locator('.prep-index-item[data-value="basics"]').click();
+  if (!(await rulesButton(page).count())) await page.locator('.page-rail-item[data-value="basics"]').click();
   await rulesButton(page).click();
   await rules().waitFor();
 };
@@ -154,7 +154,7 @@ const send = async (text) => {
   check('既有纸间线路收到这版草稿', same((await sent()).at(-1)?.input, { text }));
 };
 const bypassClick = () => page.evaluate(() => document.querySelector('[data-action="rule-save"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const dimensions = () => page.evaluate(() => ['.prep-header', '.prep-card', '.main-scroll'].map((selector) => {
+const dimensions = () => page.evaluate(() => ['.page-title', '.prep-card', '.main-scroll'].map((selector) => {
   const element = document.querySelector(selector);
   const rect = element.getBoundingClientRect();
   return [rect.x, rect.y, rect.width, rect.height, element.scrollTop];
