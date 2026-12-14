@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import executablePath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPage, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import { formalProject } from '../../src/project/formal-production.js';
 
@@ -110,7 +110,7 @@ try {
   assert.equal(await body.inputValue(), original, '只读多步不改正文');
   console.log('✓ 先查再答：一次发送内两次请求，第二次答复引用第一步取回的作品数据');
 
-  const navigate = (view) => page.click('.nav [data-value="' + view + '"]');
+  const navigate = (view) => openPage(page, view);
   const floating = page.locator('.assistant-floating');
   const input = page.locator('#assistant-input');
   const draft = '未发送的指令';

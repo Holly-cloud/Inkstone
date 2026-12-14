@@ -117,10 +117,10 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
     await page.waitForFunction(() => innerWidth === 760);
     const overlap = await page.evaluate(() => {
-      const action = [...document.querySelectorAll('.prep-actions .button')].find(node => node.textContent.includes('打开资料'));
+      const action = Math.max(...[...document.querySelectorAll('.prep-actions .button')].map(node => node.getBoundingClientRect().right));
       const panel = document.querySelector('.assistant-floating').getBoundingClientRect();
       const scroll = document.querySelector('.main-scroll');
-      return { action: Math.round(action.getBoundingClientRect().right), panel: Math.round(panel.left), width: innerWidth, overflow: scroll.scrollWidth - scroll.clientWidth };
+      return { action: Math.round(action), panel: Math.round(panel.left), width: innerWidth, overflow: scroll.scrollWidth - scroll.clientWidth };
     });
     assert.ok(overlap.action <= overlap.panel, '助手停靠时行内操作不被压住：' + JSON.stringify(overlap));
     assert.ok(overlap.overflow <= 1, '窄窗助手停靠时没有横向溢出：' + JSON.stringify(overlap));
@@ -156,13 +156,14 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
       win.setContentSize(460, 740);
     });
     await page.waitForFunction(() => innerWidth <= 470);
+    // 460px 窄窗：滚到底也不横向溢出，组标题行与入口仍在窗口内。
     const scrolled = await page.evaluate(() => {
       const main = document.querySelector('.main-scroll');
-      main.scrollTop = 260;
-      const bar = document.querySelector('.formal-overview').getBoundingClientRect();
-      return { scroll: main.scrollTop, bar: bar.top, main: main.getBoundingClientRect().top, right: bar.right, width: innerWidth };
+      main.scrollTop = main.scrollHeight;
+      const heading = document.querySelector('.prep-heading').getBoundingClientRect();
+      return { scroll: Math.round(main.scrollTop), overflow: main.scrollWidth - main.clientWidth, right: Math.round(heading.right), width: innerWidth };
     });
-    assert.ok(scrolled.scroll > 100 && scrolled.right <= scrolled.width, JSON.stringify(scrolled));
+    assert.ok(scrolled.overflow <= 1 && scrolled.right <= scrolled.width, JSON.stringify(scrolled));
     await page.screenshot({ path: join(artifacts, 'formal-preparation-running.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1200, 820));
 

@@ -127,10 +127,8 @@ let reviewState = null;        // 审阅引擎的视图状态（进入审阅或�
 let aiScrollMemory = 0;        // AI 控制区被批注面板替换期间记住它的滚动位置
 let composer = null;           // 划词新建的小窗：{ el, range, startId, endId }
 const sessions = new WeakMap();
-const nav = [
-  ['project', 'outline', '写作准备'], ['write', 'pen', '正文'], ['outline', 'outline', '大纲'], ['chapters', 'files', '章节'],
-  ['library', 'users', '资料'], ['threads', 'flag', '伏笔'], ['models', 'sparkle', '模型线路'],
-];
+// 顶部只留三页；大纲、章节、资料、伏笔从写作准备的行内入口和正文目录进入。
+const nav = [['project', 'outline', '写作准备'], ['write', 'pen', '正文'], ['models', 'sparkle', '模型线路']];
 const project = () => db.projects.find((item) => item.id === db.projectId);
 const rulesEditor = createRulesEditor({
   rulesDialog, project, saveAndRender, notice,

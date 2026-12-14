@@ -49,7 +49,7 @@ export function directoryRows(book, current, directoryQuery) {
 }
 
 export function chapterDirectory(book, current, directoryQuery) {
-  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><div><h2>章节目录</h2><p>共 ${book.chapters.length} 章</p></div>${capabilityPolicy('add-chapter', capabilityState(book), 'directory').visible ? button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' }) : ''}</div>
+  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><div><h2>章节目录</h2><p>共 ${book.chapters.length} 章</p></div><div class="strip-tools">${button('全部章节', 'navigate', { value: 'chapters', style: 'prep-link' })}${capabilityPolicy('add-chapter', capabilityState(book), 'directory').visible ? button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' }) : ''}</div></div>
     <label class="directory-search">${icon('search')}<span class="sr-only">搜索章节</span><input id="directory-search" type="search" value="${escape(directoryQuery)}" placeholder="搜索章名或章号"></label>
     <nav class="chapter-nav" aria-label="切换章节">${directoryRows(book, current, directoryQuery)}</nav></aside>`;
 }

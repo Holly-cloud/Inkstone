@@ -17,6 +17,16 @@ export async function openHomeProject(page, title) {
   await page.waitForSelector('.topbar');
 }
 
+// 顶部只剩写作准备、正文、模型线路；大纲、章节、资料、伏笔从写作准备的行内入口或正文目录进入。
+export async function openPage(page, key) {
+  const nav = page.locator('.nav [data-value="' + key + '"]');
+  if (await nav.count()) { await nav.click(); return; }
+  const entry = page.locator('[data-action="navigate"][data-value="' + key + '"]');
+  if (!(await entry.count())) await page.locator('.nav [data-value="project"]').click();
+  if (!(await entry.count())) await page.locator('.nav [data-value="write"]').click();
+  await entry.first().click();
+}
+
 // 导入全新作品；使用熟悉的合成段落保留焦点句、伏笔等现有断言。
 export async function importDesktopFixture(app, page, work, prepare = () => {}) {
   const book = structuredClone(seed.projects[0]);

@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 import { transportFailureCases } from '../fixtures/transport-failures.mjs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPage, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const { dir, cleanup } = trialTemp(root, 'formal-writing-e2e-');
@@ -80,7 +80,7 @@ try {
   mkdirSync(artifacts, { recursive: true });
   await launch();
   await openHomeProject(page, '雾港来信');
-  await page.locator('.nav [data-value="library"]').click();
+  await openPage(page, 'library');
   await action('edit-entry').filter({ hasNotText: '新建' }).first().click();
   await dialog().getByRole('heading', { name: '编辑人物' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'entry-free-character-edit.png') });
@@ -89,7 +89,7 @@ try {
   await dialog().getByRole('heading', { name: '新建人物' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'entry-free-character-new.png') });
   await page.keyboard.press('Escape');
-  await page.locator('.nav [data-value="threads"]').click();
+  await openPage(page, 'threads');
   await action('edit-thread').last().click();
   await dialog().getByRole('heading', { name: '编辑伏笔' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'entry-free-thread.png') });
@@ -130,7 +130,7 @@ try {
     ['chapters', 'add-chapter', /正式档不能直接插章/u],
     ['outline', 'edit-chapter', /章纲已随计划发布/u],
   ]) {
-    await page.locator('.nav [data-value="' + view + '"]').click();
+    await openPage(page, view);
     const content = page.locator('.page');
     assert.equal(await content.locator('[data-action="edit-entry"], [data-action="edit-thread"], [data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
     await content.getByText(/「编辑作品」可修改故事主线与结局/u).waitFor();
@@ -283,7 +283,7 @@ try {
   const beforeEdit = load();
   const marker = '银蓝印泥仅在夜班领用';
   const newMarker = '后港巡检社负责每晚交收凭证';
-  await page.locator('.nav [data-value="library"]').click();
+  await openPage(page, 'library');
   await page.getByText(/不会改动已发布计划、章纲或已写正文/u).waitFor();
   await page.getByRole('button', { name: '编辑许灯', exact: true }).click();
   await dialog().locator('[name="description"]').fill(marker);
@@ -335,7 +335,7 @@ try {
   await confirmAction('production-close');
   await until('失败批次已收口', book => book.production.writingBatch.state === 'closed');
   const preRebuild = load();
-  await page.locator('.nav [data-value="library"]').click();
+  await openPage(page, 'library');
   await action('production-restart').click();
   await submit().click();
   await until('重建故事骨架完成', book => book.production.pendingPlan?.story && !book.production.attempt);

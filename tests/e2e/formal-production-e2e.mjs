@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPage, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { formalBasis, formalProject } from '../../src/project/formal-production.js';
 import { formalWritingInput, writingFingerprint } from '../../src/project/formal-writing.js';
 import { lineConfig, lineFor } from '../../src/model-access/routes.js';
@@ -33,9 +33,12 @@ async function checkResults(page, badge, empty = false) {
     assert.equal(await panel.locator('pre, details[open]').count(), 0);
     if (empty) await panel.getByText('暂无可阅读的筹备结果。').waitFor();
     else {
+      const disclosure = panel.locator('.formal-result-body');
+      assert.equal(await disclosure.evaluate(el => el.open), false, label + '：明细默认折叠');
+      await disclosure.locator('summary').first().click();
       assert.match(await page.locator('.preparation-page').innerText(), summary);
-      await panel.locator('summary').filter({ hasText: detail }).first().click();
-      assert.match(await panel.locator('details[open]').first().innerText(), body);
+      await panel.locator('.review-item > summary').filter({ hasText: detail }).first().click();
+      assert.match(await panel.locator('.review-item[open]').first().innerText(), body);
     }
   }
 }
@@ -117,7 +120,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         ['threads', /筹备放行后，如有伏笔安排/u],
         ['outline', /章纲将在筹备放行后显示/u], ['chapters', /章序与章纲不在这里修改/u],
       ]) {
-        await page.locator('.nav [data-value="' + view + '"]').press('Enter');
+        await openPage(page, view);
         const content = page.locator('.page');
         await content.getByText(copy).first().waitFor();
         assert.equal(await content.locator('[data-action="edit-entry"], [data-action="edit-thread"], [data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
@@ -132,6 +135,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       assert.deepEqual(load(), before);
     }
     if (count === 60) {
+      await page.locator('.formal-result-body > summary').click();
       await page.locator('.formal-result summary').filter({ hasText: '开局' }).click();
       const prose = page.locator('.formal-result details[open] > p').filter({ hasText: '从 第 1 章 到 未知条目：第 12 号记账册失踪。' });
       await prose.waitFor();

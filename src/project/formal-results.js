@@ -81,5 +81,7 @@ export function preparationResults(book, selected, display) {
   return '<div class="prep-heading"><h2>筹备产出</h2><p class="formal-result-summary"><span>' + copy(summary) + '</span>'
     + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</p></div>'
     + tabs(resultTabs, tab, 'preparation-result', '筹备结果')
-    + '<section class="formal-result" aria-label="' + escape(tab) + '">' + (content || empty) + '</section>';
+    + '<section class="formal-result" aria-label="' + escape(tab) + '">'
+    + (content ? '<details class="formal-result-body"><summary>展开明细</summary>' + content + '</details>' : empty)
+    + '</section>';
 }
