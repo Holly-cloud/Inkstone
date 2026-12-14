@@ -767,14 +767,11 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .trace-size { margin-left: auto; color: #6b6b6b; font-size: 12px; }
 .trace-list pre { margin: 6px 0 0; padding: 8px; max-height: 46vh; overflow: auto; border-radius: 8px; background: #f7f6f3; font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
-.formal-result .review-item > summary { cursor: pointer; }
-.formal-result .review-item .badge { vertical-align: baseline; }
 .formal-plan-summary { color: var(--muted); font-size: var(--size-small); }
 .formal-story-grid { display: grid; gap: 6px; }
-.formal-story-grid .review-item, .formal-story-grid .empty { align-self: start; margin: 0; }
-.formal-result-excerpt { display: block; color: var(--muted); font-size: var(--size-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.formal-story-grid .result-item, .formal-story-grid .empty { align-self: start; margin: 0; }
+
 .formal-thread-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.formal-result-summary { margin-bottom: 10px; }
 
 .home { display: grid; grid-template-rows: auto minmax(0,1fr); height: 100dvh; min-height: 100%; }
 .home-topbar { width: min(calc(100% - 60px),1328px); min-height: 58px; margin: 18px auto 0; padding: 7px 12px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; border: 1px solid var(--edge); border-radius: 21px; background: #ffffff73; box-shadow: var(--shadow); }
@@ -846,9 +843,8 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .formal-overview-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; }
 .formal-overview-row .button { color: inherit; min-height: 26px; padding: 2px 6px; }
 .formal-overview progress { display: block; width: 100%; height: 5px; accent-color: currentColor; margin-block: 4px 1px; }
-.formal-overview-failures { max-height: 20dvh; overflow: auto; overflow-wrap: anywhere; }
-.formal-overview-failures summary { cursor: pointer; }
-.formal-overview-failures p { margin: 4px 0; }
+.formal-overview-failures { overflow-wrap: anywhere; }
+.formal-overview-failures p { margin: 4px 0; color: var(--muted); font-size: var(--size-small); }
 @media (max-width: 620px) { .formal-overview { margin-bottom: 8px; } }
 
 .writing-control { --proof-ink: #1F1B18; --proof-muted: #6B6259; --proof-rule: #E4DEE7; --proof-red: #B4322A; --proof-serif: "Songti SC", "Noto Serif SC", serif; box-shadow: none; }
@@ -913,7 +909,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .prep-row { display: grid; grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr); align-items: baseline; column-gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
 .prep-row:last-child { border-bottom: 0; }
 .prep-row dt { color: var(--muted); font-size: var(--size-small); }
-.prep-row dd { margin: 0; color: var(--prep-ink); font-size: var(--size-small); overflow-wrap: anywhere; }
+.prep-row dd { margin: 0; color: var(--prep-ink); font-size: var(--size-small); white-space: pre-wrap; overflow-wrap: anywhere; }
 .prep-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); }
 .prep-footer .button { min-height: 30px; padding: 0 13px; font-size: var(--size-small); }
 .preparation-page .button.primary { background: var(--prep-ink); border-color: var(--prep-ink); color: #fff; }
@@ -923,10 +919,22 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .preparation-blocker h3 { font-size: var(--size-small); }
 .preparation-blocker ul { padding: 0; margin: 4px 0 0; list-style: none; }
 .preparation-blocker li { padding: 4px 0; border-bottom: 1px solid var(--rule); }
-.preparation-page .formal-result { margin-top: 4px; }
-.preparation-page .formal-result-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--prep-ink); font-size: var(--size-small); }
-.formal-result-body > summary { padding: 4px 0; color: var(--muted); font-size: var(--size-small); cursor: pointer; }
-.formal-result-body[open] > summary { margin-bottom: 4px; }
+/* 产出：六项平铺成一张清单；每项一层折叠，展开就是该项全文，内部不再折。 */
+.prep-results { margin: 12px 0 0; padding: 0; list-style: none; }
+.prep-result { border-bottom: 1px solid var(--rule); }
+.prep-result:last-child { border-bottom: 0; }
+.prep-result > summary { display: grid; grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr) auto; align-items: baseline; column-gap: 16px; padding: 9px 0; cursor: pointer; }
+.prep-result > summary::marker { color: var(--quiet); }
+.prep-result-name { color: var(--prep-ink); font-size: var(--size-small); font-weight: 650; }
+.prep-result-note { color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
+.prep-result-body { padding: 2px 0 12px 2px; }
+.result-item { margin-top: 8px; }
+.result-item-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.result-item-head strong { color: var(--prep-ink); font-size: var(--size-small); }
+.result-item p, .result-item dd { font-size: var(--size-small); white-space: pre-wrap; }
+.result-item p { margin-top: 4px; }
+.prep-note { margin: 8px 0 0; color: var(--muted); font-size: .75rem; line-height: 1.6; }
+.prep-notes { margin: 10px 0 0; padding-left: 1.1em; color: var(--muted); font-size: .75rem; line-height: 1.6; }
 /* 次要折叠块只是展开入口，不画成被选中的主控件；键盘聚焦仍留一条下划线。 */
 .preparation-page details > summary:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }
 .preparation-page details { margin-top: 10px; color: var(--muted); font-size: var(--size-small); }

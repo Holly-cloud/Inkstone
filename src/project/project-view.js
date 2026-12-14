@@ -21,10 +21,7 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
   const outline = book.chapters.filter(chapter => chapter.beat?.trim()).length;
   const entries = book.entries.length, relations = book.relations?.length ?? 0, threads = book.threads.length;
   const rules = ruleItems(book).length, enabled = enabledRuleTexts(book).length;
-  const clip = (text, max = 56) => {
-    const chars = [...text.replace(/\s+/gu, ' ')];
-    return escape(chars.length > max ? chars.slice(0, max).join('') + '…' : chars.join(''));
-  };
+  const full = text => escape(text);
   const row = (label, text) => `<div class="prep-row"><dt>${label}</dt><dd>${text}</dd></div>`;
   const entry = (label, value) => button(label, 'navigate', { value, style: 'toolbar' });
   const card = (label, summary, rows, actions) => `<article class="prep-card" aria-label="${label}"><p class="prep-summary">${summary}</p>`
@@ -42,9 +39,9 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
       : basicsMissing.length ? basicsMissing.join('、') + '还没填。'
         : bootstrap ? '作品信息齐了，可以让 AI 起一份起步方案，审阅后再写入。'
           : '简介、主线与结局、创作指导都填了。',
-    [intro ? row('内容简介', clip(intro)) : '',
-      premise ? row(premiseLabel, clip(premise)) : '',
-      guide ? row('全书创作指导', clip(guide)) : '',
+    [intro ? row('内容简介', full(intro)) : '',
+      premise ? row(premiseLabel, full(premise)) : '',
+      guide ? row('全书创作指导', full(guide)) : '',
       row('写作规则', rules ? '已启用 ' + enabled + ' / ' + rules + ' 条' : '没有启用的规则')].join(''),
     [
       intro ? button('AI 润色', 'ai-intro', { style: 'toolbar' }) : '',

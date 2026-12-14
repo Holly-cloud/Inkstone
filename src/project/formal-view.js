@@ -53,10 +53,9 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + preparationOverview(book, ui, true)
     + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '')
     + (next ? '<p class="prep-hint">' + escape(next) + '</p>' : '')
-    + (released ? '' : '<details id="formal-preparation-details"><summary>模型发送范围与筹备方式</summary><p>' + escape(sendingScope) + '</p>'
-      + '<p>连续筹备会逐批调用模型；初次筹备全部通过校验后自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + '</p>'
-      + (stop ? '<p>此前已完成 ' + done + '/' + total + ' 批。</p>' : '') + '</details>')
-    + (warnings.length ? '<details><summary>筹备质量提醒（不阻断） · ' + warnings.length + ' 条</summary><ul>' + warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul></details>' : '')
+    + (warnings.length ? '<p class="prep-note">筹备质量提醒 · 不阻断放行</p><ul class="prep-notes" aria-label="筹备质量提醒">' + warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul>' : '')
+    + '<p class="prep-note">模型发送范围：' + escape(sendingScope) + '</p>'
+    + '<p class="prep-note">连续筹备会逐批调用模型，跑完自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + (stop ? '此前已完成 ' + done + '/' + total + ' 批。' : '') + '</p>'
     + '<div class="prep-footer">' + secondary + primary + '</div>';
 }
 export function preparationOverview(book, ui, embedded = false) {
@@ -87,7 +86,7 @@ export function preparationOverview(book, ui, embedded = false) {
     + (embedded ? '' : button('查看筹备', 'preparation-details', { style: 'toolbar' }))
     + (!embedded && shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
     + '</div>' + (stop || complete ? '' : '<progress aria-label="已完成筹备批次" max="' + total + '" value="' + done + '"></progress>')
-    + (reason ? '<details class="formal-overview-failures"><summary>' + (complete ? '筹备记录' : '失败回看 · ' + failures.size + ' 批') + '</summary>' + (complete ? '<p>以下是已处理的历史记录，不影响本次放行。</p>' : '') + reason + '</details>' : '') + '</section>';
+    + (reason ? '<div class="formal-overview-failures" aria-label="' + (complete ? '筹备记录' : '失败回看') + '">' + (complete ? '<p class="prep-note">以下是已处理的历史记录，不影响本次放行。</p>' : '') + reason + '</div>' : '') + '</section>';
 }
 
 export function formalView(book, ui) {
@@ -112,6 +111,6 @@ export function formalView(book, ui) {
       + preparationCard(book, ui, batch, errors, action, warnings, released) + '</article>' },
     results: { note: resultsNote, todo: !plan && !candidate, html: '<article class="prep-card" aria-label="筹备产出">'
       + (blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan)) ? '<p role="status">' + placeholderNotice + ' · 本作品含旧筹备桩内容</p>' : '')
-      + preparationResults(book, ui.resultTab, display) + '</article>' },
+      + preparationResults(book, display) + '</article>' },
   };
 }

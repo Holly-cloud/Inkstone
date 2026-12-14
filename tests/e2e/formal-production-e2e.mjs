@@ -25,21 +25,16 @@ const results = [
 async function checkResults(page, badge, empty = false) {
   await page.locator('.prep-index-item[data-value="results"]').click();
   for (const [label, summary, detail, body] of results) {
-    const tab = page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true });
-    await tab.press('Enter');
-    assert.equal(await tab.getAttribute('aria-pressed'), 'true');
-    assert.equal(await tab.evaluate(node => node === document.activeElement), true);
-    const panel = page.getByRole('region', { name: label, exact: true });
-    await page.locator('.formal-result-summary').getByText(badge, { exact: true }).waitFor();
-    assert.equal(await panel.locator('pre, details[open]').count(), 0);
-    if (empty) await panel.getByText('暂无可阅读的筹备结果。').waitFor();
+    const row = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: label }) });
+    await row.locator('summary .badge').getByText(badge, { exact: true }).waitFor();
+    assert.equal(await row.evaluate(el => el.open), false, label + '：默认收起');
+    await row.locator('summary').click();
+    assert.equal(await row.locator('details').count(), 0, label + '：展开后内部不再折叠');
+    if (empty) await row.getByText('暂无可阅读的筹备结果。').waitFor();
     else {
-      const disclosure = panel.locator('.formal-result-body');
-      assert.equal(await disclosure.evaluate(el => el.open), false, label + '：明细默认折叠');
-      await disclosure.locator('summary').first().click();
-      assert.match(await page.locator('.preparation-page').innerText(), summary);
-      await panel.locator('.review-item > summary').filter({ hasText: detail }).first().click();
-      assert.match(await panel.locator('.review-item[open]').first().innerText(), body);
+      assert.match(await row.innerText(), summary);
+      await row.locator('.result-item-head').filter({ hasText: detail }).first().waitFor();
+      assert.match(await row.innerText(), body);
     }
   }
   // 看完产出回到筹备组，后面的筹备操作都在那张卡上。
@@ -101,7 +96,6 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await page.getByRole('button',{name:'取消',exact:true}).click();
     if (boundary) {
       await openHomeProject(page, boundary.title);
-      await page.locator('#formal-preparation-details summary').click();
       await page.click('[data-action="production-run"]');
       await page.locator('#dialog').getByRole('button', {name:'准备下一批', exact:true}).click();
       await page.locator('.preparation-progress').filter({ hasText: '调用：42/42' }).waitFor();
@@ -140,10 +134,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     }
     if (count === 60) {
       await page.locator('.prep-index-item[data-value="results"]').click();
-      await page.locator('.formal-result-body > summary').click();
-      await page.locator('.formal-result summary').filter({ hasText: '开局' }).click();
-      const prose = page.locator('.formal-result details[open] > p').filter({ hasText: '从 第 1 章 到 未知条目：第 12 号记账册失踪。' });
-      await prose.waitFor();
+      const story = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '故事骨架' }) });
+      await story.locator('summary').click();
+      assert.match(await story.innerText(), /开局[\s\S]*从 第 1 章 到 未知条目：第 12 号记账册失踪。/u);
       await page.locator('.prep-index-item[data-value="prep"]').click();
       await page.locator('.preparation-blocker').filter({ hasText: '含内部 ID，需重写' }).waitFor();
       const shown = await page.locator('.preparation-page').innerText();
@@ -161,8 +154,6 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const n=5+count/5;
     const offset = count === 60 ? 1 : 0;
     for(let i=0;i<n;i++){
-        const details = page.locator('#formal-preparation-details');
-      if (!(await details.evaluate(el => el.open))) await details.locator('summary').click();
       const run = i === 0 && offset ? page.locator('[data-action="production-restart"]') : page.getByRole('button', { name: '准备下一批', exact: true });
       await run.click();
       const dialog=page.locator('#dialog');
@@ -190,8 +181,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         await openHomeProject(page, title);
         await page.getByRole('heading',{name:'写作准备'}).waitFor();
         await page.locator('.prep-index-item[data-value="results"]').click();
-        await page.getByRole('button', { name: '逐章章纲', exact: true }).click();
-        await page.locator('.formal-result-summary').filter({ hasText: /^5\//u }).waitFor();
+        const outlineRow = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '逐章章纲' }) });
+        await outlineRow.locator('summary').click();
+        await outlineRow.locator('.prep-result-note').filter({ hasText: /^5\//u }).waitFor();
         await page.locator('.prep-index-item[data-value="prep"]').click();
       }
       const book=await load();
@@ -229,13 +221,12 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.deepEqual(load().production, beforeReading, '读取候选不写库、不增加调用');
     if (count === 60) {
       await page.locator('.prep-index-item[data-value="results"]').click();
-      await page.getByRole('button', { name: '故事骨架', exact: true }).click();
+      await page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '故事骨架' }) }).locator('summary').click();
       mkdirSync(join(root, '.tmp', 'preparation-evidence'), { recursive: true });
       await page.screenshot({ path: join(root, '.tmp', 'preparation-evidence', 'preparation-page.png'), fullPage: true });
       await page.locator('.prep-index-item[data-value="prep"]').click();
       const card = page.locator('#formal-preparation-card');
-      const details = card.locator('#formal-preparation-details');
-      if (await details.evaluate(el => el.open)) await details.locator('summary').click();
+      assert.match(await card.innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
       assert.equal(await card.locator('.preparation-state').innerText(), '筹备完成，待放行');
       assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/45');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);

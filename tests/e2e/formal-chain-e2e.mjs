@@ -96,11 +96,8 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
 
     await page.getByRole('heading', { name: '写作准备' }).waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：跑完两批再估算/u, '启动筹备');
-    const details = page.locator('#formal-preparation-details');
-    assert.equal(await details.evaluate(el => el.open), false);
-    await details.locator('summary').press('Enter');
-    await details.getByText(/不含正文、其他作品或密钥/u).waitFor();
-    await details.locator('summary').press('Enter');
+    // 发送范围不再折叠：进页面就能读到，不用先点开。
+    await page.getByText(/不含正文、其他作品或密钥/u).waitFor();
     // 首屏（1424×921）：四组索引都在，产出组现在什么状态不用点开就能看到。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
@@ -355,8 +352,8 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await page.locator('.prep-index-item[data-value="results"]').click();
     for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
-      await page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true }).click();
-      await page.locator('.formal-result-summary').getByText(
+      const row = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: label }) });
+      await row.locator('summary .badge').getByText(
         ['故事骨架', '人物与世界观'].includes(label) ? '本项候选已保存' : '暂无结果', { exact: true },
       ).waitFor();
     }
@@ -377,11 +374,10 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
     await overview.getByText(/成功完成 17\/17 批/u).waitFor();
-    const history = overview.locator('details');
-    assert.equal(await history.getAttribute('open'), null);
-    assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|本机超时|重试本批/u);
-    await history.getByText('筹备记录', { exact: true }).click();
+    // 历史记录平铺：不用点开就能读到；进度里不再有折叠。
     assert.match(await overview.innerText(), /已处理的历史记录.*第 3.*等待模型返回时，本机超时/su);
+    assert.equal(await overview.locator('details').count(), 0, '筹备进度里不再有折叠');
+    assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|重试本批/u);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
     assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');
@@ -418,7 +414,6 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
       const reason = '第 6 条伏笔「旧台图上的后院库房」的埋设章节不在本书章序内，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以重试，让模型按要求修正本次结果。';
       assert.equal(state.preparation.reason, reason);
       const overview = page.getByRole('region', { name: '正式档筹备进度' });
-      await overview.getByText(/失败回看/u).click();
       await page.locator('.preparation-blocker').getByText(reason, { exact: false }).waitFor();
       const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value;
       const [second, first] = traces.filter(row => row.replyCheck?.failure === 'fields');
@@ -456,8 +451,6 @@ for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均
     await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? 'world-twice' : 'world-retry');
     await openHomeProject(page, book.title);
     const retry = async () => {
-      const details = page.locator('#formal-preparation-details');
-      if (!(await details.evaluate(el => el.open)) && await details.locator('[data-action=production-run]').count()) await details.locator('summary').click();
       await page.locator('#formal-preparation-card [data-action="production-run"]').click();
       await page.locator('#dialog').getByRole('button', { name: load().production.preparation?.state === 'failed' ? '重试本批' : '准备下一批', exact: true }).click();
     };
@@ -501,8 +494,6 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
     const run = async mode => {
       await app.evaluate((_, value) => { process.env.ZHIJIAN_FORMAL_STUB = value; }, mode);
       await openHomeProject(view.page, '逐段筹备');
-      const details = view.page.locator('#formal-preparation-details');
-      if (await details.locator('[data-action=production-chain]').count()) await details.locator('summary').click();
       await view.page.locator('#formal-preparation-card [data-action=production-chain]').click();
       await view.page.locator('#dialog').getByRole('button', { name:'继续筹备', exact:true }).click();
       await view.until(() => {
@@ -528,7 +519,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
       assert.match(await view.page.locator('.prep-index-item[data-value="results"]').innerText(), /候选已保存/u, '产出组现状在索引里就能看到');
-      assert.equal(await view.page.locator('#formal-preparation-details').evaluate(el => el.open), false);
+      assert.match(await view.page.locator('#formal-preparation-card').innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
       assert.equal(await view.page.locator(".preparation-page .chapter-directory").count(), 0);
       const failedScreen = await view.page.evaluate(() => {
         const item = document.querySelector('.prep-index-item[data-value="results"]');
@@ -560,7 +551,6 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
     assert.deepEqual(state.plan.outlines[1].referenceIds, ['port']);
     assert.deepEqual(validateReleasedPlan(view.load(), state.plan), []);
     const overview = view.page.getByRole('region', { name:'正式档筹备进度' });
-    await overview.getByText('筹备记录', { exact: true }).click();
     const shown = await overview.innerText();
     assert.match(shown, /模型返回的内容不符合本次写作或计划约束/u);
     assert.ok(!shown.includes('missing-reference'), '错误 ID 只进入模型回灌');
