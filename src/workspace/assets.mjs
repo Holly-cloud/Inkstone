@@ -12,6 +12,7 @@ const files = new Map([
     'workspace/ui/patterns/card-section.css',
     'workspace/ui/patterns/feedback.css',
     'workspace/ui/patterns/empty-state.css',
+    'workspace/ui/pages/manuscript.css',
   ].map((path) => [`/${path}`, [path, 'text/css']]),
   ...[
     'workspace/workbench.js',
