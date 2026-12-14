@@ -71,6 +71,8 @@
   .nav button { flex: 1; min-height: 35px; padding-inline: 4px; gap: 3px; }
   .nav svg { width: 13px; height: 13px; }
   .page { width: calc(100% - 30px); padding-top: 14px; }
-  .nav svg, .context-button span { display: none; }
   .page-shell { grid-template-columns: minmax(0, 1fr); padding: 14px 15px var(--page-gutter); }
+}
+@media (max-width: 380px) {
+  .nav svg, .context-button span { display: none; }
 }

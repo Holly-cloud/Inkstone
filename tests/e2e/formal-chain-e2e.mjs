@@ -238,6 +238,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     const modelRail = await box('.model-page .page-rail');
     const modelTitle = await box('.model-page .page-title h1');
     const modelCard = await box('.model-page .page-body .sheet');
+    assert.deepEqual(await page.locator('.model-key-sheet p').evaluateAll(nodes => nodes.map(p => getComputedStyle(p).marginTop)), ['7px', '7px', '7px']);
     assert.equal(modelRail.w, rail.w, '三页左栏同宽：' + modelRail.w + ' / ' + rail.w);
     assert.equal(modelRail.x, rail.x, '三页左栏同一左边距：' + modelRail.x + ' / ' + rail.x);
     assert.equal(modelRail.y, directory.y, '三页同一顶部基线：' + modelRail.y + ' / ' + directory.y);

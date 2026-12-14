@@ -3,11 +3,11 @@
 @import url("./ui/primitives/button.css");
 @import url("./ui/primitives/surface.css");
 @import url("./ui/primitives/focus.css");
-@import url("./patterns/page-shell.css");
-@import url("./patterns/page-rail.css");
-@import url("./patterns/card-section.css");
-@import url("./patterns/feedback.css");
-@import url("./patterns/empty-state.css");
+@import url("./ui/patterns/page-shell.css");
+@import url("./ui/patterns/page-rail.css");
+@import url("./ui/patterns/card-section.css");
+@import url("./ui/patterns/feedback.css");
+@import url("./ui/patterns/empty-state.css");
 
 .writing-stage { --layout-gap: var(--page-gutter); display: grid; height: 100%; padding: var(--page-top) var(--page-gutter) var(--page-gutter); gap: var(--page-gutter); grid-template: minmax(0, 1fr) / var(--rail) minmax(0, 60fr) minmax(0, 25fr); }
 .editor-pane, .ai-control { min-width: 0; min-height: 0; }
@@ -82,8 +82,6 @@
 .route-settings p { color: var(--muted); }
 
 .model-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
-.model-section-head h2, .model-section-head p { margin: 0; }
-.model-key-sheet p { margin: 9px 0 0; }
 .model-key-status { padding: 3px 9px; border-radius: 999px; background: #ece9ee; color: var(--muted); font-size: var(--size-small); }
 .model-key-status[data-mode="live"] { background: #e6f0e8; color: #285436; }
 .model-key-status[data-mode="invalid"] { background: #f8e8e5; color: #8a3024; }
@@ -179,7 +177,7 @@
 .statusbar, .tool-launcher { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--edge); border-radius: 16px; box-shadow: var(--shadow); background: #ffffffe0; font-size: var(--size-small); }
 .statusbar { min-width: 0; min-height: 41px; padding-inline: 11px; color: var(--muted); gap: 10px; }
 .save-state { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.save-dot { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border-radius: 50%; background: var(--color-success-soft); color: var(--color-success); }
+.save-dot { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border-radius: 50%; background: var(--color-success-soft); color: var(--color-success-ink); }
 .save-dot svg { width: 11px; height: 11px; }
 .tool-launcher { background: #ffffff9c; }
 .tool-launcher .button { min-height: 33px; }
