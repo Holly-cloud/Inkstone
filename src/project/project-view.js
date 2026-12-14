@@ -69,15 +69,14 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
   ];
   // 没选过就按作品类型给个起点：正式档先看筹备，自由档先看作品与规则。
   const shown = groups.find(item => item.id === group) ?? groups.find(item => item.id === (hasPlan ? 'prep' : 'basics')) ?? groups[0];
-  // 短卡（作品与规则、故事资料）连标题一起在可视高度里居中；筹备与产出一律从顶部读。
-  const centered = shown.id === 'basics' || shown.id === 'library';
-  return `<div class="page preparation-page"><div class="prep-shell" data-center="${centered}">
-    <header class="prep-header"><div><h1 id="preparation-heading" tabindex="-1">写作准备</h1><p>${escape(book.title)} · ${escape(book.genre || '暂无题材')}</p></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
-    <div class="prep-body">
-      <nav class="prep-index" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="prep-index-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="prep-dot" data-todo="${item.todo}"></span><span class="prep-index-name">${item.label}</span><span class="prep-index-note">${escape(item.note)}</span></button>`).join('')}</nav>
+  // 侧栏是页面骨架：贴左缘、通高，主区从固定顶部基线开始，切组不动。
+  return `<div class="preparation-page">
+    <nav class="prep-index" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="prep-index-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="prep-dot" data-todo="${item.todo}"></span><span class="prep-index-name">${item.label}</span><span class="prep-index-note">${escape(item.note)}</span></button>`).join('')}</nav>
+    <div class="prep-main">
+      <header class="prep-header"><div><h1 id="preparation-heading" tabindex="-1">写作准备</h1><p>${escape(book.title)} · ${escape(book.genre || '暂无题材')}</p></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
       <div class="prep-detail">${shown.html}</div>
     </div>
-  </div></div>`;
+  </div>`;
 }
 
 export function editProject(book, { showDialog, addProject, allowTrial, allowFormal }) {

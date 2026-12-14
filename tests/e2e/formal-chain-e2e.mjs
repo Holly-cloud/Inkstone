@@ -188,11 +188,19 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     // 四组各选一次，留存交付用的实机截图；1424×921 与窄窗各一张。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    const tops = [];
     for (const [id, name] of [['basics', '07-group-basics'], ['library', '08-group-library'], ['prep', '09-group-prep'], ['results', '10-group-results']]) {
       await page.locator('.prep-index-item[data-value="' + id + '"]').click();
       await page.waitForFunction((key) => document.querySelector('.prep-index-item[aria-current="true"]')?.dataset.value === key, id);
+      tops.push(Math.round(await page.locator('.prep-main').evaluate(el => el.getBoundingClientRect().top)));
       await page.screenshot({ path: join(shots, name + '.png') });
     }
+    // 切组时主区顶部基线不动；侧栏是骨架，贴左缘并通到窗口底部。
+    console.log('✓ 切组基线：' + JSON.stringify(tops));
+    assert.equal(new Set(tops).size, 1, '切组时主区顶部基线不动：' + JSON.stringify(tops));
+    const rail = await page.locator('.prep-index').boundingBox();
+    const area = await page.locator('.main-scroll').boundingBox();
+    assert.ok(Math.abs(rail.x - area.x) <= 1 && Math.abs(rail.y - area.y) <= 1 && Math.abs(rail.height - area.height) <= 1, '侧栏贴左缘、通高：' + JSON.stringify({ rail, area }));
     await page.locator('.prep-index-item[data-value="basics"]').click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
     await page.waitForFunction(() => innerWidth <= 470);
@@ -204,6 +212,10 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(await page.locator('.writing-control [data-action=production-all]').isEnabled(), true);
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
     await page.screenshot({ path: join(shots, '4-released-writing.png') });
+    // 两个页面的左栏用同一条宽度公式，1424 下应当一致。
+    const directory = await page.locator('.chapter-directory').boundingBox();
+    console.log('✓ 左栏宽度：写作准备 ' + Math.round(rail.width) + 'px，正文目录 ' + Math.round(directory.width) + 'px');
+    assert.ok(Math.abs(rail.width - directory.width) <= 2, '两个页面左栏宽度一致：' + rail.width + ' / ' + directory.width);
     console.log('✓ 60 章 17 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
