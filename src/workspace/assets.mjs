@@ -2,6 +2,13 @@ const files = new Map([
   ['/', ['workspace/index.html', 'text/html']],
   ['/workspace/styles.css', ['workspace/styles.css', 'text/css']],
   ...[
+    'workspace/ui/tokens.css',
+    'workspace/ui/reset.css',
+    'workspace/ui/primitives/button.css',
+    'workspace/ui/primitives/surface.css',
+    'workspace/ui/primitives/focus.css',
+  ].map((path) => [`/${path}`, [path, 'text/css']]),
+  ...[
     'workspace/workbench.js',
     'workspace/capability-policy.js',
     'workspace/home-view.js',

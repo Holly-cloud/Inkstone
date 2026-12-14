@@ -1,0 +1,58 @@
+:root {
+  /* 六档间距：公共控件不得再新增同义字面量。 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --font-micro: 0.6875rem;
+  --font-small: 0.8125rem;
+  --font-body: 1rem;
+  --font-lead: 1.125rem;
+  --font-title: 1.25rem;
+  --font-display: clamp(1.8rem, 3.15vw, 2.55rem);
+
+  --radius-control: 8px;
+  --radius-card: 16px;
+  --radius-dialog: 16px;
+  --radius-pill: 999px;
+
+  --shadow-surface: 0 12px 40px #35304a0a, 0 1px 3px #35304a0a;
+  --shadow-floating: 0 20px 70px #30274134, 0 3px 12px #3027411a;
+
+  --color-running: #50428b;
+  --color-success: #3f7d5c;
+  --color-warning: #b4802c;
+  --color-danger: #a5443a;
+  --color-muted: #565e70;
+
+  /* 旧变量先保留为视觉基线别名；页面专用尺度本轮不收进公共令牌。 */
+  --size-small: var(--font-small);
+  --size-medium: var(--font-body);
+  --size-large: var(--font-display);
+  --control-radius: 11px;
+  --card-radius: 18px;
+  --shadow: var(--shadow-surface);
+  --ink: #262a3b;
+  --muted: var(--color-muted);
+  --quiet: #626a7d;
+  --accent: var(--color-running);
+  --accent-strong: #412f7e;
+  --accent-fill: #eadffb;
+  --canvas: #eeecec;
+  --card: #ffffff72;
+  --edge: #ffffffde;
+  --rule: #4d495c20;
+  --rail: 204px;
+  --page-gutter: var(--space-4);
+  --page-top: 26px;
+  --sans: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+  color-scheme: light;
+  font: var(--font-body)/1.55 var(--sans);
+  color: var(--ink);
+  background: var(--canvas);
+  font-synthesis: none;
+}

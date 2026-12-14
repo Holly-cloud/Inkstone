@@ -1,0 +1,21 @@
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, h4, p, dl, dd { margin: 0; }
+body { overflow: hidden; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 8% 22%, #f7e2df 0%, transparent 49%),
+    radial-gradient(ellipse at 86% -12%, #d8eae3 0%, transparent 53%),
+    radial-gradient(ellipse at 104% 85%, #e2d9ef 0%, transparent 53%),
+    radial-gradient(ellipse at 38% 105%, #dcebe8 0%, transparent 56%),
+    linear-gradient(135deg, #f0e6e2, #eeedf0 50%, #e6e9ee);
+}
+button, input, textarea, select { font: inherit; -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; color: inherit; }
+button svg, .brand-mark svg, .paper-label svg, .save-dot svg, .dock-bar svg, .assistant-symbol svg { width: 18px; height: 18px; flex: 0 0 auto; display: block; }
+::selection { background: #e5d9f8; color: var(--accent-strong); }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

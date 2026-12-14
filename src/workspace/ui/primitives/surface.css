@@ -1,0 +1,6 @@
+.ai-control { display: flex; flex-direction: column; border: 1px solid var(--edge); border-radius: var(--card-radius); background: var(--card); box-shadow: var(--shadow-surface); }
+.workflow-card { border: 1px solid var(--edge); border-radius: var(--card-radius); background: #ffffff91; box-shadow: var(--shadow-surface); padding: 13px 16px 15px; margin-bottom: 14px; }
+.sheet, .stats, .list, .empty { border: 1px solid var(--edge); border-radius: var(--card-radius); background: var(--card); box-shadow: var(--shadow-surface); }
+.dock { position: absolute; z-index: 4; right: max(30px, calc((100% - 1328px) / 2)); bottom: 71px; width: min(404px, calc(100% - 60px)); height: min(580px, calc(100% - 160px)); min-height: 0; display: flex; flex-direction: column; border: 1px solid #fff; border-radius: var(--card-radius); background: #f8f6fcf5; box-shadow: var(--shadow-floating); overflow: hidden; transform-origin: bottom right; }
+.page-rail { position: sticky; top: 0; align-self: start; display: grid; align-content: start; gap: 2px; height: 100%; padding: 10px 8px; border: 1px solid var(--edge); border-radius: var(--card-radius); background: var(--card); box-shadow: var(--shadow-surface); }
+.prep-card { padding: 20px 22px; border: 1px solid var(--edge); border-radius: var(--card-radius); background: var(--card); box-shadow: var(--shadow-surface); }
