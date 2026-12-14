@@ -27,6 +27,10 @@ test('桌面入口和静态资源表覆盖工作台完整导入链，不对外�
     const source = readFileSync(asset[0], 'utf8');
     if (asset[1] === 'text/html') {
       for (const [, path] of source.matchAll(/(?:src|href)="([^"]+)"/g)) { if (path.startsWith('/')) inspect(path); }
+    } else if (asset[1] === 'text/css') {
+      for (const [, specifier] of source.matchAll(/@import\s+(?:url\(\s*)?[\"']?([^\"')\s]+)[\"']?\s*\)?/g)) {
+        inspect(new URL(specifier, 'https://workspace.test' + pathname).pathname);
+      }
     } else if (asset[1] === 'text/javascript') {
       for (const [, specifier] of source.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+['"]([^'"]+)['"]/gm)) {
         assert.ok(specifier.startsWith('.'), specifier);
