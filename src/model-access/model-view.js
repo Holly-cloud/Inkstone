@@ -2,10 +2,10 @@ import { escape, button } from '../shared/ui/dom.js';
 import { page } from '../shared/ui/pages.js';
 
 export function diagnosisBody(value) {
-  const { name, model, endpoint, protocol, source, state, last, successAt, available } = value;
+  const { label, model, endpoint, protocol, source, state, last, successAt, available } = value;
   const time = (date) => escape(new Date(date).toLocaleString('zh-CN', { hour12: false }));
   const result = last ? (last.check ? '检查' : '调用') + (last.ok ? '成功' : '失败') : '';
-  return `<dl class="line-facts"><dt>线路 / 模型</dt><dd>${escape(name)} · ${escape(model)}</dd><dt>请求端点</dt><dd><code>${escape(endpoint)}</code></dd><dt>协议</dt><dd><code>${escape(protocol)}</code></dd><dt>密钥来源</dt><dd>${escape(source)}</dd><dt>当前状态</dt><dd>${escape(state)}</dd><dt>最近调用</dt><dd>${last ? `${time(last.at)} · ${result} · ${last.durationMs} 毫秒` : '尚无调用记录'}</dd>${last && !last.ok ? `<dt>失败原因</dt><dd>${last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '无 HTTP 响应 · '}${escape(last.reason)}</dd>` : last?.check ? `<dt>命中模型</dt><dd>${last.modelConfirmed ? escape(model) : '服务未确认模型标识（请求：' + escape(model) + '）'}</dd>` : ''}<dt>最近成功</dt><dd>${successAt ? time(successAt) : '尚未成功'}</dd></dl>
+  return `<dl class="line-facts"><dt>线路 / 模型</dt><dd>${escape(label)}</dd><dt>请求端点</dt><dd><code>${escape(endpoint)}</code></dd><dt>协议</dt><dd><code>${escape(protocol)}</code></dd><dt>密钥来源</dt><dd>${escape(source)}</dd><dt>当前状态</dt><dd>${escape(state)}</dd><dt>最近调用</dt><dd>${last ? `${time(last.at)} · ${result} · ${last.durationMs} 毫秒` : '尚无调用记录'}</dd>${last && !last.ok ? `<dt>失败原因</dt><dd>${last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '无 HTTP 响应 · '}${escape(last.reason)}</dd>` : last?.check ? `<dt>命中模型</dt><dd>${last.modelConfirmed ? escape(model) : '服务未确认模型标识（请求：' + escape(model) + '）'}</dd>` : ''}<dt>最近成功</dt><dd>${successAt ? time(successAt) : '尚未成功'}</dd></dl>
   <p id="line-check-note">会真实请求服务商，消耗一次额度。不发送作品内容。</p>
   <div class="row-actions"><button type="button" class="button toolbar" data-action="check-model-line" aria-describedby="line-check-note" ${available ? '' : 'disabled'}>检查连通性</button>${button('复制诊断信息', 'copy-model-diagnosis', { style: 'ghost' })}</div>`;
 }
@@ -33,8 +33,8 @@ function gatewayCard(gateway, lines, keys, editable) {
 }
 
 export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, editable = false, accountActive = false } = {}) {
-  const options = (current) => gateways.map((gateway) => `<optgroup label="${escape(gateway.name)} · ${escape(gateway.baseUrl)}">${lines.filter((line) => line.gateway === gateway.id)
-    .map((line) => `<option value="${escape(line.lineId)}"${line.lineId === current ? ' selected' : ''}>${escape(line.name)} · ${escape(line.model)}</option>`).join('')}</optgroup>`).join('');
+  // 每一行直接写清线路名与模型，不必展开下拉才知道走哪条线路。
+  const options = (current) => lines.map((line) => `<option value="${escape(line.lineId)}"${line.lineId === current ? ' selected' : ''}>${escape(line.label)}</option>`).join('');
   const rows = roles.map((role) => `<div class="role-row">
       <div class="role-about"><strong>${escape(role.name)}</strong></div>
       <select data-role-line="${escape(role.id)}" aria-label="${escape(role.name)}用哪条线路">${options(role.line)}</select>

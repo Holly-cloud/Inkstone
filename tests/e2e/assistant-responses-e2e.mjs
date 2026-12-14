@@ -37,6 +37,9 @@ try {
   await page.locator('#model-key-input-pa').fill('synthetic-responses-key');
   await page.locator('#model-key-form-pa').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.getByText('密钥已加密保存。', { exact: true }).waitFor();
+  await page.locator('#model-key-input-gc').fill('synthetic-responses-gc-key');
+  await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
+  await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
   await page.locator('.nav [data-value="write"]').click();
   await page.click('.ai-button');
   await page.getByText('已配置 · 三条任务线路').waitFor();

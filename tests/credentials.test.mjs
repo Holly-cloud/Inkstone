@@ -37,7 +37,7 @@ test('没有保存密钥时不能生成；目录给出网关与三条线路', ()
   ]);
   assert.ok(catalog.lines.every(({ available }) => available === true));
   assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'gateway', 'lineId', 'model', 'name', 'purpose']);
-  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。');
+  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ Pa 线路填写。');
 });
 
 test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原映射', async () => {
@@ -111,6 +111,8 @@ test('两条线路各存各的密钥：GC 线路没存密钥时不影响 Pa 线�
   gatewayCipher = null;
   assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
   await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
+  await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'GC 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ GC 线路填写。');
+  assert.deepEqual(credentials.localMissingLines(), [{ id: 'gc', name: 'GC 线路', mode: 'unavailable' }], '总状态点名缺密钥的线路');
   assert.deepEqual(credentials.localKeyStatuses(), {
     pa: { mode: 'live', credential: 'user', selected: 'user', saved: true },
     gc: { mode: 'unavailable', selected: 'auto', saved: false },
@@ -120,6 +122,7 @@ test('两条线路各存各的密钥：GC 线路没存密钥时不影响 Pa 线�
   assert.equal(gc.line, 'gc');
   assert.equal(gc.endpoint, gateways.gc.baseUrl + '/responses');
   assert.equal(credentials.localKeyStatuses().gc.mode, 'live');
+  assert.deepEqual(credentials.localMissingLines(), []);
   await credentials.clear('local', 'gc');
   assert.equal(gatewayCipher, null, '清除只删这一条线路的密钥');
   assert.equal(cipher.toString(), 'pa-cipher', '另一条线路的密钥不动');

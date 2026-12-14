@@ -4,7 +4,7 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
-import { gateways, isRoleLine, lineFor, lines, lineConfig, roleCatalog, setRoleLines } from '../model-access/routes.js';
+import { gateways, isRoleLine, lineFor, lineLabel, lines, lineConfig, roleCatalog, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
 import { readBuiltinKey } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
@@ -105,7 +105,7 @@ function lineDiagnosis(line) {
   const { model, endpoint, protocol } = lineConfig(line, '');
   const key = offlineTrial ? { selected: 'builtin', mode: 'unavailable' } : credentials.localKeyStatus(lines[line].gateway);
   const { last, successAt } = store.lineDiagnosis(line);
-  return { name: lines[line].name, model, endpoint, protocol, source: key.selected === 'user' ? '自定义密钥' : key.mode === 'unavailable' ? '未保存' : '内置密钥',
+  return { label: lineLabel(line), model, endpoint, protocol, source: key.selected === 'user' ? '自定义密钥' : key.mode === 'unavailable' ? '未保存' : '内置密钥',
     available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
 }
 
@@ -234,7 +234,7 @@ function registerHandlers() {
   handle('update:status', () => updates?.status() ?? null);
   handle('update:download', () => updates ? updates.download() : fail('此入口不下载更新。'));
   handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
-  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), ...(testTransports?.revisionTransport && { mode: 'live' }), localKey: credentials.localKeyStatus(), localKeys: credentials.localKeyStatuses() });
+  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), ...(testTransports?.revisionTransport && { mode: 'live' }), localKey: credentials.localKeyStatus(), localKeys: credentials.localKeyStatuses(), missingLines: credentials.localMissingLines() });
   handle('model:catalog', () => credentials.catalog());
   handle('model:diagnosis', lineDiagnosis);
   handle('model:check-line', async (line) => {
@@ -249,9 +249,9 @@ function registerHandlers() {
     } finally { checkingLine = false; }
   });
   handle('model:copy-diagnosis', (line) => {
-    const { name, model, endpoint, protocol, source, state, last, successAt } = lineDiagnosis(line);
+    const { label, model, endpoint, protocol, source, state, last, successAt } = lineDiagnosis(line);
     clipboard.writeText([
-      name + ' · ' + model, '请求端点：' + endpoint, '协议：' + protocol, '密钥来源：' + source, '当前状态：' + state,
+      label, '请求端点：' + endpoint, '协议：' + protocol, '密钥来源：' + source, '当前状态：' + state,
       '最近调用：' + (last ? last.at + ' · ' + (last.ok ? '成功' : '失败') : '尚无调用记录'),
       ...(last && !last.ok ? ['错误：' + (last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '') + last.reason] : []),
       '最近成功：' + (successAt ?? '尚未成功'),

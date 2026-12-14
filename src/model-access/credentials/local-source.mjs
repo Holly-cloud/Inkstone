@@ -13,7 +13,8 @@ export function attach(next) { host = next; }
 const builtin = () => (typeof host?.builtin === 'string' ? host.builtin : null);
 const preference = () => host.keySource?.() ?? 'auto';
 
-const unreadable = '密钥仍保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可清除后重新输入；作品数据不受影响。';
+// 报错点名线路：两条线路各有各的密钥，只说「没有可用密钥」会让作者不知道去填哪一条。
+const unreadable = (name) => `${name}的密钥保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可到「模型线路」→ ${name}清除后重新输入；作品数据不受影响。`;
 
 // 旧版只有一把密钥，就是 Pa 线路的；GC 线路的密钥另存一行，两把互不覆盖。
 const blobOf = (gateway) => (gateway === 'pa' ? host.store.getCredential() : host.store.getGatewayCredential(gateway));
@@ -38,8 +39,8 @@ export function status(subject, gateway = 'pa') {
   if (gateway === 'pa' && preference() === 'builtin') return builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
   try {
     if (!blobOf(gateway)) return gateway === 'pa' && preference() !== 'user' && builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
-    return decrypt(blobOf(gateway)) ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable };
-  } catch { return { mode: 'invalid', reason: unreadable }; }
+    return decrypt(blobOf(gateway)) ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable(gateways[gateway].name) };
+  } catch { return { mode: 'invalid', reason: unreadable(gateways[gateway].name) }; }
 }
 
 export function keyStatus(gateway = 'pa') {
@@ -51,6 +52,13 @@ export function keyStatus(gateway = 'pa') {
 
 export function keyStatuses() {
   return Object.fromEntries(Object.keys(gateways).map((id) => [id, keyStatus(id)]));
+}
+
+// 总状态：哪条线路还没有可用密钥（含解不开）。界面据此点名缺哪条，而不是笼统说全线故障。
+export function missingLines() {
+  return Object.entries(gateways)
+    .map(([id, { name }]) => ({ id, name, mode: keyStatus(id).mode }))
+    .filter(({ mode }) => mode !== 'live');
 }
 
 export function available(subject) {
@@ -75,13 +83,14 @@ export function resolve(task, subject) {
 }
 
 export function resolveLine(line) {
+  const { name } = gateways[lines[line].gateway];
   let key;
   try {
     key = keyOf(lines[line].gateway);
   } catch {
-    throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable });
+    throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable(name) });
   }
-  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' });
+  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: `${name}还没有可用的 API 密钥，无法生成。请到「模型线路」→ ${name}填写。` });
   return { ...lineConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
 }
 

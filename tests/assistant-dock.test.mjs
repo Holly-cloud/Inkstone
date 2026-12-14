@@ -22,6 +22,14 @@ test('无模型线路时助手只保留本地资料入口，不展示续写和�
   assert.equal(suggestionText(live), '查看章节资料预览本章续写');
 });
 
+test('总状态点名缺密钥的线路，不笼统说已配置', () => {
+  const status = (missingLines) => assistantDock(book, session, true, { mode: 'live', source: 'local', missingLines }, { onHome: true })
+    .match(/<p class="eyebrow model-status">(.*?)<\/p>/u)[1];
+  assert.equal(status([{ id: 'gc', name: 'GC 线路', mode: 'unavailable' }]), '已配置 · GC 线路缺密钥');
+  assert.equal(status([{ id: 'gc', name: 'GC 线路', mode: 'invalid' }]), '已配置 · GC 线路密钥解不开');
+  assert.equal(status([]), '已配置 · 三条任务线路');
+});
+
 test('对话只渲染转义后的产物摘要与查看入口', () => {
   const contents = artifactText('<img src=x>完整原文');
   const messages = [{ role: 'system', text: '要使用这份产物吗？', artifact: { title: '<标题>', type: '资料', summary: '10 字', contents } }];

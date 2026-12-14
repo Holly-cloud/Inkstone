@@ -146,8 +146,8 @@ try {
     [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
     [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol']]);
-  assert.deepEqual(await page.locator('[data-role-line="plan"] optgroup').evaluateAll((nodes) => nodes.map((node) => node.label)),
-    ['Pa 线路 · https://cf.api.fan', 'GC 线路 · https://gptcodex.top/v1'], '岗位下拉按线路分组，作者一眼看出模型属于哪条线路');
+  assert.deepEqual(await page.locator('[data-role-line="plan"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
+    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
   console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）与 GC 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });

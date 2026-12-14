@@ -6,6 +6,7 @@ export const gateways = Object.freeze({
   gc: { name: 'GC 线路', baseUrl: 'https://gptcodex.top/v1' },
 });
 
+// name 是模型名（与 model id 对应），线路名取 gateways[gateway].name；界面统一写成「线路名 · 模型名 · 模型 id」，同一个东西不取两个名字。
 export const lines = Object.freeze({
   gemini: { name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', gateway: 'pa', baseUrl: 'https://cf.api.fan', purpose: '发散构思、撰写台词' },
   deepseek: { name: 'DeepSeek', model: 'deepseek-flash', protocol: 'responses', gateway: 'pa', baseUrl: 'https://cf.api.fan/v1', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
@@ -28,6 +29,8 @@ export function setRoleLines(next) {
 
 const lineOfRole = (role) => roleLines[role] ?? roles[role].line;
 
+export const lineLabel = (line) => `${gateways[lines[line].gateway].name} · ${lines[line].name} · ${lines[line].model}`;
+
 export function lineFor(task) {
   const role = taskRole.get(task);
   return role ? lineOfRole(role) : undefined;
@@ -36,7 +39,7 @@ export function lineFor(task) {
 export function roleCatalog() {
   return {
     roles: Object.entries(roles).map(([id, { name, summary, detail }]) => ({ id, name, summary, detail, line: lineOfRole(id) })),
-    lines: Object.entries(lines).map(([lineId, { name, model, protocol, gateway }]) => ({ lineId, name, model, protocol, gateway })),
+    lines: Object.entries(lines).map(([lineId, { name, model, protocol, gateway }]) => ({ lineId, name, model, protocol, gateway, label: lineLabel(lineId) })),
     gateways: Object.entries(gateways).map(([id, { name, baseUrl, builtin }]) => ({ id, name, baseUrl, builtin: Boolean(builtin) })),
   };
 }

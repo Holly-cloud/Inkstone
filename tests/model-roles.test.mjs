@@ -130,10 +130,11 @@ test('模型线路页按两条线路分组，各带网关与组内模型，密�
   assert.doesNotMatch(pa, /gpt-6\.2-sol/);
   assert.match(gc, /GPT · gpt-6\.2-sol/);
   assert.doesNotMatch(gc, /gemini-4-neon|deepseek-flash/);
-  // 岗位下拉按线路分组，选中的是这条岗位当前的线路。
-  assert.match(builtin, /<optgroup label="Pa 线路 · https:\/\/cf\.api\.fan">/);
-  assert.match(builtin, /<optgroup label="GC 线路 · https:\/\/gptcodex\.top\/v1">/);
-  assert.match(builtin, /<option value="gc" selected>GPT · gpt-6\.2-sol<\/option>/);
+  // 岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路；线路名只出现一次，不再套一层分组。
+  assert.doesNotMatch(builtin, /<optgroup/);
+  assert.match(builtin, /<option value="gc" selected>GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
+  assert.match(builtin, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
+  assert.match(builtin, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
 
   const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
   assert.match(custom, /value="user" checked/);
