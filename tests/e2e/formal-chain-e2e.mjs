@@ -518,7 +518,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      assert.match(await view.page.locator('.prep-index-item[data-value="results"]').innerText(), /候选已保存/u, '产出组现状在索引里就能看到');
+      assert.match(await view.page.locator('.prep-index-item[data-value="results"]').innerText(), /候选待放行/u, '产出组现状在索引里就能看到');
       assert.match(await view.page.locator('#formal-preparation-card').innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
       assert.equal(await view.page.locator(".preparation-page .chapter-directory").count(), 0);
       const failedScreen = await view.page.evaluate(() => {

@@ -30,8 +30,8 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
 
   const basicsMissing = [...(!intro ? ['简介'] : []), ...(!premise ? ['主线与结局'] : []), ...(!guide ? ['创作指导'] : [])];
   const libraryMissing = [...(!entries ? ['故事设定'] : []), ...(!threads ? ['伏笔'] : []), ...(!outline ? ['章纲'] : [])];
-  // 索引只给一眼能读完的现状：缺哪一项、缺几项；细节留给卡片。
-  const missingNote = (labels, done) => !labels.length ? done : '还缺 ' + labels[0] + (labels.length > 1 ? ' 等 ' + labels.length + ' 项' : '');
+  // 索引每行直接答「行了没有」：缺就逐项列出，齐了写齐了。
+  const missingNote = (labels, done) => !labels.length ? done : '缺' + labels.join('、');
   const hasPlan = Boolean(formal);
 
   const basicsCard = card('作品与规则',
@@ -60,8 +60,8 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
     [entry('打开资料', 'library'), entry('打开伏笔', 'threads'), entry('打开大纲', 'outline')].join(''));
 
   const groups = [
-    { id: 'basics', label: '作品与规则', note: missingNote(basicsMissing, '已填齐'), todo: basicsMissing.length > 0, html: basicsCard },
-    { id: 'library', label: '故事资料', note: missingNote(libraryMissing, '已齐'), todo: libraryMissing.length > 0, html: libraryCard },
+    { id: 'basics', label: '作品与规则', note: missingNote(basicsMissing, '齐了'), todo: basicsMissing.length > 0, html: basicsCard },
+    { id: 'library', label: '故事资料', note: missingNote(libraryMissing, '齐了'), todo: libraryMissing.length > 0, html: libraryCard },
     ...(hasPlan ? [
       { id: 'prep', label: '筹备', ...formal.prep },
       { id: 'results', label: '筹备产出', ...formal.results },
@@ -69,13 +69,15 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
   ];
   // 没选过就按作品类型给个起点：正式档先看筹备，自由档先看作品与规则。
   const shown = groups.find(item => item.id === group) ?? groups.find(item => item.id === (hasPlan ? 'prep' : 'basics')) ?? groups[0];
-  return `<div class="page preparation-page">
+  // 短卡（作品与规则、故事资料）连标题一起在可视高度里居中；筹备与产出一律从顶部读。
+  const centered = shown.id === 'basics' || shown.id === 'library';
+  return `<div class="page preparation-page"><div class="prep-shell" data-center="${centered}">
     <header class="prep-header"><div><h1 id="preparation-heading" tabindex="-1">写作准备</h1><p>${escape(book.title)} · ${escape(book.genre || '暂无题材')}</p></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
     <div class="prep-body">
       <nav class="prep-index" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="prep-index-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="prep-dot" data-todo="${item.todo}"></span><span class="prep-index-name">${item.label}</span><span class="prep-index-note">${escape(item.note)}</span></button>`).join('')}</nav>
       <div class="prep-detail">${shown.html}</div>
     </div>
-  </div>`;
+  </div></div>`;
 }
 
 export function editProject(book, { showDialog, addProject, allowTrial, allowFormal }) {

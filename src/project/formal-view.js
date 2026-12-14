@@ -104,8 +104,14 @@ export function formalView(book, ui) {
   const { done, total } = formalProgress(book);
   const stop = ui.running ? null : p.preparation;
   // 索引报进度，卡片报状态与下一步，两处不重复同一句话。
-  const prepNote = released ? '计划 v' + p.planVersion : done + '/' + total + ' 批';
-  const resultsNote = plan ? '六项已发布' : candidate ? '候选已保存' : '还没有内容';
+  // 和另外两组同一套语汇：进行到哪、卡在哪、放行了没有。
+  const prepNote = released ? '已放行'
+    : ui.running ? '已跑 ' + done + '/' + total + ' 批'
+      : stop?.state === 'failed' ? '第 ' + stop.index + ' 批失败'
+        : stop?.state === 'paused' ? '停在 ' + (stop.index ?? done) + '/' + total + ' 批'
+          : stop?.state === 'blocked' ? '停在第 ' + stop.index + ' 批'
+            : !batch ? '等放行' : isFirstPreparation(p) ? '没开始' : '已跑 ' + done + '/' + total + ' 批';
+  const resultsNote = plan ? '已发布' : candidate ? '候选待放行' : '还没有内容';
   return {
     prep: { note: prepNote, todo: !released, html: '<article class="prep-card" id="formal-preparation-card" aria-label="筹备" tabindex="-1">'
       + preparationCard(book, ui, batch, errors, action, warnings, released) + '</article>' },

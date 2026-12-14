@@ -886,10 +886,12 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 #writing-continuation[open] > summary span::before { content: '▾'; }
 #writing-continuation[open] > summary { margin-bottom: 8px; }
 
-.preparation-page { --prep-ink: #1f1b18; width: min(calc(100% - 36px), 880px); color: var(--prep-ink); }
+.preparation-page { --prep-ink: #1f1b18; display: flex; flex-direction: column; width: min(calc(100% - 36px), 880px); min-height: 100%; color: var(--prep-ink); }
 .prep-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 18px; }
 .prep-header h1 { font: 700 clamp(24px, 3vw, 30px)/1.2 "Songti SC", "Noto Serif SC", serif; }
 .prep-header p { margin-top: 4px; color: var(--muted); font-size: var(--size-small); }
+/* 短卡页把标题与两栏作为一个整体在可视高度里居中；筹备与产出仍从顶部读。 */
+.prep-shell[data-center="true"] { margin-block: auto; }
 .prep-body { display: grid; grid-template-columns: minmax(148px, 184px) minmax(0, 1fr); gap: 32px; align-items: start; }
 /* 左栏：四组索引，不套框；选中项靠底色与左侧竖标，不加阴影。 */
 .prep-index { display: grid; gap: 2px; }
