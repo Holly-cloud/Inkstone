@@ -107,7 +107,7 @@
 .context-link svg { width: 15px; height: 15px; }
 
 .focus-mode { grid-template-rows: minmax(0, 1fr) auto; background: #efedf0ac; }
-.focus-mode .topbar, .focus-mode .project-masthead, .focus-mode .chapter-directory, .focus-mode .mobile-directory { display: none; }
+.focus-mode .topbar, .focus-mode .chapter-directory, .focus-mode .mobile-directory { display: none; }
 .focus-mode .writing-stage { width: min(100%, 932px); height: auto; margin-inline: auto; grid-template: auto / minmax(0, 1fr); }
 .focus-mode .paper { height: auto; min-height: 65dvh; }
 

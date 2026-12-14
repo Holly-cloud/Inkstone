@@ -10,15 +10,9 @@
 @import url("./ui/patterns/empty-state.css");
 @import url("./ui/pages/manuscript.css");
 
-.ai-control .project-masthead { flex-wrap: wrap; }
-.project-masthead { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 15px; }
 .eyebrow { display: flex; align-items: center; gap: 7px; font-size: var(--size-small); font-weight: 700; letter-spacing: .09em; color: var(--accent); margin-bottom: 5px; }
-.signal { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #668779; }
-.project-masthead h2, .page-head h1 { font: 700 var(--size-large)/1.22 var(--serif); letter-spacing: .035em; overflow-wrap: anywhere; }
+.page-head h1 { font: 700 var(--size-large)/1.22 var(--serif); letter-spacing: .035em; overflow-wrap: anywhere; }
 .page-description { margin-top: 6px; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
-.masthead-divider { width: 1px; height: 10px; background: var(--rule); }
-.specialist-tools { margin-top: 9px; color: var(--muted); }
-.specialist-tools .row-actions { margin-top: 6px; }
 .route-settings { display: grid; gap: 7px; }
 .route-settings > div { border: 1px solid var(--rule); border-radius: 8px; padding: 8px; font-size: var(--size-small); }
 .route-settings p { color: var(--muted); }
@@ -73,13 +67,11 @@
 .badge.chapter-state { color: var(--accent-strong); background: #ece4f7; }
 
 .bottom-bar { position: relative; z-index: 3; width: min(calc(100% - 60px), 1328px); margin: 0 auto; padding: 8px 0 14px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.statusbar, .tool-launcher { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--edge); border-radius: 16px; box-shadow: var(--shadow); background: #ffffffe0; font-size: var(--size-small); }
+.statusbar { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--edge); border-radius: 16px; box-shadow: var(--shadow); background: #ffffffe0; font-size: var(--size-small); }
 .statusbar { min-width: 0; min-height: 41px; padding-inline: 11px; color: var(--muted); gap: 10px; }
 .save-state { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .save-dot { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border-radius: 50%; background: var(--color-success-soft); color: var(--color-success-ink); }
 .save-dot svg { width: 11px; height: 11px; }
-.tool-launcher { background: #ffffff9c; }
-.tool-launcher .button { min-height: 33px; }
 
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
 .page-description { font-size: var(--size-medium); }
@@ -216,9 +208,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 
 @media (max-width: 620px) {
-  .project-masthead { margin-bottom: 17px; gap: 5px; }
   .bottom-bar { padding-block: 5px 8px; }
-  .tool-launcher { gap: 4px; }
   .dock, .toast { bottom: 58px; }
   .dock { height: min(580px, calc(100% - 168px)); }
   .thread-plan { grid-template-columns: 1fr; }
