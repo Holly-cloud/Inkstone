@@ -63,7 +63,7 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
 test('空作品有且只有一个主操作，且读取不改作品', () => {
   const book = { title: '<新作>', chapters: [], entries: [], relations: [], threads: [] };
   const html = projectPage(book);
-  assert.match(html, /写作准备.*先在「编辑作品」里填写简介。/s);
+  assert.match(html, /写作准备[\s\S]*先在「编辑作品」里填写简介/u);
   assert.match(html, /&lt;新作&gt;|暂无/);
   assert.equal((html.match(/class="button primary/g) ?? []).length, 1);
   assert.equal(book.rules, undefined);

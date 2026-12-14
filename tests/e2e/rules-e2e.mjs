@@ -136,7 +136,12 @@ const originalRule = '对白不解释情绪，并通过动作、停顿和没有�
 const asideRule = '每一小段只推进一个动作';
 const exactRule = '字'.repeat(599) + '尾';
 const exactSuggestion = '字'.repeat(598) + '建议';
-const reopen = async () => { await rulesButton(page).click(); await rules().waitFor(); };
+const reopen = async () => {
+  // 写作规则按钮在「作品与规则」卡里；正式档默认停在筹备组，先切过去。
+  if (!(await rulesButton(page).count())) await page.locator('.prep-index-item[data-value="basics"]').click();
+  await rulesButton(page).click();
+  await rules().waitFor();
+};
 const close = async () => { await action('rules-close').click(); await rules().waitFor({ state: 'hidden' }); };
 const begin = async (text) => { await action('rule-new').click(); await box().fill(text); };
 const options = () => page.locator('.rules-options summary');
@@ -149,7 +154,7 @@ const send = async (text) => {
   check('既有纸间线路收到这版草稿', same((await sent()).at(-1)?.input, { text }));
 };
 const bypassClick = () => page.evaluate(() => document.querySelector('[data-action="rule-save"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const dimensions = () => page.evaluate(() => ['.prep-header', '.prep-section', '.main-scroll'].map((selector) => {
+const dimensions = () => page.evaluate(() => ['.prep-header', '.prep-card', '.main-scroll'].map((selector) => {
   const element = document.querySelector(selector);
   const rect = element.getBoundingClientRect();
   return [rect.x, rect.y, rect.width, rect.height, element.scrollTop];

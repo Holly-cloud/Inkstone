@@ -84,6 +84,7 @@ let focused = false;
 let directoryOpen = false;
 let directoryQuery = '';
 let resultTab = '';
+let prepGroup = '';
 // 放行后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
 let resetScroll = false;
 let editingChapter = '';
@@ -432,7 +433,7 @@ function render({ restoreFocus = false } = {}) {
   const inlineAssistant = view === 'write' && current && capabilityPolicy('workspace-write', capabilityState(book)).visible && dock === 'assistant';
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab }) : '', rulesOpen: rulesEditor.open }),
+    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab }) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
     outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
@@ -1086,6 +1087,7 @@ function selectProject(key) {
   dock = '';
   editorMemory = bookmark?.editor?.chapterId === db.chapterId ? bookmark.editor : null;
   group = '人物';
+  prepGroup = '';
   focused = false;
   reviewMode = false;
   reviewState = null;
@@ -1976,6 +1978,7 @@ const actions = {
   switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
+  'prep-group': (key) => { prepGroup = key; render(); },
   'reorder-up': (key) => reorder(key, -1),
   'reorder-down': (key) => reorder(key, 1),
   'close-dialog': () => dialog.close(),

@@ -17,13 +17,13 @@ export async function openHomeProject(page, title) {
   await page.waitForSelector('.topbar');
 }
 
-// 顶部只剩写作准备、正文、模型线路；大纲、章节、资料、伏笔从写作准备的行内入口或正文目录进入。
+// 顶部只剩写作准备、正文、模型线路；大纲、资料、伏笔从写作准备的「故事资料」卡进入。
 export async function openPage(page, key) {
   const nav = page.locator('.nav [data-value="' + key + '"]');
   if (await nav.count()) { await nav.click(); return; }
+  if (!(await page.locator('.preparation-page').count())) await page.locator('.nav [data-value="project"]').click();
   const entry = page.locator('[data-action="navigate"][data-value="' + key + '"]');
-  if (!(await entry.count())) await page.locator('.nav [data-value="project"]').click();
-  if (!(await entry.count())) await page.locator('.nav [data-value="write"]').click();
+  if (!(await entry.count())) await page.locator('.prep-index-item[data-value="library"]').click();
   await entry.first().click();
 }
 

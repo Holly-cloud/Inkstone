@@ -78,7 +78,7 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       await form.getByLabel('书名').fill('新建隔离作品');
       await form.getByRole('button', { name: '创建作品' }).click();
       await page.getByRole('heading', { name: '写作准备' }).waitFor();
-      await page.getByText('先在「编辑作品」里填写简介。').waitFor();
+      await page.getByText('先在「编辑作品」里填写简介').waitFor();
       assert.deepEqual(await page.getByRole('navigation', { name: '工作台导航' }).getByRole('button').allTextContents().then(items => items.slice(0, 2)), ['写作准备', '正文']);
       if (!data) await page.screenshot({ path: join(run, 'empty-writing-preparation.png') });
       const saved = snapshot(dir);

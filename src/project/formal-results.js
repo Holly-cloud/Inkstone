@@ -78,8 +78,8 @@ export function preparationResults(book, selected, display) {
     }
   }
   // 摘要放在标题行：六项产出是同一组切换，摘要只描述当前项，且不随内容滚出首屏。
-  return '<div class="prep-heading"><h2>筹备产出</h2><p class="formal-result-summary"><span>' + copy(summary) + '</span>'
-    + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</p></div>'
+  return '<p class="formal-result-summary"><span>' + copy(summary) + '</span>'
+    + badge(content ? candidate ? '本项候选已保存' : '已发布' : '暂无结果', content && !candidate ? 'is-accepted' : '') + '</p>'
     + tabs(resultTabs, tab, 'preparation-result', '筹备结果')
     + '<section class="formal-result" aria-label="' + escape(tab) + '">'
     + (content ? '<details class="formal-result-body"><summary>展开明细</summary>' + content + '</details>' : empty)

@@ -338,6 +338,8 @@ try {
   await action('production-restart').click();
   await submit().click();
   await until('重建故事骨架完成', book => book.production.pendingPlan?.story && !book.production.attempt);
+  await page.locator('.nav [data-value="project"]').click();
+  await page.locator('.prep-index-item[data-value="prep"]').click();
   await page.locator('#formal-preparation-details summary').click();
   await action('production-run').click();
   await submit().click();

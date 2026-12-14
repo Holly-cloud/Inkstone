@@ -101,15 +101,17 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await details.locator('summary').press('Enter');
     await details.getByText(/不含正文、其他作品或密钥/u).waitFor();
     await details.locator('summary').press('Enter');
-    // 首屏（1424×921）要能看到产出一行摘要，别让作者以为那块是空的。
+    // 首屏（1424×921）：四组索引都在，产出组现在什么状态不用点开就能看到。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     const firstScreen = await page.evaluate(() => {
-      const line = document.querySelector('.formal-result-summary');
-      const area = document.querySelector('.main-scroll');
-      return { bottom: Math.round(line.getBoundingClientRect().bottom), area: Math.round(area.getBoundingClientRect().bottom), text: line.innerText };
+      const items = [...document.querySelectorAll('.prep-index-item')];
+      const results = document.querySelector('.prep-index-item[data-value="results"]');
+      const area = document.querySelector('.main-scroll').getBoundingClientRect();
+      return { count: items.length, bottom: Math.round(results.getBoundingClientRect().bottom), area: Math.round(area.bottom), note: results.innerText };
     });
-    assert.ok(firstScreen.bottom <= firstScreen.area, '首屏能看到产出一行摘要：' + JSON.stringify(firstScreen));
+    assert.equal(firstScreen.count, 4, '四组都在索引里');
+    assert.ok(firstScreen.bottom <= firstScreen.area, '首屏看得到产出组：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
     await page.locator('.prep-header button').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
@@ -117,7 +119,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
     await page.waitForFunction(() => innerWidth === 760);
     const overlap = await page.evaluate(() => {
-      const action = Math.max(...[...document.querySelectorAll('.prep-actions .button')].map(node => node.getBoundingClientRect().right));
+      const action = Math.max(...[...document.querySelectorAll('.prep-footer .button')].map(node => node.getBoundingClientRect().right));
       const panel = document.querySelector('.assistant-floating').getBoundingClientRect();
       const scroll = document.querySelector('.main-scroll');
       return { action: Math.round(action), panel: Math.round(panel.left), width: innerWidth, overflow: scroll.scrollWidth - scroll.clientWidth };
@@ -160,7 +162,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     const scrolled = await page.evaluate(() => {
       const main = document.querySelector('.main-scroll');
       main.scrollTop = main.scrollHeight;
-      const heading = document.querySelector('.prep-heading').getBoundingClientRect();
+      const heading = document.querySelector('.prep-card').getBoundingClientRect();
       return { scroll: Math.round(main.scrollTop), overflow: main.scrollWidth - main.clientWidth, right: Math.round(heading.right), width: innerWidth };
     });
     assert.ok(scrolled.overflow <= 1 && scrolled.right <= scrolled.width, JSON.stringify(scrolled));
@@ -186,6 +188,21 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await checkCard(page, /已放行/u, /^调用：19\/45$/u, '前往正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
+    // 四组各选一次，留存交付用的实机截图；1424×921 与窄窗各一张。
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    for (const [id, name] of [['basics', '07-group-basics'], ['library', '08-group-library'], ['prep', '09-group-prep'], ['results', '10-group-results']]) {
+      await page.locator('.prep-index-item[data-value="' + id + '"]').click();
+      await page.waitForFunction((key) => document.querySelector('.prep-index-item[aria-current="true"]')?.dataset.value === key, id);
+      await page.screenshot({ path: join(shots, name + '.png') });
+    }
+    await page.locator('.prep-index-item[data-value="basics"]').click();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
+    await page.waitForFunction(() => innerWidth <= 470);
+    await page.screenshot({ path: join(shots, '11-narrow.png') });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
+    await page.waitForFunction(() => innerWidth === 1424);
+    await page.locator('.prep-index-item[data-value="prep"]').click();
     await page.getByRole('button', { name: '前往正文', exact: true }).click();
     assert.equal(await page.locator('.writing-control [data-action=production-all]').isEnabled(), true);
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
@@ -336,6 +353,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const card = page.locator('#formal-preparation-card');
     await checkCard(page, /等待重试/u, /^调用：3\/45 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await page.locator('.prep-index-item[data-value="results"]').click();
     for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
       await page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true }).click();
       await page.locator('.formal-result-summary').getByText(
@@ -343,6 +361,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
       ).waitFor();
     }
     assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
+    await page.locator('.prep-index-item[data-value="prep"]').click();
     await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
     await page.screenshot({ path: join(shots, 'failed-timeout.png') });
     await card.screenshot({ path: join(shots, '6-failed-card.png') });
@@ -508,15 +527,15 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      await view.page.locator('.formal-result-summary').getByText('本项候选已保存', { exact: true }).waitFor();
+      assert.match(await view.page.locator('.prep-index-item[data-value="results"]').innerText(), /候选已保存/u, '产出组现状在索引里就能看到');
       assert.equal(await view.page.locator('#formal-preparation-details').evaluate(el => el.open), false);
       assert.equal(await view.page.locator(".preparation-page .chapter-directory").count(), 0);
       const failedScreen = await view.page.evaluate(() => {
-        const line = document.querySelector('.formal-result-summary');
-        const area = document.querySelector('.main-scroll');
-        return { bottom: Math.round(line.getBoundingClientRect().bottom), area: Math.round(area.getBoundingClientRect().bottom), text: line.innerText };
+        const item = document.querySelector('.prep-index-item[data-value="results"]');
+        const area = document.querySelector('.main-scroll').getBoundingClientRect();
+        return { bottom: Math.round(item.getBoundingClientRect().bottom), area: Math.round(area.bottom), text: item.innerText };
       });
-      assert.ok(failedScreen.bottom <= failedScreen.area, '失败态首屏也看得到产出一行摘要：' + JSON.stringify(failedScreen));
+      assert.ok(failedScreen.bottom <= failedScreen.area, '失败态首屏也看得到产出组：' + JSON.stringify(failedScreen));
       await view.page.screenshot({ path: join(shots, '04-failed.png') });
       await stopApp(app);
       view = await launch(dir);

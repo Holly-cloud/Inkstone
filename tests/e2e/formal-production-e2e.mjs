@@ -23,6 +23,7 @@ const results = [
   ['逐章章纲', /章已有章纲/u, '第 1 章 – 第 20 章', /第 1 章.*核验第 1 份港务记录/su],
 ];
 async function checkResults(page, badge, empty = false) {
+  await page.locator('.prep-index-item[data-value="results"]').click();
   for (const [label, summary, detail, body] of results) {
     const tab = page.getByLabel('筹备结果').getByRole('button', { name: label, exact: true });
     await tab.press('Enter');
@@ -41,6 +42,8 @@ async function checkResults(page, badge, empty = false) {
       assert.match(await panel.locator('.review-item[open]').first().innerText(), body);
     }
   }
+  // 看完产出回到筹备组，后面的筹备操作都在那张卡上。
+  await page.locator('.prep-index-item[data-value="prep"]').click();
 }
 for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
   const {dir,cleanup}=trialTemp(root,'formal-e2e-');
@@ -132,13 +135,16 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await page.getByText('计划放行后才能生成正文。').waitFor();
       assert.equal(await page.locator('#formal-preparation-card').count(), 0);
       await page.locator('.nav [data-value=project]').click();
+      await page.locator('.prep-index-item[data-value="prep"]').click();
       assert.deepEqual(load(), before);
     }
     if (count === 60) {
+      await page.locator('.prep-index-item[data-value="results"]').click();
       await page.locator('.formal-result-body > summary').click();
       await page.locator('.formal-result summary').filter({ hasText: '开局' }).click();
       const prose = page.locator('.formal-result details[open] > p').filter({ hasText: '从 第 1 章 到 未知条目：第 12 号记账册失踪。' });
       await prose.waitFor();
+      await page.locator('.prep-index-item[data-value="prep"]').click();
       await page.locator('.preparation-blocker').filter({ hasText: '含内部 ID，需重写' }).waitFor();
       const shown = await page.locator('.preparation-page').innerText();
       assert.ok(!shown.includes(known) && !shown.includes(unknown));
@@ -155,7 +161,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const n=5+count/5;
     const offset = count === 60 ? 1 : 0;
     for(let i=0;i<n;i++){
-      const details = page.locator('#formal-preparation-details');
+        const details = page.locator('#formal-preparation-details');
       if (!(await details.evaluate(el => el.open))) await details.locator('summary').click();
       const run = i === 0 && offset ? page.locator('[data-action="production-restart"]') : page.getByRole('button', { name: '准备下一批', exact: true });
       await run.click();
@@ -183,8 +189,10 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         page=await launch();
         await openHomeProject(page, title);
         await page.getByRole('heading',{name:'写作准备'}).waitFor();
+        await page.locator('.prep-index-item[data-value="results"]').click();
         await page.getByRole('button', { name: '逐章章纲', exact: true }).click();
         await page.locator('.formal-result-summary').filter({ hasText: /^5\//u }).waitFor();
+        await page.locator('.prep-index-item[data-value="prep"]').click();
       }
       const book=await load();
       assert.equal(book.production.usedCalls,calls);
@@ -220,9 +228,11 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     await checkResults(page, '本项候选已保存');
     assert.deepEqual(load().production, beforeReading, '读取候选不写库、不增加调用');
     if (count === 60) {
+      await page.locator('.prep-index-item[data-value="results"]').click();
       await page.getByRole('button', { name: '故事骨架', exact: true }).click();
       mkdirSync(join(root, '.tmp', 'preparation-evidence'), { recursive: true });
       await page.screenshot({ path: join(root, '.tmp', 'preparation-evidence', 'preparation-page.png'), fullPage: true });
+      await page.locator('.prep-index-item[data-value="prep"]').click();
       const card = page.locator('#formal-preparation-card');
       const details = card.locator('#formal-preparation-details');
       if (await details.evaluate(el => el.open)) await details.locator('summary').click();
