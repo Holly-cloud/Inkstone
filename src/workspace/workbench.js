@@ -9,7 +9,7 @@ import { formalView, isFirstPreparation } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject, modeHint, formalCallHint } from '../project/project-view.js';
-import { chapterPage, directoryRows, editChapter } from '../chapters/chapter-views.js';
+import { outlinePage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
 import { contextDock, editCharacterState, editCharacterMention } from '../manuscript/chapter-context-view.js';
@@ -87,7 +87,6 @@ let resultTab = '';
 // 放行后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
 let resetScroll = false;
 let editingChapter = '';
-let filter = '全部';
 let group = '人物';
 let factChapterId = '';
 let saved = true;
@@ -434,8 +433,7 @@ function render({ restoreFocus = false } = {}) {
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
     project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab }) : '', rulesOpen: rulesEditor.open }),
-    outline: () => chapterPage(book, true, filter),
-    chapters: () => chapterPage(book, false, filter),
+    outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
     models: () => modelPage({ ...(roleSettings ?? {}), keys: modelConnection.localKeys ?? {}, editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live' }),
@@ -1087,7 +1085,6 @@ function selectProject(key) {
   view = 'project';
   dock = '';
   editorMemory = bookmark?.editor?.chapterId === db.chapterId ? bookmark.editor : null;
-  filter = '全部';
   group = '人物';
   focused = false;
   reviewMode = false;
@@ -1978,7 +1975,6 @@ const actions = {
   'new-project': () => showProjectEditor(),
   switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
-  filter: (key) => { filter = key; if (view !== 'outline') view = 'chapters'; render(); },
   group: (key) => { group = key; view = 'library'; render(); },
   'reorder-up': (key) => reorder(key, -1),
   'reorder-down': (key) => reorder(key, 1),

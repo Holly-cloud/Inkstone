@@ -118,7 +118,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       assert.deepEqual(load(), before);
       for (const [view, copy] of [
         ['threads', /筹备放行后，如有伏笔安排/u],
-        ['outline', /章纲将在筹备放行后显示/u], ['chapters', /章序与章纲不在这里修改/u],
+        ['outline', /章纲将在筹备放行后显示/u],
       ]) {
         await openPage(page, view);
         const content = page.locator('.page');

@@ -2,7 +2,6 @@ import { validRuleText, MAX_RULES } from '../writing-rules/rules-model.mjs';
 
 import { isFormal, nextFormalBatch, formalCanDraft } from '../project/formal-production.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
-import { formalChapterFilters } from '../chapters/chapter-views.js';
 
 const formal = (id, { book }) => isFormal(book) && id === book.id;
 const released = ({ book }) => isFormal(book) && ['ready', 'writing'].includes(book.production.phase);
@@ -18,13 +17,12 @@ const proposal = (id, { book, chapter }) => typeof id === 'string' && book.revie
 
 // [level, label, value name, value validator, required data validators]
 const definitions = {
-  navigate: ['read', '打开页面', '页面', oneOf('write', 'project', 'outline', 'chapters', 'library', 'threads')],
+  navigate: ['read', '打开页面', '页面', oneOf('write', 'project', 'outline', 'library', 'threads')],
   write: ['read', '打开章节', '章节 ID', (id, { book }) => member(book.chapters, id)],
   'pick-project': ['read', '切换作品', '作品 ID', (id, { db }) => member(db.projects, id)],
   ledger: ['read', '打开事实账本'],
   directory: ['read', '打开章节目录'],
   'search-chapters': ['read', '搜索章节', '搜索文本', text(100)],
-  filter: ['read', '按状态筛选章节', '筛选状态', (value, { book }) => value === '全部' || (isFormal(book) ? formalChapterFilters : ['已规划', '写作中', '待审阅', '已完成']).includes(value)],
   group: ['read', '浏览故事资料', '资料类别', oneOf('人物', '世界观', '组织', '关系')],
   'chapter-context': ['read', '打开章节资料与伏笔', '当前章节 ID', current],
   'get-chapter': ['read', '读取章节资料（标题、章纲、状态、正文开头）', '章节 ID', (id, { book }) => member(book.chapters, id)],

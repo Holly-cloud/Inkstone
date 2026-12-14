@@ -18,7 +18,7 @@ test('循环只认单个取数工具，写与导航分开处理', () => {
   assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }).kind, 'read');
   assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }).step, 1);
   assert.equal(nextAction({ kind: 'tool', tool: 'save-manuscript', id: 'one' }).kind, 'write');
-  assert.equal(nextAction({ kind: 'tool', tool: 'navigate', id: 'chapters' }).kind, 'suggest');
+  assert.equal(nextAction({ kind: 'tool', tool: 'navigate', id: 'library' }).kind, 'suggest');
   assert.equal(nextAction({ kind: 'message', text: '先查一下。' }).kind, 'message');
   assert.equal(nextAction({ kind: 'changes', items: [] }).kind, 'changes');
 });

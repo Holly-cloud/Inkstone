@@ -141,7 +141,6 @@ button svg, .brand-mark svg, .paper-label svg, .save-dot svg, .dock-bar svg, .as
 .strip-heading p { color: var(--quiet); font-size: var(--size-small); }
 .strip-heading .add-chapter { width: 32px; height: 30px; min-height: 30px; flex-basis: 32px; border-color: var(--edge); background: var(--card); }
 .strip-heading .add-chapter:hover { background: #fff; }
-.strip-tools { display: flex; align-items: center; gap: 8px; }
 .directory-search { display: flex; align-items: center; gap: 5px; margin: 7px 16px; padding: 0 7px; min-width: 0; min-height: 34px; border-radius: var(--control-radius); background: #ffffff94; border: 1px solid var(--edge); color: var(--quiet); }
 .directory-search svg { flex: 0 0 15px; width: 15px; }
 .directory-search input { min-width: 0; width: 100%; padding: 4px 1px; background: transparent; border: 0; color: var(--ink); font-size: var(--size-small); }

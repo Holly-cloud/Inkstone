@@ -163,7 +163,7 @@ try {
   assert.ok(clamped.x >= 12 && clamped.y >= 12 && clamped.x + clamped.width <= 840 && clamped.y + clamped.height <= 560);
   await page.setViewportSize({ width: 1920, height: 900 });
   assert.deepEqual(await floating.boundingBox(), keys, '缩放后恢复已选位置');
-  await navigate('chapters');
+  await navigate('library');
   await page.click('.brand[data-action="home"]');
   await page.locator('.home').waitFor();
   assert.deepEqual(await floating.boundingBox(), keys);

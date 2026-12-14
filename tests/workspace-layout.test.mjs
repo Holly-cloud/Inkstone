@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import test from 'node:test';
 import { assetFor } from '../src/workspace/assets.mjs';
 import { seed } from '../src/project/example-project.js';
-import { chapterPage, directoryRows } from '../src/chapters/chapter-views.js';
+import { outlinePage, directoryRows } from '../src/chapters/chapter-views.js';
 import { libraryPage } from '../src/story-library/library-view.js';
 import { threadsPage } from '../src/foreshadowing/thread-view.js';
 import { projectPage } from '../src/project/project-view.js';
@@ -44,8 +44,7 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   const current = book.chapters[0];
   const state = { chapterFeedback: new Map() };
   assert.match(projectPage(book), /编辑作品/);
-  assert.match(chapterPage(book, true, '全部'), /剧情大纲/);
-  assert.match(chapterPage(book, false, '全部'), /全部章节/);
+  assert.match(outlinePage(book), /剧情大纲/);
   assert.match(directoryRows(book, current, '001'), /aria-current="page"/);
   assert.match(libraryPage(book, '人物', '', current.id, state), /故事资料/);
   assert.match(libraryPage(book, '事实账本', '', current.id, state), /事实账本/);

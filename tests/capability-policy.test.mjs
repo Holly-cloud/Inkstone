@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { capabilityPolicy, capabilityState } from '../src/workspace/capability-policy.js';
 import { formalProject } from '../src/project/formal-production.js';
 import { seed } from '../src/project/example-project.js';
-import { chapterPage, chapterDirectory } from '../src/chapters/chapter-views.js';
+import { outlinePage, chapterDirectory } from '../src/chapters/chapter-views.js';
 import { libraryPage } from '../src/story-library/library-view.js';
 import { threadsPage } from '../src/foreshadowing/thread-view.js';
 import { contextDock } from '../src/manuscript/chapter-context-view.js';
@@ -16,8 +16,8 @@ const chapters = {
 };
 const actions = [
   ['edit-thread', 'threads'], ['edit-chapter', 'context'], ['edit-thread', 'context'],
-  ['edit-chapter', 'chapters'], ['edit-chapter', 'outline'], ['edit-chapter', 'manuscript'],
-  ['add-chapter', 'chapters'], ['add-chapter', 'directory'], ['reorder-up', 'chapters'], ['reorder-down', 'outline'],
+  ['edit-chapter', 'outline'], ['edit-chapter', 'manuscript'],
+  ['add-chapter', 'directory'], ['reorder-up', 'outline'], ['reorder-down', 'outline'],
   ['restore', 'history'],
 ];
 
@@ -34,7 +34,8 @@ for (const formal of [false, true]) for (const phase of phases) test('入口矩�
     const { book, chapter } = fixture(formal, phase, flags);
     const state = capabilityState(book, chapter, { desktop: true });
     for (const [action, surface] of actions) {
-      const visible = surface !== 'outline' || !action.startsWith('reorder-');
+      // 章序调整在自由档的「剧情大纲」上可用，正式档隐藏；其余组合都可见。
+      const visible = surface === 'outline' && action.startsWith('reorder-') ? !formal : true;
       const clickable = visible && !(formal && surface !== 'history');
       const d = capabilityPolicy(action, state, surface);
       assert.deepEqual([d.visible, d.clickable, d.allowed, d.mismatch], [clickable, clickable, !formal, clickable !== !formal], status + ' ' + action + ' ' + surface);
@@ -87,18 +88,18 @@ test('版本与硬冲突不把显示和执行的旧差别抹掉', () => {
 test('正式资料可编辑，伏笔和章纲仍只读', () => {
   for (const formal of [false, true]) for (const phase of ['setup', 'ready']) {
     const { book, chapter } = fixture(formal, phase, {});
-    const pages = [libraryPage(book, '人物'), threadsPage(book), chapterPage(book, true, '全部'), chapterPage(book, false, '全部'), contextDock(book, chapter)];
-    for (const [index, editor] of ['edit-entry', 'edit-thread', 'edit-chapter', 'edit-chapter', 'edit-chapter'].entries()) {
+    const pages = [libraryPage(book, '人物'), threadsPage(book), outlinePage(book), contextDock(book, chapter)];
+    for (const [index, editor] of ['edit-entry', 'edit-thread', 'edit-chapter', 'edit-chapter'].entries()) {
       const html = pages[index];
       assert.equal(html.includes('data-action="' + editor + '"'), !formal || index === 0);
       assert.equal(html.includes('data-action="edit-project"'), formal && index > 0);
       assert.equal(html.includes('故事主线与结局'), formal && index > 0);
     }
-    assert.doesNotMatch(pages[2], /data-action="reorder-up"/u);
-    assert.equal(pages[3].includes('data-action="reorder-up"'), !formal);
+    // 章序调整从被删的「全部章节」搬到「剧情大纲」：自由档可用，正式档隐藏。
+    assert.equal(pages[2].includes('data-action="reorder-up"'), !formal);
     assert.equal(chapterDirectory(book, chapter, '').includes('data-action="add-chapter"'), !formal);
     assert.match(pages[2], /data-action="write"/u);
-    assert.match(pages[4], /data-action="ledger"/u);
+    assert.match(pages[3], /data-action="ledger"/u);
     if (formal && phase === 'setup') {
       assert.match(pages[0], /还没有这类条目/u);
       assert.match(pages[1], /筹备放行后，如有伏笔安排/u);

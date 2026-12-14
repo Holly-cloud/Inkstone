@@ -127,7 +127,6 @@ try {
   const published = load();
   for (const [view, editor, message] of [
     ['threads', 'edit-thread', /伏笔的埋设和回收已随计划发布/u],
-    ['chapters', 'add-chapter', /正式档不能直接插章/u],
     ['outline', 'edit-chapter', /章纲已随计划发布/u],
   ]) {
     await openPage(page, view);

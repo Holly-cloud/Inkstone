@@ -44,9 +44,10 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
   let visible = true, enabled = true, allowed = true, message = '';
   if (legacy.has(name)) {
     if (surface === 'directory' && name === 'add-chapter') visible = !s.hasProduction;
-    if (surface === 'outline' && name.startsWith('reorder-')) visible = false;
+    // 章序调整只留给自由写作的大纲页；正式档的章序与章纲、伏笔、交接相连。
+    if (surface === 'outline' && name.startsWith('reorder-')) visible = !s.formal;
     if (surface === 'manuscript') visible = !s.formal;
-    if (s.formal && ['library', 'threads', 'chapters', 'outline', 'context', 'directory'].includes(surface)) visible = false;
+    if (s.formal && ['library', 'threads', 'outline', 'context', 'directory'].includes(surface)) visible = false;
   }
   if (s.formal && name === 'review-toggle') {
     visible = s.draftable && s.hasBody && !s.finalized;
