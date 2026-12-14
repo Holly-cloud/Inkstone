@@ -6,7 +6,7 @@ const envelope = (content) => JSON.stringify({ choices: [{ message: { content } 
 
 test('发送侧按系统分块与输入字段切块，并标出产生它的功能', () => {
   const row = {
-    task: 'draft', line: 'gpt',
+    task: 'draft', line: 'gc',
     systemParts: [{ label: '任务契约', text: '写本章' }, { label: '连贯性约束', text: '不要补全未知' }],
     user: JSON.stringify({ title: '第三章', beat: '她登船', references: [{ name: '许灯' }], writingRules: ['只写动作'], sceneBrief: { facts: [] }, bodyEnding: '她回头。', 未登记字段: 1 }),
   };

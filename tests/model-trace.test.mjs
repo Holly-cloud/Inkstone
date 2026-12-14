@@ -5,11 +5,11 @@ import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSy
 import { join } from 'node:path';
 import { trialTemp } from './fixtures/trial-temp.mjs';
 import { createModelTrace, traceLimits } from '../src/desktop/storage/model-trace.mjs';
-import { packyModelConfig } from '../src/model-access/routes.js';
+import { lineConfig } from '../src/model-access/routes.js';
 import { createRedaction, runModel } from '../src/model-access/service.mjs';
 
 // 调用方只拿到端点、请求头与脱敏能力，拿不到密钥本身。
-const liveConfig = (line, key) => ({ ...packyModelConfig(line, key), redaction: createRedaction(key) });
+const liveConfig = (line, key) => ({ ...lineConfig(line, key), redaction: createRedaction(key) });
 
 const root = import.meta.dirname + '/..';
 

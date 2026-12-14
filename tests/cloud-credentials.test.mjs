@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as credentials from '../src/model-access/credentials/index.mjs';
-import { gateway } from '../src/model-access/routes.js';
+import { gateways } from '../src/model-access/routes.js';
 
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -109,7 +109,7 @@ test('凭据按有效期缓存，过期后自动换新，调用方拿不到裸�
 
   const first = await credentials.resolve('draft');
   assert.equal(first.source, 'cloud');
-  assert.equal(first.endpoint, gateway + '/v1/responses');
+  assert.equal(first.endpoint, gateways.pa.baseUrl + '/v1/responses');
   assert.equal(first.headers.Authorization, 'Bearer server-key-1');
   assert.equal(Object.hasOwn(first, 'key'), false);
   assert.equal(first.redaction.redact('Bearer server-key-1'), '［已隐藏］');

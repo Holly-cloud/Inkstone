@@ -192,7 +192,17 @@ button svg, .brand-mark svg, .paper-label svg, .save-dot svg, .dock-bar svg, .as
 .model-key-options label:has(:checked) { color: var(--accent-strong); background: white; border-color: var(--rule); font-weight: 600; }
 .model-key-options input { margin: 0; accent-color: var(--accent-strong); }
 .model-key-sheet p { margin: 9px 0 0; }
-#model-key-form > label { display: block; margin: 9px 0 4px; font-size: var(--size-small); }
+/* 线路按服务商分组：网关、组内模型和这一组的密钥放在同一张卡片里。 */
+.gateway-list { display: grid; gap: 10px; margin-top: 12px; }
+.gateway-card { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+.gateway-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.gateway-head h3 { margin: 0; font-size: var(--size-medium); }
+.gateway-head code { color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
+.gateway-head .model-key-status { margin-left: auto; }
+.gateway-models { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--size-small); }
+.gateway-models li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.gateway-models span { color: var(--muted); }
+.gateway-card form > label { display: block; margin: 9px 0 4px; font-size: var(--size-small); }
 .model-key-fields { display: flex; flex-wrap: wrap; gap: 7px; }
 .model-key-fields input { width: min(100%, 22rem); min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 9px; color: var(--ink); }
 

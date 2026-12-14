@@ -4,7 +4,7 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
-import { isRoleLine, lineFor, lines, packyModelConfig, roleCatalog, setRoleLines } from '../model-access/routes.js';
+import { gateways, isRoleLine, lineFor, lines, lineConfig, roleCatalog, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
 import { readBuiltinKey } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
@@ -102,10 +102,10 @@ function recordDiagnosis(line, result) {
 
 function lineDiagnosis(line) {
   if (typeof line !== 'string' || !Object.hasOwn(lines, line)) fail('模型线路不存在。');
-  const { model, endpoint, protocol } = packyModelConfig(line, '');
-  const key = offlineTrial ? { selected: 'builtin', mode: 'unavailable' } : credentials.localKeyStatus();
+  const { model, endpoint, protocol } = lineConfig(line, '');
+  const key = offlineTrial ? { selected: 'builtin', mode: 'unavailable' } : credentials.localKeyStatus(lines[line].gateway);
   const { last, successAt } = store.lineDiagnosis(line);
-  return { name: lines[line].name, model, endpoint, protocol, source: key.selected === 'user' ? '自定义密钥' : '内置密钥',
+  return { name: lines[line].name, model, endpoint, protocol, source: key.selected === 'user' ? '自定义密钥' : key.mode === 'unavailable' ? '未保存' : '内置密钥',
     available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
 }
 
@@ -234,7 +234,7 @@ function registerHandlers() {
   handle('update:status', () => updates?.status() ?? null);
   handle('update:download', () => updates ? updates.download() : fail('此入口不下载更新。'));
   handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
-  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), ...(testTransports?.revisionTransport && { mode: 'live' }), localKey: credentials.localKeyStatus() });
+  handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), ...(testTransports?.revisionTransport && { mode: 'live' }), localKey: credentials.localKeyStatus(), localKeys: credentials.localKeyStatuses() });
   handle('model:catalog', () => credentials.catalog());
   handle('model:diagnosis', lineDiagnosis);
   handle('model:check-line', async (line) => {
@@ -273,23 +273,24 @@ function registerHandlers() {
     return credentials.login(baseUrl.slice(0, 200), username.slice(0, 64), password.slice(0, 200));
   });
   handle('model:logout', async () => { await credentials.logout(); return true; });
-  handle('model:configure', async (action, key) => {
+  handle('model:configure', async (action, key, gateway = 'pa') => {
     if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
+    if (!Object.hasOwn(gateways, gateway)) fail('模型线路不存在。');
     if (action === 'builtin' || action === 'user') {
       appConfig.update({ localKeySource: action });
       return true;
     }
     if (action === 'clear') {
       abortAll();
-      await credentials.clear('local');
-      appConfig.update({ localKeySource: 'auto' });
+      await credentials.clear('local', gateway);
+      if (gateway === 'pa') appConfig.update({ localKeySource: 'auto' });
       return true;
     }
     if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
-    try { store.putCredential(safeStorage.encryptString(key)); }
+    try { credentials.saveLocalKey(gateway, safeStorage.encryptString(key)); }
     catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
-    appConfig.update({ localKeySource: 'user' });
+    if (gateway === 'pa') appConfig.update({ localKeySource: 'user' });
     return true;
   });
   handle('model:generate', async (requestId, task, input) => {

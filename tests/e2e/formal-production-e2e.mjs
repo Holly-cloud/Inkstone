@@ -11,7 +11,7 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { formalBasis, formalProject } from '../../src/project/formal-production.js';
 import { formalWritingInput, writingFingerprint } from '../../src/project/formal-writing.js';
-import { packyModelConfig, lineFor } from '../../src/model-access/routes.js';
+import { lineConfig, lineFor } from '../../src/model-access/routes.js';
 
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const results = [
@@ -271,7 +271,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const planFields = ({ beat, writingBrief, segmentId, planVersion, planMeta }) => ({ beat, writingBrief, segmentId, planVersion, planMeta });
     assert.deepEqual(restored.chapters.map(planFields), ready.chapters.map(planFields));
     const traces=await page.evaluate(async()=>(await window.zhijianDesktop.modelTraces()).value);
-    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line==='gpt'&&t.model==='formal-stub'));
+    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line==='gc'&&t.model==='formal-stub'));
   } catch (error) { console.error(error.message); throw error; }
   finally {
     try {
@@ -326,7 +326,7 @@ test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产',
     const key = 'synthetic-e2e-key';
     const response = await page.evaluate(async ({ request, key }) => {
       const d = window.zhijianDesktop;
-      const credentials = await d.configure('save', key);
+      const credentials = await d.configure('save', key, 'pa');
       if (!credentials.ok) throw Error(credentials.error);
       const workspace = await d.load();
       const snapshot = JSON.parse(workspace.value);
@@ -337,7 +337,7 @@ test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产',
       return d.generate(crypto.randomUUID(), 'formal-chapter', { ...request, attemptId: 'second' });
     }, { request, key });
     assert.deepEqual(response, { ok: true, value: { text: '合成回包，未访问网络。' } });
-    const config = packyModelConfig(lineFor('formal-chapter'), key);
+    const config = lineConfig(lineFor('formal-chapter'), key);
     const calls = await app.evaluate(() => globalThis.testCalls);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, config.endpoint);

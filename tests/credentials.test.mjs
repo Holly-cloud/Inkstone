@@ -2,15 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as credentials from '../src/model-access/credentials/index.mjs';
 import { attach } from '../src/model-access/credentials/local-source.mjs';
-import { gateway } from '../src/model-access/routes.js';
+import { gateways } from '../src/model-access/routes.js';
 
 const secret = 'synthetic-boundary-key';
 let cipher = null;
+let gatewayCipher = null;
 let locked = false;
 attach({
   store: {
     getCredential: () => cipher,
     removeCredential: () => { cipher = null; },
+    getGatewayCredential: (gateway) => (gateway === 'gc' ? gatewayCipher : null),
+    putGatewayCredential: (gateway, value) => { if (gateway === 'gc') gatewayCipher = value; },
+    removeGatewayCredential: (gateway) => { if (gateway === 'gc') gatewayCipher = null; },
   },
   safeStorage: {
     isEncryptionAvailable: () => true,
@@ -26,12 +30,13 @@ test('没有保存密钥时不能生成；目录给出网关与三条线路', ()
   assert.equal(status.mode, 'unavailable');
   assert.equal(status.source, 'local');
   const catalog = credentials.catalog();
-  assert.equal(catalog.gateway, gateway);
-  assert.deepEqual(catalog.lines.map(({ lineId, model }) => [lineId, model]), [
-    ['gpt', 'gpt-6.2-sol'], ['gemini', 'gemini-4-neon'], ['deepseek', 'deepseek-flash'],
+  assert.deepEqual(catalog.gateways.map(({ id, baseUrl }) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
+  assert.deepEqual(catalog.gateways.map(({ id, builtin }) => [id, builtin]), [['pa', true], ['gc', false]], '只有 Pa 线路有安装包自带密钥');
+  assert.deepEqual(catalog.lines.map(({ lineId, model, gateway }) => [lineId, model, gateway]), [
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'],
   ]);
   assert.ok(catalog.lines.every(({ available }) => available === true));
-  assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'lineId', 'model', 'name', 'purpose']);
+  assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'gateway', 'lineId', 'model', 'name', 'purpose']);
   return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。');
 });
 
@@ -42,7 +47,7 @@ test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原
   assert.equal(deepseek.line, 'deepseek');
   assert.equal(deepseek.name, 'DeepSeek');
   assert.equal(deepseek.model, 'deepseek-flash');
-  assert.equal(deepseek.endpoint, gateway + '/v1/responses');
+  assert.equal(deepseek.endpoint, gateways.pa.baseUrl + '/v1/responses');
   assert.equal(deepseek.protocol, 'responses');
   assert.equal(deepseek.headers.Authorization, 'Bearer ' + secret);
   assert.equal(Object.hasOwn(deepseek, 'key'), false, '调用方拿不到可打日志的裸值');
@@ -50,7 +55,7 @@ test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原
 
   const gemini = await credentials.resolve('dialogue');
   assert.equal(gemini.protocol, 'gemini');
-  assert.equal(gemini.endpoint, gateway + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
+  assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
   assert.equal(gemini.headers['x-goog-api-key'], secret);
   assert.equal(gemini.redaction.redact('Authorization: Bearer ' + secret), 'Authorization: ［已隐藏］');
 
@@ -99,4 +104,23 @@ test('自定义状态仅暴露已存标记，解密错误不回显底层内容',
     assert.doesNotMatch(JSON.stringify(status), /synthetic-boundary-key|无法解开/);
     await assert.rejects(credentials.resolve('draft'), error => error.message === '本机密钥无法解开。' && !error.publicMessage.includes(secret));
   } finally { locked = false; }
+});
+
+test('两条线路各存各的密钥：GC 线路没存密钥时不影响 Pa 线路', async () => {
+  cipher = Buffer.from('pa-cipher');
+  gatewayCipher = null;
+  assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
+  await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
+  assert.deepEqual(credentials.localKeyStatuses(), {
+    pa: { mode: 'live', credential: 'user', selected: 'user', saved: true },
+    gc: { mode: 'unavailable', selected: 'auto', saved: false },
+  });
+  gatewayCipher = Buffer.from('gc-cipher');
+  const gc = await credentials.resolve('outline');
+  assert.equal(gc.line, 'gc');
+  assert.equal(gc.endpoint, gateways.gc.baseUrl + '/responses');
+  assert.equal(credentials.localKeyStatuses().gc.mode, 'live');
+  await credentials.clear('local', 'gc');
+  assert.equal(gatewayCipher, null, '清除只删这一条线路的密钥');
+  assert.equal(cipher.toString(), 'pa-cipher', '另一条线路的密钥不动');
 });

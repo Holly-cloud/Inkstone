@@ -5,14 +5,14 @@ export const roles = Object.freeze({
     name: '大纲规划',
     summary: '把作品走向整理成一章一纲的计划',
     detail: '拿到书名、题材、创作意图和前几批候选，产出故事骨架、人物与世界观、时间线、叙事段和逐章章纲。结构不对会在发布前被校验拦下：引用越界、时间线冲突、伏笔回收早于埋设都不许放行。',
-    line: 'gpt',
+    line: 'gc',
     tasks: ['formal-prepare', 'bootstrap', 'outline'],
   },
   extract: {
     name: '资料提取',
     summary: '从正文里挑出可核对的人物状态与线索',
     detail: '读已定稿的正文片段，挑出人物状态、知情范围、时间地点和伏笔线索，每条附上逐字原文，交你在事实账本里核对。找不到原文证据的候选会标成「未核对」；确认错了，后文就会把错的说法当成已经发生的事实。',
-    line: 'gpt',
+    line: 'gc',
     tasks: ['extract', 'facts', 'formal-handoff'],
   },
   idea: {

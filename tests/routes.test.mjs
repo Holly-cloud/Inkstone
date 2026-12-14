@@ -1,33 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { gateway, lines, lineFor, packyModelConfig } from '../src/model-access/routes.js';
+import { gateways, lines, lineFor, lineConfig } from '../src/model-access/routes.js';
 import { runModel } from '../src/model-access/service.mjs';
 import { aiConfig, handleAi } from '../tools/preview/model-http.mjs';
 
 test('任务路由：十个原有任务加定点修订与写作规则，未知任务不路由', () => {
   assert.deepEqual(
     ['bootstrap', 'outline', 'extract', 'facts', 'brainstorm', 'dialogue', 'draft', 'intro', 'review', 'revise', 'assistant', 'rule-complete', 'rule-polish'].map((task) => lineFor(task)),
-    ['gpt', 'gpt', 'gpt', 'gpt', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
+    ['gc', 'gc', 'gc', 'gc', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
   );
   assert.equal(lineFor('nope'), undefined);
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');
 });
 
-test('线路配置：Gemini 走原生接口，GPT 和 DeepSeek 走 Responses', () => {
-  assert.equal(gateway, 'https://cf.api.fan');
-  const gemini = packyModelConfig('gemini', 'test-key');
+test('线路配置：Gemini 走原生接口，Pa 与 GC 线路的 Responses 各走自己的网关', () => {
+  assert.deepEqual(Object.entries(gateways).map(([id, { baseUrl }]) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
+  const gemini = lineConfig('gemini', 'test-key');
   assert.equal(gemini.protocol, 'gemini');
-  assert.equal(gemini.endpoint, gateway + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
+  assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
   assert.equal(gemini.headers['x-goog-api-key'], 'test-key');
-  for (const line of ['gpt', 'deepseek']) {
-    const config = packyModelConfig(line, 'test-key');
+  for (const line of ['gc', 'deepseek']) {
+    const config = lineConfig(line, 'test-key');
     assert.equal(config.protocol, 'responses');
-    assert.equal(lines[line].baseUrl, gateway + '/v1');
-    assert.equal(config.endpoint, gateway + '/v1/responses');
+    assert.equal(config.endpoint, lines[line].baseUrl + '/responses');
     assert.equal(config.headers.Authorization, 'Bearer test-key');
     assert.equal(config.key, undefined, '边界只给出请求头，不给出可打日志的裸值');
-    for (const baseUrl of [gateway, lines[line].baseUrl, config.endpoint, gateway + '/v1/chat/completions']) {
+    for (const baseUrl of [gateways[lines[line].gateway].baseUrl, lines[line].baseUrl, config.endpoint, lines[line].baseUrl + '/chat/completions']) {
       const { redaction, ...preview } = aiConfig({ WRITING_AI_BASE_URL: baseUrl, WRITING_AI_MODEL: config.model, WRITING_AI_API_KEY: 'test-key' });
       assert.deepEqual(preview, config);
     }
@@ -45,7 +44,7 @@ test('aiConfig：没有配置则不可用，非法配置被拒，本机 HTTP 可
   assert.equal(local.endpoint, 'http://127.0.0.1:9/v1/chat/completions');
   const remote = aiConfig({ WRITING_AI_BASE_URL: 'https://example.test/v1/', WRITING_AI_MODEL: 'm' });
   assert.equal(remote.endpoint, 'https://example.test/v1/chat/completions');
-  const native = aiConfig({ WRITING_AI_BASE_URL: gateway, WRITING_AI_MODEL: lines.gemini.model, WRITING_AI_API_KEY: 'k' });
+  const native = aiConfig({ WRITING_AI_BASE_URL: gateways.pa.baseUrl, WRITING_AI_MODEL: lines.gemini.model, WRITING_AI_API_KEY: 'k' });
   assert.equal(native.protocol, 'gemini');
 });
 
@@ -109,11 +108,11 @@ test('runModel：润色将草稿与结构化写法指令分开', async (context)
     return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(reply) }] }] });
   });
   const task = 'rule-polish';
-  const config = packyModelConfig(lineFor(task), 'test-key');
+  const config = lineConfig(lineFor(task), 'test-key');
   const input = { text: '类似‘雾是从海上来的，但最先消失的是街灯’的语气不要写' };
   assert.deepEqual(JSON.parse(await runModel(config, task, input)), reply);
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].endpoint, gateway + '/v1/responses');
+  assert.equal(seen[0].endpoint, gateways.pa.baseUrl + '/v1/responses');
   const { instructions: system, input: [author] } = seen[0].payload;
   assert.match(system, /句间逻辑/);
   assert.match(system, /有铺垫或真实对照的转折应保留/);

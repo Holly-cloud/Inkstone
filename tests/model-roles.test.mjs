@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gateway, isRoleLine, lineFor, lines, roleCatalog, setRoleLines } from '../src/model-access/routes.js';
+import { gateways, isRoleLine, lineFor, lines, roleCatalog, setRoleLines } from '../src/model-access/routes.js';
 import { modelPage } from '../src/model-access/model-view.js';
 import { roles } from '../src/model-access/roles.js';
 import { createAppConfig } from '../src/desktop/config/app-config.mjs';
@@ -11,9 +11,9 @@ import { runModel } from '../src/model-access/service.mjs';
 import * as credentials from '../src/model-access/credentials/index.mjs';
 import { attach } from '../src/model-access/credentials/local-source.mjs';
 
-// 改造前 routes.js 里写死的任务到线路映射：默认岗位线路必须逐条复现它。
+// 改造前 routes.js 里写死的任务到线路映射：默认岗位线路必须逐条复现它（原 GPT 线路的岗位整体转到 GC 线路）。
 const before = {
-  'formal-prepare': 'gpt', bootstrap: 'gpt', outline: 'gpt', extract: 'gpt', facts: 'gpt', 'formal-handoff': 'gpt',
+  'formal-prepare': 'gc', bootstrap: 'gc', outline: 'gc', extract: 'gc', facts: 'gc', 'formal-handoff': 'gc',
   brainstorm: 'gemini', dialogue: 'gemini',
   draft: 'deepseek', 'formal-chapter': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
   revise: 'deepseek', assistant: 'deepseek', 'rule-complete': 'deepseek', 'rule-polish': 'deepseek',
@@ -25,13 +25,13 @@ test('岗位默认线路逐条复现改造前的任务映射，未知任务仍�
   assert.equal(lineFor('nope'), undefined);
   const catalog = roleCatalog();
   assert.deepEqual(catalog.roles.map((role) => [role.id, role.line]), [
-    ['plan', 'gpt'], ['extract', 'gpt'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
+    ['plan', 'gc'], ['extract', 'gc'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
-  assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model]), [
-    ['gpt', 'gpt-6.2-sol'], ['gemini', 'gemini-4-neon'], ['deepseek', 'deepseek-flash'],
+  assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'],
   ]);
-  assert.equal(catalog.gateway, gateway);
+  assert.deepEqual(catalog.gateways.map((gateway) => [gateway.id, gateway.baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
 });
 
 test('每个模型任务只归一个岗位，岗位说明写全了给作者看的四个字段', () => {
@@ -53,8 +53,8 @@ test('换岗位线路立刻生效，非法岗位或线路被丢弃', () => {
   assert.equal(lineFor('draft'), 'gemini');
   assert.equal(lineFor('formal-chapter'), 'gemini', '同一岗位的任务一起换');
   assert.equal(lineFor('assistant'), 'deepseek', '没改的岗位不动');
-  assert.deepEqual(setRoleLines({ draft: 'gemini', review: 'nope', bogus: 'gpt' }), { draft: 'gemini' });
-  assert.equal(isRoleLine('draft', 'gpt'), true);
+  assert.deepEqual(setRoleLines({ draft: 'gemini', review: 'nope', bogus: 'gc' }), { draft: 'gemini' });
+  assert.equal(isRoleLine('draft', 'gc'), true);
   assert.equal(isRoleLine('draft', 'claude'), false);
   setRoleLines({});
   assert.equal(lineFor('draft'), 'deepseek');
@@ -65,19 +65,19 @@ test('岗位选择写进现有配置文件，重启后仍生效', () => {
   try {
     const config = createAppConfig(directory);
     assert.deepEqual(config.get().roleLines, {}, '没选过就用默认');
-    config.update({ roleLines: { draft: 'gemini', review: 'gpt' }, localKeySource: 'builtin' });
+    config.update({ roleLines: { draft: 'gemini', review: 'gc' }, localKeySource: 'builtin' });
     const reopened = createAppConfig(directory);
-    assert.deepEqual(reopened.get().roleLines, { draft: 'gemini', review: 'gpt' });
+    assert.deepEqual(reopened.get().roleLines, { draft: 'gemini', review: 'gc' });
     assert.equal(reopened.get().localKeySource, 'builtin');
     setRoleLines(reopened.get().roleLines);
     assert.equal(lineFor('formal-chapter'), 'gemini');
-    assert.equal(lineFor('extract'), 'gpt');
+    assert.equal(lineFor('extract'), 'gc');
     // 文件被改坏时只丢坏键，不拖累其余岗位，也不让未知线路混进来。
-    writeFileSync(join(directory, 'app-config.json'), JSON.stringify({ roleLines: { draft: 'claude', idea: 'gpt', nope: 'gpt' } }), 'utf8');
+    writeFileSync(join(directory, 'app-config.json'), JSON.stringify({ roleLines: { draft: 'claude', idea: 'gc', nope: 'gc' } }), 'utf8');
     setRoleLines(createAppConfig(directory).get().roleLines);
     assert.equal(isRoleLine('draft', 'claude'), false);
     assert.equal(lineFor('draft'), 'deepseek');
-    assert.equal(lineFor('brainstorm'), 'gpt');
+    assert.equal(lineFor('brainstorm'), 'gc');
   } finally {
     setRoleLines({});
     rmSync(directory, { recursive: true, force: true });
@@ -101,28 +101,43 @@ test('改岗位后，下一次请求真的发到新线路（本地桩记录实�
     assert.equal(config.line, 'gemini');
     assert.equal(await runModel(config, 'draft', { bodyEnding: '海面起了雾' }, null, null, transport), '应约而来的雨。');
     assert.equal(seen.length, 1);
-    assert.equal(seen[0].endpoint, gateway + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
+    assert.equal(seen[0].endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
     assert.equal(seen[0].headers['x-goog-api-key'], 'synthetic-key');
     assert.equal(seen[0].body.systemInstruction.parts[0].text.includes('中文小说写作助手'), true, '走的仍是续写的任务说明');
     // 换回来以后同一条任务回到默认线路。
     setRoleLines({});
     const back = await credentials.resolve('draft');
     assert.equal(back.line, 'deepseek');
-    assert.equal(back.endpoint, gateway + '/v1/responses');
+    assert.equal(back.endpoint, gateways.pa.baseUrl + '/v1/responses');
     assert.equal(back.headers.Authorization, 'Bearer synthetic-key');
   } finally {
     setRoleLines({});
   }
 });
 
-test('模型线路页只有两个本机来源，自定义表单按需展开且不回填', () => {
-  const builtin = modelPage({ key: { mode: 'live', selected: 'builtin' }, editable: true });
-  assert.equal((builtin.match(/type="radio"/g) ?? []).length, 2);
+test('模型线路页按两条线路分组，各带网关与组内模型，密钥表单按线路展开且不回填', () => {
+  const catalog = roleCatalog();
+  const builtin = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
+  assert.equal((builtin.match(/type="radio"/g) ?? []).length, 2, '只有 Pa 线路有内置/自定义来源开关');
   assert.match(builtin, /内置密钥/);
   assert.match(builtin, /自定义密钥/);
-  assert.doesNotMatch(builtin, /model-key-form|云端|可用线路/);
-  const custom = modelPage({ key: { mode: 'live', selected: 'user', saved: true }, editable: true });
+  assert.doesNotMatch(builtin, /model-key-form-pa|云端|可用线路/, '选内置密钥时 Pa 线路不展开输入框');
+  // 两条线路各带自己的网关，组内只列这条线路的模型。
+  assert.match(builtin, /Pa 线路<\/h3><code>https:\/\/cf\.api\.fan<\/code>/);
+  assert.match(builtin, /GC 线路<\/h3><code>https:\/\/gptcodex\.top\/v1<\/code>/);
+  const [pa, gc] = [...builtin.matchAll(/<ul class="gateway-models">([\s\S]*?)<\/ul>/gu)].map((match) => match[1]);
+  assert.match(pa, /Gemini · gemini-4-neon[\s\S]*DeepSeek · deepseek-flash/);
+  assert.doesNotMatch(pa, /gpt-6\.2-sol/);
+  assert.match(gc, /GPT · gpt-6\.2-sol/);
+  assert.doesNotMatch(gc, /gemini-4-neon|deepseek-flash/);
+  // 岗位下拉按线路分组，选中的是这条岗位当前的线路。
+  assert.match(builtin, /<optgroup label="Pa 线路 · https:\/\/cf\.api\.fan">/);
+  assert.match(builtin, /<optgroup label="GC 线路 · https:\/\/gptcodex\.top\/v1">/);
+  assert.match(builtin, /<option value="gc" selected>GPT · gpt-6\.2-sol<\/option>/);
+
+  const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
   assert.match(custom, /value="user" checked/);
   assert.match(custom, /••••••••/);
-  assert.doesNotMatch(custom.match(/<input id="model-key-input"[^>]+>/)[0], /value=/);
+  assert.doesNotMatch(custom.match(/<input id="model-key-input-pa"[^>]+>/)[0], /value=/);
+  assert.match(custom, /<input id="model-key-input-gc"[^>]+>/, 'GC 线路没有内置密钥，始终给出输入框');
 });

@@ -34,8 +34,8 @@ try {
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value="models"]').click();
   await page.getByRole('radio', { name: '自定义密钥', exact: true }).check();
-  await page.locator('#model-key-input').fill('synthetic-responses-key');
-  await page.getByRole('button', { name: '保存密钥', exact: true }).click();
+  await page.locator('#model-key-input-pa').fill('synthetic-responses-key');
+  await page.locator('#model-key-form-pa').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.getByText('密钥已加密保存。', { exact: true }).waitFor();
   await page.locator('.nav [data-value="write"]').click();
   await page.click('.ai-button');

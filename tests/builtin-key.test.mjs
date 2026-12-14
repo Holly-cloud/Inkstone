@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { attach, clear, resolve, status } from '../src/model-access/credentials/local-source.mjs';
 import { builtinFileName, readBuiltinKey } from '../src/model-access/credentials/builtin-key.mjs';
-import { packyModelConfig } from '../src/model-access/routes.js';
+import { lineConfig } from '../src/model-access/routes.js';
 import { createRedaction, runModel } from '../src/model-access/service.mjs';
 import { createModelTrace } from '../src/desktop/storage/model-trace.mjs';
 import { clearPendingData, scheduleClearData } from '../src/desktop/storage/clear-data.mjs';
@@ -108,7 +108,7 @@ test('内置密钥不进调用记录，也不从别的入口带出', async (t) =
     ...responsesFixture('deepseek-flash', '桩回包'),
     diagnostic: fakeBuiltin, authorization: options.headers.Authorization,
   }));
-  const config = { ...packyModelConfig('deepseek', fakeBuiltin), redaction: createRedaction(fakeBuiltin) };
+  const config = { ...lineConfig('deepseek', fakeBuiltin), redaction: createRedaction(fakeBuiltin) };
   assert.equal(await runModel(config, 'intro', { text: '第一行' }, undefined, trace), '桩回包');
   const file = join(dir, 'developer', 'model-traces.json');
   assert.equal(existsSync(file), true);

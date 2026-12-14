@@ -62,7 +62,7 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   setRoleLine: (roleId, lineId) => ipcRenderer.invoke('model:set-role-line', roleId, lineId),
   cloudLogin: (baseUrl, username, password) => ipcRenderer.invoke('model:login', baseUrl, username, password),
   cloudLogout: () => ipcRenderer.invoke('model:logout'),
-  configure: (action, key) => ipcRenderer.invoke('model:configure', action, key),
+  configure: (action, key, gateway) => ipcRenderer.invoke('model:configure', action, key, gateway),
   generate: (requestId, task, input) => ipcRenderer.invoke('model:generate', requestId, task, input),
   cancel: (requestId) => ipcRenderer.invoke('model:cancel', requestId),
   exportFile: (format, title, text) => ipcRenderer.invoke('workspace:export', format, title, text),

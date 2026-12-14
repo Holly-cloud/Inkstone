@@ -10,24 +10,42 @@ export function diagnosisBody(value) {
   <div class="row-actions"><button type="button" class="button toolbar" data-action="check-model-line" aria-describedby="line-check-note" ${available ? '' : 'disabled'}>检查连通性</button>${button('复制诊断信息', 'copy-model-diagnosis', { style: 'ghost' })}</div>`;
 }
 
-export function modelPage({ roles = [], lines = [], key = {}, editable = false, accountActive = false } = {}) {
+const protocolName = { gemini: '原生 Gemini 接口', responses: 'Responses 接口' };
+
+// 线路按服务商分组：每组带自己的网关、组内模型和这一组的密钥，作者一眼能看出哪个模型走哪条线路。
+function gatewayCard(gateway, lines, keys, editable) {
+  const { mode, selected, saved } = keys[gateway.id] ?? {};
+  const custom = !gateway.builtin || selected === 'user';
+  const status = !selected ? '正在检查…' : mode === 'invalid' ? '无法解密' : mode === 'live' ? '已配置' : selected === 'user' ? '未保存' : '未配置';
+  const models = lines.filter((line) => line.gateway === gateway.id)
+    .map((line) => `<li><strong>${escape(line.name)} · ${escape(line.model)}</strong><span>${escape(protocolName[line.protocol] ?? line.protocol)}</span></li>`).join('');
+  const source = gateway.builtin ? `<fieldset class="model-key-options" aria-labelledby="model-key-heading-${escape(gateway.id)}" ${editable && selected ? '' : 'disabled'}>
+        <label><input type="radio" name="local-key-source" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
+        <label><input type="radio" name="local-key-source" value="user" ${selected === 'user' ? 'checked' : ''}><span>自定义密钥</span></label>
+      </fieldset>` : '';
+  const field = custom
+    ? `<form id="model-key-form-${escape(gateway.id)}" data-key-gateway="${escape(gateway.id)}"><p>${mode === 'invalid' ? '本机无法解开已存密钥，请替换或清除。' : saved ? '已加密保存：••••••••。尚未验证服务。' : '密钥加密保存在本机。'}</p><label for="model-key-input-${escape(gateway.id)}">${saved ? '替换 API 密钥' : 'API 密钥'}</label><div class="model-key-fields"><input id="model-key-input-${escape(gateway.id)}" type="password" required maxlength="1024" autocomplete="new-password" spellcheck="false"><button class="button primary" type="submit">保存密钥</button>${saved ? button('清除密钥', 'clear-model-key', { value: gateway.id, style: 'ghost' }) : ''}</div></form>`
+    : '<p>由应用提供，无需输入。</p>';
+  return `<div class="gateway-card" data-gateway="${escape(gateway.id)}">
+      <div class="gateway-head"><h3 id="model-key-heading-${escape(gateway.id)}">${escape(gateway.name)}</h3><code>${escape(gateway.baseUrl)}</code><span class="model-key-status" role="status" data-mode="${escape(mode || '')}">${status}</span></div>
+      <ul class="gateway-models">${models}</ul>${source}${field}
+    </div>`;
+}
+
+export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, editable = false, accountActive = false } = {}) {
+  const options = (current) => gateways.map((gateway) => `<optgroup label="${escape(gateway.name)} · ${escape(gateway.baseUrl)}">${lines.filter((line) => line.gateway === gateway.id)
+    .map((line) => `<option value="${escape(line.lineId)}"${line.lineId === current ? ' selected' : ''}>${escape(line.name)} · ${escape(line.model)}</option>`).join('')}</optgroup>`).join('');
   const rows = roles.map((role) => `<div class="role-row">
       <div class="role-about"><strong>${escape(role.name)}</strong></div>
-      <select data-role-line="${escape(role.id)}" aria-label="${escape(role.name)}用哪条线路">${lines.map((line) => `<option value="${escape(line.lineId)}"${line.lineId === role.line ? ' selected' : ''}>${escape(line.name)} · ${escape(line.model)}</option>`).join('')}</select>
+      <select data-role-line="${escape(role.id)}" aria-label="${escape(role.name)}用哪条线路">${options(role.line)}</select>
       <button class="role-info" type="button" aria-label="${escape(role.name)}在实际承担什么">i<span class="role-info-pop" role="tooltip">${escape(role.detail)}</span></button>
     </div>`).join('');
-  const diagnosis = editable && lines.length ? `<details class="line-diagnosis"><summary>线路诊断</summary><label for="diagnosis-line">查看线路</label><select id="diagnosis-line">${lines.map((line) => `<option value="${escape(line.lineId)}">${escape(line.name)} · ${escape(line.model)}</option>`).join('')}</select><div class="line-diagnosis-body" aria-live="polite"></div></details>` : '';
-  const { selected, mode, saved } = key;
-  const custom = selected === 'user';
-  const status = !selected ? '正在检查…' : mode === 'invalid' ? '无法解密' : mode === 'live' ? '已配置' : custom ? '未保存' : '不可用';
-  const field = custom ? `<form id="model-key-form"><p>${mode === 'invalid' ? '本机无法解开已存密钥，请替换或清除。' : saved ? '已加密保存：••••••••。尚未验证服务。' : '密钥加密保存在本机。'}</p><label for="model-key-input">${saved ? '替换 API 密钥' : 'API 密钥'}</label><div class="model-key-fields"><input id="model-key-input" type="password" required maxlength="1024" autocomplete="new-password" spellcheck="false"><button class="button primary" type="submit">保存密钥</button>${saved ? button('清除密钥', 'clear-model-key', { style: 'ghost' }) : ''}</div></form>` : '<p>由应用提供，无需输入。</p>';
+  const diagnosis = editable && lines.length ? `<details class="line-diagnosis"><summary>线路诊断</summary><label for="diagnosis-line">查看线路</label><select id="diagnosis-line">${options('')}</select><div class="line-diagnosis-body" aria-live="polite"></div></details>` : '';
   return page('设置', '模型线路', '管理本机密钥，按岗位分配模型。', '',
     `<section class="sheet model-key-sheet">
-      <div class="model-section-head"><h2 id="model-key-heading">本机密钥</h2><span class="model-key-status" role="status" data-mode="${escape(mode || '')}">${status}</span></div>
-      <fieldset class="model-key-options" aria-labelledby="model-key-heading" ${editable && selected ? '' : 'disabled'}>
-        <label><input type="radio" name="local-key-source" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
-        <label><input type="radio" name="local-key-source" value="user" ${custom ? 'checked' : ''}><span>自定义密钥</span></label>
-      </fieldset>${field}${accountActive ? '<p>账号线路正在使用，本机密钥仅在回退时使用。</p>' : ''}
+      <div class="model-section-head"><h2>线路与密钥</h2><p>两条线路的密钥分开保存，互不覆盖。</p></div>
+      <div class="gateway-list">${gateways.map((gateway) => gatewayCard(gateway, lines, keys, editable)).join('') || '<p>正在读取线路设置…</p>'}</div>
+      ${accountActive ? '<p>账号线路正在使用，本机密钥仅在回退时使用。</p>' : ''}
     </section>
     <section class="sheet model-role-sheet"><div class="model-section-head"><h2>岗位模型</h2><p>改完即存，下次调用生效。</p></div>${diagnosis}<div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div></section>`);
 }

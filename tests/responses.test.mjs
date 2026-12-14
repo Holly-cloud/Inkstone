@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { packyModelConfig } from '../src/model-access/routes.js';
+import { lineConfig } from '../src/model-access/routes.js';
 import { runModel, checkModelLine } from '../src/model-access/service.mjs';
 import { traceReceive } from '../src/model-access/trace-structure.mjs';
 import { responsesFixture, chapterCall } from './fixtures/responses-fixture.mjs';
 
-for (const [line, field, value] of [['gpt', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
-  const config = packyModelConfig(line, 'synthetic-key');
+for (const [line, field, value] of [['gc', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
+  const config = lineConfig(line, 'synthetic-key');
   const reply = { [field]: value };
   const fixture = responsesFixture(config.model, '{"' + field + '":', JSON.stringify(value) + '}');
   const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
   const result = await runModel(config, 'formal-chapter', { part: 1 }, undefined, trace, async (url, request) => {
-    assert.equal(url, 'https://cf.api.fan/v1/responses');
+    assert.equal(url, config.endpoint);
     assert.equal(request.method, 'POST');
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.Authorization, 'Bearer synthetic-key');
@@ -31,7 +31,7 @@ for (const [line, field, value] of [['gpt', 'text', '正文'], ['deepseek', 'rep
 });
 
 test('Responses：携带有序历史，不发送 messages', async () => {
-  const config = packyModelConfig('deepseek', 'synthetic-key');
+  const config = lineConfig('deepseek', 'synthetic-key');
   const author = { request: '继续' };
   const result = await runModel(config, 'assistant', { ...author, sessionHistory: [{ role: 'human', text: '先前问题' }, { role: 'system', text: '先前回复' }] }, undefined, undefined, async (_url, request) => {
     const body = JSON.parse(request.body);
@@ -43,7 +43,7 @@ test('Responses：携带有序历史，不发送 messages', async () => {
 });
 
 test('Responses：上游状态与应用错误分别保留，不回退或重复请求', async () => {
-  const config = packyModelConfig('deepseek', 'synthetic-key');
+  const config = lineConfig('deepseek', 'synthetic-key');
   for (const [httpStatus, status] of [[400, 502], [401, 502], [429, 429], [504, 504]]) {
     const calls = [], diagnoses = [];
     await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, async url => {
@@ -61,7 +61,7 @@ test('Responses：上游状态与应用错误分别保留，不回退或重复�
 });
 
 test('Responses：拒绝截断、无正文和非 Responses 回包', async () => {
-  const config = packyModelConfig('gpt', 'synthetic-key');
+  const config = lineConfig('gc', 'synthetic-key');
   for (const fixture of [
     { ...responsesFixture(config.model, '{"text":"截断"}'), status: 'incomplete' },
     responsesFixture(config.model),
@@ -74,7 +74,7 @@ test('Responses：拒绝截断、无正文和非 Responses 回包', async () => 
 });
 
 
-const assistantConfig = packyModelConfig('deepseek', 'synthetic-key');
+const assistantConfig = lineConfig('deepseek', 'synthetic-key');
 const replyTo = (call_id) => ({ type: 'function_call_output', call_id, output: '{"ok":true}' });
 const ask = (output, assistantToolItems = []) => runModel(assistantConfig, 'assistant', { request: '查', assistantToolItems }, undefined, undefined,
   async () => Response.json({ ...responsesFixture(assistantConfig.model), output }));

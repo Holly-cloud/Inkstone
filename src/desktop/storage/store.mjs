@@ -32,6 +32,9 @@ const changeSchema = `CREATE TABLE IF NOT EXISTS change_log (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS change_log_chapter ON change_log (project_id, chapter_id, seq);`;
 
+// 每条线路各存一把密钥：旧版只有 credentials 一行（Pa 线路），GC 线路另存这张表，两把互不覆盖。
+const gatewayKeySchema = 'CREATE TABLE IF NOT EXISTS gateway_keys (gateway TEXT PRIMARY KEY, encrypted BLOB NOT NULL) STRICT;';
+
 function changeFields(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('改动记录格式无效。');
   const text = (value, limit, required = false) => {
@@ -109,6 +112,7 @@ function upgrade(db, path, existing) {
     }
     // 只追加的表用幂等建表，不抬 user_version：旧版纸间打开这个库只会忽略它，不必为一次加表逼所有作品走升级快照。
     db.exec(changeSchema);
+    db.exec(gatewayKeySchema);
     if (existing && db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止打开。');
     let snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
     if (snapshot !== null) {
@@ -289,6 +293,9 @@ export function openStore(path) {
     getCredential: () => db.prepare('SELECT encrypted FROM credentials WHERE id=1').get()?.encrypted ?? null,
     putCredential: (encrypted) => db.prepare('INSERT INTO credentials VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted').run(encrypted),
     removeCredential: () => db.prepare('DELETE FROM credentials WHERE id=1').run(),
+    getGatewayCredential: (gateway) => db.prepare('SELECT encrypted FROM gateway_keys WHERE gateway=?').get(gateway)?.encrypted ?? null,
+    putGatewayCredential: (gateway, encrypted) => db.prepare('INSERT INTO gateway_keys VALUES (?, ?) ON CONFLICT(gateway) DO UPDATE SET encrypted=excluded.encrypted').run(gateway, encrypted),
+    removeGatewayCredential: (gateway) => db.prepare('DELETE FROM gateway_keys WHERE gateway=?').run(gateway),
     close: () => db.close(),
   };
 }

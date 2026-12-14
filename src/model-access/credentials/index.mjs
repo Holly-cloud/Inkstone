@@ -40,6 +40,8 @@ export function status(s) {
 }
 
 export const localKeyStatus = local.keyStatus;
+export const localKeyStatuses = local.keyStatuses;
+export const saveLocalKey = local.saveKey;
 export const resolveLocalLine = local.resolveLine;
 
 export function catalog(s) {
@@ -64,9 +66,9 @@ export async function resolve(task, s) {
   }
 }
 
-export async function clear(s = 'local') {
+export async function clear(s = 'local', gateway = 'pa') {
   const target = checked(s);
-  if (target === 'local') { local.clear('local'); return; }
+  if (target === 'local') { local.clear('local', gateway); return; }
   if (target !== subject()) throw unknownSubject();
   await cloud.logout();
 }

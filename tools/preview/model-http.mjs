@@ -1,5 +1,5 @@
 import { transportFailureCopy } from '../../src/model-access/failures.js';
-import { gateway, lines, packyModelConfig } from '../../src/model-access/routes.js';
+import { gateways, lines, lineConfig } from '../../src/model-access/routes.js';
 import { createRedaction, maxInput, RequestError, runModel } from '../../src/model-access/service.mjs';
 
 export function aiConfig(env = process.env) {
@@ -10,8 +10,8 @@ export function aiConfig(env = process.env) {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
     if (!model || base.username || base.password || base.search || base.hash || !(base.protocol === 'https:' || (base.protocol === 'http:' && local))) throw new Error();
     const key = env.WRITING_AI_API_KEY?.trim() ?? '';
-    const line = base.origin === gateway && Object.keys(lines).find(id => lines[id].model === model);
-    if (line) return { ...packyModelConfig(line, key), redaction: createRedaction(key) };
+    const line = Object.values(gateways).some(({ baseUrl }) => new URL(baseUrl).origin === base.origin) && Object.keys(lines).find(id => lines[id].model === model);
+    if (line) return { ...lineConfig(line, key), redaction: createRedaction(key) };
     base.pathname = base.pathname.replace(/\/+$/u, '');
     if (!base.pathname.endsWith('/chat/completions')) base.pathname += '/chat/completions';
     return { mode: 'live', protocol: 'chat-completions', model, endpoint: base.href, headers: key ? { Authorization: `Bearer ${key}` } : {}, redaction: createRedaction(key) };

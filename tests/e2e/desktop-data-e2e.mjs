@@ -295,7 +295,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     await page.getByText('模型调用记录已清空。', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(readFileSync(traceFile, 'utf8')), []);
     // 老记录没有分块字段：仍要照常打开，按整段显示。
-    writeFileSync(traceFile, JSON.stringify([{ id: 'legacy-1', task: 'intro', line: 'gpt', model: 'legacy-model', startedAt: '2026-01-01T00:00:00.000Z', status: 'ok', finishedAt: '2026-01-01T00:00:02.000Z', durationMs: 2000, errorCode: null, system: '老记录的系统说明', user: JSON.stringify({ text: '老记录的输入' }), response: JSON.stringify({ choices: [{ message: { content: '老回包' } }] }) }]));
+    writeFileSync(traceFile, JSON.stringify([{ id: 'legacy-1', task: 'intro', line: 'gc', model: 'legacy-model', startedAt: '2026-01-01T00:00:00.000Z', status: 'ok', finishedAt: '2026-01-01T00:00:02.000Z', durationMs: 2000, errorCode: null, system: '老记录的系统说明', user: JSON.stringify({ text: '老记录的输入' }), response: JSON.stringify({ choices: [{ message: { content: '老回包' } }] }) }]));
     await page.locator('[data-action="model-settings"]').click();
     await page.locator('[data-action="model-traces"]').click();
     await page.locator('.trace-list .trace-entry').first().waitFor();

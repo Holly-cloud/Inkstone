@@ -1,4 +1,4 @@
-import { gateway, lines, lineFor, packyModelConfig } from '../routes.js';
+import { gateways, lines, lineFor, lineConfig } from '../routes.js';
 import { createRedaction } from '../service.mjs';
 
 // 本机密钥只服务 local 主体；账号主体在 index 里转到云端实现，不会落到这里。
@@ -15,39 +15,56 @@ const preference = () => host.keySource?.() ?? 'auto';
 
 const unreadable = '密钥仍保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可清除后重新输入；作品数据不受影响。';
 
-// 与改造前的 credential() 一致：系统无法加密时当作没有密钥，解不开时抛错交给调用方。
-function decrypt() {
-  const { store, safeStorage } = host;
+// 旧版只有一把密钥，就是 Pa 线路的；GC 线路的密钥另存一行，两把互不覆盖。
+const blobOf = (gateway) => (gateway === 'pa' ? host.store.getCredential() : host.store.getGatewayCredential(gateway));
+
+function decrypt(encrypted) {
+  const { safeStorage } = host;
   if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) return null;
-  const encrypted = store.getCredential();
   return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
 }
 
-export function status(subject) {
+// 只有 Pa 线路有安装包自带的密钥；GC 线路只认作者自己保存的那把，也不参与 Pa 的来源开关。
+function keyOf(gateway) {
+  // 选内置时不碰已存密钥：系统解不开也不该影响「用内置密钥」这条明确选择。
+  if (gateway === 'pa' && preference() === 'builtin') return builtin();
+  const saved = decrypt(blobOf(gateway));
+  if (gateway !== 'pa') return saved;
+  return preference() === 'user' ? saved : saved ?? builtin();
+}
+
+export function status(subject, gateway = 'pa') {
   subjectOf(subject);
-  if (preference() === 'builtin') return builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
+  if (gateway === 'pa' && preference() === 'builtin') return builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
   try {
-    if (!host.store.getCredential()) return preference() !== 'user' && builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
-    return decrypt() ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable };
+    if (!blobOf(gateway)) return gateway === 'pa' && preference() !== 'user' && builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
+    return decrypt(blobOf(gateway)) ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable };
   } catch { return { mode: 'invalid', reason: unreadable }; }
 }
 
-export function keyStatus() {
-  const current = status('local');
-  const saved = current.mode === 'invalid' || Boolean(host.store.getCredential());
-  const selected = preference() === 'auto' ? (saved ? 'user' : 'builtin') : preference();
+export function keyStatus(gateway = 'pa') {
+  const current = status('local', gateway);
+  const saved = current.mode === 'invalid' || Boolean(blobOf(gateway));
+  const selected = gateway === 'pa' ? (preference() === 'auto' ? (saved ? 'user' : 'builtin') : preference()) : saved ? 'user' : 'auto';
   return { ...current, selected, saved };
+}
+
+export function keyStatuses() {
+  return Object.fromEntries(Object.keys(gateways).map((id) => [id, keyStatus(id)]));
 }
 
 export function available(subject) {
   subjectOf(subject);
   if (preference() !== 'auto') return status(subject).mode === 'live';
-  try { return Boolean(decrypt() ?? builtin()); } catch { return Boolean(builtin()); }
+  try { return Boolean(decrypt(blobOf('pa')) ?? builtin()); } catch { return Boolean(builtin()); }
 }
 
 export function catalog(subject) {
   subjectOf(subject);
-  return { gateway, lines: Object.entries(lines).map(([lineId, { name, model, purpose }]) => ({ lineId, name, model, purpose, available: true })) };
+  return {
+    gateways: Object.entries(gateways).map(([id, { name, baseUrl, builtin }]) => ({ id, name, baseUrl, builtin: Boolean(builtin) })),
+    lines: Object.entries(lines).map(([lineId, { name, model, purpose, gateway }]) => ({ lineId, name, model, purpose, gateway, available: true })),
+  };
 }
 
 export function resolve(task, subject) {
@@ -60,15 +77,21 @@ export function resolve(task, subject) {
 export function resolveLine(line) {
   let key;
   try {
-    key = preference() === 'builtin' ? builtin() : decrypt() ?? (preference() === 'auto' ? builtin() : null);
+    key = keyOf(lines[line].gateway);
   } catch {
     throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable });
   }
   if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: '没有可用模型线路，无法生成。请先在「模型线路」中保存 API 密钥。' });
-  return { ...packyModelConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
+  return { ...lineConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
 }
 
-export function clear(subject) {
+export function saveKey(gateway, encrypted) {
+  if (gateway === 'pa') host.store.putCredential(encrypted);
+  else host.store.putGatewayCredential(gateway, encrypted);
+}
+
+export function clear(subject, gateway = 'pa') {
   subjectOf(subject);
-  host.store.removeCredential();
+  if (gateway === 'pa') host.store.removeCredential();
+  else host.store.removeGatewayCredential(gateway);
 }

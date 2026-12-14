@@ -440,7 +440,7 @@ function render({ restoreFocus = false } = {}) {
     chapters: () => chapterPage(book, false, filter),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
-    models: () => modelPage({ ...(roleSettings ?? {}), key: modelConnection.localKey ?? (modelConnection.mode === 'loading' ? {} : { selected: 'builtin', mode: 'unavailable' }), editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live' }),
+    models: () => modelPage({ ...(roleSettings ?? {}), keys: modelConnection.localKeys ?? {}, editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live' }),
   };
   // 审阅表单里的输入框在重绘后要保住焦点与光标。
   const active = document.activeElement;
@@ -1255,7 +1255,7 @@ const clearScopes = {
 
 async function modelSettings() {
   if (!desktop) return;
-  const { gateway, models = [], service = '', source, account } = await modelCatalog();
+  const { gateways = [], models = [], service = '', source, account } = await modelCatalog();
   const cloudProblem = modelConnection.cloud && modelConnection.cloud.mode !== 'live' ? modelConnection.cloud.reason : '';
   const modelList = models.length
     ? `<div class="route-settings">${models.map((item) => `<div><strong>${escape(item.name)} · ${escape(item.model)}</strong><p>服务端模型 ${escape(item.id)}${item.service ? ' · ' + escape(item.service) : ''}</p></div>`).join('')}</div>`
@@ -1263,7 +1263,7 @@ async function modelSettings() {
   const accountBlock = account
     ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
     : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
-  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>统一接口：<code>${escape(gateway)}</code></p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`);
+  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>线路：${gateways.map((item) => escape(item.name) + ' <code>' + escape(item.baseUrl) + '</code>').join(' · ')}</p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`);
   for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
     dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }
@@ -1941,9 +1941,9 @@ const actions = {
       notice('已退出云端账号，改用本机线路。');
     } catch (error) { notice(error.message || '退出没有完成。'); }
   },
-  'clear-model-key': () => {
+  'clear-model-key': (gateway) => {
     showDialog('清除本机密钥', dialogCopy('会删除本机保存的自定义密钥，改用内置密钥。', ['已保存的密钥无法恢复；作品和待审稿不受影响。']), async () => {
-      const result = await desktop.configure('clear');
+      const result = await desktop.configure('clear', undefined, gateway);
       if (!result.ok) throw new Error(result.error);
       modelConnection = await modelStatus();
       return '本机密钥已清除。';
@@ -2506,7 +2506,7 @@ app.addEventListener('change', async (event) => {
   if (event.target.id === 'diagnosis-line') { void readLineDiagnosis(); return; }
   if (event.target.name === 'local-key-source') {
     event.target.closest('fieldset').disabled = true;
-    await configureLocalKey(event.target.value);
+    await configureLocalKey(event.target.value, undefined, 'pa');
     if (view === 'models') app.querySelector('[name="local-key-source"]:checked')?.focus();
     return;
   }
@@ -2555,9 +2555,9 @@ dialog.addEventListener('submit', async (event) => {
   } finally { if (submitter) submitter.disabled = false; }
 });
 
-async function configureLocalKey(action, key) {
+async function configureLocalKey(action, key, gateway) {
   try {
-    const result = await desktop.configure(action, key);
+    const result = await desktop.configure(action, key, gateway);
     modelConnection = await modelStatus();
     if (!result.ok) notice(result.error);
     else if (action === 'save') notice('密钥已加密保存。');
@@ -2566,14 +2566,14 @@ async function configureLocalKey(action, key) {
 }
 
 app.addEventListener('submit', (event) => {
-  if (event.target.id === 'model-key-form') {
+  if (event.target.dataset.keyGateway) {
     event.preventDefault();
     const input = event.target.querySelector('input');
     const key = input.value.trim();
     input.value = '';
     event.submitter.disabled = true;
-    app.querySelector('.model-key-options').disabled = true;
-    void configureLocalKey('save', key);
+    event.target.closest('.gateway-card')?.querySelector('.model-key-options')?.setAttribute('disabled', '');
+    void configureLocalKey('save', key, event.target.dataset.keyGateway);
     return;
   }
   if (event.target.id === 'review-edit-form') { event.preventDefault(); void submitAnnotationEdit(); return; }

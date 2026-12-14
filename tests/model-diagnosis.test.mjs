@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkModelLine, runModel } from '../src/model-access/service.mjs';
-import { packyModelConfig } from '../src/model-access/routes.js';
+import { lineConfig } from '../src/model-access/routes.js';
 import { responsesFixture } from './fixtures/responses-fixture.mjs';
 import { diagnosisBody } from '../src/model-access/model-view.js';
 
 const secret = 'synthetic-diagnostic-secret';
 
-for (const line of ['gpt', 'deepseek', 'gemini']) test(line + '：检查使用该线路的真实请求格式，仅请求一次', async () => {
-  const config = packyModelConfig(line, secret);
+for (const line of ['gc', 'deepseek', 'gemini']) test(line + '：检查使用该线路的真实请求格式，仅请求一次', async () => {
+  const config = lineConfig(line, secret);
   let calls = 0;
   const result = await checkModelLine(config, async (url, request) => {
     calls++;
@@ -23,7 +23,7 @@ for (const line of ['gpt', 'deepseek', 'gemini']) test(line + '：检查使用�
       return Response.json({ modelVersion: config.model, candidates: [{ content: { parts: [{ text: 'OK' }] } }] });
     }
     assert.equal(request.headers.Authorization, 'Bearer ' + secret);
-    assert.equal(url, 'https://cf.api.fan/v1/responses');
+    assert.equal(url, config.endpoint);
     assert.deepEqual(json, { model: config.model, instructions: 'Reply OK.', input: [{ role: 'user', content: 'Connectivity check.' }], store: false, stream: false, max_output_tokens: 256 });
     return Response.json(responsesFixture(config.model, 'OK'));
   });
@@ -34,7 +34,7 @@ for (const line of ['gpt', 'deepseek', 'gemini']) test(line + '：检查使用�
 });
 
 test('检查失败只发布状态码和固定原因，不携带回包或异常原文', async () => {
-  const config = packyModelConfig('gpt', secret);
+  const config = lineConfig('gc', secret);
   for (const [status, type, code, reason] of [
     [401, 'invalid_request_error', 'invalid_api_key', '密钥未获授权。'],
     [429, 'rate_limit_error', 'rate_limit_exceeded', '服务限流或额度不足。'],
@@ -54,7 +54,7 @@ test('检查失败只发布状态码和固定原因，不携带回包或异常�
 });
 
 test('正常调用不开 trace 仍提供安全诊断，HTTP 码不被应用错误码覆盖', async () => {
-  const config = packyModelConfig('gpt', secret);
+  const config = lineConfig('gc', secret);
   const results = [];
   await assert.rejects(runModel(config, 'intro', {}, null, null, async () => Response.json({ error: secret }, { status: 403 }), r => results.push(r)));
   assert.equal(results.length, 1);

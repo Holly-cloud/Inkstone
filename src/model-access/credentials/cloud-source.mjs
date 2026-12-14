@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { gateway, lineFor, lines, packyModelConfig } from '../routes.js';
+import { gateways, lineFor, lines, lineConfig } from '../routes.js';
 import { createRedaction } from '../service.mjs';
 
 // 云端凭据：登录账号（或匿名设备）后向服务端换一枚模型密钥，按有效期缓存；
@@ -105,12 +105,12 @@ export function status() {
 }
 
 function clientLines() {
-  return Object.entries(lines).map(([lineId, { name, model, purpose }]) => ({ lineId, name, model, purpose, available: true }));
+  return Object.entries(lines).map(([lineId, { name, model, purpose, gateway }]) => ({ lineId, name, model, purpose, gateway, available: true }));
 }
 
 export function catalog() {
   return {
-    gateway,
+    gateways: Object.entries(gateways).map(([id, { name, baseUrl, builtin }]) => ({ id, name, baseUrl, builtin: Boolean(builtin) })),
     service: base(),
     source: 'cloud',
     lines: clientLines(),
@@ -255,7 +255,7 @@ export async function resolve(task, s) {
   if (target === 'device' && !state?.device) throw unknownSubject();
   const credential = await ensureCredential();
   return {
-    ...packyModelConfig(line, credential.apiKey),
+    ...lineConfig(line, credential.apiKey),
     name: lines[line].name,
     redaction: createRedaction(credential.apiKey),
     source: 'cloud',

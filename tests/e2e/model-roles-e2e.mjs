@@ -36,12 +36,12 @@ try {
 
   const builtin = () => page.getByRole('radio', { name: '内置密钥', exact: true });
   const custom = () => page.getByRole('radio', { name: '自定义密钥', exact: true });
-  const input = () => page.locator('#model-key-input');
-  const keyStatus = () => page.locator('.model-key-status');
+  const input = () => page.locator('#model-key-input-pa');
+  const keyStatus = () => page.locator('[data-gateway="pa"] .model-key-status');
   const status = () => page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.localKey);
   const save = async (key) => {
     await input().fill(key);
-    await page.getByRole('button', { name: '保存密钥', exact: true }).click();
+    await page.locator('#model-key-form-pa').getByRole('button', { name: '保存密钥', exact: true }).click();
     await keyStatus().filter({ hasText: '已配置' }).waitFor();
     await page.getByText('密钥已加密保存。', { exact: true }).waitFor();
     assert.equal(await input().inputValue(), '');
@@ -79,10 +79,15 @@ try {
   await input().waitFor();
   assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
   await save(secondKey);
+  // GC 线路没有内置密钥，作者自己填的那把单独保存，不覆盖 Pa 线路。
+  await page.locator('#model-key-input-gc').fill('synthetic-gc-key');
+  await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
+  await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
   await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
   const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
   assert.deepEqual(generated, { ok: true, value: 'OK' });
   await openDiagnosis();
+  await panel().locator('select').selectOption('gc');
   assert.match(await panel().innerText(), /调用成功/);
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 1, '展开不发请求');
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-02-record.png') });
@@ -117,7 +122,7 @@ try {
     await panel().getByText('检查成功', { exact: false }).waitFor();
     await checkDisplayedRequest(protocol);
   }
-  await panel().locator('select').selectOption('gpt');
+  await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
   await page.setViewportSize({ width: 490, height: 900 });
@@ -130,10 +135,20 @@ try {
   const rows = page.locator('.role-row');
   assert.equal(await rows.count(), 9);
   assert.deepEqual(await page.locator('[data-role-line]').evaluateAll((nodes) => nodes.map((node) => [node.dataset.roleLine, node.value])), [
-    ['plan', 'gpt'], ['extract', 'gpt'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
+    ['plan', 'gc'], ['extract', 'gc'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.equal(await page.locator('[data-role-line="draft"] option').count(), 3, '任一岗位都能挑任意一条线路');
+  // 两条线路各带自己的网关，组内只列这条线路的模型。
+  const cards = page.locator('.gateway-card');
+  assert.equal(await cards.count(), 2);
+  assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [node.dataset.gateway, node.querySelector('code').textContent])),
+    [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
+  assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
+    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol']]);
+  assert.deepEqual(await page.locator('[data-role-line="plan"] optgroup').evaluateAll((nodes) => nodes.map((node) => node.label)),
+    ['Pa 线路 · https://cf.api.fan', 'GC 线路 · https://gptcodex.top/v1'], '岗位下拉按线路分组，作者一眼看出模型属于哪条线路');
+  console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）与 GC 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });
   console.log('✓ 岗位清单：9 个岗位、默认线路与改造前一致，说明默认收起');
@@ -163,13 +178,14 @@ try {
   assert.deepEqual(config().roleLines, { draft: 'gemini' });
   console.log('✓ 重启：作者选过的岗位照旧，其余岗位仍走默认');
   await openDiagnosis();
+  await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   await panel().locator('summary').click();
   assert.equal(await custom().isChecked(), true);
   assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
   assert.equal(await input().inputValue(), '');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-02-reopened.png') });
-  await page.getByRole('button', { name: '清除密钥', exact: true }).click();
+  await page.locator('[data-gateway="pa"]').getByRole('button', { name: '清除密钥', exact: true }).click();
   await page.locator('dialog').getByRole('button', { name: '清除本机密钥', exact: true }).click();
   await input().waitFor({ state: 'detached' });
   assert.equal(await builtin().isChecked(), true);
