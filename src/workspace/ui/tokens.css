@@ -19,6 +19,8 @@
   --radius-dialog: 16px;
   --radius-pill: 999px;
   --control-height-compact: 28px;
+  --content-width-reading: 760px;
+  --content-width-paper: 830px;
 
   --shadow-surface: 0 12px 40px #35304a0a, 0 1px 3px #35304a0a;
   --shadow-floating: 0 20px 70px #30274134, 0 3px 12px #3027411a;
@@ -28,6 +30,11 @@
   --color-warning: #b4802c;
   --color-danger: #a5443a;
   --color-muted: #565e70;
+  --color-success-soft: #e2eee7;
+  --color-warning-soft: #fff2de;
+  --color-warning-ink: #694826;
+  --color-danger-soft: #f5e8df;
+  --color-danger-ink: #862e2c;
 
   /* 旧变量先保留为视觉基线别名；页面专用尺度本轮不收进公共令牌。 */
   --size-small: var(--font-small);

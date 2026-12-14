@@ -1,0 +1,2 @@
+.empty { border-style: dashed; padding: 13px; color: var(--muted); font-size: var(--size-small); box-shadow: none; }
+.list > .empty { border: 0; border-radius: 0; background: transparent; }

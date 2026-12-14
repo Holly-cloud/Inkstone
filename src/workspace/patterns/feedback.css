@@ -1,0 +1,2 @@
+.workflow-feedback { font-size: var(--size-small); overflow-wrap: anywhere; color: var(--color-warning-ink); background: var(--color-warning-soft); padding: 6px 8px; border-radius: 7px; margin-top: 7px; }
+.toast { position: fixed; right: max(30px, calc((100% - 1328px) / 2)); bottom: 71px; z-index: 6; max-width: calc(100% - 36px); border: 1px solid #fff; background: #f8f3fe; color: var(--accent-strong); border-radius: var(--control-radius); padding: 8px 12px; font-size: var(--size-small); box-shadow: 0 6px 22px #30274125; }

@@ -7,6 +7,11 @@ const files = new Map([
     'workspace/ui/primitives/button.css',
     'workspace/ui/primitives/surface.css',
     'workspace/ui/primitives/focus.css',
+    'workspace/patterns/page-shell.css',
+    'workspace/patterns/page-rail.css',
+    'workspace/patterns/card-section.css',
+    'workspace/patterns/feedback.css',
+    'workspace/patterns/empty-state.css',
   ].map((path) => [`/${path}`, [path, 'text/css']]),
   ...[
     'workspace/workbench.js',

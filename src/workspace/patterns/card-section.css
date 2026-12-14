@@ -1,0 +1,30 @@
+.sheet { padding: 20px 22px; margin-bottom: var(--page-gutter); }
+.sheet h2 { font-size: var(--size-medium); overflow-wrap: anywhere; }
+.sheet p { color: var(--muted); font-size: var(--size-small); margin-top: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 17px; color: var(--accent-strong); }
+.stats div { min-width: 0; padding: 13px 16px; display: grid; gap: 2px; border-right: 1px solid var(--rule); }
+.stats div:last-child { border: 0; }
+.stats strong { font-size: var(--size-large); font-family: var(--serif); line-height: 1.15; overflow-wrap: anywhere; }
+.stats span { color: var(--muted); font-size: var(--size-small); }
+.tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+.button.tab { border-color: var(--edge); background: var(--card); }
+.button.tab[aria-pressed="true"] { background: var(--accent-fill); }
+.list { overflow: hidden; }
+.list-row { display: flex; align-items: center; gap: 12px; padding: 12px 17px; border-bottom: 1px solid var(--rule); }
+.list-row:last-child { border-bottom: 0; }
+.row-number { color: var(--quiet); font-size: var(--size-small); font-variant-numeric: tabular-nums; }
+.row-main { flex: 1; min-width: 0; }
+.row-title { border: 0; padding: 0; text-align: left; background: none; font-size: var(--size-medium); font-weight: 700; overflow-wrap: anywhere; }
+.row-title:hover { color: var(--accent-strong); text-decoration: underline; }
+.row-main p { margin-top: 3px; font-size: var(--size-small); color: var(--muted); overflow-wrap: anywhere; }
+.row-actions { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 12px; }
+.cards .sheet { margin: 0; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+
+@media (max-width: 620px) {
+  .sheet { padding: 16px; }
+  .list-row { gap: 7px; flex-wrap: wrap; }
+  .list-row .row-main { flex-basis: 48%; }
+  .list-row .row-actions { margin-left: auto; }
+}

@@ -1,0 +1,76 @@
+.workspace { position: relative; display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; isolation: isolate; }
+.topbar {
+  width: min(calc(100% - 60px), 1328px);
+  min-height: 58px;
+  margin: 18px auto 0;
+  padding: 7px 10px 7px 13px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  position: relative;
+  z-index: 2;
+  border: 1px solid var(--edge);
+  border-radius: 21px;
+  background: #ffffff73;
+  box-shadow: var(--shadow);
+}
+.brand, .project-switch, .nav button { display: inline-flex; border: 0; background: transparent; align-items: center; }
+.brand { gap: 10px; justify-self: start; padding: 0 6px 0 0; border-radius: var(--control-radius); white-space: nowrap; }
+.brand strong { font-size: var(--size-medium); letter-spacing: .13em; }
+/* 英文副名：跟在中文名后面，只作次要层级，不参与品牌主词的字距。 */
+.brand-alt { font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--quiet); }
+/* 工作台顶栏变窄时英文副名先让位：品牌与导航不能互相压住。 */
+@media (max-width: 899px) {
+  .topbar .brand-alt { display: none; }
+}
+.brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ffffffb5; border-radius: 11px; color: #413663; background: #e6deed; }
+.brand-mark svg { width: 21px; height: 21px; }
+.nav { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; }
+.nav button { gap: 6px; padding: 7px 13px; justify-content: center; border: 1px solid transparent; border-radius: var(--control-radius); color: var(--muted); font-size: var(--size-small); white-space: nowrap; }
+.nav svg { width: 16px; height: 16px; }
+.nav button:hover, .project-switch:hover { background: #ffffff80; }
+.nav button[aria-current] { color: var(--accent-strong); background: #fffc; border-color: var(--edge); font-weight: 700; box-shadow: 0 2px 5px #3d345010; }
+.top-actions { display: flex; gap: 5px; justify-content: flex-end; align-items: center; min-width: 0; }
+.project-switch { max-width: 183px; min-width: 0; gap: 8px; padding: 7px 9px; border: 1px solid #fff9; border-radius: var(--control-radius); font-size: var(--size-small); }
+.project-switch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-switch svg { width: 16px; height: 16px; color: var(--quiet); }
+.project-switch svg:last-child { width: 13px; height: 13px; }
+
+.main-scroll { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #aaa3b380 transparent; }
+.page { width: min(calc(100% - 80px), 1056px); margin: 0 auto; padding: 44px 0 32px; }
+
+.page-shell {
+  --prep-ink: #1f1b18;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  gap: var(--page-gutter);
+  width: 100%;
+  min-height: 100%;
+  padding: var(--page-top) var(--page-gutter) var(--page-gutter);
+  color: var(--prep-ink);
+}
+.page-main { min-width: 0; }
+.page-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; max-width: var(--content-width-reading); padding-bottom: 18px; }
+.page-title h1 { font: 700 clamp(24px, 3vw, 30px)/1.2 "Songti SC", "Noto Serif SC", serif; }
+.page-title p { margin-top: 4px; color: var(--muted); font-size: var(--size-small); }
+.page-body { max-width: var(--content-width-reading); }
+
+.page-shell .button.primary { background: var(--prep-ink); border-color: var(--prep-ink); color: #fff; }
+.page-shell .button.primary:hover { background: #42372e; }
+
+@media (max-width: 835px) {
+  .topbar { width: calc(100% - 30px); margin-top: 10px; }
+  .nav button { padding-inline: 7px; }
+  .page { width: calc(100% - 38px); }
+  .page-shell { grid-template-columns: 174px minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .topbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; padding: 6px 8px; border-radius: 17px; }
+  .nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; gap: 1px; }
+  .nav button { flex: 1; min-height: 35px; padding-inline: 4px; gap: 3px; }
+  .nav svg { width: 13px; height: 13px; }
+  .page { width: calc(100% - 30px); padding-top: 14px; }
+  .nav svg, .context-button span { display: none; }
+  .page-shell { grid-template-columns: minmax(0, 1fr); padding: 14px 15px var(--page-gutter); }
+}
