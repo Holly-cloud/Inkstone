@@ -77,7 +77,7 @@ test('桌面确认、表单、结果弹窗：七个真实入口及键盘、滚�
     });
     page = await app.firstWindow();
     page.setDefaultTimeout(7000);
-    await page.getByRole('button', { name: '删除作品：雾港长篇', exact: true }).click();
+    await page.locator('.home-grid li').filter({ hasText: '雾港长篇' }).getByRole('button', { name: '删除作品', exact: true }).click();
     await proof('03-delete', '删除作品', 'danger', '.dialog-actions button', true);
     await escapeDialog();
 

@@ -200,8 +200,16 @@ test('首页删除按钮与 Delete 共用确认框：取消不删，确认才删
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.deepEqual(await ids(), [firstId, secondId]);
     const before = snapshot(dir);
-    const deletion = page.getByRole('button', { name: '删除作品：' + firstTitle, exact: true });
+    const firstRow = page.locator('.home-grid li').filter({ has: page.locator('.home-book-name', { hasText: firstTitle }) });
+    const deletion = firstRow.getByRole('button', { name: '删除作品', exact: true });
     assert.equal(await deletion.isVisible(), true);
+    assert.equal(await deletion.getAttribute('title'), '删除作品');
+    assert.equal((await deletion.innerText()).trim(), '');
+    assert.equal(await deletion.evaluate((node) => {
+      const card = node.closest('li').querySelector('.home-card').getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return box.left >= card.left && box.right <= card.right && box.top >= card.top && box.bottom <= card.bottom && box.height >= 36 && box.width >= 36;
+    }), true);
     await deletion.click();
     const dialog = page.locator('dialog[open]');
     await dialog.getByRole('heading', { name: '删除作品' }).waitFor();

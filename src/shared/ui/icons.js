@@ -18,6 +18,7 @@ const paths = {
   arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
   export: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   link: '<path d="m10 14 4-4m-6 5-1 1a3 3 0 0 0 4 4l3-3a3 3 0 0 0 0-4m2-4 1-1a3 3 0 0 0-4-4l-3 3a3 3 0 0 0 0 4"/>',

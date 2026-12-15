@@ -1,5 +1,5 @@
 import { countWords } from '../chapters/chapter-model.js';
-import { escape, fmt } from '../shared/ui/dom.js';
+import { escape, fmt, button } from '../shared/ui/dom.js';
 import { icon } from '../shared/ui/icons.js';
 
 const PAGE = 24;
@@ -33,7 +33,7 @@ export function mountHome(app, { onDelete = null } = {}) {
       const time = stamp(book.updatedAt);
       const meta = [book.genre?.trim(), current ? '上次打开' : ''].filter(Boolean).join(' · ');
       return '<li><button class="home-card" type="button" data-action="open-project" data-value="' + escape(book.id) + '"><span class="home-card-top">' + (meta ? '<span class="home-meta">' + escape(meta) + '</span>' : '') + '<span class="home-pill">' + stage + '</span></span><strong class="home-book-name">' + escape(book.title) + '</strong><span class="home-chapter">' + escape(detail) + '</span><span class="home-card-base"><span>' + book.chapters.length + ' 章 · <span data-home-words>' + (words === undefined ? '字数计算中' : fmt(words) + ' 字') + '</span></span><span>' + (time === -Infinity ? '编辑时间未知' : day.format(time)) + '</span></span></button>'
-        + (onDelete ? '<button class="button subtle home-delete" type="button" data-home-delete="' + escape(book.id) + '" aria-label="删除作品：' + escape(book.title) + '">删除作品</button>' : '') + '</li>';
+        + (onDelete ? button('', '', { graphic: 'trash', style: 'subtle icon-button home-delete', title: '删除作品', data: { 'home-delete': book.id } }) : '') + '</li>';
     }).join('');
   }
 
