@@ -1835,7 +1835,7 @@ const actions = {
     app.querySelector('[data-action="collapse-assistant"]')?.focus({ preventScroll: true });
   },
   'close-dock': () => {
-    const assistantTrigger = dock === 'assistant' && (app.querySelector('.assistant-inline') ? '[data-action="dock"][data-value="assistant"]' : view === 'home' ? '.home-continue' : '.nav [aria-current="page"]');
+    const assistantTrigger = dock === 'assistant' && (app.querySelector('.assistant-inline') ? '[data-action="dock"][data-value="assistant"]' : view === 'home' ? '.home-new' : '.nav [aria-current="page"]');
     const trigger = assistantTrigger ? assistantTrigger : dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
     dock = '';
     render({ restoreFocus: !assistantTrigger });

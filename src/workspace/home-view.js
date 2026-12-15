@@ -11,13 +11,12 @@ const counts = new WeakMap();
 export function mountHome(app, { onDelete = null } = {}) {
   const root = document.createElement('div');
   root.className = 'home';
-  root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span><button type="button" class="button home-continue" data-action="open-project">继续写作 →</button></div></header>' +
+  root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span></div></header>' +
     '<main class="home-scroll"><div class="home-content"><header class="home-intro"><button class="button primary home-new" type="button" data-action="new-project">＋ 新建作品</button></header>' +
     '<section class="home-shelf" aria-label="作品浏览"><ul class="home-grid" aria-label="作品"></ul><button type="button" class="button home-more" data-action="home-more">加载更多</button></section>' +
     '<section class="home-empty home-first" hidden><div class="home-empty-mark brand-mark">' + icon('book') + '</div><h2>先创建一本作品</h2><p><strong></strong> · 章纲和资料可以稍后补。</p><button class="button primary" type="button" data-action="new-project">＋ 新建作品</button></section></div></main>';
   const find = (selector) => root.querySelector(selector);
   const grid = find('.home-grid'), more = find('.home-more'), scroll = find('.home-scroll');
-  const continuation = find('.home-continue');
   let books = [], limit = PAGE, calculation = 0, offset = 0, focus = '', selected = '', focusIndex = null;
 
   const cardAt = (index) => grid.children[index]?.querySelector('.home-card') ?? null;
@@ -116,7 +115,7 @@ export function mountHome(app, { onDelete = null } = {}) {
     const trigger = event.target.closest('[data-action="open-project"]');
     if (!trigger) return;
     offset = scroll.scrollTop;
-    focus = trigger === continuation ? 'continue' : trigger.dataset.value;
+    focus = trigger.dataset.value;
   });
   return {
     // 删除成功后把选中停回原位置；保存失败时调用返回值取消这个位置。
@@ -140,10 +139,6 @@ export function mountHome(app, { onDelete = null } = {}) {
       return { book, current, stage, detail: last ? (selected ? '继续位置' : '末章正文') + ' · 第 ' + (book.chapters.indexOf(last) + 1) + ' 章 · ' + last.title : '尚未开始正文' };
     });
     books.sort((a, b) => stamp(b.book.updatedAt) - stamp(a.book.updatedAt) || a.book.title.localeCompare(b.book.title, 'zh-CN') || a.book.id.localeCompare(b.book.id));
-    const current = books.find((item) => item.current);
-    continuation.hidden = !current;
-    if (current) continuation.dataset.action = 'open-project'; else delete continuation.dataset.action;
-    continuation.dataset.value = current?.book.id ?? '';
     find('.home-shelf').hidden = !books.length;
     find('.home-new').hidden = !books.length;
     find('.home-first').hidden = !!books.length;
@@ -155,7 +150,7 @@ export function mountHome(app, { onDelete = null } = {}) {
     paint();
     if (detached) {
       scroll.scrollTop = offset;
-      const target = focus === 'continue' ? continuation : grid.querySelector('[data-value="' + CSS.escape(focus) + '"]');
+      const target = grid.querySelector('[data-value="' + CSS.escape(focus) + '"]');
       if (focus) (target ?? find('.home-new')).focus({ preventScroll: true });
       if (target?.classList.contains('home-card')) mark(target);
     }

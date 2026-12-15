@@ -130,6 +130,7 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
   await desktop('navigation', small, async (page, _app, dir) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.equal(await page.locator('.topbar').count(), 0);
+    assert.equal(await page.locator('.home-topbar .home-continue, .home-topbar [data-action="open-project"]').count(), 0);
     assert.equal(await page.locator('.home-intro').innerText(), '＋ 新建作品');
     assert.equal(await page.locator('.home-intro h1, .home-intro p, .home-intro input, .home-intro select').count(), 0);
     const card = pick(page, book.id);
@@ -195,7 +196,7 @@ test('首页删除按钮与 Delete 共用确认框：取消不删，确认才删
     assert.equal(await guards.nth(1).getAttribute('data-selected'), 'true');
     await page.keyboard.press('ArrowLeft');
     assert.equal(await guards.first().evaluate((node) => node === document.activeElement), true);
-    await page.locator('.home-continue').focus();
+    await page.locator('.home-new').focus();
     await page.keyboard.press('Delete');
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.deepEqual(await ids(), [firstId, secondId]);
