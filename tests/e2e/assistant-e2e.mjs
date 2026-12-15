@@ -190,7 +190,7 @@ try {
   await floating.getByRole('button', { name: '发送指令' }).click();
   await floating.locator('.messages').getByText('首页发送成功，已恢复原章节。', { exact: true }).waitFor();
   assert.equal((await calls()).filter(({ request }) => request === '首页发信').length, 1);
-  assert.equal(await page.locator('#preparation-heading').isVisible(), true);
+  assert.equal(await page.locator('.page-rail[aria-label="写作准备分组"]').isVisible(), true);
   await navigate('write');
   console.log('✓ 首页：发送返回原作品的写作准备，指令仅送出一次');
 

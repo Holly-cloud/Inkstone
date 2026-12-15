@@ -1,4 +1,4 @@
-import { capabilityPolicy, capabilityState, formalPremiseHint } from '../workspace/capability-policy.js';
+import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { icon } from '../shared/ui/icons.js';
 import { escape, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
@@ -26,8 +26,7 @@ export function outlinePage(book) {
     const decision = capabilityPolicy(name, state, 'outline');
     return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
   };
-  return page('故事结构', '剧情大纲', (formal ? '只读查看各章的核心情节。' : '敲定每章的核心情节；在这里改名，也会更新正文。') + (formal ? formalPremiseHint : ''),
-    formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }),
+  return page(formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }),
     `<div class="list">${book.chapters.map((item) => `<article class="list-row"><span class="row-number">${pad(chapterNumber(book, item.id))}</span><div class="row-main"><button class="row-title" data-action="write" data-value="${escape(item.id)}">${escape(item.title)}</button><p>${escape(item.beat || (formal && !state.released ? '章纲将在筹备放行后显示。' : '暂无章节核心内容。'))}</p></div>${badge(formal ? formalStatusText(book, item) : chapterStatus(item), item.pendingDraft ? 'chapter-state' : '')}<div class="row-actions">${action('上移', 'reorder-up', { value: item.id, style: 'ghost' })}${action('下移', 'reorder-down', { value: item.id, style: 'ghost' })}${action('', 'edit-chapter', { value: item.id, graphic: 'pen', title: '编辑章节', style: 'icon-button' })}</div></article>`).join('') || '<p class="empty">还没有章节。</p>'}</div>`);
 }
 

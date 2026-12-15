@@ -1141,7 +1141,7 @@ async function openProject(key, target) {
     homeAssistantBook = undefined;
     dialog.close();
     render();
-    app.querySelector('#preparation-heading')?.focus({ preventScroll: true });
+    app.querySelector('.page-main')?.focus({ preventScroll: true });
     return true;
   } finally { switching = false; }
 }

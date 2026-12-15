@@ -23,7 +23,7 @@ export function lockedManuscript(book, current, { directoryOpen, directoryQuery 
 }
 
 export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, dock, focused, state, review, proposals, assistantPanel, reviewPanel, trialRunning }) {
-  if (!current) return page('写作', '从第一章开始', '创建一个章节，便可在这里写正文。', button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
+  if (!current) return page(button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
   const context = chapterContext(book, current);
   const active = chapterNumber(book, current.id);
   const formal = isFormal(book);

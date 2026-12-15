@@ -73,7 +73,8 @@ async function checkCard(page, status, calls, action, blocker = null) {
     if (await shortcut.count()) assert.equal(await shortcut.innerText(), action);
   }
   assert.equal(await card.getByRole('button', { name: 'AI 助手' }).count(), 0);
-  assert.equal(await page.locator('.page-title').getByRole('button', { name: 'AI 助手' }).isVisible(), true);
+  assert.equal(await page.locator('.page-actions').getByRole('button', { name: 'AI 助手' }).isVisible(), true);
+  assert.equal(await page.locator('.page-title, .page-head').count(), 0);
 }
 
 test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 180000 }, async () => {
@@ -94,7 +95,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.check('[name="formalConsent"]');
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
 
-    await page.getByRole('heading', { name: '写作准备' }).waitFor();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/45 · 预计剩余：跑完两批再估算/u, '启动筹备');
     // 发送范围不再折叠：进页面就能读到，不用先点开。
     await page.getByText(/不含正文、其他作品或密钥/u).waitFor();
@@ -110,7 +111,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(firstScreen.count, 4, '四组都在索引里');
     assert.ok(firstScreen.bottom <= firstScreen.area, '首屏看得到产出组：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
-    await page.locator('.page-title button').click();
+    await page.locator('.page-actions button').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
     // 621–899px 是助手让位的盲区：在这个区间实测，行内操作不能被浮层盖住。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
@@ -208,7 +209,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(rail.x, Math.round(area.x) + 16, '左栏距窗口左缘 16px：' + rail.x);
     assert.equal(rail.y, Math.round(area.y) + 26, '左栏距内容区顶边 26px：' + rail.y);
     const prepCard = await box('.page-body > *');
-    const prepTitle = await box('.page-title h1');
+    const prepActions = await box('.page-shell .page-actions');
     await page.locator('.page-rail-item[data-value="basics"]').click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
     await page.waitForFunction(() => innerWidth <= 470);
@@ -236,7 +237,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.locator('.nav [data-value="models"]').click();
     await page.locator('.model-page').waitFor();
     const modelRail = await box('.model-page .page-rail');
-    const modelTitle = await box('.model-page .page-title h1');
+    const modelBody = await box('.model-page .page-body');
     const modelCard = await box('.model-page .page-body .sheet');
     assert.deepEqual(await page.locator('.model-key-sheet p').evaluateAll(nodes => nodes.map(p => getComputedStyle(p).marginTop)), ['7px', '7px', '7px']);
     assert.equal(modelRail.w, rail.w, '三页左栏同宽：' + modelRail.w + ' / ' + rail.w);
@@ -244,12 +245,13 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(modelRail.y, directory.y, '三页同一顶部基线：' + modelRail.y + ' / ' + directory.y);
     assert.equal(modelCard.radius, paper.radius, '中部卡片半径一致：' + modelCard.radius + ' / ' + paper.radius);
     assert.equal(modelCard.radius, prepCard.radius, '写作准备卡片半径一致：' + modelCard.radius + ' / ' + prepCard.radius);
-    assert.equal(modelTitle.y, prepTitle.y, '标题基线一致：' + modelTitle.y + ' / ' + prepTitle.y);
-    assert.equal(prepTitle.y, paper.y, '第一块内容同一基线（标题或卡片）：' + prepTitle.y + ' / ' + paper.y);
-    assert.equal(modelCard.y, prepCard.y, '标题块下的卡片顶边一致：' + modelCard.y + ' / ' + prepCard.y);
+    assert.equal(prepActions.y, paper.y, '写作准备动作栏与正文同一顶部基线：' + prepActions.y + ' / ' + paper.y);
+    assert.equal(modelBody.y, paper.y, '模型线路内容与正文同一顶部基线：' + modelBody.y + ' / ' + paper.y);
+    assert.equal(modelCard.y, modelBody.y, '模型线路首卡贴顶：' + modelCard.y + ' / ' + modelBody.y);
+    assert.ok(prepCard.y > prepActions.y, '写作准备首卡在 AI 助手动作栏下方：' + prepCard.y + ' / ' + prepActions.y);
     assert.equal(modelCard.x, prepCard.x, '卡片左边距一致：' + modelCard.x + ' / ' + prepCard.x);
     assert.equal(paper.x, prepCard.x, '正文卡片与另两页同一左边距：' + paper.x + ' / ' + prepCard.x);
-    console.log('✓ 三页度量：' + JSON.stringify({ rail, prepCard, prepTitle, paper, modelRail, modelCard, modelTitle }));
+    console.log('✓ 三页度量：' + JSON.stringify({ rail, prepCard, prepActions, paper, modelRail, modelCard, modelBody }));
     // 一次只显示一组，切组只换右侧的卡。
     assert.equal(await page.locator('.model-page .page-body > *').count(), 1);
     await page.screenshot({ path: join(shots, '12-models.png') });
@@ -257,14 +259,14 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.waitForFunction(() => document.querySelector('.page-rail-item[aria-current="true"]')?.dataset.value === 'roles');
     assert.equal(await page.locator('.model-role-sheet').count(), 1);
     assert.equal(await page.locator('.model-key-sheet').count(), 0);
-    assert.equal((await box('.model-page .page-title h1')).y, modelTitle.y, '切组不动标题基线');
+    assert.equal((await box('.model-page .page-body')).y, modelBody.y, '切组不动内容顶部基线');
     assert.equal((await box('.model-page .page-rail')).h, modelRail.h, '切组不动左栏高度');
     await page.screenshot({ path: join(shots, '13-models-roles.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
     await page.waitForFunction(() => innerWidth <= 470);
     await page.screenshot({ path: join(shots, '14-models-narrow.png') });
     await page.locator('.nav [data-value="project"]').click();
-    await page.locator('#preparation-heading').waitFor();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await page.screenshot({ path: join(shots, '15-prep-narrow.png') });
     console.log('✓ 60 章 17 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }
@@ -378,7 +380,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, '半程筹备');
-    await page.getByRole('heading', { name: '写作准备' }).waitFor();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
 
     await app.evaluate(() => {
       process.env.ZHIJIAN_FORMAL_STUB = 'slow';

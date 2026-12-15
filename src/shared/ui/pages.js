@@ -1,7 +1,7 @@
-import { escape, button } from './dom.js';
+import { button } from './dom.js';
 
-export function page(kicker, title, description, actions = '', content = '') {
-  return `<div class="page"><div class="page-head"><div><p class="eyebrow">${kicker}</p><h1>${escape(title)}</h1><p class="page-description">${description}</p></div>${actions ? `<div class="page-actions">${actions}</div>` : ''}</div>${content}</div>`;
+export function page(actions = '', content = '') {
+  return `<div class="page">${actions ? `<div class="page-actions">${actions}</div>` : ''}${content}</div>`;
 }
 
 export function tabs(items, selected, action, label) {

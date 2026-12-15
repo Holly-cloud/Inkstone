@@ -77,7 +77,8 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       await action(page, 'new-project').click();
       await form.getByLabel('书名').fill('新建隔离作品');
       await form.getByRole('button', { name: '创建作品' }).click();
-      await page.getByRole('heading', { name: '写作准备' }).waitFor();
+      await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+      assert.equal(await page.locator('.page-title, .page-head').count(), 0);
       await page.getByText('先在「编辑作品」里填写简介').waitFor();
       assert.deepEqual(await page.getByRole('navigation', { name: '工作台导航' }).getByRole('button').allTextContents().then(items => items.slice(0, 2)), ['写作准备', '正文']);
       if (!data) await page.screenshot({ path: join(run, 'empty-writing-preparation.png') });
@@ -164,8 +165,8 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
     }), [true, '2px', 'solid']);
     await card.focus();
     await page.keyboard.press('Enter');
-    await page.locator('#preparation-heading').waitFor();
-    assert.equal(await page.locator('#preparation-heading').evaluate(node => node === document.activeElement), true);
+    await page.locator('.page-main').waitFor();
+    assert.equal(await page.locator('.page-main').evaluate(node => node === document.activeElement), true);
     await page.locator('.nav [data-value=write]').click();
     assert.match(await page.locator('#chapter-heading').innerText(), /雾抵达之前/);
     assert.equal((snapshot(dir)).projects[0].updatedAt, stamp);

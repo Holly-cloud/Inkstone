@@ -154,7 +154,7 @@ const send = async (text) => {
   check('既有纸间线路收到这版草稿', same((await sent()).at(-1)?.input, { text }));
 };
 const bypassClick = () => page.evaluate(() => document.querySelector('[data-action="rule-save"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const dimensions = () => page.evaluate(() => ['.page-title', '.prep-card', '.main-scroll'].map((selector) => {
+const dimensions = () => page.evaluate(() => ['.page-rail', '.prep-card', '.main-scroll'].map((selector) => {
   const element = document.querySelector(selector);
   const rect = element.getBoundingClientRect();
   return [rect.x, rect.y, rect.width, rect.height, element.scrollTop];
@@ -163,7 +163,7 @@ const dimensions = () => page.evaluate(() => ['.page-title', '.prep-card', '.mai
 await run('规则册布局与新建保存门槛', async () => {
   await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
   await page.waitForFunction(() => window.innerWidth === 1440);
-  check('导入后先显示写作准备', await page.locator('#preparation-heading').isVisible());
+  check('导入后先显示写作准备', await page.locator('.page-rail[aria-label="写作准备分组"]').isVisible());
   check('规则册默认关闭', await rules().isHidden());
   const before = await dimensions();
   await reopen();

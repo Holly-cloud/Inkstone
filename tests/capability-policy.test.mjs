@@ -93,7 +93,7 @@ test('正式资料可编辑，伏笔和章纲仍只读', () => {
       const html = pages[index];
       assert.equal(html.includes('data-action="' + editor + '"'), !formal || index === 0);
       assert.equal(html.includes('data-action="edit-project"'), formal && index > 0);
-      assert.equal(html.includes('故事主线与结局'), formal && index > 0);
+      assert.equal(html.includes('故事主线与结局'), formal && index === 3);
     }
     // 章序调整从被删的「全部章节」搬到「剧情大纲」：自由档可用，正式档隐藏。
     assert.equal(pages[2].includes('data-action="reorder-up"'), !formal);

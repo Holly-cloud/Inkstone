@@ -72,8 +72,8 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
   // 左栏是骨架：切组只换右侧的卡，主区顶部基线不动。
   return `<div class="page-shell">
     <nav class="page-rail" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="page-rail-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name"><span class="rail-dot" data-todo="${item.todo}"></span>${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
-    <div class="page-main">
-      <header class="page-title"><div><h1 id="preparation-heading" tabindex="-1">写作准备</h1><p>${escape(book.title)} · ${escape(book.genre || '暂无题材')}</p></div>${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</header>
+    <div class="page-main" tabindex="-1">
+      <div class="page-actions">${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</div>
       <div class="page-body">${shown.html}</div>
     </div>
   </div>`;

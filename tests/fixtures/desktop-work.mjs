@@ -21,7 +21,7 @@ export async function openHomeProject(page, title) {
 export async function openPage(page, key) {
   const nav = page.locator('.nav [data-value="' + key + '"]');
   if (await nav.count()) { await nav.click(); return; }
-  if (!(await page.locator('#preparation-heading').count())) await page.locator('.nav [data-value="project"]').click();
+  if (!(await page.locator('.page-rail-item[data-action="prep-group"]').count())) await page.locator('.nav [data-value="project"]').click();
   const entry = page.locator('[data-action="navigate"][data-value="' + key + '"]');
   if (!(await entry.count())) await page.locator('.page-rail-item[data-value="library"]').click();
   await entry.first().click();

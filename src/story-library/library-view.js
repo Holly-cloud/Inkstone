@@ -16,8 +16,7 @@ export function libraryPage(book, group, factChapterId, currentChapterId, state)
   if (group === '事实账本') return ledgerPage(book, group, factChapterId, currentChapterId, state);
   const entryName = (key) => book.entries.find((item) => item.id === key)?.name || '未知条目';
   const rows = group === '关系' ? book.relations.map((relation) => ({ ...relation, name: `${entryName(relation.from)} → ${entryName(relation.to)}` })) : book.entries.filter((entry) => entry.group === group);
-  return page('故事设定', '故事资料', capabilities.formal ? '资料保存后用于后续筹备、正文生成与交接提取，不会改动已发布计划、章纲或已写正文。要让计划吸收新资料，请重建候选并另行发布。' : '整理人物、世界观、组织以及它们之间的联系。',
-    action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }) + (capabilities.draftable && capabilities.formal ? button('按当前资料重建候选', 'production-restart', { style: 'toolbar', disabled: !capabilityPolicy('production-restart', capabilities, 'confirm').allowed }) : ''),
+  return page(action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }) + (capabilities.draftable && capabilities.formal ? button('按当前资料重建候选', 'production-restart', { style: 'toolbar', disabled: !capabilityPolicy('production-restart', capabilities, 'confirm').allowed }) : ''),
     `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${action('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || `<p class="empty">还没有这类条目。</p>`}</div>`);
 }
 
@@ -25,7 +24,7 @@ function ledgerPage(book, group, factChapterId, currentChapterId, state) {
   const sources = book.chapters.filter((item) => item.state === '已完成' && item.body.trim());
   const selected = sources.find((item) => item.id === factChapterId) ?? sources.find((item) => item.id === currentChapterId) ?? sources[0];
   const candidateBatch = state.factBatch?.chapterId === selected?.id && state.factBatch?.revision === selected?.version ? state.factBatch : null;
-  return page('创作依据', '事实账本', '只收录作者确认的定稿事实。原文修改后，相关事实自动退出后续写作依据。', '',
+  return page('',
     `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}
     <section class="sheet"><h2>从定稿添加事实</h2>${selected ? `<div class="fact-source">${select('来源章节', 'fact-source', sources.map((item) => [item.id, chapterLabel(book, item.id)]), selected.id)}<div class="row-actions">${button('手动添加', 'add-fact', { value: selected.id, style: 'toolbar' })}${button('GPT 提取候选', 'extract-facts', { value: selected.id, style: 'primary', disabled: !!state.job })}${state.job?.label === '提取事实候选' ? button('取消', 'cancel-ai', { style: 'toolbar' }) : ''}</div></div>` : '<p>还没有定稿章节，可以先写作并通过人工审阅。</p>'}
     ${state.job?.label === '提取事实候选' ? '<p role="status">正在提取已定稿正文中的候选事实…</p>' : ''}${selected && state.chapterFeedback.get(selected.id) ? `<p role="status">${escape(state.chapterFeedback.get(selected.id))}</p>` : ''}

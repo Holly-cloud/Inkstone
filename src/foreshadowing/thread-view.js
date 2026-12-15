@@ -1,4 +1,4 @@
-import { capabilityPolicy, capabilityState, formalPremiseHint } from '../workspace/capability-policy.js';
+import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { chapterLabel, chapterNumber, id } from '../chapters/chapter-model.js';
 import { payoffConflict, threadStages } from '../project/project-model.js';
 import { escape, badge, button } from '../shared/ui/dom.js';
@@ -11,8 +11,7 @@ export function threadsPage(book) {
     const decision = capabilityPolicy(name, state, 'threads');
     return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
   };
-  return page('故事结构', '伏笔管理', state.formal ? '只读查看伏笔的埋设与回收安排。' + formalPremiseHint : '分别记录埋设、计划回收和实际回收，回收前的模型生成不会收到真相。',
-    state.formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建伏笔', 'edit-thread', { graphic: 'plus', style: 'primary' }),
+  return page(state.formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建伏笔', 'edit-thread', { graphic: 'plus', style: 'primary' }),
     `<div class="thread-list">${book.threads.map((thread) => `<article class="sheet thread-card"><div class="card-head"><div><h2>${escape(thread.title)}</h2><p>${escape(thread.clue || '没有填写线索。')}</p></div><div class="row-actions">${badge(thread.status)}${action('', 'edit-thread', { value: thread.id, graphic: 'pen', title: `编辑${thread.title}`, style: 'icon-button' })}</div></div>
     <dl class="thread-plan"><div><dt>计划埋设</dt><dd>${escape(chapterLabel(book, thread.setupId))}</dd></div><div><dt>计划回收</dt><dd>${escape(chapterLabel(book, thread.payoffId))}</dd></div><div><dt>实际回收</dt><dd>${escape(chapterLabel(book, thread.actualId))}</dd></div></dl>
     ${payoffConflict(book, thread) ? '<p class="warning">实际回收早于计划，建议检查相关正文；原稿未改动。</p>' : ''}</article>`).join('') || `<p class="empty">${state.formal && !state.released ? '筹备放行后，如有伏笔安排会在此显示。' : '还没有伏笔。'}</p>`}</div>`);

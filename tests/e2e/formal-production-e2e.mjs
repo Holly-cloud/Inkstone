@@ -107,7 +107,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await page.locator('[data-action="home"]').first().click();
     }
     await openHomeProject(page, title);
-    await page.getByRole('heading',{name:'写作准备'}).waitFor();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
     if (count === 80) {
       const before = load();
@@ -179,7 +179,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         await exit;
         page=await launch();
         await openHomeProject(page, title);
-        await page.getByRole('heading',{name:'写作准备'}).waitFor();
+        await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
         await page.locator('.page-rail-item[data-value="results"]').click();
         const outlineRow = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '逐章章纲' }) });
         await outlineRow.locator('summary').click();

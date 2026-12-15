@@ -11,8 +11,6 @@
 @import url("./ui/pages/manuscript.css");
 
 .eyebrow { display: flex; align-items: center; gap: 7px; font-size: var(--size-small); font-weight: 700; letter-spacing: .09em; color: var(--accent); margin-bottom: 5px; }
-.page-head h1 { font: 700 var(--size-large)/1.22 var(--serif); letter-spacing: .035em; overflow-wrap: anywhere; }
-.page-description { margin-top: 6px; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
 .route-settings { display: grid; gap: 7px; }
 .route-settings > div { border: 1px solid var(--rule); border-radius: 8px; padding: 8px; font-size: var(--size-small); }
 .route-settings p { color: var(--muted); }
@@ -73,9 +71,7 @@
 .save-dot { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border-radius: 50%; background: var(--color-success-soft); color: var(--color-success-ink); }
 .save-dot svg { width: 11px; height: 11px; }
 
-.page-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
-.page-description { font-size: var(--size-medium); }
-.page-actions { padding-bottom: 2px; }
+.page-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
 .library-card .badge { margin-bottom: 6px; white-space: normal; }
 .thread-plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 13px; padding-top: 12px; gap: 9px; border-top: 1px solid var(--rule); }
 .thread-plan dt, .proposal-diff dt { font-size: var(--size-small); color: var(--quiet); }
