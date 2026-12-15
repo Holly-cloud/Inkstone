@@ -1,4 +1,4 @@
-import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
+import { capabilityPolicy, capabilityState, handoffStale } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderBody, placeholderNotice, placeholderPlan } from '../project/legacy-placeholder.js';
 import { icon } from '../shared/ui/icons.js';
 import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
@@ -29,6 +29,7 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
   const formal = isFormal(book);
   const pending = formal ? null : current.pendingDraft;
   const isEditing = !formal && !pending && editingChapter === current.id && !trialRunning;
+  const staleHandoff = handoffStale(capabilityState(book, current));
   return `<div class="writing-stage ${directoryOpen ? 'directory-open' : ''}${reviewPanel ? ' has-review-dock' : ''}${formal ? ' formal-manuscript' : ''}">
     <div class="mobile-directory">${button('章节目录', 'directory', { graphic: 'files', style: 'toolbar', pressed: directoryOpen })}<span>第 ${pad(active)} 章 / ${pad(book.chapters.length)} 章</span></div>
     ${chapterDirectory(book, current, directoryQuery)}
@@ -42,7 +43,7 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
         <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
         ${!capabilityPolicy('edit-chapter', capabilityState(book), 'manuscript').visible ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button('微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
         ${blockPlaceholder(placeholderBody(pending?.body ?? current.body) || placeholderPlan({ outlines: [current] })) ? '<p role="status">' + placeholderNotice + '</p>' : ''}
-        ${formal && current.body && current.confirmedHandoff?.revision !== current.version ? `<div class="review-notice" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。 ${button('重新提取事实与角色状态', 'review-reextract', { value: current.id, style: 'toolbar', disabled: !capabilityPolicy('production-handoff', capabilityState(book, current), 'formal').clickable })}</div>` : ''}
+        ${staleHandoff ? `<div class="review-notice" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。 ${button('重新提取事实与角色状态', 'review-reextract', { value: current.id, style: 'toolbar', disabled: !capabilityPolicy('production-handoff', capabilityState(book, current), 'formal').clickable })}</div>` : ''}
         <div class="paper-rule"></div>
         ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${blockPlaceholder(placeholderBody(pending.body)) ? placeholderNotice : pending.edited ? '人工微调后的新增稿' : 'AI 新增稿'}</p>${proseCheckPanel(pending.proseCheck)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '本章还没有正文。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
 ${escape(current.body)}</textarea>`}
@@ -133,7 +134,7 @@ function formalWorkflow(book, current, feedback) {
       ${strip([action('从本章起连续生成', 'range'), action('生成全部未生成章', 'all', 'console-text', book.id)], 'console-range')}
       ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}/${escape(batch.callLimit)}</span></p>` : ''}
       ${batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
-      ${state.hasBody && !state.handoffCurrent ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
+      ${handoffStale(state) ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
       ${checks.length ? `<div class="console-row console-checks"><p class="${state.hard ? 'console-error' : 'console-meta'}" role="status">${state.hard ? '需重核，暂不能定稿。已保存的正文不变。' : '有重核提醒。'}</p>${consoleHelp('重核详情', '<ul>' + checks.map(item => '<li>' + (item.hard ? '阻塞' : '提醒') + ' · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
       ${feedback ? `<p class="console-meta" role="status">${escape(feedback)}</p>` : ''}
     </section>

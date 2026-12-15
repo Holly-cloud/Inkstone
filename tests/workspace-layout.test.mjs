@@ -9,6 +9,7 @@ import { threadsPage } from '../src/foreshadowing/thread-view.js';
 import { projectPage } from '../src/project/project-view.js';
 import { contextDock } from '../src/manuscript/chapter-context-view.js';
 import { editor } from '../src/manuscript/manuscript-view.js';
+import { formalProject } from '../src/project/formal-production.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -70,6 +71,41 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   assert.ok(manuscript.includes('title="AI 助手仍处于实验阶段，行为可能变化"'));
   assert.ok(manuscript.includes('<span>AI 助手</span><span class="badge ">实验性</span></button>'));
   assert.doesNotMatch(manuscript, /specialist-tools|tool-launcher/);
+});
+
+test('章节目录只在事实与角色状态未重新提取的正式档章节标出需重新提取', () => {
+  const book = formalProject({ title: '重新提取验收' });
+  Object.assign(book.production, { phase: 'writing', planVersion: 1, plan: { planVersion: 1 } });
+  const [stale, current, empty] = book.chapters;
+  Object.assign(stale, { title: '一锅汤', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 1 } });
+  Object.assign(current, { title: '已提取', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 2 } });
+  Object.assign(empty, { title: '未生成', state: '未生成', body: '' });
+  const flag = /chapter-row-flag[^>]*title="事实与角色状态未更新，需重新提取事实与角色状态"[^>]*> · 需重新提取/;
+  const rows = directoryRows(book, stale, '').split('</button>');
+  assert.match(rows[0], /aria-current="page"/);
+  assert.match(rows[0], /data-state="写作中"[^>]*>写作中<span class="chapter-row-flag"/);
+  assert.match(rows[0], flag);
+  assert.doesNotMatch(rows[1], /chapter-row-flag/);
+  assert.match(rows[1], /写作中/);
+  assert.doesNotMatch(rows[2], /chapter-row-flag/);
+  assert.match(rows[2], /未生成/);
+  const switched = directoryRows(book, current, '').split('</button>');
+  assert.doesNotMatch(switched[0], /aria-current/);
+  assert.match(switched[0], flag);
+  assert.match(switched[1], /aria-current="page"/);
+  assert.doesNotMatch(switched[1], /chapter-row-flag/);
+  const state = { chapterFeedback: new Map() };
+  const options = { directoryQuery: '', state, proposals: [] };
+  const banner = /class="review-notice" role="status">事实与角色状态未更新；过期结果不会用于后续起稿/u;
+  assert.match(editor(book, stale, options), banner);
+  assert.doesNotMatch(editor(book, current, options), banner);
+  assert.doesNotMatch(editor(book, empty, options), banner);
+  stale.confirmedHandoff = { revision: 2 };
+  assert.doesNotMatch(directoryRows(book, stale, ''), /chapter-row-flag/);
+  assert.doesNotMatch(editor(book, stale, options), banner);
+  const free = structuredClone(seed.projects[0]);
+  Object.assign(free.chapters[0], { version: 3, confirmedHandoff: { revision: 1 } });
+  assert.doesNotMatch(directoryRows(free, free.chapters[0], ''), /chapter-row-flag/);
 });
 
 test('空作品有且只有一个主操作，且读取不改作品', () => {

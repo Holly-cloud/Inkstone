@@ -44,6 +44,7 @@
 .chapter-row-state { display: block; color: var(--quiet); line-height: 1.2; }
 .chapter-row-state[data-state="待审阅"] { color: var(--accent-strong); font-weight: 700; }
 .chapter-row-state[data-state="已完成"] { color: var(--color-success); }
+.chapter-row-flag { color: var(--color-warning-ink); font-size: var(--font-micro); white-space: nowrap; }
 .directory-empty { padding: 9px; color: var(--quiet); font-size: var(--size-small); }
 
 .workflow-steps { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 0 0 9px; list-style: none; color: var(--muted); font-size: var(--size-small); }

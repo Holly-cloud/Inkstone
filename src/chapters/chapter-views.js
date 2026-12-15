@@ -1,4 +1,4 @@
-import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
+import { capabilityPolicy, capabilityState, handoffStale } from '../workspace/capability-policy.js';
 import { icon } from '../shared/ui/icons.js';
 import { escape, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
@@ -31,11 +31,14 @@ export function outlinePage(book) {
 }
 
 export function directoryRows(book, current, directoryQuery) {
+  const formal = isFormal(book);
   const rows = book.chapters.map((item, index) => ({ item, index })).filter(({ item, index }) => chapterMatches(item, index, directoryQuery));
   return rows.map(({ item, index }) => {
-    const status = isFormal(book) ? formalStatusText(book, item) : book.production?.mode === 'trial20' ? item.pendingDraft ? '已生成 · 待审阅' : item.body ? chapterStatus(item) : item.beat ? '已准备' : '待准备' : chapterStatus(item);
-    const title = isFormal(book) && item.recheck?.length ? [item.title, ...item.recheck.map(check => `${check.key}：${check.reason}`)].join('\n') : item.title;
-    return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current?.id ? 'aria-current="page"' : ''} title="${escape(title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}</span></span></button>`;
+    const status = formal ? formalStatusText(book, item) : book.production?.mode === 'trial20' ? item.pendingDraft ? '已生成 · 待审阅' : item.body ? chapterStatus(item) : item.beat ? '已准备' : '待准备' : chapterStatus(item);
+    const stale = formal && handoffStale(capabilityState(book, item));
+    const hint = '事实与角色状态未更新，需重新提取事实与角色状态';
+    const title = [item.title, ...(formal && item.recheck?.length ? item.recheck.map(check => `${check.key}：${check.reason}`) : []), ...(stale ? [hint] : [])].join('\n');
+    return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current?.id ? 'aria-current="page"' : ''} title="${escape(title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}${stale ? `<span class="chapter-row-flag" title="${escape(hint)}"> · 需重新提取</span>` : ''}</span></span></button>`;
   }).join('') || '<p class="directory-empty">未找到匹配章节</p>';
 }
 

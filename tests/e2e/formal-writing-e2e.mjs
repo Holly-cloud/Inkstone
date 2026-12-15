@@ -64,8 +64,10 @@ async function confirmAction(name, fields = {}) {
   if (name === 'production-range') await open.getByRole('button', { name: '预览范围' }).click();
   await open.locator('[data-action="production-writing-confirm"]').click();
 }
+const directoryRow = (index) => page.locator('.chapter-nav .chapter-tab').nth(index);
+const staleFlag = (index) => directoryRow(index).locator('.chapter-row-flag');
 async function openChapter(index) {
-  await page.locator('.chapter-nav .chapter-tab').nth(index).click();
+  await directoryRow(index).click();
 }
 async function launch() {
   app = await electron.launch({ executablePath, args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir=' + profile], env, cwd: root });
@@ -150,6 +152,7 @@ try {
   await page.locator('.nav [data-value="write"]').click();
 
   await openChapter(0);
+  assert.equal(await page.locator('.chapter-nav .chapter-row-flag').count(), 0, '未改正文前不显示重新提取标记');
   const panel = consolePanel();
   await panel.getByText('尾章定稿后可用', { exact: true }).waitFor();
   assert.equal(await panel.locator('details[open]').count(), 0);
@@ -265,6 +268,11 @@ try {
   const changedText = await paragraph.first().innerText();
   assert.equal(reviewed.chapters[0].body, first.body.replace(changedText.replace('［已采纳拒绝反馈］', ''), () => changedText));
   await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
+  await staleFlag(0).waitFor();
+  assert.match(await directoryRow(0).innerText(), /写作中[\s\S]*需重新提取/u);
+  assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
+  assert.match(await staleFlag(0).getAttribute('title'), /需重新提取事实与角色状态/u);
+  assert.equal(await staleFlag(1).count(), 0, '普通章节不显示重新提取标记');
   await changes.nth(1).locator('[data-action="review-accept"]').waitFor();
   for (const width of [1280, 850]) {
     await page.setViewportSize({ width, height: 900 });
@@ -281,6 +289,15 @@ try {
   assert.equal(undone.chapters[0].history.length, 0);
   await proof('formal-review-undone');
   await action('review-toggle').click();
+  await staleFlag(0).waitFor();
+  await openChapter(1);
+  await directoryRow(1).getByText('未生成', { exact: true }).waitFor();
+  assert.equal(await directoryRow(1).getAttribute('aria-current'), 'page');
+  assert.equal(await staleFlag(0).count(), 1, '切换章节后原章节标记仍在');
+  assert.equal(await staleFlag(1).count(), 0);
+  await openChapter(0);
+  await staleFlag(0).waitFor();
+  assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
   for (const suffix of ['她在门口等候。', '她锁好门窗。']) {
     const previous = load().chapters[0].body;
     await confirmAction('production-body', { text: first.body + '\n\n' + suffix });
@@ -288,6 +305,9 @@ try {
     assert.equal(saved.chapters[0].previousBody, previous);
     assert.deepEqual(saved.chapters[1], other);
     await panel.getByText('事实与角色状态未更新；过期结果不会用于后续起稿。').waitFor();
+    await staleFlag(0).waitFor();
+    assert.match(await directoryRow(0).innerText(), /写作中[\s\S]*需重新提取/u);
+    assert.equal(await staleFlag(1).count(), 0);
     await action('previous-body').click();
     const old = dialog().getByRole('textbox', { name: '旧稿' });
     assert.equal(await old.inputValue(), previous);
@@ -298,6 +318,8 @@ try {
   }
   await confirmAction('review-reextract');
   await until('手改后重新提取', book => book.chapters[0].characterStates.revision === book.chapters[0].version);
+  await staleFlag(0).waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.chapter-nav .chapter-row-flag').count(), 0);
   const beforeEdit = load();
   const marker = '银蓝印泥仅在夜班领用';
   const newMarker = '后港巡检社负责每晚交收凭证';

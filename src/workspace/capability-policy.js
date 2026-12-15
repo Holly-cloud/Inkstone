@@ -41,6 +41,9 @@ export function capabilityState(book, chapter, flags) {
   };
 }
 
+// 正文改过、事实与角色状态还没按这一版重新提取；正文提示条、写作控制台和章节目录共用这一判据。
+export const handoffStale = (s) => Boolean(s.formal && s.hasBody && !s.handoffCurrent);
+
 // Renderer capability only. Showing a control does not authorize a write.
 export function capabilityPolicy(name, s, surface = 'dispatch') {
   let visible = true, enabled = true, allowed = true, message = '';
