@@ -1,7 +1,7 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel } from './formal-production.js';
+import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView } from './formal-production.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationResults } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
@@ -58,13 +58,64 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + '<p class="prep-note">连续筹备会逐批调用模型，跑完自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + (stop ? '此前已完成 ' + done + '/' + total + ' 批。' : '') + '</p>'
     + '<div class="prep-footer">' + secondary + primary + '</div>';
 }
+const batchStateText = { done: '已完成', running: '进行中', failed: '失败', paused: '已暂停', blocked: '已阻塞', skipped: '已跳过', pending: '未开始' };
+const batchMarks = { done: '✓', running: '●', failed: '✕', paused: 'Ⅱ', blocked: '!', skipped: '–', pending: '○' };
+const batchRange = (batch) => batch.start === undefined ? '' : '第 ' + (batch.start + 1) + '–' + batch.end + ' 章';
+const stageRanges = (stage) => stage.batches.filter(batch => batch.start !== undefined).map(batch => (batch.start + 1) + '–' + batch.end);
+const stageMeta = (stage) => {
+  const ranges = stageRanges(stage), rangeText = ranges.length ? '第 ' + ranges.join('、') + ' 章' : '';
+  const current = stage.batches.find(batch => ['running', 'failed', 'paused', 'blocked'].includes(batch.state));
+  const where = current ? batchRange(current) : '';
+  if (stage.state === 'running') return '进行中' + (where ? ' · ' + where : '');
+  if (['failed', 'paused', 'blocked'].includes(stage.state)) return batchStateText[stage.state] + (where ? ' · ' + where : '');
+  if (stage.state === 'skipped') return '已跳过 · 旧候选已出段';
+  if (stage.state === 'done') return stage.batches.length > 1 ? '已完成 · ' + stage.done + '/' + stage.total + ' 批 · ' + rangeText : '已完成';
+  if (stage.done) return '已完成 ' + stage.done + '/' + stage.total + ' 批' + (rangeText ? ' · ' + rangeText : '');
+  return '未开始' + (rangeText ? ' · ' + rangeText : '');
+};
+function stageDuration(task, kind) {
+  const ms = (task?.steps ?? []).filter(step => step.status === 'ok' && step.startedAt && String(step.label).includes(batchLabels[kind]))
+    .map(step => Date.parse(step.at) - Date.parse(step.startedAt)).filter(value => Number.isFinite(value) && value >= 0);
+  return ms.length ? durationText(new Date(0).toISOString(), new Date(ms.reduce((sum, value) => sum + value, 0)).toISOString()) : '';
+}
+function failureAction(book, stop, batch) {
+  if (batch?.state !== 'failed' || !stop || stop.state !== 'failed' || book.production.usedCalls >= book.production.callLimit) return '';
+  return button('重试本批', resumeAction(stop)[0], { style: 'toolbar' });
+}
+function overviewBatchChain(book, view, task, stop) {
+  const copy = formalDisplayText(book);
+  const reasonOf = (batch) => batch.reason ? '<span class="batch-reason">' + escape(copy(batch.reason)) + '</span>' : '';
+  const item = (batch) => '<li class="batch-item' + (batch.state === 'running' ? ' is-current' : '') + '" data-kind="' + escape(batch.kind) + '" data-state="' + escape(batch.state) + '"'
+    + (batch.start === undefined ? '' : ' data-start="' + batch.start + '" data-end="' + batch.end + '"') + '>'
+    + '<span class="batch-mark" aria-hidden="true">' + (batchMarks[batch.state] ?? '○') + '</span>'
+    + '<span class="batch-range">' + escape(batchRange(batch) || batchLabels[batch.kind]) + '</span>'
+    + '<span class="batch-state">' + escape(batchStateText[batch.state] ?? batch.state) + '</span>'
+    + reasonOf(batch) + failureAction(book, stop, batch) + '</li>';
+  return view.stages.map(stage => {
+    const duration = stageDuration(task, stage.kind);
+    const line = '<span class="batch-line"><span class="batch-mark" aria-hidden="true">' + (batchMarks[stage.state] ?? '○') + '</span>'
+      + '<strong class="batch-name">' + escape(stage.label) + '</strong>'
+      + '<span class="batch-state">' + escape(stageMeta(stage)) + '</span>'
+      + (duration ? '<span class="batch-time">耗时 ' + escape(duration) + '</span>' : '') + '</span>';
+    if (stage.batches.length > 1) {
+      const open = ['running', 'failed', 'paused', 'blocked'].includes(stage.state) ? ' open' : '';
+      return '<li class="batch-stage" data-kind="' + escape(stage.kind) + '" data-state="' + escape(stage.state) + '">'
+        + '<details' + open + '><summary>' + line + '</summary><ol class="batch-list">' + stage.batches.map(item).join('') + '</ol></details></li>';
+    }
+    const batch = stage.batches[0];
+    return '<li class="batch-stage" data-kind="' + escape(stage.kind) + '" data-state="' + escape(stage.state) + '">' + line
+      + (batch && (batch.reason || batch.state === 'failed') ? '<div class="batch-item" data-kind="' + escape(batch.kind) + '" data-state="' + escape(batch.state) + '">'
+        + (batch.reason ? reasonOf(batch) : '') + failureAction(book, stop, batch) + '</div>' : '') + '</li>';
+  }).join('');
+}
 export function preparationOverview(book, ui, embedded = false) {
   const p = book.production, stop = ui.running ? null : p.preparation;
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
-  const { done, total, remaining } = formalProgress(book);
-  const complete = !ui.running && !stop && task?.outcome === 'done' && (!remaining || ['ready', 'writing'].includes(p.phase));
+  const view = formalBatchView(book, { running: Boolean(ui.running) });
+  const { done, total } = view.progress;
+  const complete = !ui.running && !stop && view.state === 'done';
   if (!ui.running && !stop && !complete) return '';
-  const state = complete ? 'done' : stop?.state ?? 'running';
+  const state = ui.running ? 'running' : stop ? stop.state : complete ? 'done' : view.state;
   const lastAt = stop?.at || task?.lastAt;
   const failures = new Map();
   for (const step of task?.steps ?? []) {
@@ -77,15 +128,17 @@ export function preparationOverview(book, ui, embedded = false) {
   const reason = [...failures].map(([label, reasons]) => '<p><strong>' + escape(label) + '</strong>：' + escape(copy([...reasons].join('；'))) + '</p>').join('');
   const shortcut = stop?.kind && ['paused', 'failed'].includes(stop.state) && p.usedCalls < p.callLimit ? resumeAction(stop) : null;
   const position = stop ? '第 ' + stop.index + '/' + total + ' 批 · ' + (batchLabels[stop.kind] ?? '收尾') + ' · '
-    + ({ failed: '批次失败', paused: '已暂停', blocked: '已阻塞' }[state] ?? '已停止')
+    + ({ failed: '批次失败', paused: '已暂停', blocked: '已阻塞' }[stop.state] ?? '已停止')
     : (complete ? '成功完成 ' : '已完成 ') + (complete ? total : done) + '/' + total + ' 批';
+  const stopReason = stop && !view.batches.some(batch => batch.reason) && stop.reason ? '<p class="batch-stop-reason">' + escape(copy(stop.reason)) + '</p>' : '';
   return '<section class="formal-overview" aria-label="正式档筹备进度" data-state="' + escape(state) + '">'
     + '<div class="formal-overview-row"><strong role="status">' + position + '</strong>'
-    + (complete ? '<span>总耗时 ' + (durationText(task.startedAt, task.endedAt) || '未记录') + '</span>' : '')
+    + (complete && task ? '<span>总耗时 ' + (durationText(task.startedAt, task.endedAt) || '未记录') + '</span>' : '')
     + (lastAt ? '<span>最近活动：<time datetime="' + escape(lastAt) + '" data-task-clock="' + escape(lastAt) + '">' + escape(relativeTime(lastAt, Date.now())) + '</time></span>' : '')
     + (embedded ? '' : button('查看筹备', 'preparation-details', { style: 'toolbar' }))
     + (!embedded && shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
     + '</div>' + (stop || complete ? '' : '<progress aria-label="已完成筹备批次" max="' + total + '" value="' + done + '"></progress>')
+    + '<div class="formal-batches" aria-label="筹备批次链"><ol class="batch-chain">' + overviewBatchChain(book, view, task, stop) + '</ol>' + stopReason + '</div>'
     + (reason ? '<div class="formal-overview-failures" aria-label="' + (complete ? '筹备记录' : '失败回看') + '">' + (complete ? '<p class="prep-note">以下是已处理的历史记录，不影响本次放行。</p>' : '') + reason + '</div>' : '') + '</section>';
 }
 

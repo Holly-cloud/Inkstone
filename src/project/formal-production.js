@@ -50,31 +50,63 @@ export function remainingSegmentCalls(book) {
   return p?.segments ? 0 : formalCount(book) / segmentSize - (p?.segmentDraft?.length ?? 0);
 }
 // 从空候选走完的完整批次序列：调用次数、连续执行与进度同源，不各算一套。
-function formalBatchSequence(count) {
-  const progress = {}, rows = [];
-  for (let batch; (batch = batchAfter(count, progress)); ) {
-    rows.push(batch);
-    if (batch.kind === 'outlines') progress.outlines = Array.from({ length: batch.end });
-    else progress[batch.kind] = true;
-  }
-  return rows;
+// 叙事段按每 20 章、章纲按每 5 章展开到真实批次，界面与计数看到的是同一份清单。
+function formalBatchRows(count) {
+  if (!count) return [];
+  const range = (kind, size) => Array.from({ length: Math.ceil(count / size) }, (_, index) => ({
+    kind, start: index * size, end: Math.min(index * size + size, count),
+  }));
+  return [{ kind: 'story' }, { kind: 'world' }, { kind: 'timeline' }, { kind: 'volumes' }, ...range('segments', segmentSize), ...range('outlines', outlineBatchSize)];
 }
-// 按真实批次序列走到准备完：整体批次加每 5 章一批的章纲，不另估。
+function formalBatchSequence(count) { return formalBatchRows(count); }
+// 按真实批次序列走到准备完：整体批次加每 20 章一段的叙事段与每 5 章一批的章纲，不另估。
 export function formalPreparationCalls(mode) {
-  return Object.hasOwn(formalModes, mode) ? formalBatchSequence(formalModes[mode]).length - 1 + formalModes[mode] / segmentSize : 0;
+  return Object.hasOwn(formalModes, mode) ? formalBatchSequence(formalModes[mode]).length : 0;
 }
-// 筹备进度：数出已完成的批次数、剩余与总数。旧候选已经出过段就不再补卷，分卷这一批按已过算，
-// 这样第 n/总数 在整条链上保持稳定，也不会和 nextFormalBatch 指向的批次错位。
+function batchSatisfied(pending, batch) {
+  if (batch.kind === 'outlines') return (pending.outlines?.length ?? 0) >= batch.end;
+  if (batch.kind === 'segments') return Boolean(pending.segments) || (pending.segmentDraft?.length ?? 0) * segmentSize >= batch.end;
+  // 旧候选已经出过段就不再补卷：分卷按已过算，第 n/总数 在整条链上保持稳定。
+  if (batch.kind === 'volumes' && pending.segments && !pending.volumes) return true;
+  return Boolean(pending[batch.kind]);
+}
+// 筹备进度：数出已完成的批次数、剩余与总数。
 export function formalProgress(book) {
-  const pending = book.production.pendingPlan ?? {}, rows = formalBatchSequence(formalCount(book));
+  const pending = book.production.pendingPlan ?? {}, rows = formalBatchRows(formalCount(book));
   let done = 0;
   for (const batch of rows) {
-    if (batch.kind === 'volumes' && pending.segments && !pending.volumes) { done++; continue; }
-    const satisfied = batch.kind === 'outlines' ? (pending.outlines?.length ?? 0) >= batch.end : Boolean(pending[batch.kind]);
-    if (!satisfied) break;
+    if (!batchSatisfied(pending, batch)) break;
     done++;
   }
   return { done, total: rows.length, remaining: rows.length - done };
+}
+// 批次链视图：只从现有 production 数据派生，视图不重算批次规则。
+export function formalBatchView(book, { running = false } = {}) {
+  const p = book.production, pending = p.pendingPlan ?? p.plan ?? {};
+  const rows = formalBatchRows(formalCount(book));
+  const stop = !running && p.preparation && ['failed', 'paused', 'blocked'].includes(p.preparation.state) ? p.preparation : null;
+  const current = running ? p.attempt?.batch ?? nextFormalRequest(book) : null;
+  const same = (a, b) => Boolean(a && b && a.kind === b.kind && (a.start ?? 0) === (b.start ?? 0));
+  const batches = rows.map(batch => {
+    const skipped = batch.kind === 'volumes' && !pending.volumes && Boolean(pending.segments);
+    let state = skipped ? 'skipped' : batchSatisfied(pending, batch) ? 'done' : 'pending';
+    if (state === 'pending' && same(stop, batch)) state = stop.state;
+    else if (state === 'pending' && same(current, batch)) state = 'running';
+    return { ...batch, state, ...(stop && state === stop.state && same(stop, batch) ? { reason: stop.reason } : {}) };
+  });
+  const stages = formalPreparationKinds.map(kind => {
+    const list = batches.filter(batch => batch.kind === kind);
+    const done = list.filter(batch => ['done', 'skipped'].includes(batch.state)).length;
+    const state = list.some(batch => batch.state === 'failed') ? 'failed'
+      : list.some(batch => batch.state === 'paused') ? 'paused'
+        : list.some(batch => batch.state === 'blocked') ? 'blocked'
+          : list.some(batch => batch.state === 'running') ? 'running'
+            : done === list.length ? (list.every(batch => batch.state === 'skipped') ? 'skipped' : 'done') : 'pending';
+    return { kind, label: batchLabels[kind], state, done, total: list.length, batches: list };
+  });
+  const done = batches.filter(batch => ['done', 'skipped'].includes(batch.state)).length;
+  const state = stop ? stop.state : running && batches.some(batch => batch.state === 'running') ? 'running' : done === batches.length ? 'done' : 'pending';
+  return { state, progress: { done, total: batches.length, remaining: batches.length - done }, stages, batches, stop };
 }
 export function formalBasis(book) {
   return JSON.stringify([book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(c => [c.id,c.title,c.goal,c.beat,c.writingBrief]), book.entries, book.relations, book.threads]);

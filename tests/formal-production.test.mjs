@@ -145,20 +145,20 @@ for (const [name,mutate,pattern] of [
 });
 test('已完成批次数沿真实批次序列数，放行时清掉停止现场', async () => {
   const book = await prepare(60);
-  assert.deepEqual(formalProgress(book), { done: 17, remaining: 0, total: 17 });
-  book.production.preparation = { state: 'failed', index: 9, total: 17, kind: 'outlines', start: 40, end: 45, reason: '模型没有返回完整批次。', at: '2026-01-01T00:00:00.000Z' };
+  assert.deepEqual(formalProgress(book), { done: 19, remaining: 0, total: 19 });
+  book.production.preparation = { state: 'failed', index: 9, total: 19, kind: 'outlines', start: 40, end: 45, reason: '模型没有返回完整批次。', at: '2026-01-01T00:00:00.000Z' };
   releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
   assert.equal(book.production.preparation, undefined);
   // 半程候选只数真正完成的批次：卷是被 gap 掉的上一层，有段就不再回头补卷。
   const partial = formalProject({ title: '半程', genre: '悬疑', premise: '选择与代价' }, 'formal60');
   const c = partial.production.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(partial), story: {}, world: {}, timeline: {} };
-  assert.deepEqual(formalProgress(partial), { done: 3, remaining: 14, total: 17 });
-  // 旧候选已有段就不再补卷：分卷按已过算，第 n/17 在整条链上不跳号。
+  assert.deepEqual(formalProgress(partial), { done: 3, remaining: 16, total: 19 });
+  // 旧候选已有段就不再补卷：分卷按已过算，第 n/19 在整条链上不跳号。
   c.segments = [{ id: 's' }];
   c.outlines = Array.from({ length: 5 }, () => ({}));
-  assert.deepEqual(formalProgress(partial), { done: 6, remaining: 11, total: 17 });
+  assert.deepEqual(formalProgress(partial), { done: 8, remaining: 11, total: 19 });
   c.outlines = Array.from({ length: 10 }, () => ({}));
-  assert.deepEqual(formalProgress(partial), { done: 7, remaining: 10, total: 17 });
+  assert.deepEqual(formalProgress(partial), { done: 9, remaining: 10, total: 19 });
 });
 test('作品依据变更后旧候选不可发布',async()=>{
   const book=await prepare(60); book.premise='作者改了创作意图';

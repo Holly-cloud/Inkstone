@@ -85,7 +85,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     const view = await launch(dir);
     ({ app } = view);
     const { page, load, until } = view;
-    // 每批 1.5 秒：进度看得见，截图抓得到「第 n/17 批 · 正在等模型返回」。
+    // 每批 1.5 秒：进度看得见，截图抓得到「第 n/19 批 · 正在等模型返回」。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
 
     await page.click('.home [data-action="new-project"]');
@@ -143,13 +143,15 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(await overview.getAttribute('data-state'), 'running');
     assert.equal(await page.getByRole('button', { name: '暂停准备', exact: true }).isEnabled(), true);
     assert.match(await overview.innerText(), /最近活动/u);
+    assert.equal(await overview.locator('.batch-stage').count(), 6, '批次链覆盖六个阶段');
+    assert.ok(await overview.locator('.batch-stage[data-state="running"], .batch-item[data-state="running"]').count() >= 1, '运行中的阶段或当前批高亮');
     const mid = load().production;
-    assert.ok(mid.usedCalls >= 1 && mid.usedCalls < 17, '中途仍在批次里：' + mid.usedCalls);
+    assert.ok(mid.usedCalls >= 1 && mid.usedCalls < 19, '中途仍在批次里：' + mid.usedCalls);
     await overview.screenshot({ path: join(shots, '1-running-task.png') });
     await page.screenshot({ path: join(shots, '2-running-window.png') });
 
     await page.locator('.preparation-progress').filter({ hasText: '预计剩余：约' }).waitFor();
-    await checkCard(page, /第 \d+\/17 批/u, /调用：\d+\/45 · 预计剩余：约/u, '暂停准备');
+    await checkCard(page, /第 \d+\/19 批/u, /调用：\d+\/45 · 预计剩余：约/u, '暂停准备');
     await page.screenshot({ path: join(shots, '02-running.png') });
     await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
@@ -173,7 +175,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     const book = load();
     const state = book.production;
     assert.equal(state.callLimit, 45);
-    assert.equal(state.usedCalls, 19, '60 章共 17 批，叙事段分三次调用');
+    assert.equal(state.usedCalls, 19, '60 章共 19 批，叙事段分三次调用');
     assert.equal(state.pendingPlan, null, '放行后候选清空');
     assert.equal(state.planVersion, 1);
     assert.equal(state.plan.status, 'confirmed');
@@ -182,8 +184,15 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(state.plan.segments.length, 3);
     assert.deepEqual(validateReleasedPlan(book, state.plan), [], '已发布计划通过结构校验');
     assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1), '每章可写、正文仍空');
-    await overview.getByText(/成功完成 17\/17 批/).waitFor();
-    assert.match(await overview.innerText(), /成功完成 17\/17 批.*总耗时/su);
+    await overview.getByText(/成功完成 19\/19 批/).waitFor();
+    assert.match(await overview.innerText(), /成功完成 19\/19 批.*总耗时/su);
+    const chain = await overview.innerText();
+    for (const label of ['故事骨架', '人物、关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']) assert.ok(chain.includes(label), '批次链缺少阶段：' + label);
+    assert.match(chain, /第 1–20、21–40、41–60 章/u, '叙事段每批范围在摘要行可见');
+    assert.match(chain, /第 1–5、6–10、11–15/u, '章纲每批范围在摘要行可见');
+    assert.match(chain, /第 1–5、[\s\S]*56–60 章/u);
+    assert.equal(await overview.locator('.batch-stage[data-state="done"]').count(), 6, '完成后六阶段都打勾');
+    assert.equal(await overview.locator('.batch-stage details[open]').count(), 0, '完成后阶段默认折叠，摘要行仍写明批次范围');
     await checkCard(page, /已放行/u, /^调用：19\/45$/u, '前往正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
@@ -239,7 +248,8 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     const modelRail = await box('.model-page .page-rail');
     const modelBody = await box('.model-page .page-body');
     const modelCard = await box('.model-page .page-body .sheet');
-    assert.deepEqual(await page.locator('.model-key-sheet p').evaluateAll(nodes => nodes.map(p => getComputedStyle(p).marginTop)), ['7px', '7px', '7px']);
+    const modelMargins = await page.locator('.model-key-sheet p').evaluateAll(nodes => nodes.map(p => getComputedStyle(p).marginTop));
+    assert.ok(modelMargins.length >= 3 && modelMargins.every(value => value === '7px'), '模型线路卡内段落间距一致：' + JSON.stringify(modelMargins));
     assert.equal(modelRail.w, rail.w, '三页左栏同宽：' + modelRail.w + ' / ' + rail.w);
     assert.equal(modelRail.x, rail.x, '三页左栏同一左边距：' + modelRail.x + ' / ' + rail.x);
     assert.equal(modelRail.y, directory.y, '三页同一顶部基线：' + modelRail.y + ' / ' + directory.y);
@@ -268,7 +278,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.locator('.nav [data-value="project"]').click();
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await page.screenshot({ path: join(shots, '15-prep-narrow.png') });
-    console.log('✓ 60 章 17 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
+    console.log('✓ 60 章 19 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
@@ -394,7 +404,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await page.click('[data-action="production-chain"]');
     const dialog = page.locator('#dialog');
     const offer = await dialog.innerText();
-    assert.match(offer, /剩余 15 批/u);
+    assert.match(offer, /剩余 17 批/u);
     assert.match(offer, /全作 45 次，已用 2 次/u);
     await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.preparation, '失败后没有留下现场');
@@ -407,7 +417,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(stopped.attempt, undefined, '现场不留半截额度占位');
     assert.equal(stopped.preparation.state, 'failed');
     assert.equal(stopped.preparation.index, 3);
-    assert.equal(stopped.preparation.total, 17);
+    assert.equal(stopped.preparation.total, 19);
     assert.equal(stopped.preparation.kind, 'timeline');
     assert.match(stopped.preparation.reason, /等待模型返回时，本机超时/u);
 
@@ -437,17 +447,18 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
-    await overview.getByText(/成功完成 17\/17 批/u).waitFor();
+    await overview.getByText(/成功完成 19\/19 批/u).waitFor();
     // 历史记录平铺：不用点开就能读到；进度里不再有折叠。
     assert.match(await overview.innerText(), /已处理的历史记录.*第 3.*等待模型返回时，本机超时/su);
-    assert.equal(await overview.locator('details').count(), 0, '筹备进度里不再有折叠');
+    assert.ok(await overview.locator('.batch-stage details').count() >= 2, '批次链按阶段折叠');
+    assert.equal(await overview.locator('.batch-stage details[open]').count(), 0, '完成后阶段默认收起');
     assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|重试本批/u);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
     assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');
     assert.deepEqual(validateReleasedPlan(resumed, resumed.production.plan), []);
     assert.equal(resumed.chapters.filter(chapter => chapter.writingBrief).length, 60);
-    console.log('✓ 失败停在第 3 批（本机超时），已完成 2 批保留；恢复后续跑到放行，共 20 次调用');
+    console.log('✓ 失败停在第 3 批（本机超时），已完成 2 批保留；恢复后续跑剩余 17 批到放行，共 20 次调用');
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
@@ -515,7 +526,7 @@ for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均
     await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? 'world-twice' : 'world-retry');
     await openHomeProject(page, book.title);
     const retry = async () => {
-      await page.locator('#formal-preparation-card [data-action="production-run"]').click();
+      await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
       await page.locator('#dialog').getByRole('button', { name: load().production.preparation?.state === 'failed' ? '重试本批' : '准备下一批', exact: true }).click();
     };
     await retry();
@@ -570,7 +581,8 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       await run('scoped-repair-twice');
       const stopped = view.load().production;
       assert.equal(stopped.usedCalls, 7, '前四批加第 1 段一次、第 2 段两次');
-      assert.equal(stopped.preparation.index, 5);
+      assert.equal(stopped.preparation.index, 6);
+      assert.equal(stopped.preparation.total, 19);
       assert.equal(stopped.preparation.start, 20);
       assert.match(stopped.preparation.reason, /第 2 段「追查代价」的中点落点不在本段章节内，本批候选未保存/u);
       assert.equal(stopped.pendingPlan.segments, undefined);
@@ -578,8 +590,14 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       [saved] = stopped.pendingPlan.segmentDraft;
       await checkCard(view.page, /等待重试/u, /^调用：7\/45 · 本批未保存$/u, '重试本批', /第 2 段/u);
       const bar = view.page.locator('.formal-overview-row');
-      assert.match(await bar.innerText(), /第 5\/17 批.*批次失败/u);
+      assert.match(await bar.innerText(), /第 6\/19 批.*批次失败/u);
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
+      const failedStage = view.page.locator('.formal-overview .batch-stage[data-kind="segments"]');
+      assert.equal(await failedStage.locator('details').evaluate(node => node.open), true, '失败的阶段默认展开');
+      const failedBatch = failedStage.locator('.batch-item[data-state="failed"]');
+      await failedBatch.getByText('第 21–40 章', { exact: true }).waitFor();
+      assert.match(await failedBatch.innerText(), /第 2 段/u, '失败的批写明原因');
+      assert.equal(await failedBatch.locator('[data-action="production-run"]').isVisible(), true, '失败批接回现有重试入口');
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
       assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /候选待放行/u, '产出组现状在索引里就能看到');
