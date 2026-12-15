@@ -157,6 +157,24 @@ try {
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 7, '线路旁按钮只发一次检查');
   await checkDisplayedRequest('responses', true);
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-04-line-button.png') });
+  // 切换 BL 线路模型：界面、配置文件、诊断与岗位下拉同步，重启后保持。
+  await page.locator('[data-line-model="bl"]').selectOption('gpt-6.2-sol');
+  await waitConfig((value) => value.lineModels?.bl === 'gpt-6.2-sol');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('gpt-6.2-sol'));
+  assert.deepEqual(config().lineModels, { bl: 'gpt-6.2-sol' });
+  assert.equal(await page.locator('[data-line-model="bl"]').inputValue(), 'gpt-6.2-sol');
+  await panel().locator('select').selectOption('bl');
+  assert.match(await panel().innerText(), /BL 线路 · GPT · gpt-6\.2-sol/);
+  await panel().getByRole('button', { name: '检查连通性' }).click();
+  await panel().getByText('检查成功', { exact: false }).waitFor();
+  let switchedRequest = await app.evaluate(() => globalThis.diagnosisRequests.at(-1));
+  assert.equal(switchedRequest.body.model, 'gpt-6.2-sol', '切换后 BL 检查请求使用新模型');
+  assert.equal(switchedRequest.body.stream, true, '切换后 BL 仍走流式 Responses');
+  assert.equal(switchedRequest.url, 'https://buliangrenai.com/responses');
+  await showGroup(page, 'roles');
+  assert.match(await page.locator('[data-role-line="plan"] option[value="bl"]').textContent(), /BL 线路 · GPT · gpt-6\.2-sol/, '岗位下拉同步显示所选模型');
+  await showGroup(page, 'keys');
+  await page.screenshot({ path: path.join(artifacts, 'model-lines-switched.png') });
   await page.setViewportSize({ width: 490, height: 900 });
   assert.ok(await panel().evaluate(node => node.scrollWidth - node.clientWidth <= 1));
   await page.setViewportSize({ width: 1424, height: 921 });
@@ -178,10 +196,14 @@ try {
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [node.dataset.gateway, node.querySelector('code').textContent])),
     [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
-    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT · gpt-6.3-astra']]);
+    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT']], '单模型线路写明模型，BL 线路名称旁提供切换');
+  assert.equal(await page.locator('.gateway-models .line-model-select').count(), 1, '只有 BL 线路有多个模型可选');
+  assert.equal(await page.locator('.gateway-models').getByText('仅此模型', { exact: true }).count(), 3, '单模型线路明确标出仅此模型');
+  assert.deepEqual(await page.locator('[data-line-model="bl"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)), ['gpt-6.3-astra', 'gpt-6.2-sol']);
+  assert.equal(await page.locator('[data-line-model="bl"]').inputValue(), 'gpt-6.2-sol', '上方切换后此处保持所选模型');
   await showGroup(page, 'roles');
   assert.deepEqual(await page.locator('[data-role-line="plan"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
-    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol', 'BL 线路 · GPT · gpt-6.3-astra'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
+    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol', 'BL 线路 · GPT · gpt-6.2-sol'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
   console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）、GC 线路（GPT）与 BL 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });
@@ -219,6 +241,18 @@ try {
   assert.deepEqual(config().roleLines, { draft: 'gemini' });
   console.log('✓ 重启：作者选过的岗位照旧，其余岗位仍走默认');
   await showGroup(page, 'keys');
+  assert.equal(await page.locator('[data-line-model="bl"]').inputValue(), 'gpt-6.2-sol', '重启后 BL 仍使用切过的模型');
+  await panel().locator('select').selectOption('bl');
+  await panel().getByRole('button', { name: '检查连通性' }).click();
+  await panel().getByText('检查成功', { exact: false }).waitFor();
+  switchedRequest = await app.evaluate(() => globalThis.diagnosisRequests.at(-1));
+  assert.equal(switchedRequest.body.model, 'gpt-6.2-sol');
+  assert.equal(switchedRequest.body.stream, true);
+  assert.match(await panel().innerText(), /BL 线路 · GPT · gpt-6\.2-sol/);
+  await showGroup(page, 'roles');
+  assert.match(await page.locator('[data-role-line="plan"] option[value="bl"]').textContent(), /BL 线路 · GPT · gpt-6\.2-sol/);
+  await showGroup(page, 'keys');
+  console.log('✓ 模型切换：BL 两个模型可切换，配置写入并跨重启保持，诊断与岗位下拉同步');
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.equal(await lineCheck('bl').isEnabled(), true, '重启后 BL 线路仍可直接检查');

@@ -36,6 +36,7 @@
 .gateway-models li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .gateway-models span { color: var(--muted); }
 .gateway-models .line-check { margin-left: auto; }
+.gateway-models .line-model-select { max-width: 14rem; min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 4px 6px; background: #ffffffb8; color: var(--ink); font-size: var(--size-small); }
 .gateway-card form > label { display: block; margin: 9px 0 4px; font-size: var(--size-small); }
 .model-key-fields { display: flex; flex-wrap: wrap; gap: 7px; }
 .model-key-fields input { width: min(100%, 22rem); min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 9px; color: var(--ink); }

@@ -13,18 +13,19 @@ const validBaseUrl = (value) => {
 
 export function createAppConfig(directory) {
   const file = join(directory, 'app-config.json');
-  const data = { modelSource: 'local', cloudBaseUrl: defaultCloudBaseUrl, roleLines: {}, localKeySource: 'auto' };
-  const roleLines = (value) => value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+  const data = { modelSource: 'local', cloudBaseUrl: defaultCloudBaseUrl, roleLines: {}, lineModels: {}, localKeySource: 'auto' };
+  const plainObject = (value) => value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (saved?.modelSource === 'cloud') data.modelSource = 'cloud';
     if (validBaseUrl(saved?.cloudBaseUrl)) data.cloudBaseUrl = String(saved.cloudBaseUrl).trim().replace(/\/+$/u, '');
-    data.roleLines = roleLines(saved?.roleLines);
+    data.roleLines = plainObject(saved?.roleLines);
+    data.lineModels = plainObject(saved?.lineModels);
     if (['builtin', 'user'].includes(saved?.localKeySource)) data.localKeySource = saved.localKeySource;
   } catch {}
   return {
     file,
-    get: () => ({ ...data, roleLines: { ...data.roleLines } }),
+    get: () => ({ ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels } }),
     update(patch) {
       const next = { ...data };
       if (patch?.modelSource === 'cloud' || patch?.modelSource === 'local') next.modelSource = patch.modelSource;
@@ -33,9 +34,10 @@ export function createAppConfig(directory) {
         next.cloudBaseUrl = String(patch.cloudBaseUrl).trim().replace(/\/+$/u, '');
       }
       if (['auto', 'builtin', 'user'].includes(patch?.localKeySource)) next.localKeySource = patch.localKeySource;
-      if (patch?.roleLines !== undefined) next.roleLines = roleLines(patch.roleLines);
-      // 岗位线路由调用方校验后再写；这里只保证文件里存的是普通对象。
-      if (next.localKeySource === data.localKeySource && next.modelSource === data.modelSource && next.cloudBaseUrl === data.cloudBaseUrl && JSON.stringify(next.roleLines) === JSON.stringify(data.roleLines)) return { ...data, roleLines: { ...data.roleLines } };
+      if (patch?.roleLines !== undefined) next.roleLines = plainObject(patch.roleLines);
+      if (patch?.lineModels !== undefined) next.lineModels = plainObject(patch.lineModels);
+      // 岗位线路与线路模型由调用方校验后再写；这里只保证文件里存的是普通对象。
+      if (next.localKeySource === data.localKeySource && next.modelSource === data.modelSource && next.cloudBaseUrl === data.cloudBaseUrl && JSON.stringify(next.roleLines) === JSON.stringify(data.roleLines) && JSON.stringify(next.lineModels) === JSON.stringify(data.lineModels)) return { ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels } };
       mkdirSync(directory, { recursive: true });
       const temp = file + '.tmp';
       try {
@@ -46,7 +48,7 @@ export function createAppConfig(directory) {
         throw Object.assign(new Error('设置未能保存：' + (error.code || error.message)), { publicMessage: '设置未能保存到本机，请检查数据目录是否可写。' });
       }
       Object.assign(data, next);
-      return { ...data, roleLines: { ...data.roleLines } };
+      return { ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels } };
     },
   };
 }

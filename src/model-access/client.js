@@ -40,6 +40,11 @@ export async function setRoleLine(roleId, lineId) {
   return globalThis.zhijianDesktop.setRoleLine(roleId, lineId);
 }
 
+export async function setLineModel(lineId, model) {
+  if (!globalThis.zhijianDesktop?.setLineModel) return { ok: false, error: '此入口不支持模型线路设置。' };
+  return globalThis.zhijianDesktop.setLineModel(lineId, model);
+}
+
 export async function cloudLogin(baseUrl, username, password) {
   if (!globalThis.zhijianDesktop?.cloudLogin) return { ok: false, error: '此入口不支持云端账号。' };
   return globalThis.zhijianDesktop.cloudLogin(baseUrl, username, password);

@@ -24,7 +24,7 @@ import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter } 
 import { recordBodyWrite, replaceChapterBody, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
-import { modelStatus, modelCatalog, modelRoles, setRoleLine, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
+import { modelStatus, modelCatalog, modelRoles, setRoleLine, setLineModel, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
 import { diagnosisBody, modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
@@ -2566,6 +2566,18 @@ app.addEventListener('change', async (event) => {
     event.target.closest('fieldset').disabled = true;
     await configureLocalKey(event.target.value, undefined, 'pa');
     if (view === 'models') app.querySelector('[name="local-key-source"]:checked')?.focus();
+    return;
+  }
+  if (event.target.dataset.lineModel) {
+    const select = event.target;
+    const lineId = select.dataset.lineModel;
+    select.disabled = true;
+    const result = await setLineModel(lineId, select.value);
+    if (result.ok) roleSettings = result.value;
+    render();
+    if (!result.ok) { notice(result.error); return; }
+    const line = result.value.lines.find((item) => item.lineId === lineId);
+    notice('已保存：' + (line ? line.label : '新模型'));
     return;
   }
   if (event.target.dataset.roleLine) {

@@ -4,7 +4,7 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
-import { gateways, isRoleLine, lineFor, lineLabel, lines, lineConfig, roleCatalog, setRoleLines } from '../model-access/routes.js';
+import { gateways, isLineModel, isRoleLine, lineFor, lineLabel, lines, lineConfig, roleCatalog, setLineModels, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
 import { readBuiltinKey } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
@@ -266,6 +266,12 @@ function registerHandlers() {
     appConfig.update({ roleLines });
     return roleCatalog();
   });
+  handle('model:set-line-model', (lineId, model) => {
+    if (!isLineModel(lineId, model)) fail('模型线路或模型不存在。');
+    const lineModels = setLineModels({ ...appConfig.get().lineModels, [lineId]: model });
+    appConfig.update({ lineModels });
+    return roleCatalog();
+  });
   handle('model:login', async (baseUrl, username, password) => {
     if (offlineTrial) fail('离线试用不登录云端线路；如需真实使用，请运行 npm run trial -- --live。');
     if (trial) fail('试用入口不登录云端线路。');
@@ -453,8 +459,9 @@ else {
       const database = join(directory, 'writing.sqlite');
       store = openStore(database);
       appConfig = createAppConfig(directory);
-      // 岗位选用的线路只从本机配置来；文件里不认识的键值在 setRoleLines 里被丢掉。
+      // 岗位选用的线路与线路模型只从本机配置来；文件里不认识的键值在校验里被丢掉。
       setRoleLines(appConfig.get().roleLines);
+      setLineModels(appConfig.get().lineModels);
       // 安装包自带的模型密钥：在数据目录之外，清除数据不会删它；作者填过自己的密钥就以自己的为准。
       // 试用与自动化用 --user-data-dir 指向隔离目录：那里只跑合成数据、不调真实模型，因此不注入内置密钥。
       const isolated = process.argv.some((arg) => arg.startsWith('--user-data-dir'));

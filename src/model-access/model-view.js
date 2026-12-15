@@ -17,7 +17,13 @@ function gatewayCard(gateway, lines, keys, editable) {
   const status = !selected ? '正在检查…' : mode === 'invalid' ? '无法解密' : mode === 'live' ? '已配置' : selected === 'user' ? '未保存' : '未配置';
   const lineAvailable = keys[gateway.id]?.mode === 'live';
   const models = lines.filter((line) => line.gateway === gateway.id)
-    .map((line) => `<li><strong>${escape(line.name)} · ${escape(line.model)}</strong><span>${escape(protocolName[line.protocol] ?? line.protocol)}</span><button type="button" class="button compact toolbar line-check" data-action="check-model-line" data-value="${escape(line.lineId)}" aria-describedby="line-check-note" ${lineAvailable ? '' : 'disabled'}>检查连通性</button></li>`).join('');
+    .map((line) => {
+      const options = line.models?.length ? line.models : [line.model];
+      const choice = options.length > 1
+        ? `<strong>${escape(line.name)}</strong><select class="line-model-select" data-line-model="${escape(line.lineId)}" aria-label="${escape(gateway.name)} · ${escape(line.name)}用哪个模型">${options.map((model) => `<option value="${escape(model)}"${model === line.model ? ' selected' : ''}>${escape(model)}</option>`).join('')}</select>`
+        : `<strong>${escape(line.name)} · ${escape(line.model)}</strong><span>仅此模型</span>`;
+      return `<li>${choice}<span>${escape(protocolName[line.protocol] ?? line.protocol)}</span><button type="button" class="button compact toolbar line-check" data-action="check-model-line" data-value="${escape(line.lineId)}" aria-describedby="line-check-note" ${lineAvailable ? '' : 'disabled'}>检查连通性</button></li>`;
+    }).join('');
   const source = gateway.builtin ? `<fieldset class="model-key-options" aria-labelledby="model-key-heading-${escape(gateway.id)}" ${editable && selected ? '' : 'disabled'}>
         <label><input type="radio" name="local-key-source" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
         <label><input type="radio" name="local-key-source" value="user" ${selected === 'user' ? 'checked' : ''}><span>自定义密钥</span></label>
