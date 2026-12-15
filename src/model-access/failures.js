@@ -1,6 +1,7 @@
 export const failures = Object.freeze({
   'no-route': ['transport', false, '当前没有可用的模型线路。', '请先检查模型线路设置。'],
   auth: ['transport', false, '模型服务没有授权这次请求。', '请检查密钥和模型权限后再试。'],
+  rejected: ['transport', false, '模型服务拒绝了本次请求。', '请到「模型线路」检查这条线路的密钥、模型名和权限；若持续被拒绝，请更换岗位所用线路。'],
   'rate-limit': ['transport', true, '模型服务限流或额度不足。', '请稍后重试，或先检查服务额度。'],
   'local-timeout': ['transport', true, '等待模型返回时，本机超时。', '可以重试；已发出的调用可能已计费。'],
   'upstream-timeout': ['transport', true, '模型服务等待超时。', '可以稍后重试；已发出的调用可能已计费。'],

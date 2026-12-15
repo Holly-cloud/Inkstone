@@ -389,7 +389,8 @@ function registerHandlers() {
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
       const message = failure.transportHint ? transportFailureCopy(failure.failureCode, failure.transportHint).join(' ') : failure.message;
-      fail(name ? `${name}：${message}` : message, failure.failureCode, failure.transportHint, failure.authorDetail);
+      const detail = failure.authorDetail && failure.failureCode === 'rejected' ? lineLabel(line) + '：' + failure.authorDetail : failure.authorDetail;
+      fail(name ? `${name}：${message}` : message, failure.failureCode, failure.transportHint, detail);
     }
     finally { requests.delete(requestId); }
   });

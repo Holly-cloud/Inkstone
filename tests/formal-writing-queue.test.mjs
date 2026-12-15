@@ -132,6 +132,22 @@ test('解析失败保留定位详情；最后一次失败触顶时提示先收�
   assert.match(remaining.batch.reason, /请先收口本批/u);
 });
 
+test('资料提取被线路拒绝时保留上游原因与换线提示，章节暂不落正本', async () => {
+  const { book, batch, chapters } = fixture(1000);
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: '许灯把登记簿放回柜中。' }), extract: async () => {
+    throw Object.assign(failureError('rejected'), { authorDetail: 'BL 线路 · GPT · gpt-6.2-sol：线路拒绝请求（HTTP 400 · invalid_request_error · 请求被拒绝）' });
+  } });
+  assert.equal(batch.state, 'paused');
+  assert.equal(batch.failureCode, 'rejected');
+  assert.equal(batch.usedCalls, 2);
+  assert.equal(chapters[0].body, '');
+  assert.match(batch.reason, /模型服务拒绝了本次请求/u);
+  assert.match(batch.reason, /BL 线路 · GPT · gpt-6\.2-sol/u);
+  assert.match(batch.reason, /HTTP 400 · invalid_request_error · 请求被拒绝/u);
+  assert.match(batch.reason, /更换岗位所用线路/u);
+  assert.doesNotMatch(batch.reason, /没有提供有效响应/u);
+});
+
 test('迟到回包不能覆盖变化的章节，也不能改动新批次', async () => {
   const { book, batch, chapters } = fixture(1000);
   const save = async () => {};

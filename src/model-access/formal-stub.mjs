@@ -7,6 +7,7 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   await setTimeout(mode === 'slow' ? 1500 : 120, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
+  if (mode === 'provider-400') return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
   const opening = part === 1 ? '潮水退到了第二级石阶。许灯把登记簿摊开，重新核对搁在一旁的纸条。' : '许灯压平前一页卷起的纸角，又从柜里取出第' + part + '个信封。';
   const middle = part === parts ? '她把两处记号分别抄下来，又请守门人指出旧门牌曾经挂的位置。' : '海风卷动窗纸，她起身关紧了第' + part + '扇木窗。';
   const ending = part === parts ? '她用细麻线系好凭证，合上登记簿。船铃在这时候响了一下。' : '门外响起第' + part + '阵脚步声，她按住散开的纸页。';
@@ -30,6 +31,7 @@ export async function formalHandoffTransport(_endpoint, { body, signal }) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   await setTimeout(mode === 'slow' ? 1500 : 120, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
+  if (mode === 'provider-400') return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
   // shortcut: 仅识别合成港务正文和计划原词，不推断任意手稿。
   const evidence = {
     章尾预定结果: '她把两处记号分别抄下来',

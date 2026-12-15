@@ -181,6 +181,17 @@ try {
     await until('失败批次已收口：' + mode, book => book.production.writingBatch.state === 'closed');
   }
   assert.equal(uniqueReasons.size, 6);
+  await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'provider-400'; });
+  await confirmAction('production-single');
+  const rejected = await until('线路拒绝请求', book => book.production.writingBatch?.state === 'paused');
+  assert.equal(rejected.production.writingBatch.failureCode, 'rejected');
+  assert.match(rejected.production.writingBatch.reason, /模型服务拒绝了本次请求/u);
+  assert.match(rejected.production.writingBatch.reason, /Pa 线路 · DeepSeek · deepseek-flash：线路拒绝请求（HTTP 400 · invalid_request_error · 请求被拒绝）/u);
+  assert.match(rejected.production.writingBatch.reason, /更换岗位所用线路/u);
+  assert.doesNotMatch(rejected.production.writingBatch.reason, /没有提供有效响应/u);
+  await panel.getByText(/请求被拒绝/u).waitFor();
+  await confirmAction('production-close');
+  await until('拒绝批次已收口', book => book.production.writingBatch.state === 'closed');
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'bad-json'; });
   await confirmAction('production-single');
   const syntaxFailed = await until('语法解析失败', book => book.production.writingBatch?.state === 'paused');

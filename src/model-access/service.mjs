@@ -138,6 +138,16 @@ function looksLikeJsonAttempt(text) {
   return /^[\[{]/u.test(base) || /\{\s*["「『]?(?:text|report)["」』]?\s*:/u.test(base);
 }
 
+function responseErrorText(result, redact = value => value) {
+  const error = result && typeof result === 'object' ? result.error : null;
+  if (!error || typeof error !== 'object') return '';
+  const clean = (value, limit) => typeof value === 'string'
+    ? redact(value).replace(/[\u0000-\u001f\u007f]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, limit) : '';
+  const type = clean(error.type || error.code, 60);
+  const message = clean(error.message || error.code, 160);
+  return [type, message].filter(Boolean).filter((item, index, list) => list.indexOf(item) === index).join(' · ');
+}
+
 export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
   if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。', 'no-route');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
@@ -212,24 +222,23 @@ export async function runModel(config, task, input, signal, trace, transport = f
     });
     httpStatus = upstream.status;
     transportStage = upstream.ok ? 'invalid-response' : 'http-error';
-    let result;
-    if (upstream.ok || traceId) {
-      let raw;
+    let result, raw = '';
+    try {
+      raw = await upstreamText(upstream);
+      responseBytes = Buffer.byteLength(raw);
+      result = JSON.parse(raw);
+    } catch (error) {
+      if (upstream.ok) throw error instanceof SyntaxError ? new RequestError(502, '线路响应不是合法 JSON。', 'envelope') : error;
+    }
+    if (traceId) {
       try {
-        raw = await upstreamText(upstream);
-        responseBytes = Buffer.byteLength(raw);
-        result = JSON.parse(raw);
-      } catch (error) {
-        if (upstream.ok) throw error instanceof SyntaxError ? new RequestError(502, '线路响应不是合法 JSON。', 'envelope') : error;
-      }
-      if (traceId) {
-        try {
-          response = result === undefined ? redact(raw ?? '') : JSON.stringify(sanitize(result));
-          usage = sanitize(result?.usage ?? result?.usageMetadata ?? null);
-        } catch { console.warn('纸间：无法脱敏模型回包，已跳过相关内容。'); }
-      }
-    } else void upstream.body?.cancel().catch(() => {});
+        response = result === undefined ? redact(raw) : JSON.stringify(sanitize(result));
+        usage = sanitize(result?.usage ?? result?.usageMetadata ?? null);
+      } catch { console.warn('纸间：无法脱敏模型回包，已跳过相关内容。'); }
+    }
     if (!upstream.ok) {
+      const redactText = redact ?? config.redaction?.redact ?? createRedaction(null).redact;
+      const providerError = responseErrorText(result, redactText);
       if ([401, 403].includes(upstream.status)) {
         // 上层据此重取一次凭据；只加标记，不改变原有失败处理。
         const failure = new RequestError(502, responses ? `模型服务返回 HTTP ${upstream.status}：凭据未获授权或没有模型访问权限。` : '模型服务拒绝了凭据或模型权限。', 'auth');
@@ -242,6 +251,10 @@ export async function runModel(config, task, input, signal, trace, transport = f
         throw new RequestError(504, `${batchLabel}等待约 ${seconds} 秒后，上游返回超时（HTTP 504）。${retry}`, 'upstream-timeout');
       }
       if (upstream.status === 429) throw new RequestError(429, responses ? '模型服务限流或额度不足（HTTP 429）。' : '模型服务限流或额度不足。', 'rate-limit');
+      if (upstream.status >= 400 && upstream.status < 500) {
+        const authorDetail = `线路拒绝请求（HTTP ${upstream.status}${providerError ? ' · ' + providerError : ''}）`;
+        throw Object.assign(new RequestError(502, `模型服务拒绝了本次请求（HTTP ${upstream.status}）。请检查模型线路后重试。`, 'rejected'), { authorDetail });
+      }
       throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`, upstream.status === 504 ? 'upstream-timeout' : 'network');
     }
     signal?.throwIfAborted();
@@ -304,8 +317,8 @@ export async function runModel(config, task, input, signal, trace, transport = f
     if (transportStage === 'no-response' && (['dns', 'tls', 'not-sent'].includes(kind) ||
         ['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(transportCode))) transportStage = 'not-sent';
     const hint = ['not-sent', 'no-response'].includes(transportStage) ? kind ?? transportStage : transportStage;
-    if (failure instanceof RequestError) failure.transportHint = hint;
-    diagnosticError = transportFailureCopy(failureCode, hint)[0];
+    if (failure instanceof RequestError && failure.failureCode !== 'rejected') failure.transportHint = hint;
+    diagnosticError = transportFailureCopy(failureCode, hint)[0] + (failure.authorDetail ? ' ' + failure.authorDetail : '');
     throw failure;
   } finally {
     if (sent) onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) });

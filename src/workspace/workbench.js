@@ -764,7 +764,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   } catch (error) {
     const kind = error.formalStop ?? (controller.signal.aborted ? 'paused' : 'failed');
     const code = controller.signal.aborted ? 'cancelled' : failureCode(error.failureCode);
-    const reason = failureText(code, 'prepare', error.formalStop && code === 'structure' ? error.authorDetail : '', error.transportHint);
+    const reason = failureText(code, 'prepare', error.authorDetail ?? '', error.transportHint);
     const done = formalProgress(book).done, stalled = nextFormalRequest(book), failure = Math.min(done + 1, total);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
     p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code, reason, at: now() };
@@ -1019,7 +1019,7 @@ function confirmWriting(action, key, data) {
         if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
         const review = stageHandoff(book,current,result);
         await save(() => { applyFormalHandoff(book,current,review); });
-      } catch (error) { notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'handoff', '', error.transportHint)); }
+      } catch (error) { notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'handoff', error.authorDetail ?? '', error.transportHint)); }
       finally { formalJob = null; render(); }
       return false;
     });
@@ -1051,7 +1051,7 @@ async function startFormalWriting(book, batch) {
     }
   } catch (error) {
     const restored = book.production.writingBatch;
-    const reason = failureText(error.failureCode, 'writing', '', error.transportHint);
+    const reason = failureText(error.failureCode, 'writing', error.authorDetail ?? '', error.transportHint);
     if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; }
     notice(reason);
   } finally { formalJob = null; render(); }

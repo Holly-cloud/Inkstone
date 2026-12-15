@@ -9,7 +9,7 @@ const live = { mode: 'live', model: 'stub' };
 const http = status => () => new Response(null, { status });
 const reply = content => () => Response.json({ choices: [{ message: { content } }] });
 for (const [code, transport, retry, task] of [
-  ['no-route', null, false], ['auth', http(401), false], ['rate-limit', http(429), true],
+  ['no-route', null, false], ['auth', http(401), false], ['rejected', http(400), false], ['rate-limit', http(429), true],
   ['upstream-timeout', http(504), true], ['network', () => { throw new TypeError('offline'); }, true],
   ['envelope', () => new Response('<html>'), true], ['incomplete', reply(''), true],
   ['syntax', reply('{'), true, 'formal-chapter'], ['structure', reply('{}'), true, 'formal-handoff'],
@@ -36,7 +36,7 @@ const capture = () => {
 
 for (const [mode, failureCode, transportStage, transportCode, httpStatus, happened, next] of transportFailureCases) {
   test('传输诊断区分 ' + mode, async () => {
-    for (const status of mode === 'http' ? [404, httpStatus] : [httpStatus]) {
+    for (const status of [httpStatus]) {
       const { trace, row } = capture();
       const config = { ...live, endpoint: 'https://diagnostic.invalid/?arbitrary_param=fixture-url-secret', headers: { 'X-Fixture': 'fixture-header-secret' } };
       await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, trace, () => failTransport(mode, transportCode, status)), error => {

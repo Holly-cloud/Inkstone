@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { lineConfig } from '../src/model-access/routes.js';
 import { runModel, checkModelLine } from '../src/model-access/service.mjs';
 import { traceReceive } from '../src/model-access/trace-structure.mjs';
+import { failureText } from '../src/model-access/failures.js';
 import { responsesFixture, chapterCall } from './fixtures/responses-fixture.mjs';
 
 for (const [line, field, value] of [['gc', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
@@ -47,7 +48,7 @@ test('Responses：携带有序历史，不发送 messages', async () => {
 
 test('Responses：上游状态与应用错误分别保留，不回退或重复请求', async () => {
   const config = lineConfig('deepseek', 'synthetic-key');
-  for (const [httpStatus, status] of [[400, 502], [401, 502], [429, 429], [504, 504]]) {
+  for (const [httpStatus, status] of [[400, 502], [404, 502], [401, 502], [429, 429], [504, 504]]) {
     const calls = [], diagnoses = [];
     await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, async url => {
       calls.push(url);
@@ -61,6 +62,33 @@ test('Responses：上游状态与应用错误分别保留，不回退或重复�
   const errors = [];
   await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, async () => { throw Error('synthetic offline'); }, row => errors.push(row)), { status: 502 });
   assert.equal(errors[0].httpStatus, null);
+});
+
+test('4xx 拒绝保留线路与上游错误摘要，不冒充网络失败也不自动重试', async () => {
+  const config = lineConfig('bl', 'synthetic-key');
+  const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
+  const diagnoses = [];
+  let calls = 0;
+  await assert.rejects(runModel(config, 'formal-handoff', {}, undefined, trace, async () => {
+    calls++;
+    return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
+  }, row => diagnoses.push(row)), error => {
+    assert.equal(error.failureCode, 'rejected');
+    assert.equal(error.transportHint, undefined);
+    assert.match(error.authorDetail, /HTTP 400 · invalid_request_error · 请求被拒绝/u);
+    const message = failureText(error.failureCode, 'writing', error.authorDetail, error.transportHint);
+    assert.match(message, /模型服务拒绝了本次请求/u);
+    assert.match(message, /请到「模型线路」检查这条线路的密钥、模型名和权限/u);
+    assert.match(message, /更换岗位所用线路/u);
+    assert.match(message, /请求被拒绝/u);
+    assert.doesNotMatch(message, /没有提供有效响应/u);
+    return true;
+  });
+  assert.equal(calls, 1);
+  assert.equal(trace.failureCode, 'rejected');
+  assert.equal(trace.httpStatus, 400);
+  assert.match(trace.response, /请求被拒绝/u);
+  assert.match(diagnoses[0].reason, /请求被拒绝/u);
 });
 
 test('正文回包兼容纯正文、围栏说明与未转义换行，残缺 JSON 保留语法定位', async () => {
