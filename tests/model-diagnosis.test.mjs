@@ -7,7 +7,7 @@ import { diagnosisBody } from '../src/model-access/model-view.js';
 
 const secret = 'synthetic-diagnostic-secret';
 
-for (const line of ['gc', 'deepseek', 'gemini']) test(line + '：检查使用该线路的真实请求格式，仅请求一次', async () => {
+for (const line of ['gc', 'deepseek', 'bl', 'gemini']) test(line + '：检查使用该线路的真实请求格式，仅请求一次', async () => {
   const config = lineConfig(line, secret);
   let calls = 0;
   const result = await checkModelLine(config, async (url, request) => {

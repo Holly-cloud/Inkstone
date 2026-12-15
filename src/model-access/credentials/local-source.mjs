@@ -13,10 +13,10 @@ export function attach(next) { host = next; }
 const builtin = () => (typeof host?.builtin === 'string' ? host.builtin : null);
 const preference = () => host.keySource?.() ?? 'auto';
 
-// 报错点名线路：两条线路各有各的密钥，只说「没有可用密钥」会让作者不知道去填哪一条。
+// 报错点名线路：每条线路各有各的密钥，只说「没有可用密钥」会让作者不知道去填哪一条。
 const unreadable = (name) => `${name}的密钥保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可到「模型线路」→ ${name}清除后重新输入；作品数据不受影响。`;
 
-// 旧版只有一把密钥，就是 Pa 线路的；GC 线路的密钥另存一行，两把互不覆盖。
+// 旧版只有一把密钥，就是 Pa 线路的；其余线路的密钥按网关各存一行，互不覆盖。
 const blobOf = (gateway) => (gateway === 'pa' ? host.store.getCredential() : host.store.getGatewayCredential(gateway));
 
 function decrypt(encrypted) {
@@ -25,7 +25,7 @@ function decrypt(encrypted) {
   return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
 }
 
-// 只有 Pa 线路有安装包自带的密钥；GC 线路只认作者自己保存的那把，也不参与 Pa 的来源开关。
+// 只有 Pa 线路有安装包自带的密钥；其他线路只认作者自己保存的那把，也不参与 Pa 的来源开关。
 function keyOf(gateway) {
   // 选内置时不碰已存密钥：系统解不开也不该影响「用内置密钥」这条明确选择。
   if (gateway === 'pa' && preference() === 'builtin') return builtin();

@@ -29,9 +29,9 @@ test('岗位默认线路逐条复现改造前的任务映射，未知任务仍�
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
-    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'],
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.2-sol', 'bl'],
   ]);
-  assert.deepEqual(catalog.gateways.map((gateway) => [gateway.id, gateway.baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
+  assert.deepEqual(catalog.gateways.map((gateway) => [gateway.id, gateway.baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
 });
 
 test('每个模型任务只归一个岗位，岗位说明写全了给作者看的四个字段', () => {
@@ -115,21 +115,24 @@ test('改岗位后，下一次请求真的发到新线路（本地桩记录实�
   }
 });
 
-test('模型线路页按两条线路分组，各带网关与组内模型，密钥表单按线路展开且不回填', () => {
+test('模型线路页按线路分组，各带网关与组内模型，密钥表单按线路展开且不回填', () => {
   const catalog = roleCatalog();
   const builtin = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
   assert.equal((builtin.match(/type="radio"/g) ?? []).length, 2, '只有 Pa 线路有内置/自定义来源开关');
   assert.match(builtin, /内置密钥/);
   assert.match(builtin, /自定义密钥/);
   assert.doesNotMatch(builtin, /model-key-form-pa|云端|可用线路/, '选内置密钥时 Pa 线路不展开输入框');
-  // 两条线路各带自己的网关，组内只列这条线路的模型。
+  // 每条线路各带自己的网关，组内只列这条线路的模型。
   assert.match(builtin, /Pa 线路<\/h3><code>https:\/\/cf\.api\.fan<\/code>/);
   assert.match(builtin, /GC 线路<\/h3><code>https:\/\/gptcodex\.top\/v1<\/code>/);
-  const [pa, gc] = [...builtin.matchAll(/<ul class="gateway-models">([\s\S]*?)<\/ul>/gu)].map((match) => match[1]);
+  assert.match(builtin, /BL 线路<\/h3><code>https:\/\/buliangrenai\.com<\/code>/);
+  const [pa, gc, bl] = [...builtin.matchAll(/<ul class="gateway-models">([\s\S]*?)<\/ul>/gu)].map((match) => match[1]);
   assert.match(pa, /Gemini · gemini-4-neon[\s\S]*DeepSeek · deepseek-flash/);
   assert.doesNotMatch(pa, /gpt-6\.2-sol/);
   assert.match(gc, /GPT · gpt-6\.2-sol/);
   assert.doesNotMatch(gc, /gemini-4-neon|deepseek-flash/);
+  assert.match(bl, /GPT · gpt-6\.2-sol/);
+  assert.doesNotMatch(bl, /gemini-4-neon|deepseek-flash/);
   // 岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路；线路名只出现一次，不再套一层分组。
   assert.doesNotMatch(builtin, /<optgroup/);
   // 左栏选组，右侧一次只显示一组：密钥页只有线路，岗位页只有岗位行。
@@ -141,10 +144,12 @@ test('模型线路页按两条线路分组，各带网关与组内模型，密�
   assert.match(roleHtml, /<option value="gc" selected>GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
   assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
   assert.match(roleHtml, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
+  assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
 
   const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
   assert.match(custom, /value="user" checked/);
   assert.match(custom, /••••••••/);
   assert.doesNotMatch(custom.match(/<input id="model-key-input-pa"[^>]+>/)[0], /value=/);
   assert.match(custom, /<input id="model-key-input-gc"[^>]+>/, 'GC 线路没有内置密钥，始终给出输入框');
+  assert.match(custom, /<input id="model-key-input-bl"[^>]+>/, 'BL 线路没有内置密钥，始终给出输入框');
 });

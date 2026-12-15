@@ -14,13 +14,14 @@ test('任务路由：十个原有任务加定点修订与写作规则，未知�
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');
 });
 
-test('线路配置：Gemini 走原生接口，Pa 与 GC 线路的 Responses 各走自己的网关', () => {
-  assert.deepEqual(Object.entries(gateways).map(([id, { baseUrl }]) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
+test('线路配置：Gemini 走原生接口，Pa、GC 与 BL 线路的 Responses 各走自己的网关', () => {
+  assert.deepEqual(Object.entries(gateways).map(([id, { baseUrl }]) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
   const gemini = lineConfig('gemini', 'test-key');
   assert.equal(gemini.protocol, 'gemini');
   assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
   assert.equal(gemini.headers['x-goog-api-key'], 'test-key');
-  for (const line of ['gc', 'deepseek']) {
+  assert.equal(lineConfig('bl', 'test-key').endpoint, 'https://buliangrenai.com/responses');
+  for (const line of ['gc', 'deepseek', 'bl']) {
     const config = lineConfig(line, 'test-key');
     assert.equal(config.protocol, 'responses');
     assert.equal(config.endpoint, lines[line].baseUrl + '/responses');

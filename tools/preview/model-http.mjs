@@ -10,7 +10,7 @@ export function aiConfig(env = process.env) {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
     if (!model || base.username || base.password || base.search || base.hash || !(base.protocol === 'https:' || (base.protocol === 'http:' && local))) throw new Error();
     const key = env.WRITING_AI_API_KEY?.trim() ?? '';
-    const line = Object.values(gateways).some(({ baseUrl }) => new URL(baseUrl).origin === base.origin) && Object.keys(lines).find(id => lines[id].model === model);
+    const line = Object.keys(lines).find(id => lines[id].model === model && new URL(gateways[lines[id].gateway].baseUrl).origin === base.origin);
     if (line) return { ...lineConfig(line, key), redaction: createRedaction(key) };
     base.pathname = base.pathname.replace(/\/+$/u, '');
     if (!base.pathname.endsWith('/chat/completions')) base.pathname += '/chat/completions';

@@ -1,9 +1,10 @@
 import { roles } from './roles.js';
 
-// 线路按服务商分组：Pa 线路是原来那套 cf.api.fan，GC 线路是另一家网关。分组只影响界面与密钥归属，不影响任务怎么发。
+// 线路按服务商分组：Pa 线路是原来那套 cf.api.fan，GC 与 BL 线路是另外两家网关。分组只影响界面与密钥归属，不影响任务怎么发。
 export const gateways = Object.freeze({
   pa: { name: 'Pa 线路', baseUrl: 'https://cf.api.fan', builtin: true },
   gc: { name: 'GC 线路', baseUrl: 'https://gptcodex.top/v1' },
+  bl: { name: 'BL 线路', baseUrl: 'https://buliangrenai.com' },
 });
 
 // name 是模型名（与 model id 对应），线路名取 gateways[gateway].name；界面统一写成「线路名 · 模型名 · 模型 id」，同一个东西不取两个名字。
@@ -11,6 +12,7 @@ export const lines = Object.freeze({
   gemini: { name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', gateway: 'pa', baseUrl: 'https://cf.api.fan', purpose: '发散构思、撰写台词' },
   deepseek: { name: 'DeepSeek', model: 'deepseek-flash', protocol: 'responses', gateway: 'pa', baseUrl: 'https://cf.api.fan/v1', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
   gc: { name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'gc', baseUrl: 'https://gptcodex.top/v1', purpose: '整理大纲、提取小说信息点' },
+  bl: { name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'bl', baseUrl: 'https://buliangrenai.com', purpose: '备用 GPT 线路' },
 });
 
 // 任务归哪个岗位是固定的，岗位用哪条线路由作者在「按岗位选模型」里选；默认沿用改造前的分工。

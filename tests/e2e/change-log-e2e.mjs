@@ -88,7 +88,7 @@ try {
 
   const targetId = chapter().chapter.id;
   await page.click('.ai-button');
-  await page.getByText('已配置 · 三条任务线路').waitFor();
+  await page.getByText('已配置 · 四条任务线路').waitFor();
   const confirm = page.getByRole('dialog', { name: '改写草稿 · 雾抵达之前' });
   const propose = async prompt => {
     await page.fill('#assistant-input', prompt);

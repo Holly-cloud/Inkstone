@@ -51,7 +51,7 @@ try {
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value=write]').click();
   await page.click('.ai-button');
-  await page.getByText('已配置 · 三条任务线路').waitFor();
+  await page.getByText('已配置 · 四条任务线路').waitFor();
   const send = async (value) => {
     await page.fill('#assistant-input', value);
     await page.locator('#composer [type=submit]').click();

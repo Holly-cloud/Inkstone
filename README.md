@@ -6,9 +6,9 @@ Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台，两
 
 运行 `dist/Inkstone-Setup-0.3.3-x64.exe`，无需另外安装 Node.js。当前安装包未签名。安装后点击窗口右上角星形「模型线路」按钮，填入自己的 API 密钥；哪类活用哪条线路，请在顶部「模型」页按岗位选。未配置时仍可离线写作和体验示例。密钥通过 Electron 系统加密存储，不写入安装包或项目导出，也不会回显。
 
-桌面版分两条线路：Pa 线路（`https://cf.api.fan`，Gemini 与 DeepSeek）和 GC 线路（`https://gptcodex.top/v1`，GPT）。两条线路各存各的密钥，互不覆盖。主进程先按任务认岗位，再看这个岗位选了哪条线路：默认 GPT 负责大纲规划与资料提取，Gemini 负责构思与台词，DeepSeek 负责初稿续写、简介润色、辅助审阅、批注修订、工作台助手与写作规则。顶部「模型」页按线路分组列出模型，可以逐个岗位换线路，同一线路可服务多个岗位，选择记在本机 `app-config.json`；不改就维持这套默认分工。Gemini 使用原生 `generateContent`，GPT 和 DeepSeek 使用 Responses（`POST /v1/responses`）。辅助审阅不会改稿，AI 台词先进入人工待审区。
+桌面版分三条线路：Pa 线路（`https://cf.api.fan`，Gemini 与 DeepSeek）、GC 线路（`https://gptcodex.top/v1`，GPT）和 BL 线路（`https://buliangrenai.com`，GPT）。每条线路各存各的密钥，互不覆盖。主进程先按任务认岗位，再看这个岗位选了哪条线路：默认 GPT 负责大纲规划与资料提取，Gemini 负责构思与台词，DeepSeek 负责初稿续写、简介润色、辅助审阅、批注修订、工作台助手与写作规则。顶部「模型」页按线路分组列出模型，可以逐个岗位换线路，同一线路可服务多个岗位，选择记在本机 `app-config.json`；不改就维持这套默认分工。Gemini 使用原生 `generateContent`，GPT 和 DeepSeek 使用 Responses（`POST .../responses`）。辅助审阅不会改稿，AI 台词先进入人工待审区。
 
-Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html) 给出的 Responses 基址是 `https://cf.api.fan/v1`，`deepseek-flash` 走这个地址；GC 线路的 `gpt-6.2-sol` 走 `https://gptcodex.top/v1`。[公开模型目录](https://www.packyapi.ai/api/pricing) 把 `openai-response` 映射为 `POST /v1/responses`。具体可用模型仍受令牌分组限制。请求与回包字段沿用 [OpenAI Responses 规范](https://developers.openai.com/api/docs/guides/migrate-to-responses/)。
+Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html) 给出的 Responses 基址是 `https://cf.api.fan/v1`，`deepseek-flash` 走这个地址；GC 线路的 `gpt-6.2-sol` 走 `https://gptcodex.top/v1`；BL 线路的 `gpt-6.2-sol` 走站点公开配置给出的 `https://buliangrenai.com`，请求 `POST /responses`（站点网关同样注册了 `/v1/responses`）。[公开模型目录](https://www.packyapi.ai/api/pricing) 把 `openai-response` 映射为 `POST /v1/responses`。具体可用模型仍受令牌分组限制。请求与回包字段沿用 [OpenAI Responses 规范](https://developers.openai.com/api/docs/guides/migrate-to-responses/)。
 
 桌面工作区和待审稿保存到 Electron 用户数据目录内的 `writing.sqlite`。点击右上角书名 →「导入作品」，可选择 Inkstone 作品 JSON 或旧工作区 JSON（上限 32 MB）。导入保留设定、正文、快照与待审稿；相同作品跳过，标识冲突保留为副本，不覆盖现有数据。
 
@@ -57,7 +57,7 @@ Electron 渲染层通过白名单 IPC 访问主进程，桌面不启动 HTTP 服
 
 ### 浏览器调试模型
 
-未配置时保留本地演示，手动写作和示例功能不需联网。需要真实生成时，将 `.env.example` 复制为 `.env`，填写所选服务的 `WRITING_AI_BASE_URL`、`WRITING_AI_MODEL` 和 `WRITING_AI_API_KEY` 后重启 `npm start`。在两条预设线路的网关上选择 `gemini-4-neon` 会使用 Gemini 原生接口，选择 `gpt-6.2-sol` 或 `deepseek-flash` 会使用 Responses；其他配置须兼容 `POST /chat/completions`，地址可填服务的 API 根路径（通常以 `/v1` 结尾）或完整接口路径。仅本机模型服务允许 HTTP；无需认证的本机模型可留空密钥。
+未配置时保留本地演示，手动写作和示例功能不需联网。需要真实生成时，将 `.env.example` 复制为 `.env`，填写所选服务的 `WRITING_AI_BASE_URL`、`WRITING_AI_MODEL` 和 `WRITING_AI_API_KEY` 后重启 `npm start`。在预设线路的网关上选择 `gemini-4-neon` 会使用 Gemini 原生接口，选择 `gpt-6.2-sol` 或 `deepseek-flash` 会使用 Responses；其他配置须兼容 `POST /chat/completions`，地址可填服务的 API 根路径（通常以 `/v1` 结尾）或完整接口路径。仅本机模型服务允许 HTTP；无需认证的本机模型可留空密钥。
 
 在作品页点击「AI 润色」或「生成起步方案」，或在写作台发起 AI 生成、辅助审阅。首次调用会确认发送：只有显式执行 AI 操作时，工作台才把所需的作品资料和手稿片段发给该服务；密钥留在本地服务器，不进入网页或项目导出。模型的写作结果、作品简介、章纲和伏笔变更均先审阅后写入。回收前不主动向续写模型提供伏笔真相，并拦截原文命中；这不能保证模型不会自行猜中，请在采纳前检查。
 

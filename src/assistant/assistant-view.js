@@ -57,7 +57,7 @@ export function assistantDock(book, currentSession, desktop, modelConnection, { 
   const configured = modelConnection.mode === 'live'
     ? modelConnection.source === 'cloud'
       ? `云端 · ${modelConnection.account?.username ?? '匿名设备'}`
-      : modelConnection.cloud ? '本机线路 · 云端未连接' : desktop ? `已配置 · ${missingText || '三条任务线路'}` : `已配置 · ${modelConnection.model}`
+      : modelConnection.cloud ? '本机线路 · 云端未连接' : desktop ? `已配置 · ${missingText || '四条任务线路'}` : `已配置 · ${modelConnection.model}`
     : null;
   const connection = configured ?? (modelConnection.mode === 'loading' ? '正在检查模型设置' : '没有可用模型线路，无法生成');
   return `<div class="assistant-scroll" id="assistant-scroll"><div class="dock-intro"><span class="assistant-symbol">${icon('sparkle')}</span><p class="eyebrow model-status">${escape(connection)}</p><h3>你的写作助手</h3><p>${modelConnection.mode === 'live' ? '执行 AI 任务时，所需的作品片段会发送给配置的模型服务。所有写入都由你确认。' : '你仍可查看章节资料。'}</p>${!configured && desktop ? button('模型线路', 'model-settings', { style: 'toolbar' }) : ''}</div>

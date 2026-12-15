@@ -40,9 +40,12 @@ try {
   await page.locator('#model-key-input-gc').fill('synthetic-responses-gc-key');
   await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
+  await page.locator('#model-key-input-bl').fill('synthetic-responses-bl-key');
+  await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
+  await page.locator('[data-gateway="bl"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
   await page.locator('.nav [data-value="write"]').click();
   await page.click('.ai-button');
-  await page.getByText('已配置 · 三条任务线路').waitFor();
+  await page.getByText('已配置 · 四条任务线路').waitFor();
   await page.fill('#assistant-input', prompt);
   await page.locator('#composer [type=submit]').click();
 

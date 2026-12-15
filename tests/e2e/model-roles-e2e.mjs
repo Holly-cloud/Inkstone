@@ -15,6 +15,13 @@ const artifacts = path.join(root, 'tests', 'artifacts');
 fs.mkdirSync(artifacts, { recursive: true });
 
 const config = () => JSON.parse(fs.readFileSync(path.join(profile, 'app-config.json'), 'utf8'));
+const waitConfig = async (predicate) => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (predicate(config())) return;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  throw new Error('配置未写入：' + JSON.stringify(config().roleLines));
+};
 let app;
 const launch = async () => {
   const instance = await electron.launch({ executablePath, cwd: root, args: [path.join(root, 'tests/fixtures/line-diagnosis-entry.mjs'), `--user-data-dir=${profile}`, '--inkstone-test-transports'] });
@@ -90,6 +97,10 @@ try {
   await page.locator('#model-key-input-gc').fill('synthetic-gc-key');
   await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
+  // BL 线路同样没有内置密钥，自己填的那把与 Pa、GC 分开保存。
+  await page.locator('#model-key-input-bl').fill('synthetic-bl-key');
+  await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
+  await page.locator('[data-gateway="bl"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
   await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
   const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
   assert.deepEqual(generated, { ok: true, value: 'OK' });
@@ -123,13 +134,14 @@ try {
   const copied = await app.evaluate(() => globalThis.diagnosisCopied);
   assert.match(copied, /gpt-6.2-sol[\s\S]*自定义密钥[\s\S]*HTTP 401/);
   assert.match(copied, /协议：responses/);
-  for (const [line, protocol] of [['deepseek', 'responses'], ['gemini', 'gemini']]) {
+  for (const [line, protocol] of [['deepseek', 'responses'], ['gemini', 'gemini'], ['bl', 'responses']]) {
     await panel().locator('select').selectOption(line);
     await panel().getByText('尚无调用记录', { exact: true }).waitFor();
     await panel().getByRole('button', { name: '检查连通性' }).click();
     await panel().getByText('检查成功', { exact: false }).waitFor();
     await checkDisplayedRequest(protocol);
   }
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).url), 'https://buliangrenai.com/responses', 'BL 线路走站点公布的基址与根路径 /responses');
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
@@ -146,19 +158,19 @@ try {
     ['plan', 'gc'], ['extract', 'gc'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
-  assert.equal(await page.locator('[data-role-line="draft"] option').count(), 3, '任一岗位都能挑任意一条线路');
-  // 两条线路各带自己的网关，组内只列这条线路的模型。
+  assert.equal(await page.locator('[data-role-line="draft"] option').count(), 4, '任一岗位都能挑任意一条线路');
+  // 每条线路各带自己的网关，组内只列这条线路的模型。
   await showGroup(page, 'keys');
   const cards = page.locator('.gateway-card');
-  assert.equal(await cards.count(), 2);
+  assert.equal(await cards.count(), 3);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [node.dataset.gateway, node.querySelector('code').textContent])),
-    [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1']]);
+    [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
-    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol']]);
+    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT · gpt-6.2-sol']]);
   await showGroup(page, 'roles');
   assert.deepEqual(await page.locator('[data-role-line="plan"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
-    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
-  console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）与 GC 线路（GPT）各带网关，岗位下拉按线路分组');
+    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol', 'BL 线路 · GPT · gpt-6.2-sol'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
+  console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）、GC 线路（GPT）与 BL 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });
   console.log('✓ 岗位清单：9 个岗位、默认线路与改造前一致，说明默认收起');
@@ -169,6 +181,12 @@ try {
   assert.equal(await page.locator('[data-role-line="draft"]').inputValue(), 'gemini');
   await page.screenshot({ path: path.join(artifacts, 'model-roles-02-switched.png') });
   console.log('✓ 切换：初稿与续写改成 Gemini，提示已保存，app-config.json 记下 draft=gemini');
+  await page.selectOption('[data-role-line="draft"]', 'bl');
+  await waitConfig((value) => value.roleLines?.draft === 'bl');
+  assert.equal(await page.locator('[data-role-line="draft"]').inputValue(), 'bl', 'BL 线路也可选为岗位线路');
+  await page.screenshot({ path: path.join(artifacts, 'model-roles-04-bl.png') });
+  await page.selectOption('[data-role-line="draft"]', 'gemini');
+  await waitConfig((value) => value.roleLines?.draft === 'gemini');
 
   await rowOf(page, 'draft').locator('.role-info').hover();
   const pop = rowOf(page, 'draft').locator('.role-info-pop');
@@ -207,7 +225,7 @@ try {
   await page.setViewportSize({ width: 620, height: 900 });
   const overflow = await page.locator('.main-scroll').evaluate((element) => element.scrollWidth - element.clientWidth);
   assert.ok(overflow <= 1, '窄窗没有横向溢出：' + overflow);
-  console.log('✓ 线路与窄窗：三条线路都在，620px 下岗位行不横向溢出');
+  console.log('✓ 线路与窄窗：四条线路都在，620px 下岗位行不横向溢出');
 } finally {
   try { await app?.close(); } finally { cleanup(); }
 }
