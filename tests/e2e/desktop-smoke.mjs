@@ -53,6 +53,7 @@ let page = first.page;
 
 try {
   check('启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
+  check('写作台不显示全局悬浮球', (await page.locator('.assistant-ball').count()) === 0);
   check('载入的是合成工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });

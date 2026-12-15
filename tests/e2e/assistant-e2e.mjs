@@ -153,11 +153,18 @@ try {
   await handle.press('ArrowLeft');
   const keys = await floating.boundingBox();
   assert.equal(keys.x, moved.x - 24);
+  const ball = page.locator('.assistant-ball');
   await floating.getByRole('button', { name: '收起 AI 助手' }).click();
-  await input.waitFor({ state: 'hidden' });
-  assert.ok((await floating.boundingBox()).height < keys.height);
-  await floating.getByRole('button', { name: '展开 AI 助手' }).press('Enter');
-  assert.deepEqual(await floating.boundingBox(), keys);
+  await floating.waitFor({ state: 'hidden' });
+  await ball.waitFor();
+  assert.equal(await ball.getAttribute('aria-label'), 'AI 助手');
+  assert.ok((await ball.getAttribute('title'))?.includes('AI 助手'));
+  const ballSize = await ball.boundingBox();
+  assert.ok(ballSize.width >= 44 && ballSize.width <= 48 && ballSize.height === ballSize.width, '悬浮球约 44–48px：' + ballSize.width);
+  assert.equal(await ball.evaluate((node) => node === document.activeElement), true, '收起后焦点回到悬浮球');
+  await page.keyboard.press('Enter');
+  await floating.waitFor();
+  assert.deepEqual(await floating.boundingBox(), keys, '从悬浮球展开后回到原位置');
   await page.setViewportSize({ width: 840, height: 560 });
   const clamped = await floating.boundingBox();
   assert.ok(clamped.x >= 12 && clamped.y >= 12 && clamped.x + clamped.width <= 840 && clamped.y + clamped.height <= 560);
@@ -177,11 +184,35 @@ try {
   await navigate('models');
   await floating.getByRole('button', { name: '关闭面板' }).press('Escape');
   await floating.waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('.nav [aria-current="page"]:focus').getAttribute('data-value'), 'models');
+  await ball.waitFor();
+  assert.equal(await ball.evaluate((node) => node === document.activeElement), true, 'Esc 回到悬浮球');
+  assert.equal(await page.locator('.nav [aria-current="page"]:focus').count(), 0);
+  const ballBefore = await ball.boundingBox();
+  await page.mouse.move(ballBefore.x + ballBefore.width / 2, ballBefore.y + ballBefore.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(ballBefore.x + ballBefore.width / 2 - 120, ballBefore.y + ballBefore.height / 2 + 40, { steps: 5 });
+  await page.mouse.up();
+  const ballMoved = await ball.boundingBox();
+  assert.notDeepEqual([ballMoved.x, ballMoved.y], [ballBefore.x, ballBefore.y], '悬浮球可拖动');
+  assert.equal(await floating.count(), 0, '拖动不触发展开');
+  for (const [viewKey, label] of [['outline', '大纲'], ['project', '写作准备'], ['library', '资料'], ['threads', '伏笔']]) {
+    await navigate(viewKey);
+    assert.equal(await page.locator('.assistant-ball').count(), 1, label + '页有且只有一个悬浮球');
+    assert.deepEqual(await page.locator('.assistant-ball').boundingBox(), ballMoved, label + '页悬浮球位置保持');
+  }
+  await page.click('.brand[data-action="home"]');
+  await page.locator('.home').waitFor();
+  assert.equal(await page.locator('.assistant-ball').count(), 1, '首页常驻悬浮球');
+  assert.deepEqual(await page.locator('.assistant-ball').boundingBox(), ballMoved, '首页悬浮球位置保持');
+  await openHomeProject(page, '雾港来信');
+  await page.locator('.assistant-ball').waitFor();
+  assert.deepEqual(await page.locator('.assistant-ball').boundingBox(), ballMoved, '返回作品后位置保持');
+  await navigate('models');
   await navigate('write');
+  assert.equal(await page.locator('.assistant-ball').count(), 0, '写作台不显示悬浮球');
   await page.click('.ai-button');
   assert.equal(await input.inputValue(), draft, '关闭后再打开仍保留草稿');
-  console.log('✓ 悬浮：不卡页面，支持拖动、方向键、收起和关闭，切页不丢对话或草稿');
+  console.log('✓ 悬浮球：非写作台常驻、可拖动保留位置，收起/关闭回到悬浮球；切页不丢对话或草稿');
 
   await page.click('.brand[data-action="home"]');
   await page.locator('.home').waitFor();
@@ -299,8 +330,8 @@ try {
   // 正式档（截图里的形态）：作者说「你来安排」，模型若回 changes，要给可执行下一步，不能只给兜底句。
   await page.reload();
   await openHomeProject(page, '合成正式档');
-  // 正式档准备度页的助手入口是 AI 控制区里的「AI 助手」按钮，不是写作台的 .ai-button。
-  if (!(await page.locator('#assistant-input').isVisible())) await page.click('[data-action="dock"][data-value="assistant"]');
+  // 正式档准备度页的助手入口是全局悬浮球，不是写作台的 .ai-button。
+  if (!(await page.locator('#assistant-input').isVisible())) await page.click('.assistant-ball');
   await page.locator('#assistant-input').waitFor();
   const beforeFormal = await snapshot();
   const replies = page.locator('.messages .message.system');

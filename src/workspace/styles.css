@@ -229,12 +229,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
   top: clamp(12px, var(--assistant-y, 100% - var(--float-height) - 54px), calc(100% - var(--float-height) - 12px));
   background: #f8f6fc;
 }
-.dock.assistant-floating.is-collapsed { --float-width: min(228px, calc(100% - 24px)); --float-height: 52px; }
 .assistant-floating .dock-bar { cursor: move; user-select: none; touch-action: none; flex: none; background: #efebf7; }
 .assistant-floating .dock-bar h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.assistant-floating.is-collapsed .dock-bar { border-bottom: 0; }
-.assistant-floating.is-collapsed .dock-bar .badge { display: none; }
 .assistant-home-note { padding: 8px 12px; color: var(--muted); font-size: var(--size-small); }
+/* 悬浮球与浮窗同层（z-index 4），低于 toast（6）与 dialog 顶层。尺寸由间距令牌合成 48px。 */
+.assistant-ball { --assistant-size: calc(var(--space-6) + var(--space-4)); position: fixed; z-index: 4; left: clamp(12px, var(--assistant-x, 100%), calc(100% - var(--assistant-size) - 12px)); top: clamp(12px, var(--assistant-y, 100% - var(--assistant-size) - 54px), calc(100% - var(--assistant-size) - 12px)); display: grid; place-items: center; width: var(--assistant-size); height: var(--assistant-size); padding: 0; border: 1px solid var(--edge); border-radius: var(--radius-pill); background: var(--accent-fill); color: var(--accent); box-shadow: var(--shadow-floating); cursor: grab; touch-action: none; user-select: none; }
+.assistant-ball:hover { border-color: var(--accent); }
+.assistant-ball:active { cursor: grabbing; }
+.assistant-ball svg { width: var(--space-5); height: var(--space-5); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -599,11 +601,11 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .prep-notes { margin: 10px 0 0; padding-left: 1.1em; color: var(--muted); font-size: .75rem; line-height: 1.6; }
 /* 助手停靠时给右列让位：窄窗收窄浮层，行内操作始终在内容列里。 */
 @media (min-width: 621px) and (max-width: 899px) {
-  .dock.assistant-floating:not(.is-collapsed) { --float-width: min(300px, calc(100% - 24px)); }
-  .workspace:has(> .assistant-floating:not(.is-collapsed)) > .main-scroll { padding-right: 324px; }
+  .dock.assistant-floating { --float-width: min(300px, calc(100% - 24px)); }
+  .workspace:has(> .assistant-floating) > .main-scroll { padding-right: 324px; }
 }
 @media (min-width: 900px) {
-  .workspace:has(> .assistant-floating:not(.is-collapsed)) > .main-scroll { padding-right: 400px; }
+  .workspace:has(> .assistant-floating) > .main-scroll { padding-right: 400px; }
 }
 @media (max-width: 620px) {
   .prep-row { grid-template-columns: minmax(0, 1fr); }

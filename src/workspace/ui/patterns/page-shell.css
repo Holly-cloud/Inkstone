@@ -51,7 +51,6 @@
   color: var(--prep-ink);
 }
 .page-main { min-width: 0; }
-.page-shell .page-actions { max-width: var(--content-width-reading); }
 .page-body { max-width: var(--content-width-reading); }
 
 .page-shell .button.primary { background: var(--prep-ink); border-color: var(--prep-ink); color: #fff; }

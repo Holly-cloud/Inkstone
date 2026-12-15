@@ -73,7 +73,6 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
   return `<div class="page-shell">
     <nav class="page-rail" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="page-rail-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name"><span class="rail-dot" data-todo="${item.todo}"></span>${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
     <div class="page-main" tabindex="-1">
-      <div class="page-actions">${button('AI 助手', 'dock', { value: 'assistant', style: 'toolbar' })}</div>
       <div class="page-body">${shown.html}</div>
     </div>
   </div>`;

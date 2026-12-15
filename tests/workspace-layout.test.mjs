@@ -52,6 +52,7 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   const ledgerHtml = libraryPage(book, '事实账本', '', current.id, state);
   const threadsHtml = threadsPage(book);
   assert.match(projectPage(book), /编辑作品/);
+  assert.doesNotMatch(projectPage(book), /data-action="dock" data-value="assistant"/);
   assert.match(outlineHtml, /新建章节/);
   assert.match(directoryRows(book, current, '001'), /aria-current="page"/);
   assert.match(peopleHtml, /新建人物/);

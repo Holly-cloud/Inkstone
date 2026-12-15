@@ -78,7 +78,6 @@ let committedContent;
 let pendingContent;
 let dock = '';
 let assistantPosition;
-let assistantCollapsed = false;
 let homeAssistantBook;
 let focused = false;
 let directoryOpen = false;
@@ -283,20 +282,23 @@ function header() {
   </header>`;
 }
 
+function assistantBall() {
+  return `<button class="assistant-ball" type="button" data-action="open-assistant" aria-label="AI 助手" title="打开 AI 助手">${icon('sparkle')}</button>`;
+}
+
 function dockPanel(entering, inlineAssistant = false) {
   if (!dock) return '';
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
   const floating = dock === 'assistant' && !inlineAssistant;
-  const collapsed = floating && assistantCollapsed;
-  const body = collapsed ? '' : dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode, formal: isFormal(project()) }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection, { onHome: view === 'home' });
+  const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode, formal: isFormal(project()) }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection, { onHome: view === 'home' });
   // 面板接管 AI 控制区那一列后，「AI 辅助审阅」不能随 AI 列一起消失，移进面板头部。
   const actions = [
     dock === 'review' && !isFormal(project()) ? button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost subtle' }) : '',
-    floating ? button(collapsed ? '展开' : '收起', 'collapse-assistant', { style: 'subtle', title: collapsed ? '展开 AI 助手' : '收起 AI 助手' }) : '',
-    developerMode && dock === 'assistant' && !collapsed ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
+    floating ? button('收起', 'collapse-assistant', { style: 'subtle', title: '收起 AI 助手' }) : '',
+    developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
     button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })
   ].join('');
-  return `<aside class="dock ${entering && !inlineAssistant && !floating ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : floating ? ' assistant-floating' : ''}${collapsed ? ' is-collapsed' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
+  return `<aside class="dock ${entering && !inlineAssistant && !floating ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : floating ? ' assistant-floating' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
 }
 
 function syncAssistantPanel() {
@@ -304,40 +306,67 @@ function syncAssistantPanel() {
   if (feed) feed.scrollTop = feed.scrollHeight;
   if (document.querySelector('[data-task-clock]')) startTaskClock();
   const panel = app.querySelector('.assistant-floating');
-  if (!panel) return;
-  const handle = panel.querySelector('[data-assistant-handle]');
-  function place(position) {
-    panel.style.setProperty('--assistant-x', position.x + 'px');
-    panel.style.setProperty('--assistant-y', position.y + 'px');
+  const ball = app.querySelector('.assistant-ball');
+  const floating = panel ?? ball;
+  if (!floating) return;
+  function place(element, position) {
+    element.style.setProperty('--assistant-x', position.x + 'px');
+    element.style.setProperty('--assistant-y', position.y + 'px');
   }
-  function move(x, y) {
-    const { width, height } = panel.getBoundingClientRect();
+  function move(element, x, y) {
+    const { width, height } = element.getBoundingClientRect();
     assistantPosition = {
       x: Math.max(12, Math.min(x, document.documentElement.clientWidth - width - 12)),
       y: Math.max(12, Math.min(y, document.documentElement.clientHeight - height - 12)),
     };
-    place(assistantPosition);
+    place(element, assistantPosition);
   }
-  if (assistantPosition) place(assistantPosition);
-  let drag;
-  const bar = handle.parentElement;
-  bar.onpointerdown = (event) => {
-    if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
-    const { left, top } = panel.getBoundingClientRect();
-    drag = { x: event.clientX - left, y: event.clientY - top };
-    bar.setPointerCapture(event.pointerId);
-  };
-  bar.onpointermove = (event) => {
-    if (drag && bar.hasPointerCapture(event.pointerId)) move(event.clientX - drag.x, event.clientY - drag.y);
-  };
-  bar.onlostpointercapture = () => { drag = undefined; };
-  handle.onkeydown = (event) => {
-    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const { left, top } = panel.getBoundingClientRect();
-    move(left + step[0], top + step[1]);
-  };
+  if (assistantPosition) place(floating, assistantPosition);
+  if (panel) {
+    const handle = panel.querySelector('[data-assistant-handle]');
+    let drag;
+    const bar = handle.parentElement;
+    bar.onpointerdown = (event) => {
+      if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+      const { left, top } = panel.getBoundingClientRect();
+      drag = { x: event.clientX - left, y: event.clientY - top };
+      bar.setPointerCapture(event.pointerId);
+    };
+    bar.onpointermove = (event) => {
+      if (drag && bar.hasPointerCapture(event.pointerId)) move(panel, event.clientX - drag.x, event.clientY - drag.y);
+    };
+    bar.onlostpointercapture = () => { drag = undefined; };
+    handle.onkeydown = (event) => {
+      const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const { left, top } = panel.getBoundingClientRect();
+      move(panel, left + step[0], top + step[1]);
+    };
+  }
+  if (ball) {
+    let drag;
+    let suppressClick = false;
+    ball.onpointerdown = (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const { left, top } = ball.getBoundingClientRect();
+      drag = { x: event.clientX - left, y: event.clientY - top, startX: event.clientX, startY: event.clientY };
+      suppressClick = false;
+      ball.setPointerCapture(event.pointerId);
+    };
+    ball.onpointermove = (event) => {
+      if (!drag || !ball.hasPointerCapture(event.pointerId)) return;
+      if (Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) > 4) suppressClick = true;
+      if (suppressClick) move(ball, event.clientX - drag.x, event.clientY - drag.y);
+    };
+    ball.onlostpointercapture = () => { drag = undefined; };
+    ball.addEventListener('click', (event) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+  }
 }
 
 function statusBar() {
@@ -418,10 +447,16 @@ function render({ restoreFocus = false } = {}) {
     home.update(normalDb, workspaceInitialized);
     home.setUpdate(updateChip());
     app.querySelector('.assistant-floating')?.remove();
-    if (dock === 'assistant' && homeAssistantBook && project() === homeAssistantBook) {
+    app.querySelector('.assistant-ball')?.remove();
+    if (dock === 'assistant' && project() && (!homeAssistantBook || project() === homeAssistantBook)) {
+      if (!homeAssistantBook) homeAssistantBook = project();
       app.insertAdjacentHTML('beforeend', dockPanel(false));
-      syncAssistantPanel();
-    } else if (dock === 'assistant') dock = '';
+    } else if (dock === 'assistant') {
+      dock = '';
+      homeAssistantBook = undefined;
+    }
+    if (dock !== 'assistant') app.insertAdjacentHTML('beforeend', assistantBall());
+    syncAssistantPanel();
     return;
   }
   if (composer) closeComposer();
@@ -461,7 +496,7 @@ function render({ restoreFocus = false } = {}) {
   resetScroll = false;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}</div>`;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
   const continuation = document.getElementById('writing-continuation');
@@ -1821,25 +1856,34 @@ const actions = {
   'review-ai': requestReview,
   specialist: runSpecialist,
   focus: () => { focused = !focused; dock = ''; render({ restoreFocus: true }); },
+  'open-assistant': () => {
+    if (!project()) { notice('先新建或打开作品，再使用 AI 助手。'); return; }
+    if (view === 'home') homeAssistantBook = project();
+    dock = 'assistant';
+    render();
+    document.getElementById('assistant-input')?.focus({ preventScroll: true });
+  },
   dock: (key) => {
     if (key === 'rules') { rulesEditor.show(); return; }
     if (key === 'assistant' && dock === key) { actions['close-dock'](); return; }
-    if (key === 'assistant') assistantCollapsed = false;
     dock = dock === key ? '' : key;
     render({ restoreFocus: !dock });
     if (dock) document.querySelector('.dock-bar [data-action="close-dock"]')?.focus({ preventScroll: true });
   },
   'collapse-assistant': () => {
-    assistantCollapsed = !assistantCollapsed;
+    dock = '';
     render();
-    app.querySelector('[data-action="collapse-assistant"]')?.focus({ preventScroll: true });
+    app.querySelector('.assistant-ball, .nav [aria-current="page"]')?.focus({ preventScroll: true });
   },
   'close-dock': () => {
-    const assistantTrigger = dock === 'assistant' && (app.querySelector('.assistant-inline') ? '[data-action="dock"][data-value="assistant"]' : view === 'home' ? '.home-new' : '.nav [aria-current="page"]');
+    const inline = Boolean(app.querySelector('.assistant-inline'));
+    const floating = dock === 'assistant' && !inline;
+    const assistantTrigger = dock === 'assistant' && (inline ? '[data-action="dock"][data-value="assistant"]' : view === 'write' ? '.nav [aria-current="page"]' : '');
     const trigger = assistantTrigger ? assistantTrigger : dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
     dock = '';
-    render({ restoreFocus: !assistantTrigger });
-    if (trigger && (assistantTrigger || !editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
+    render({ restoreFocus: !assistantTrigger && !floating });
+    if (floating && view !== 'write') app.querySelector('.assistant-ball')?.focus({ preventScroll: true });
+    else if (trigger && (assistantTrigger || !editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
   },
   'add-chapter': () => showChapterEditor(),
   'edit-chapter': (key) => showChapterEditor(project().chapters.find((item) => item.id === key)),
@@ -2431,6 +2475,7 @@ document.addEventListener('pointerdown', (event) => {
 
 function dispatchAction(name, value, data) {
   if (switching || closing) return;
+  if (name === 'open-assistant') return actions[name](value);
   if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
   if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-download', 'update-install'].includes(name)) return;
   const decision = capabilityPolicy(name, capabilityState(project(), chapter(), { activeTask: Boolean(formalJob) }));
@@ -2446,7 +2491,7 @@ function dispatchAction(name, value, data) {
 }
 
 async function dispatchAssistantAction(name, value) {
-  if (view === 'home' && !['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) {
+  if (view === 'home' && !['open-assistant', 'collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) {
     const book = homeAssistantBook;
     if (!book || book !== project() || !await openProject(book.id, normalDb)) return;
   }
@@ -2462,7 +2507,7 @@ document.addEventListener('click', (event) => {
     app.querySelector('[data-action="preparation-result"][aria-pressed="true"]')?.focus();
     return;
   }
-  if (view === 'home' && target.closest('.assistant-floating')) {
+  if (view === 'home' && target.closest('.assistant-floating, .assistant-ball')) {
     void dispatchAssistantAction(target.dataset.action, target.dataset.value);
   } else dispatchAction(target.dataset.action, target.dataset.value, target.dataset);
 });
