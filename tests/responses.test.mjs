@@ -63,6 +63,22 @@ test('Responses：上游状态与应用错误分别保留，不回退或重复�
   assert.equal(errors[0].httpStatus, null);
 });
 
+test('正文回包兼容纯正文、围栏说明与未转义换行，残缺 JSON 保留语法定位', async () => {
+  const config = lineConfig('deepseek', 'synthetic-key');
+  const respond = text => runModel(config, 'formal-chapter', { part: 2 }, undefined, undefined, async () => Response.json(responsesFixture(config.model, text)));
+  assert.deepEqual(await respond('纯正文第一段。\n\n纯正文第二段。'), { text: '纯正文第一段。\n\n纯正文第二段。' });
+  assert.deepEqual(await respond('{「text」:「全角引号正文。」}'), { text: '全角引号正文。' });
+  assert.deepEqual(await respond('以下是正文：\n```json\n{"text":"第一段。\\n\\n第二段。"}\n```'), { text: '第一段。\n\n第二段。' });
+  assert.deepEqual(await respond('{"text":"第一段。\n\n第二段。"}'), { text: '第一段。\n\n第二段。' });
+  await assert.rejects(respond('{"text":"半句'), error => {
+    assert.equal(error.failureCode, 'syntax');
+    assert.match(error.message, /回包 JSON 语法错误：JSON 不完整/u);
+    assert.match(error.authorDetail, /第 \d+ 个字符附近/u);
+    return true;
+  });
+  await assert.rejects(respond('{"report":"  "}'), { failureCode: 'structure' });
+});
+
 test('Responses：拒绝截断、无正文和非 Responses 回包', async () => {
   const config = lineConfig('gc', 'synthetic-key');
   for (const fixture of [

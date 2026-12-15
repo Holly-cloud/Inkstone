@@ -5,6 +5,7 @@ import { historyTurns } from '../assistant/session-model.js';
 import { maxSteps } from '../assistant/agent-loop.js';
 import { responsesText, responsesCall, responsesCallIds } from './responses.js';
 import { transportFailureCopy } from './failures.js';
+import { repairPlanQuotes } from './client.js';
 
 const instructions = {
   'formal-prepare': '只为指定批次生成计划候选，不写正文。返回 JSON 对象 result，不发布计划。',
@@ -67,6 +68,74 @@ export class RequestError extends Error {
     this.status = status;
     this.failureCode = failureCode;
   }
+}
+
+function stripReplyFence(text) {
+  const trimmed = text.trim();
+  const whole = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(trimmed);
+  if (whole) return whole[1].trim();
+  const embedded = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/iu.exec(trimmed);
+  return embedded ? embedded[1].trim() : trimmed;
+}
+
+function repairJsonControls(text) {
+  let out = '', inString = false, escaped = false;
+  for (const ch of text) {
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (escaped) { escaped = false; out += ch; continue; }
+    if (ch === '\\') { escaped = true; out += ch; continue; }
+    if (ch === '"') { inString = false; out += ch; continue; }
+    if (ch === '\n') { out += '\\n'; continue; }
+    if (ch === '\r') { out += '\\r'; continue; }
+    if (ch === '\t') { out += '\\t'; continue; }
+    if (ch < ' ') { out += '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'); continue; }
+    out += ch;
+  }
+  return out;
+}
+
+function parseReplyObject(text) {
+  const base = stripReplyFence(text);
+  const candidates = [base];
+  const start = base.indexOf('{'), end = base.lastIndexOf('}');
+  if (start >= 0 && end > start) candidates.push(base.slice(start, end + 1));
+  let firstError;
+  for (const candidate of [...new Set(candidates)]) {
+    const variants = [candidate];
+    const controls = repairJsonControls(candidate);
+    if (controls !== candidate) variants.push(controls);
+    for (const variant of [...variants]) {
+      const quotes = repairPlanQuotes(variant);
+      if (quotes !== variant && !variants.includes(quotes)) variants.push(quotes);
+    }
+    for (const variant of variants) {
+      try {
+        const value = JSON.parse(variant);
+        if (value && typeof value === 'object' && !Array.isArray(value)) return { value };
+      } catch (error) { firstError ??= error; }
+    }
+  }
+  return { error: firstError };
+}
+
+function replySyntaxDetail(error) {
+  const raw = error?.message ?? '';
+  const found = /position (\d+)/u.exec(raw);
+  const at = found ? `第 ${Number(found[1]) + 1} 个字符附近` : '位置未知';
+  const kind = /control character/iu.test(raw) ? '字符串里有未转义的换行或控制字符'
+    : /end of JSON|Unterminated/iu.test(raw) ? 'JSON 不完整，可能被截断'
+      : /Unexpected token|Unexpected end|Unexpected first char/iu.test(raw) ? '内容不是完整 JSON'
+        : '语法错误';
+  return `回包 JSON 语法错误：${kind}（${at}）`;
+}
+
+function looksLikeJsonAttempt(text) {
+  const base = stripReplyFence(text);
+  return /^[\[{]/u.test(base) || /\{\s*["「『]?(?:text|report)["」』]?\s*:/u.test(base);
 }
 
 export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
@@ -190,14 +259,26 @@ export async function runModel(config, task, input, signal, trace, transport = f
     const blocked = native ? (candidate?.finishReason && candidate.finishReason !== 'STOP') || (result?.promptFeedback?.blockReason && result.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') : ['length', 'content_filter'].includes(choice?.finish_reason);
     if (typeof text !== 'string' || !text.trim() || text.length > 28000 || blocked) throw new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete');
     if (task === 'formal-chapter') {
-      let result;
-      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式正文模型返回格式无效。', 'syntax'); }
+      const parsed = parseReplyObject(text);
+      let result = parsed.value;
+      if (!result) {
+        if (looksLikeJsonAttempt(text)) {
+          const detail = replySyntaxDetail(parsed.error);
+          throw Object.assign(new RequestError(502, `正式正文模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+        }
+        // 纯正文回包（未包 {"text":...}）按正文接收，后续仍走完整正文形态与内容校验。
+        result = { text: stripReplyFence(text) };
+      }
       if ((!result || (!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim()))) throw new RequestError(502, '正式正文模型未返回正文或汇报。', 'structure');
       return result;
     }
     if (task === 'formal-handoff') {
-      let result;
-      try { result = JSON.parse(text); } catch { throw new RequestError(502, '正式交接模型返回格式无效。', 'syntax'); }
+      const parsed = parseReplyObject(text);
+      if (!parsed.value) {
+        const detail = replySyntaxDetail(parsed.error);
+        throw Object.assign(new RequestError(502, `正式交接模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+      }
+      const result = parsed.value;
       if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) throw new RequestError(502, '正式交接模型未返回候选列表。', 'structure');
       return result;
     }

@@ -57,6 +57,7 @@ export function suggestText(label) {
 // 上一批正文还在暂停或运行时，正式档不允许另开单章/批量生成；说明下一步而不是静默拦下。
 export function pausedWritingText(batch) {
   if (batch?.state === 'running') return '上一批正文生成还在进行中，请等它暂停或结束，再发起新的生成。';
+  if (batch?.state === 'paused' && (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit)) return '上一批正文生成已暂停且调用额度已用完。请先到「正文」点「收口本批生成」，再发起新的生成。';
   if (batch?.state === 'paused') return '上一批正文生成已暂停，还有未完成的章节。请先到「正文」点「继续正文生成」接着写，或先收口本批后再发起新的生成。';
   return '';
 }

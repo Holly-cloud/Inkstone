@@ -53,10 +53,12 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
     await save();
     onProgress?.(batch);
   };
+  const exhausted = () => batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit;
   const pause = async (code, detail, transportHint) => {
     batch.state = 'paused';
     batch.failureCode = failureCode(code);
-    batch.reason = failureText(batch.failureCode, 'writing', detail, transportHint);
+    batch.reason = failureText(batch.failureCode, 'writing', detail, transportHint) +
+      (batch.failureCode !== 'budget' && exhausted() ? ' 本批调用额度已用完，请先收口本批，再重新发起生成。' : '');
     delete batch.attempt;
     delete batch.extraction;
     await checkpoint();
@@ -123,7 +125,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
 
       if (failure) {
         const { error } = failure;
-        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode, undefined, error?.transportHint);
+        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode, error?.authorDetail, error?.transportHint);
         if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('budget');
         await backoff(150 * 2 ** retries++, signal);
         if (!ownsAttempt(cursor, attempt)) return batch;

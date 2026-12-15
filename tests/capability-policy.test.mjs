@@ -74,6 +74,8 @@ test('版本与硬冲突不把显示和执行的旧差别抹掉', () => {
   const decide = (name, flags) => capabilityPolicy('production-' + name, { ...base, ...flags }, 'formal');
   assert.deepEqual([decide('resume', { batchState: 'paused', resumable: true }).clickable, decide('resume', { batchState: 'paused', resumable: true }).allowed], [true, false]);
   assert.equal(decide('resume', { batchState: 'paused', resumable: true, batchVersionMatches: true }).allowed, true);
+  const spent = decide('resume', { batchState: 'paused', resumable: true, batchVersionMatches: true, budgetSpent: true });
+  assert.deepEqual([spent.visible, spent.clickable, spent.allowed], [true, false, false]);
   const hard = decide('handoff', { finalized: true, hasBody: true, hard: true });
   assert.deepEqual([hard.visible, hard.clickable, hard.allowed, hard.restriction], [true, false, false, 'execution']);
   assert.equal(decide('handoff', { finalized: true, hard: true }).allowed, false);

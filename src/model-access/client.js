@@ -59,7 +59,7 @@ export async function generate(task, input, signal) {
     try {
       const result = await globalThis.zhijianDesktop.generate(requestId, task, input);
       signal?.throwIfAborted();
-      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint });
+      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint, authorDetail: result.authorDetail });
       return result.value;
     } finally { signal?.removeEventListener('abort', cancel); }
   }
@@ -67,14 +67,14 @@ export async function generate(task, input, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, input }), signal,
   }).catch(error => { throw failureError(signal?.aborted ? 'cancelled' : 'network', error.message); });
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw Object.assign(failureError(failureCode(result?.failureCode), result?.error), { transportHint: result?.transportHint });
+  if (!response.ok) throw Object.assign(failureError(failureCode(result?.failureCode), result?.error), { transportHint: result?.transportHint, authorDetail: result?.authorDetail });
   if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return result.text;
   if (typeof result?.text !== 'string' || !result.text.trim()) throw failureError('incomplete');
   return result.text;
 }
 
 // 模型偶尔把 JSON 引号写成全角「」；只把紧跟结构分隔的引号当作 JSON 引号，正文里的「」保留。
-function repairPlanQuotes(text) {
+export function repairPlanQuotes(text) {
   const closers = '」』”';
   const openers = '「『“';
   let out = '', open = false, escaped = false;

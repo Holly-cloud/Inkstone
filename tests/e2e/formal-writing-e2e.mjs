@@ -181,6 +181,15 @@ try {
     await until('失败批次已收口：' + mode, book => book.production.writingBatch.state === 'closed');
   }
   assert.equal(uniqueReasons.size, 6);
+  await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'bad-json'; });
+  await confirmAction('production-single');
+  const syntaxFailed = await until('语法解析失败', book => book.production.writingBatch?.state === 'paused');
+  assert.equal(syntaxFailed.production.writingBatch.failureCode, 'syntax');
+  assert.match(syntaxFailed.production.writingBatch.reason, /回包 JSON 语法错误：JSON 不完整/u);
+  assert.match(syntaxFailed.production.writingBatch.reason, /第 \d+ 个字符附近/u);
+  await panel.getByText(/回包 JSON 语法错误：JSON 不完整/u).waitFor();
+  await confirmAction('production-close');
+  await until('语法失败批次已收口', book => book.production.writingBatch.state === 'closed');
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
   await confirmAction('production-single');
   await panel.getByText('生成中', { exact: true }).waitFor();
@@ -296,8 +305,10 @@ try {
   assert.deepEqual(edited.chapters, beforeEdit.chapters);
   await page.locator('.nav [data-value="write"]').click();
   await openChapter(1);
+  await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'raw-prose'; });
   await confirmAction('production-single');
   await until('第二章正文生成完毕', book => batchDone(book, 1) && book.chapters[1].body);
+  await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
   const traces = () => JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8'));
   for (const task of ['formal-chapter', 'formal-handoff']) {
     const calls = traces().filter(row => row.task === task && JSON.parse(row.user).chapterId === edited.chapters[1].id);

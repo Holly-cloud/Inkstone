@@ -110,6 +110,28 @@ test('形态拦截在暂停原因里写清具体段落与规则', async () => {
   assert.equal(chapters[0].body, '');
 });
 
+test('解析失败保留定位详情；最后一次失败触顶时提示先收口本批', async () => {
+  const { book, batch, chapters } = fixture(2500);
+  batch.parts = ['上一段正文'];
+  batch.usedCalls = 4;
+  batch.chapterUsed = 4;
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => {
+    throw Object.assign(failureError('syntax'), { authorDetail: '回包 JSON 语法错误：内容不是完整 JSON（第 1 个字符附近）' });
+  } });
+  assert.equal(batch.state, 'paused');
+  assert.equal(batch.failureCode, 'syntax');
+  assert.equal(batch.usedCalls, 5);
+  assert.match(batch.reason, /回包 JSON 语法错误：内容不是完整 JSON（第 1 个字符附近）/u);
+  assert.match(batch.reason, /此前已保存的章节和检查点仍在/u);
+  assert.match(batch.reason, /本批调用额度已用完，请先收口本批/u);
+  assert.equal(chapters[0].body, '');
+  const remaining = fixture(1000);
+  remaining.batch.usedCalls = remaining.batch.callLimit;
+  await runFormalWriting(remaining.book, remaining.batch, { save: async () => {}, generate: async () => assert.fail('额度用完不应再调用') });
+  assert.equal(remaining.batch.failureCode, 'budget');
+  assert.match(remaining.batch.reason, /请先收口本批/u);
+});
+
 test('迟到回包不能覆盖变化的章节，也不能改动新批次', async () => {
   const { book, batch, chapters } = fixture(1000);
   const save = async () => {};

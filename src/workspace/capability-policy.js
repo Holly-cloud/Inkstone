@@ -24,6 +24,7 @@ function formalRefusal(name, released) {
 
 export function capabilityState(book, chapter, flags) {
   const p = book?.production, batch = p?.writingBatch;
+  const batchSpent = Boolean(batch) && (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit);
   return {
     formal: isFormal(book), phase: p?.phase, released: Boolean(p?.plan), draftable: formalCanDraft(book),
     hasProduction: Boolean(p), batchState: batch?.state, batchVersionMatches: batch?.planVersion === p?.planVersion,
@@ -31,6 +32,7 @@ export function capabilityState(book, chapter, flags) {
     hasBody: Boolean(chapter?.body?.trim()),
     hasWritingBatch: Boolean(batch),
     resumable: ['paused', 'blocked', 'interrupted'].includes(batch?.state) && batch.cursor < batch.chapterIds.length,
+    budgetSpent: batchSpent,
     generatingChapter: batch?.state === 'running' && batch.chapterIds[batch.cursor] === chapter?.id,
     appendStatus: p?.append?.status, hasAppend: Boolean(p?.append),
     hard: Boolean(chapter?.recheck?.some(row => row.hard)),
@@ -84,7 +86,7 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       const writing = s.formal && s.draftable && s.desktop && !s.closing && !s.wrongTarget && (!s.activeTask || action === 'write-pause');
       switch (action) {
         case 'write-pause': visible = running; allowed = s.activeTask && running; break;
-        case 'resume': visible = !running && s.resumable; allowed = s.batchState === 'paused' && s.batchVersionMatches; break;
+        case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent; break;
         case 'single': visible = fresh && s.hasChapter; enabled = s.canStart; allowed = !['paused','running'].includes(s.batchState); break;
         case 'range': visible = fresh && s.hasChapter; allowed = !['paused','running'].includes(s.batchState); break;
         case 'all': visible = fresh; enabled = s.canStartAny; allowed = !['paused','running'].includes(s.batchState); break;

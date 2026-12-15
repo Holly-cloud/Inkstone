@@ -21,7 +21,8 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
   }
   const text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending;
   const result = mode === 'report' ? { report: '请立即汇报：现有记录互相矛盾，需要作者裁决。' } : { text };
-  return Response.json({ choices: [{ message: { content: JSON.stringify(result) }, finish_reason: 'stop' }] });
+  const content = mode === 'raw-prose' ? text : mode === 'bad-json' ? '{"text":"半句' : JSON.stringify(result);
+  return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
 }
 
 export async function formalHandoffTransport(_endpoint, { body, signal }) {

@@ -90,7 +90,7 @@ function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!win || event.sender !== win.webContents || !event.senderFrame || event.sender.mainFrame !== event.senderFrame || event.senderFrame.url !== home) return { ok: false, error: '无权限执行此操作。' };
     try { return { ok: true, value: await handler(...args) }; }
-    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。', ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode), transportHint: error?.transportHint }) }; }
+    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。', ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode), transportHint: error?.transportHint, ...(error?.authorDetail && { authorDetail: error.authorDetail }) }) }; }
   });
 }
 
@@ -109,7 +109,7 @@ function lineDiagnosis(line) {
     available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
 }
 
-function fail(publicMessage, failureCode, transportHint) { throw Object.assign(new Error(publicMessage), { publicMessage, failureCode, transportHint }); }
+function fail(publicMessage, failureCode, transportHint, authorDetail) { throw Object.assign(new Error(publicMessage), { publicMessage, failureCode, transportHint, authorDetail }); }
 
 // 这次的数据目录名和上次不同就停下来问作者：状态文件在 appData 根下、数据目录之外，跟着目录走就永远看不出变化。
 // 只提示，不搬家、不切换、不删除——旧目录原样留着，怎么处理由作者决定。提示出现在打开数据库与建窗口之前。
@@ -389,7 +389,7 @@ function registerHandlers() {
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
       const message = failure.transportHint ? transportFailureCopy(failure.failureCode, failure.transportHint).join(' ') : failure.message;
-      fail(name ? `${name}：${message}` : message, failure.failureCode, failure.transportHint);
+      fail(name ? `${name}：${message}` : message, failure.failureCode, failure.transportHint, failure.authorDetail);
     }
     finally { requests.delete(requestId); }
   });

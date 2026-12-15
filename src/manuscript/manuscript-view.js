@@ -110,7 +110,7 @@ function formalWorkflow(book, current, feedback) {
   const running = batch?.state === 'running';
   const status = state.generatingChapter ? '生成中' : state.finalized ? '已定稿' : state.hasBody ? '已生成' : '未生成';
   const primary = running ? action('暂停正文生成', 'write-pause', 'console-main', book.id)
-    : state.resumable ? action('继续正文生成', 'resume', 'console-main', book.id)
+    : state.resumable ? (state.budgetSpent ? action('收口本批生成', 'close', 'console-main', book.id) : action('继续正文生成', 'resume', 'console-main', book.id))
     : state.finalized ? action('重新提取事实', 'handoff', 'console-main') || button('重新提取事实', '', { style: 'console-main', disabled: true })
     : state.hasBody ? action('重写本章', 'rewrite', 'console-main') : action('生成本章', 'single', 'console-main');
   const strip = (items, type = '') => {
@@ -129,7 +129,7 @@ function formalWorkflow(book, current, feedback) {
       <h3>${escape(chapterLabel(book, current.id))}</h3>
       <p class="console-meta"><span class="console-num">${fmt(countWords(current.body))} / ${fmt(current.goal)}</span> 字</p>
       <div class="console-primary">${primary}</div>
-      ${strip([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), action('收口本批生成', 'close', 'console-text', book.id)], 'console-chapter-actions')}
+      ${strip([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), state.resumable && state.budgetSpent ? '' : action('收口本批生成', 'close', 'console-text', book.id)], 'console-chapter-actions')}
       ${strip([action('从本章起连续生成', 'range'), action('生成全部未生成章', 'all', 'console-text', book.id)], 'console-range')}
       ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}/${escape(batch.callLimit)}</span></p>` : ''}
       ${batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}

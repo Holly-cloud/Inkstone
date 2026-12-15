@@ -12,7 +12,7 @@ export const failures = Object.freeze({
   structure: ['structure', true, '模型返回的内容缺少必需信息或格式不对。', '可以重试，让模型按要求修正本次结果。'],
   semantic: ['semantic', true, '模型返回的内容不符合本次写作或计划约束。', '可以重试；若反复失败，请检查写作依据。'],
   'author-review': ['semantic', false, '发现需要你裁决的冲突。', '请先处理冲突，再决定是否继续。'],
-  budget: ['runtime', false, '已达本次调用上限，没有追加额度。', '请检查剩余工作，再决定是否开始新一轮。'],
+  budget: ['runtime', false, '已达本次调用上限，没有追加额度。', '请先收口本批，再决定是否开始新一轮。'],
   stale: ['runtime', false, '作品或写作依据已经变化，没有应用这次结果。', '请按最新内容重新确认。'],
   save: ['runtime', false, '本次进度未能保存到本机。', '请检查数据目录是否可写，再重新确认。'],
   operation: ['runtime', false, '这一步没有完成。', '请检查当前操作条件后再试。'],
