@@ -5,7 +5,6 @@ export function diagnosisBody(value) {
   const time = (date) => escape(new Date(date).toLocaleString('zh-CN', { hour12: false }));
   const result = last ? (last.check ? '检查' : '调用') + (last.ok ? '成功' : '失败') : '';
   return `<dl class="line-facts"><dt>线路 / 模型</dt><dd>${escape(label)}</dd><dt>请求端点</dt><dd><code>${escape(endpoint)}</code></dd><dt>协议</dt><dd><code>${escape(protocol)}</code></dd><dt>密钥来源</dt><dd>${escape(source)}</dd><dt>当前状态</dt><dd>${escape(state)}</dd><dt>最近调用</dt><dd>${last ? `${time(last.at)} · ${result} · ${last.durationMs} 毫秒` : '尚无调用记录'}</dd>${last && !last.ok ? `<dt>失败原因</dt><dd>${last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '无 HTTP 响应 · '}${escape(last.reason)}</dd>` : last?.check ? `<dt>命中模型</dt><dd>${last.modelConfirmed ? escape(model) : '服务未确认模型标识（请求：' + escape(model) + '）'}</dd>` : ''}<dt>最近成功</dt><dd>${successAt ? time(successAt) : '尚未成功'}</dd></dl>
-  <p id="line-check-note">会真实请求服务商，消耗一次额度。不发送作品内容。</p>
   <div class="row-actions"><button type="button" class="button toolbar" data-action="check-model-line" aria-describedby="line-check-note" ${available ? '' : 'disabled'}>检查连通性</button>${button('复制诊断信息', 'copy-model-diagnosis', { style: 'ghost' })}</div>`;
 }
 
@@ -16,8 +15,9 @@ function gatewayCard(gateway, lines, keys, editable) {
   const { mode, selected, saved } = keys[gateway.id] ?? {};
   const custom = !gateway.builtin || selected === 'user';
   const status = !selected ? '正在检查…' : mode === 'invalid' ? '无法解密' : mode === 'live' ? '已配置' : selected === 'user' ? '未保存' : '未配置';
+  const lineAvailable = keys[gateway.id]?.mode === 'live';
   const models = lines.filter((line) => line.gateway === gateway.id)
-    .map((line) => `<li><strong>${escape(line.name)} · ${escape(line.model)}</strong><span>${escape(protocolName[line.protocol] ?? line.protocol)}</span></li>`).join('');
+    .map((line) => `<li><strong>${escape(line.name)} · ${escape(line.model)}</strong><span>${escape(protocolName[line.protocol] ?? line.protocol)}</span><button type="button" class="button compact toolbar line-check" data-action="check-model-line" data-value="${escape(line.lineId)}" aria-describedby="line-check-note" ${lineAvailable ? '' : 'disabled'}>检查连通性</button></li>`).join('');
   const source = gateway.builtin ? `<fieldset class="model-key-options" aria-labelledby="model-key-heading-${escape(gateway.id)}" ${editable && selected ? '' : 'disabled'}>
         <label><input type="radio" name="local-key-source" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
         <label><input type="radio" name="local-key-source" value="user" ${selected === 'user' ? 'checked' : ''}><span>自定义密钥</span></label>
@@ -39,15 +39,19 @@ export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, ed
       <select data-role-line="${escape(role.id)}" aria-label="${escape(role.name)}用哪条线路">${options(role.line)}</select>
       <button class="role-info" type="button" aria-label="${escape(role.name)}在实际承担什么">i<span class="role-info-pop" role="tooltip">${escape(role.detail)}</span></button>
     </div>`).join('');
-  const diagnosis = editable && lines.length ? `<details class="line-diagnosis"><summary>线路诊断</summary><label for="diagnosis-line">查看线路</label><select id="diagnosis-line">${options('')}</select><div class="line-diagnosis-body" aria-live="polite"></div></details>` : '';
+  const diagnosis = editable && lines.length ? `<section class="line-diagnosis" aria-label="线路诊断">
+      <div class="line-diagnosis-head"><h3>线路诊断</h3><label for="diagnosis-line">查看线路</label><select id="diagnosis-line">${options('')}</select></div>
+      <p id="line-check-note">会真实请求服务商，消耗一次额度。不发送作品内容。</p>
+      <div class="line-diagnosis-body" aria-live="polite"></div>
+    </section>` : '';
   // 和写作准备同一套骨架：左栏选一组，右侧只显示这一组。
   const groups = [
     { id: 'keys', label: '线路与密钥', note: gateways.length + ' 条线路', html: `<section class="sheet model-key-sheet">
       <div class="model-section-head"><h2>线路与密钥</h2><p>各线路的密钥分开保存，互不覆盖。</p></div>
-      <div class="gateway-list">${gateways.map((gateway) => gatewayCard(gateway, lines, keys, editable)).join('') || '<p>正在读取线路设置…</p>'}</div>
+      <div class="gateway-list">${gateways.map((gateway) => gatewayCard(gateway, lines, keys, editable)).join('') || '<p>正在读取线路设置…</p>'}</div>${diagnosis}
       ${accountActive ? '<p>账号线路正在使用，本机密钥仅在回退时使用。</p>' : ''}
     </section>` },
-    { id: 'roles', label: '岗位模型', note: roles.length + ' 个岗位', html: `<section class="sheet model-role-sheet"><div class="model-section-head"><h2>岗位模型</h2><p>改完即存，下次调用生效。</p></div>${diagnosis}<div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div></section>` },
+    { id: 'roles', label: '岗位模型', note: roles.length + ' 个岗位', html: `<section class="sheet model-role-sheet"><div class="model-section-head"><h2>岗位模型</h2><p>改完即存，下次调用生效。</p></div><div class="role-list">${rows || '<p>正在读取岗位设置…</p>'}</div></section>` },
   ];
   const shown = groups.find((item) => item.id === group) ?? groups[0];
   return `<div class="page-shell model-page">

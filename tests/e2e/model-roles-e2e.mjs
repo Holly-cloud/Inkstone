@@ -63,17 +63,18 @@ try {
     assert.equal(fs.readFileSync(path.join(profile, 'writing.sqlite')).includes(key), false);
   };
   const panel = () => page.locator('.line-diagnosis');
-  const openDiagnosis = async () => { await panel().locator('summary').click(); await panel().getByRole('button', { name: '复制诊断信息' }).waitFor(); };
-  await showGroup(page, 'roles');
-  await openDiagnosis();
+  const lineCheck = (gateway) => page.locator('.gateway-card[data-gateway="' + gateway + '"] [data-action="check-model-line"]');
+  await panel().waitFor();
   assert.match(await panel().innerText(), /尚无调用记录/);
+  assert.match(await panel().innerText(), /会真实请求服务商，消耗一次额度。不发送作品内容。/);
   assert.equal(await panel().getByRole('button', { name: '检查连通性' }).isDisabled(), true);
+  assert.deepEqual(await page.locator('.gateway-card [data-action="check-model-line"]').evaluateAll((nodes) => nodes.map((node) => [node.dataset.value, node.disabled])),
+    [['gemini', true], ['deepseek', true], ['gc', true], ['bl', true]], '无可用密钥时各线路旁的检查按钮禁用');
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-01-empty.png') });
   for (const [line, endpoint] of [['gemini', 'v1beta/models/gemini-4-neon:generateContent'], ['deepseek', 'v1/responses']]) {
     await panel().locator('select').selectOption(line);
     await panel().getByText('https://cf.api.fan/' + endpoint, { exact: true }).waitFor();
   }
-  await panel().locator('summary').click();
   await showGroup(page, 'keys');
   const firstKey = 'synthetic-model-key-initial';
   const secondKey = 'synthetic-model-key-replaced';
@@ -101,14 +102,14 @@ try {
   await page.locator('#model-key-input-bl').fill('synthetic-bl-key');
   await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.locator('[data-gateway="bl"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
+  await page.locator('[data-gateway="bl"] [data-action="check-model-line"]:not([disabled])').waitFor();
+  assert.equal(await lineCheck('bl').isEnabled(), true, 'BL 线路保存密钥后可直接检查');
   await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
   const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
   assert.deepEqual(generated, { ok: true, value: 'OK' });
-  await showGroup(page, 'roles');
-  await openDiagnosis();
   await panel().locator('select').selectOption('gc');
   assert.match(await panel().innerText(), /调用成功/);
-  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 1, '展开不发请求');
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 1, '读取诊断不发请求');
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-02-record.png') });
   await panel().getByRole('button', { name: '检查连通性' }).click();
   await panel().getByText('检查成功', { exact: false }).waitFor();
@@ -145,11 +146,18 @@ try {
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
+  await lineCheck('bl').click();
+  await panel().locator('select').evaluate((node) => { if (node.value !== 'bl') throw new Error('检查按钮未切换到 BL 线路'); return true; });
+  await panel().getByText('检查成功', { exact: false }).waitFor();
+  assert.match(await panel().innerText(), /BL 线路 · GPT · gpt-6.2-sol/);
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 7, '线路旁按钮只发一次检查');
+  await checkDisplayedRequest('responses');
+  await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-04-line-button.png') });
   await page.setViewportSize({ width: 490, height: 900 });
   assert.ok(await panel().evaluate(node => node.scrollWidth - node.clientWidth <= 1));
   await page.setViewportSize({ width: 1424, height: 921 });
-  await panel().locator('summary').click();
-  console.log('✓ 线路诊断：无记录、正常调用、401、单次请求、复制脱敏和窄窗');
+  await showGroup(page, 'roles');
+  console.log('✓ 线路诊断：固定入口、逐线路按钮、无记录、正常调用、401、单次请求、复制脱敏和窄窗');
 
 
   const rows = page.locator('.role-row');
@@ -206,11 +214,10 @@ try {
   assert.equal(await page.locator('[data-role-line="assistant"]').inputValue(), 'deepseek', '没改的岗位回到默认');
   assert.deepEqual(config().roleLines, { draft: 'gemini' });
   console.log('✓ 重启：作者选过的岗位照旧，其余岗位仍走默认');
-  await openDiagnosis();
+  await showGroup(page, 'keys');
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
-  await panel().locator('summary').click();
-  await showGroup(page, 'keys');
+  assert.equal(await lineCheck('bl').isEnabled(), true, '重启后 BL 线路仍可直接检查');
   assert.equal(await custom().isChecked(), true);
   assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
   assert.equal(await input().inputValue(), '');
@@ -220,6 +227,9 @@ try {
   await input().waitFor({ state: 'detached' });
   assert.equal(await builtin().isChecked(), true);
   assert.deepEqual(await status(), { mode: 'unavailable', selected: 'builtin', saved: false });
+  await page.locator('[data-gateway="pa"] [data-action="check-model-line"][disabled]').first().waitFor();
+  assert.deepEqual(await page.locator('[data-gateway="pa"] [data-action="check-model-line"]').evaluateAll((nodes) => nodes.map((node) => node.disabled)),
+    [true, true], '清除密钥后 Pa 线路检查按钮恢复禁用');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-03-cleared.png') });
   console.log('✓ 密钥：正常桌面入口保存、替换、切换、重启、清除；测试传输限隔离目录');
   await page.setViewportSize({ width: 620, height: 900 });

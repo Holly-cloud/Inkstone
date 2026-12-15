@@ -536,6 +536,7 @@ function render({ restoreFocus = false } = {}) {
       if (keepRange && typeof kept.setSelectionRange === 'function') kept.setSelectionRange(keepRange[0], keepRange[1]);
     }
   }
+  if (view === 'models') void readLineDiagnosis();
   // 小窗关闭或提交后，焦点回到正文里原来那一段。
   const returnPara = reviewUi.returnFocusParaId;
   reviewUi.returnFocusParaId = null;
@@ -1931,7 +1932,7 @@ const actions = {
     dialog.close();
     notice('安装程序已启动。按它的提示退出纸间即可完成更新；正文已保存。');
   },
-  'check-model-line': () => readLineDiagnosis(true),
+  'check-model-line': (line) => readLineDiagnosis(true, line),
   'copy-model-diagnosis': async () => {
     const line = document.getElementById('diagnosis-line')?.value;
     try {
@@ -2701,28 +2702,27 @@ function updateSaveIndicator() {
   if (indicator) indicator.innerHTML = `<span class="save-dot">${icon(saved ? 'check' : 'close')}</span>${saveCaption()}`;
 }
 
-async function readLineDiagnosis(check = false) {
+async function readLineDiagnosis(check = false, lineId) {
   const select = document.getElementById('diagnosis-line');
-  const body = select?.parentElement.querySelector('.line-diagnosis-body');
+  const body = select?.closest('.line-diagnosis')?.querySelector('.line-diagnosis-body');
   if (!body || (check && select.disabled)) return;
+  if (lineId && [...select.options].some((option) => option.value === lineId)) select.value = lineId;
   const line = select.value;
   if (check) select.disabled = true;
   body.textContent = check ? '正在检查连通性…' : '正在读取诊断…';
   try {
     const result = await (check ? desktop.checkModelLine(line) : desktop.modelDiagnosis(line));
     if (!body.isConnected || line !== select.value) return;
-    if (result.ok) body.innerHTML = diagnosisBody(result.value);
-    else if (check) { await readLineDiagnosis(); notice(result.error); }
+    if (result.ok) {
+      body.innerHTML = diagnosisBody(result.value);
+      if (check && lineId) select.closest('.line-diagnosis')?.scrollIntoView({ block: 'nearest' });
+    } else if (check) { await readLineDiagnosis(); notice(result.error); }
     else body.textContent = result.error;
   } catch { if (body.isConnected) body.textContent = '未能读取线路诊断。'; }
   finally { if (check) select.disabled = false; }
 }
 
 app.addEventListener('toggle', async (event) => {
-  if (event.target.matches?.('.line-diagnosis[open]') && !event.target.querySelector('#diagnosis-line').disabled) {
-    void readLineDiagnosis();
-    return;
-  }
   const node = event.target;
   if (!(node instanceof HTMLDetailsElement) || node.id !== 'change-log' || !node.open) return;
   const current = chapter();

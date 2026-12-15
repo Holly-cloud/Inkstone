@@ -15,6 +15,8 @@
 .route-settings > div { border: 1px solid var(--rule); border-radius: 8px; padding: 8px; font-size: var(--size-small); }
 .route-settings p { color: var(--muted); }
 
+/* 线路分组内容长短不同，左栏高度按可视区固定，切组和滚动都不跳动。 */
+.model-page .page-rail { height: calc(100dvh - 181px); }
 .model-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .model-key-status { padding: 3px 9px; border-radius: 999px; background: #ece9ee; color: var(--muted); font-size: var(--size-small); }
 .model-key-status[data-mode="live"] { background: #e6f0e8; color: #285436; }
@@ -31,17 +33,22 @@
 .gateway-head code { color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
 .gateway-head .model-key-status { margin-left: auto; }
 .gateway-models { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--size-small); }
-.gateway-models li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.gateway-models li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .gateway-models span { color: var(--muted); }
+.gateway-models .line-check { margin-left: auto; }
 .gateway-card form > label { display: block; margin: 9px 0 4px; font-size: var(--size-small); }
 .model-key-fields { display: flex; flex-wrap: wrap; gap: 7px; }
 .model-key-fields input { width: min(100%, 22rem); min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 9px; color: var(--ink); }
 
-/* 岗位说明在「i」悬停或聚焦时展开。 */
-.line-diagnosis { margin: 10px 0; font-size: var(--size-small); }
-.line-diagnosis summary { color: var(--accent-strong); cursor: pointer; width: fit-content; }
-.line-diagnosis select { margin: 8px; max-width: 100%; }
-.line-diagnosis-body { padding: 8px 0; }
+/* 线路诊断固定显示在线路卡片下方，每条线路也可直接检查。 */
+.line-diagnosis { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: #ffffffb8; font-size: var(--size-small); }
+.line-diagnosis-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.line-diagnosis-head h3 { margin: 0; font-size: var(--size-medium); }
+.line-diagnosis-head label { margin-left: auto; color: var(--muted); }
+.line-diagnosis select { max-width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 6px 7px; background: #ffffffb8; color: var(--ink); font-size: var(--size-small); }
+.line-diagnosis > p { margin: 7px 0 0; color: var(--muted); }
+.line-diagnosis-body { padding: 8px 0 0; }
+.line-diagnosis-body:empty { display: none; }
 .line-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0; }
 .line-facts dt { color: var(--muted); }
 .line-facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -54,6 +61,7 @@
 .role-info-pop { display: none; position: absolute; z-index: 4; top: calc(100% + 8px); right: -6px; width: min(19rem, 62vw); padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--control-radius); background: #fff; box-shadow: var(--shadow); color: var(--muted); font: var(--size-small)/1.6 var(--sans); font-style: normal; text-align: left; white-space: normal; }
 .role-info:hover .role-info-pop, .role-info:focus-visible .role-info-pop { display: block; }
 @media (max-width: 620px) {
+  .model-page .page-rail { height: auto; }
   /* 窄窗：岗位名与「i」占第一行，下拉框单独一行铺满。 */
   .role-row { grid-template-columns: minmax(0, 1fr) auto; }
   .role-about { grid-area: 1 / 1; }

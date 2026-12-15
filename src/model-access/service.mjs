@@ -388,9 +388,21 @@ export async function checkModelLine(config, transport = fetch) {
       headers: { 'Content-Type': 'application/json', ...config.headers }, body: JSON.stringify(body) });
     httpStatus = response.status;
     if (!response.ok) {
-      void response.body?.cancel().catch(() => {});
-      return failure(({ 401: '密钥未获授权。', 403: '密钥没有模型访问权限。', 404: '找不到端点或模型。', 429: '服务限流或额度不足。' })[httpStatus]
-        ?? (httpStatus >= 500 ? '服务商暂时无法处理请求。' : '服务商拒绝请求，请检查模型和接口。'));
+      const fixed = ({ 401: '密钥未获授权。', 403: '密钥没有模型访问权限。', 404: '找不到端点或模型。', 429: '服务限流或额度不足。' })[httpStatus];
+      if (fixed) {
+        void response.body?.cancel().catch(() => {});
+        return failure(fixed);
+      }
+      let providerError = '';
+      if (httpStatus < 500) {
+        try {
+          const info = JSON.parse(await upstreamText(response));
+          const key = config.headers?.Authorization?.replace(/^Bearer\s+/iu, '') || config.headers?.['x-goog-api-key'] || null;
+          providerError = responseErrorText(info, config.redaction?.redact ?? createRedaction(key).redact);
+        } catch { void response.body?.cancel().catch(() => {}); }
+      } else void response.body?.cancel().catch(() => {});
+      return failure(httpStatus >= 500 ? '服务商暂时无法处理请求。'
+        : providerError ? `服务商拒绝请求（${providerError}）。请检查模型和接口。` : '服务商拒绝请求，请检查模型和接口。');
     }
     let data;
     try { data = JSON.parse(await upstreamText(response)); }

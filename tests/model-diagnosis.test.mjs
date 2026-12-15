@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { checkModelLine, runModel } from '../src/model-access/service.mjs';
 import { lineConfig } from '../src/model-access/routes.js';
 import { responsesFixture } from './fixtures/responses-fixture.mjs';
-import { diagnosisBody } from '../src/model-access/model-view.js';
+import { diagnosisBody, modelPage } from '../src/model-access/model-view.js';
 
 const secret = 'synthetic-diagnostic-secret';
 
@@ -51,6 +51,43 @@ test('检查失败只发布状态码和固定原因，不携带回包或异常�
   const echoed = await checkModelLine(config, async () => Response.json(responsesFixture(secret, secret)));
   assert.equal(echoed.modelConfirmed, false);
   assert.doesNotMatch(JSON.stringify(echoed), new RegExp(secret));
+});
+
+test('连通性检查遇到拒绝时保留 HTTP 状态与脱敏后的上游原因', async () => {
+  const config = lineConfig('bl', secret);
+  const result = await checkModelLine(config, async () => Response.json({ error: { type: 'invalid_request_error', message: '请求被拒绝：' + secret } }, { status: 400 }));
+  assert.equal(result.ok, false);
+  assert.equal(result.httpStatus, 400);
+  assert.match(result.reason, /服务商拒绝请求（invalid_request_error · 请求被拒绝/);
+  assert.ok(!result.reason.includes(secret));
+  const html = diagnosisBody({ ...config, source: '自定义密钥', state: '密钥已配置', last: { ...result, at: '2026-12-15T00:00:00Z' } });
+  assert.ok(html.includes('HTTP 400 · ' + result.reason));
+  assert.ok(!html.includes(secret));
+});
+
+test('线路页固定展示诊断入口，每条线路带自己的检查按钮和密钥禁用态', () => {
+  const lines = [
+    { lineId: 'gemini', name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', gateway: 'pa', label: 'Pa 线路 · Gemini · gemini-4-neon' },
+    { lineId: 'bl', name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'bl', label: 'BL 线路 · GPT · gpt-6.2-sol' },
+  ];
+  const gateways = [
+    { id: 'pa', name: 'Pa 线路', baseUrl: 'https://cf.api.fan', builtin: true },
+    { id: 'bl', name: 'BL 线路', baseUrl: 'https://buliangrenai.com', builtin: false },
+  ];
+  const base = { lines, gateways, roles: [], editable: true };
+  const live = modelPage({ ...base, keys: { pa: { mode: 'live', selected: 'builtin' }, bl: { mode: 'live', selected: 'user' } } });
+  assert.doesNotMatch(live, /<details[^>]*class="line-diagnosis"/);
+  assert.match(live, /<section class="line-diagnosis"/);
+  assert.match(live, /id="line-check-note">会真实请求服务商，消耗一次额度。不发送作品内容。</);
+  const checkButton = (html, line) => html.match(new RegExp('<button[^>]*data-value="' + line + '"[^>]*>检查连通性</button>'))?.[0] ?? '';
+  assert.ok(checkButton(live, 'bl').includes('aria-describedby="line-check-note"'));
+  assert.ok(!checkButton(live, 'bl').includes('disabled'));
+  assert.ok(!checkButton(live, 'gemini').includes('disabled'));
+  const locked = modelPage({ ...base, keys: { pa: { mode: 'unavailable' }, bl: { mode: 'invalid' } } });
+  assert.ok(checkButton(locked, 'bl').includes('disabled'));
+  assert.ok(checkButton(locked, 'gemini').includes('disabled'));
+  const roles = modelPage({ ...base, keys: { bl: { mode: 'live' } }, group: 'roles' });
+  assert.doesNotMatch(roles, /line-diagnosis|检查连通性/);
 });
 
 test('正常调用不开 trace 仍提供安全诊断，HTTP 码不被应用错误码覆盖', async () => {
