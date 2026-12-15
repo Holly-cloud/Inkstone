@@ -4,7 +4,7 @@ import { lineConfig } from '../src/model-access/routes.js';
 import { runModel, checkModelLine } from '../src/model-access/service.mjs';
 import { traceReceive } from '../src/model-access/trace-structure.mjs';
 import { failureText } from '../src/model-access/failures.js';
-import { responsesFixture, chapterCall } from './fixtures/responses-fixture.mjs';
+import { responsesFixture, responsesStreamEvents, sseResponse, chapterCall } from './fixtures/responses-fixture.mjs';
 
 for (const [line, field, value] of [['gc', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
   const config = lineConfig(line, 'synthetic-key');
@@ -69,8 +69,10 @@ test('4xx 拒绝保留线路与上游错误摘要，不冒充网络失败也不�
   const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
   const diagnoses = [];
   let calls = 0;
-  await assert.rejects(runModel(config, 'formal-handoff', {}, undefined, trace, async () => {
+  await assert.rejects(runModel(config, 'formal-handoff', {}, undefined, trace, async (_url, request) => {
     calls++;
+    assert.equal(JSON.parse(request.body).stream, true);
+    assert.equal(request.headers.Accept, 'text/event-stream');
     return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
   }, row => diagnoses.push(row)), error => {
     assert.equal(error.failureCode, 'rejected');
@@ -89,6 +91,76 @@ test('4xx 拒绝保留线路与上游错误摘要，不冒充网络失败也不�
   assert.equal(trace.httpStatus, 400);
   assert.match(trace.response, /请求被拒绝/u);
   assert.match(diagnoses[0].reason, /请求被拒绝/u);
+});
+
+test('BL 流式 Responses：正文、交接、助手工具调用都按 SSE 累积并保留最终结构与用量', async () => {
+  const config = lineConfig('bl', 'synthetic-key');
+  const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
+  const chapter = await runModel(config, 'formal-chapter', { part: 2 }, undefined, trace, async (_url, request) => {
+    assert.equal(request.headers.Accept, 'text/event-stream');
+    const body = JSON.parse(request.body);
+    assert.equal(body.stream, true);
+    assert.equal(body.store, false);
+    return sseResponse(responsesStreamEvents(config.model, '{"text":"第一段。\\n\\n第二段。"}', { chunks: ['{"text":"第一段。', '\\n\\n第二段。"}'] }));
+  });
+  assert.deepEqual(chapter, { text: '第一段。\n\n第二段。' });
+  assert.equal(trace.parameters.stream, true);
+  assert.equal(trace.status, 'ok');
+  assert.deepEqual(trace.usage, { input_tokens: 20, output_tokens: 12, total_tokens: 32 });
+  assert.equal(traceReceive(trace).blocks[0].text, '第一段。\n\n第二段。');
+
+  const handoff = await runModel(config, 'formal-handoff', {}, undefined, undefined, async () =>
+    sseResponse(responsesStreamEvents(config.model, '{"handoffs":[],"facts":[]}')));
+  assert.deepEqual(handoff, { handoffs: [], facts: [] });
+
+  const call = chapterCall('arrive', 'call_sse');
+  const assistant = await runModel(config, 'assistant', { request: '查' }, undefined, undefined, async (_url, request) => {
+    assert.equal(JSON.parse(request.body).stream, true);
+    const item = { ...call, arguments: '' };
+    return sseResponse([
+      { event: 'response.created', data: { type: 'response.created', response: { status: 'in_progress', model: config.model, output: [] } } },
+      { event: 'response.output_item.added', data: { type: 'response.output_item.added', output_index: 0, item } },
+      { event: 'response.function_call_arguments.delta', data: { type: 'response.function_call_arguments.delta', output_index: 0, delta: '{"id":' } },
+      { event: 'response.function_call_arguments.delta', data: { type: 'response.function_call_arguments.delta', output_index: 0, delta: '"arrive"}' } },
+      { event: 'response.output_item.done', data: { type: 'response.output_item.done', output_index: 0, item: call } },
+      { event: 'response.completed', data: { type: 'response.completed', response: { ...responsesFixture(config.model, ''), status: 'completed', model: config.model, output: [call] } } },
+    ]);
+  });
+  assert.deepEqual(assistant, { call: { type: 'function_call', name: 'get-chapter', call_id: 'call_sse', arguments: '{"id":"arrive"}' } });
+});
+
+test('BL 流式 Responses：最终事件缺 output 时由 delta 重建，失败事件与中断不当作正文', async () => {
+  const config = lineConfig('bl', 'synthetic-key');
+  const rebuilt = await runModel(config, 'formal-chapter', { part: 1 }, undefined, undefined, async () => sseResponse([
+    { event: 'response.created', data: { type: 'response.created', response: { status: 'in_progress', model: config.model, output: [] } } },
+    { event: 'response.output_text.delta', data: { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: '{"text":"只靠' } },
+    { event: 'response.output_text.delta', data: { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: 'delta"} ' } },
+    { event: 'response.output_text.done', data: { type: 'response.output_text.done', output_index: 0, content_index: 0, text: '{"text":"只靠 delta"}' } },
+    { event: 'response.completed', data: { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } } } },
+  ]));
+  assert.deepEqual(rebuilt, { text: '只靠 delta' });
+
+  for (const events of [
+    [{ event: 'error', data: { type: 'error', code: 'invalid_request_error', message: '请求被拒绝' } }],
+    [{ event: 'response.failed', data: { type: 'response.failed', response: { status: 'failed', error: { type: 'invalid_request_error', message: '请求被拒绝' } } } }],
+  ]) {
+    await assert.rejects(runModel(config, 'formal-handoff', {}, undefined, undefined, async () => sseResponse(events)), error => {
+      assert.equal(error.failureCode, 'rejected');
+      assert.match(error.authorDetail, /流式错误：invalid_request_error · 请求被拒绝/u);
+      assert.doesNotMatch(error.message, /data:|event:/u);
+      return true;
+    });
+  }
+  await assert.rejects(runModel(config, 'formal-handoff', {}, undefined, undefined, async () => sseResponse([
+    { event: 'response.output_text.delta', data: { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: '半截正文' } },
+  ])), error => {
+    assert.equal(error.failureCode, 'incomplete');
+    assert.match(error.authorDetail, /流式响应在完成事件前中断/u);
+    return true;
+  });
+  await assert.rejects(runModel(config, 'formal-chapter', {}, undefined, undefined, async () => sseResponse([
+    { event: 'response.output_text.delta', data: 'not-json' },
+  ])), { failureCode: 'envelope' });
 });
 
 test('正文回包兼容纯正文、围栏说明与未转义换行，残缺 JSON 保留语法定位', async () => {

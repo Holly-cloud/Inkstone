@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkModelLine, runModel } from '../src/model-access/service.mjs';
 import { lineConfig } from '../src/model-access/routes.js';
-import { responsesFixture } from './fixtures/responses-fixture.mjs';
+import { responsesFixture, responsesStreamEvents, sseResponse } from './fixtures/responses-fixture.mjs';
 import { diagnosisBody, modelPage } from '../src/model-access/model-view.js';
 
 const secret = 'synthetic-diagnostic-secret';
@@ -24,8 +24,10 @@ for (const line of ['gc', 'deepseek', 'bl', 'gemini']) test(line + '：检查使
     }
     assert.equal(request.headers.Authorization, 'Bearer ' + secret);
     assert.equal(url, config.endpoint);
-    assert.deepEqual(json, { model: config.model, instructions: 'Reply OK.', input: [{ role: 'user', content: 'Connectivity check.' }], store: false, stream: false, max_output_tokens: 256 });
-    return Response.json(responsesFixture(config.model, 'OK'));
+    const stream = line === 'bl';
+    assert.equal(request.headers.Accept, stream ? 'text/event-stream' : undefined);
+    assert.deepEqual(json, { model: config.model, instructions: 'Reply OK.', input: [{ role: 'user', content: 'Connectivity check.' }], store: false, stream, max_output_tokens: 256 });
+    return stream ? sseResponse(responsesStreamEvents(config.model, 'OK')) : Response.json(responsesFixture(config.model, 'OK'));
   });
   assert.equal(calls, 1);
   assert.equal(result.ok, true);
@@ -63,6 +65,24 @@ test('连通性检查遇到拒绝时保留 HTTP 状态与脱敏后的上游原�
   const html = diagnosisBody({ ...config, source: '自定义密钥', state: '密钥已配置', last: { ...result, at: '2026-12-15T00:00:00Z' } });
   assert.ok(html.includes('HTTP 400 · ' + result.reason));
   assert.ok(!html.includes(secret));
+});
+
+test('BL 连通性检查解析 SSE，并把流内错误和中断转成可读失败原因', async () => {
+  const config = lineConfig('bl', secret);
+  const ok = await checkModelLine(config, async () => sseResponse(responsesStreamEvents(config.model, 'OK')));
+  assert.equal(ok.ok, true);
+  assert.equal(ok.modelConfirmed, true);
+  const failed = await checkModelLine(config, async () => sseResponse([
+    { event: 'response.failed', data: { type: 'response.failed', response: { status: 'failed', error: { type: 'invalid_request_error', message: '请求被拒绝：' + secret } } } },
+  ]));
+  assert.equal(failed.ok, false);
+  assert.match(failed.reason, /服务商拒绝请求（流式错误：invalid_request_error · 请求被拒绝/);
+  assert.ok(!failed.reason.includes(secret));
+  const interrupted = await checkModelLine(config, async () => sseResponse([
+    { event: 'response.output_text.delta', data: { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: '半截' } },
+  ]));
+  assert.equal(interrupted.ok, false);
+  assert.match(interrupted.reason, /流式响应在完成事件前中断/);
 });
 
 test('线路页固定展示诊断入口，每条线路带自己的检查按钮和密钥禁用态', () => {

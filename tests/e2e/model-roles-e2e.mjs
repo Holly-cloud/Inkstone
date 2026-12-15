@@ -119,15 +119,17 @@ try {
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 3, '失败检查不重试');
   assert.doesNotMatch(await panel().innerText(), /最近成功\s*尚未成功/);
-  const checkDisplayedRequest = async protocol => {
+  const checkDisplayedRequest = async (protocol, stream) => {
     const intercepted = await app.evaluate(() => globalThis.diagnosisRequests.at(-1));
     assert.equal(intercepted.method, 'POST');
     assert.equal(intercepted.url, await panel().locator('code').first().textContent());
     assert.equal(protocol, await panel().locator('code').nth(1).textContent());
-    if (protocol === 'responses') assert.equal(intercepted.body.store, false);
-    else assert.equal(intercepted.body.contents[0].parts[0].text, 'Reply OK.');
+    if (protocol === 'responses') {
+      assert.equal(intercepted.body.store, false);
+      if (stream !== undefined) assert.equal(intercepted.body.stream, stream, 'BL 流式，其余 Responses 线路非流式');
+    } else assert.equal(intercepted.body.contents[0].parts[0].text, 'Reply OK.');
   };
-  await checkDisplayedRequest('responses');
+  await checkDisplayedRequest('responses', false);
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-03-failure.png') });
   await app.evaluate(({ clipboard }) => { clipboard.writeText = (text) => { globalThis.diagnosisCopied = text; }; });
   await panel().getByRole('button', { name: '复制诊断信息' }).click();
@@ -135,15 +137,16 @@ try {
   const copied = await app.evaluate(() => globalThis.diagnosisCopied);
   assert.match(copied, /gpt-6.2-sol[\s\S]*自定义密钥[\s\S]*HTTP 401/);
   assert.match(copied, /协议：responses/);
-  for (const [line, protocol] of [['deepseek', 'responses'], ['gemini', 'gemini'], ['bl', 'responses']]) {
+  for (const [line, protocol, stream] of [['deepseek', 'responses', false], ['gemini', 'gemini', undefined], ['bl', 'responses', true]]) {
     await panel().locator('select').selectOption(line);
     await panel().getByText('尚无调用记录', { exact: true }).waitFor();
     await panel().getByRole('button', { name: '检查连通性' }).click();
     await panel().getByText('检查成功', { exact: false }).waitFor();
-    await checkDisplayedRequest(protocol);
+    await checkDisplayedRequest(protocol, stream);
   }
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).url), 'https://buliangrenai.com/responses', 'BL 线路走站点公布的基址与根路径 /responses');
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).body.model), 'gpt-6.3-astra', 'BL 线路请求体使用新模型名');
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).body.stream), true, 'BL 线路检查使用流式 Responses');
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
@@ -152,7 +155,7 @@ try {
   await panel().getByText('检查成功', { exact: false }).waitFor();
   assert.match(await panel().innerText(), /BL 线路 · GPT · gpt-6.3-astra/);
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 7, '线路旁按钮只发一次检查');
-  await checkDisplayedRequest('responses');
+  await checkDisplayedRequest('responses', true);
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-04-line-button.png') });
   await page.setViewportSize({ width: 490, height: 900 });
   assert.ok(await panel().evaluate(node => node.scrollWidth - node.clientWidth <= 1));

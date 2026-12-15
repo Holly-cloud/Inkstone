@@ -21,8 +21,10 @@ test('线路配置：Gemini 走原生接口，Pa、GC 与 BL 线路的 Responses
   assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
   assert.equal(gemini.headers['x-goog-api-key'], 'test-key');
   assert.equal(lineConfig('bl', 'test-key').endpoint, 'https://buliangrenai.com/responses');
-  assert.equal(lineConfig('gc', 'test-key').model, 'gpt-6.2-sol', '只改 BL 线路，GC 线路模型不变');
   assert.equal(lineConfig('bl', 'test-key').model, 'gpt-6.3-astra');
+  assert.equal(lineConfig('bl', 'test-key').stream, true, 'BL 线路的 Responses 请求使用流式');
+  assert.equal(lineConfig('gc', 'test-key').stream, undefined, '其它线路保持非流式');
+  assert.equal(lineConfig('gc', 'test-key').model, 'gpt-6.2-sol', '只改 BL 线路，GC 线路模型不变');
   for (const line of ['gc', 'deepseek', 'bl']) {
     const config = lineConfig(line, 'test-key');
     assert.equal(config.protocol, 'responses');

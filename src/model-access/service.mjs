@@ -148,6 +148,124 @@ function responseErrorText(result, redact = value => value) {
   return [type, message].filter(Boolean).filter((item, index, list) => list.indexOf(item) === index).join(' · ');
 }
 
+function redactorFor(config, traceRedact) {
+  if (traceRedact) return traceRedact;
+  if (config.redaction?.redact) return config.redaction.redact;
+  const key = config.headers?.Authorization?.replace(/^Bearer\s+/iu, '') || config.headers?.['x-goog-api-key'] || null;
+  return createRedaction(key).redact;
+}
+
+function streamFailure(payload, redact) {
+  const source = payload?.error ?? payload?.response?.error ?? (payload && (payload.message || payload.code) ? payload : null);
+  const error = typeof source === 'string' ? { message: source } : source && typeof source === 'object' ? source : {};
+  const type = typeof error.type === 'string' && error.type !== 'error' ? error.type : typeof error.code === 'string' ? error.code : '';
+  const message = typeof error.message === 'string' ? error.message : typeof error.code === 'string' ? error.code : '';
+  const detail = responseErrorText({ error: { type, message } }, redact);
+  const rejected = /invalid|reject|permission|forbidden|unsupported|not[_-]?found|拒绝|无权限/iu.test(`${type} ${message}`);
+  return Object.assign(new RequestError(502, rejected ? '模型服务拒绝了本次请求。' : '模型没有返回可用的完整文本。', rejected ? 'rejected' : 'incomplete'), {
+    authorDetail: detail ? `流式错误：${detail}` : '流式错误事件',
+  });
+}
+
+function parseResponsesStream(raw, redact = value => value) {
+  const events = [];
+  for (const block of raw.replace(/\r\n?/gu, '\n').split(/\n{2,}/u)) {
+    let type = '';
+    const data = [];
+    for (const line of block.split('\n')) {
+      if (!line || line.startsWith(':')) continue;
+      const colon = line.indexOf(':');
+      const field = colon < 0 ? line : line.slice(0, colon);
+      const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /u, '');
+      if (field === 'event') type = value.trim();
+      else if (field === 'data') data.push(value);
+    }
+    if (!data.length) continue;
+    const joined = data.join('\n').trim();
+    if (!joined) continue;
+    if (joined === '[DONE]') continue;
+    let payload;
+    try { payload = JSON.parse(joined); }
+    catch { throw new RequestError(502, '线路返回的流式数据无法解析。', 'envelope'); }
+    events.push({ type: type || (typeof payload?.type === 'string' ? payload.type : ''), data: payload });
+  }
+  if (!events.length) throw Object.assign(new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete'), { authorDetail: '流式响应为空或没有事件数据。' });
+  const items = [];
+  const put = (index, item) => { items[Number.isSafeInteger(index) && index >= 0 ? index : items.length] = item; };
+  let final, completed = false, model = '', usage = null, incomplete = false;
+  for (const { type, data } of events) {
+    const kind = type || (typeof data?.type === 'string' ? data.type : '');
+    if (kind === 'error' || kind === 'response.failed') throw streamFailure(data, redact);
+    if (kind === 'response.incomplete') {
+      incomplete = true;
+      completed = true;
+      final = data?.response && typeof data.response === 'object' ? { ...data.response, status: data.response.status || 'incomplete' } : { status: 'incomplete' };
+      continue;
+    }
+    if (kind === 'response.completed' || kind === 'response.done') {
+      final = data?.response && typeof data.response === 'object' ? { ...data.response } : {};
+      if (!final.status) final.status = 'completed';
+      completed = true;
+      continue;
+    }
+    if (kind === 'response.created' || kind === 'response.in_progress') {
+      if (data?.response?.model && !model) model = data.response.model;
+      if (data?.response?.usage) usage = data.response.usage;
+      continue;
+    }
+    if (kind === 'response.output_item.added' || kind === 'response.output_item.done') {
+      const item = data?.item;
+      if (!item || typeof item !== 'object') continue;
+      const index = Number.isSafeInteger(data.output_index) ? data.output_index : items.length;
+      if (kind === 'response.output_item.done') {
+        const prev = items[index];
+        const next = { ...item };
+        if (Array.isArray(item.content)) next.content = item.content.map(part => ({ ...part }));
+        if ((!Array.isArray(next.content) || !next.content.length) && Array.isArray(prev?.content) && prev.content.length) next.content = prev.content;
+        if (next.type === 'function_call' && !next.arguments && prev?.arguments) next.arguments = prev.arguments;
+        put(index, next);
+      } else {
+        put(index, { ...item, ...(Array.isArray(item.content) ? { content: item.content.map(part => ({ ...part })) } : {}) });
+      }
+      continue;
+    }
+    if (kind === 'response.output_text.delta' || kind === 'response.output_text.done') {
+      const index = Number.isSafeInteger(data?.output_index) ? data.output_index : 0;
+      const contentIndex = Number.isSafeInteger(data?.content_index) ? data.content_index : 0;
+      const item = items[index] ?? { type: 'message', role: 'assistant', content: [] };
+      if (!Array.isArray(item.content)) item.content = [];
+      const part = item.content[contentIndex] ?? { type: 'output_text', text: '' };
+      if (part.type !== 'output_text') part.type = 'output_text';
+      if (kind === 'response.output_text.delta') {
+        if (typeof data?.delta === 'string') part.text = (typeof part.text === 'string' ? part.text : '') + data.delta;
+      } else if (typeof data?.text === 'string') part.text = data.text;
+      item.content[contentIndex] = part;
+      put(index, item);
+      continue;
+    }
+    if (kind === 'response.function_call_arguments.delta' || kind === 'response.function_call_arguments.done') {
+      const index = Number.isSafeInteger(data?.output_index) ? data.output_index : 0;
+      const item = items[index] ?? { type: 'function_call', arguments: '' };
+      if (kind === 'response.function_call_arguments.delta') {
+        if (typeof data?.delta === 'string') item.arguments = (typeof item.arguments === 'string' ? item.arguments : '') + data.delta;
+      } else if (typeof data?.arguments === 'string') item.arguments = data.arguments;
+      put(index, item);
+    }
+  }
+  if (!completed) throw Object.assign(new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete'), { authorDetail: '流式响应在完成事件前中断。' });
+  if (incomplete) return final;
+  if (!final) final = {};
+  if (!Array.isArray(final.output) || !final.output.length) {
+    const assembled = items.filter(Boolean);
+    if (assembled.length) final.output = assembled;
+  }
+  if (Array.isArray(final.output)) for (const item of final.output) if (item?.type === 'message' && !item.role) item.role = 'assistant';
+  if (!final.model && model) final.model = model;
+  if (!final.usage && usage) final.usage = usage;
+  if (!final.status) final.status = 'completed';
+  return final;
+}
+
 export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
   if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。', 'no-route');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
@@ -155,6 +273,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   const protocol = config.protocol ?? 'chat-completions';
   const native = protocol === 'gemini';
   const responses = protocol === 'responses';
+  const stream = responses && config.stream === true;
   const assistantTools = task === 'assistant' && responses;
   const items = input.assistantToolItems ?? [];
   let priorIds;
@@ -200,13 +319,13 @@ export async function runModel(config, task, input, signal, trace, transport = f
     const payload = native ? {
       systemInstruction: { parts: [{ text: system }] },
       contents: [...prior, { role: 'user', parts: [{ text: content }] }],
-    } : responses ? { model: config.model, instructions: system, input: [...prior, { role: 'user', content }, ...(assistantTools ? items : [])], store: false, stream: false, ...(assistantTools && { tools: responsesTools, tool_choice: 'auto', parallel_tool_calls: false }) }
+    } : responses ? { model: config.model, instructions: system, input: [...prior, { role: 'user', content }, ...(assistantTools ? items : [])], store: false, stream, ...(assistantTools && { tools: responsesTools, tool_choice: 'auto', parallel_tool_calls: false }) }
       : { model: config.model, messages: [{ role: 'system', content: system }, ...prior, { role: 'user', content }], stream: false };
     const body = JSON.stringify(payload);
     if (trace?.enabled()) {
       try {
         ({ sanitize, redact } = config.redaction ?? createRedaction(null));
-        traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream: false }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null, transportStage });
+        traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(sanitize(JSON.parse(content))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null, transportStage });
       } catch {
         console.warn('纸间：本次未能写入模型调用记录。');
         trace.warn?.();
@@ -217,7 +336,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
     transportStage = 'no-response';
     const upstream = await transport(config.endpoint, {
       method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-      headers: { 'Content-Type': 'application/json', ...(config.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', ...(stream && { Accept: 'text/event-stream' }), ...(config.headers ?? {}) },
       body,
     });
     httpStatus = upstream.status;
@@ -226,9 +345,20 @@ export async function runModel(config, task, input, signal, trace, transport = f
     try {
       raw = await upstreamText(upstream);
       responseBytes = Buffer.byteLength(raw);
-      result = JSON.parse(raw);
+      if (upstream.ok && stream) {
+        try { result = JSON.parse(raw); }
+        catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          result = parseResponsesStream(raw, redactorFor(config, redact));
+        }
+      } else {
+        result = JSON.parse(raw);
+      }
     } catch (error) {
-      if (upstream.ok) throw error instanceof SyntaxError ? new RequestError(502, '线路响应不是合法 JSON。', 'envelope') : error;
+      if (upstream.ok) {
+        if (stream && traceId && !response) { try { response = redact(raw); } catch {} }
+        throw error instanceof SyntaxError ? new RequestError(502, '线路响应不是合法 JSON。', 'envelope') : error;
+      }
     }
     if (traceId) {
       try {
@@ -237,8 +367,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
       } catch { console.warn('纸间：无法脱敏模型回包，已跳过相关内容。'); }
     }
     if (!upstream.ok) {
-      const redactText = redact ?? config.redaction?.redact ?? createRedaction(null).redact;
-      const providerError = responseErrorText(result, redactText);
+      const providerError = responseErrorText(result, redactorFor(config, redact));
       if ([401, 403].includes(upstream.status)) {
         // 上层据此重取一次凭据；只加标记，不改变原有失败处理。
         const failure = new RequestError(502, responses ? `模型服务返回 HTTP ${upstream.status}：凭据未获授权或没有模型访问权限。` : '模型服务拒绝了凭据或模型权限。', 'auth');
@@ -377,15 +506,16 @@ export async function checkModelLine(config, transport = fetch) {
   const elapsed = () => Math.round(performance.now() - started);
   const native = config.protocol === 'gemini';
   const responses = config.protocol === 'responses';
+  const stream = responses && config.stream === true;
   const prompt = 'Reply OK.';
   const body = native ? { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 16 } }
-    : responses ? { model: config.model, instructions: prompt, input: [{ role: 'user', content: 'Connectivity check.' }], store: false, stream: false, max_output_tokens: 256 }
+    : responses ? { model: config.model, instructions: prompt, input: [{ role: 'user', content: 'Connectivity check.' }], store: false, stream, max_output_tokens: 256 }
       : { model: config.model, messages: [{ role: 'user', content: prompt }], max_tokens: 16, stream: false };
   let httpStatus = null;
   const failure = (reason) => ({ ok: false, httpStatus, reason, durationMs: elapsed() });
   try {
     const response = await transport(config.endpoint, { method: 'POST', redirect: 'error', signal: timeout,
-      headers: { 'Content-Type': 'application/json', ...config.headers }, body: JSON.stringify(body) });
+      headers: { 'Content-Type': 'application/json', ...(stream && { Accept: 'text/event-stream' }), ...config.headers }, body: JSON.stringify(body) });
     httpStatus = response.status;
     if (!response.ok) {
       const fixed = ({ 401: '密钥未获授权。', 403: '密钥没有模型访问权限。', 404: '找不到端点或模型。', 429: '服务限流或额度不足。' })[httpStatus];
@@ -397,16 +527,29 @@ export async function checkModelLine(config, transport = fetch) {
       if (httpStatus < 500) {
         try {
           const info = JSON.parse(await upstreamText(response));
-          const key = config.headers?.Authorization?.replace(/^Bearer\s+/iu, '') || config.headers?.['x-goog-api-key'] || null;
-          providerError = responseErrorText(info, config.redaction?.redact ?? createRedaction(key).redact);
+          providerError = responseErrorText(info, redactorFor(config));
         } catch { void response.body?.cancel().catch(() => {}); }
       } else void response.body?.cancel().catch(() => {});
       return failure(httpStatus >= 500 ? '服务商暂时无法处理请求。'
         : providerError ? `服务商拒绝请求（${providerError}）。请检查模型和接口。` : '服务商拒绝请求，请检查模型和接口。');
     }
     let data;
-    try { data = JSON.parse(await upstreamText(response)); }
-    catch { return failure(timeout.aborted ? '检查超时。' : '服务未返回有效的模型响应。'); }
+    try {
+      const raw = await upstreamText(response);
+      if (stream) {
+        try { data = JSON.parse(raw); }
+        catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          data = parseResponsesStream(raw, redactorFor(config));
+        }
+      } else data = JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof RequestError) {
+        if (error.failureCode === 'rejected') return failure(`服务商拒绝请求（${error.authorDetail ?? error.message}）。请检查模型和接口。`);
+        return failure(error.authorDetail ? `${error.message}（${error.authorDetail}）` : error.message);
+      }
+      return failure(timeout.aborted ? '检查超时。' : '服务未返回有效的模型响应。');
+    }
     if (!(native ? data?.candidates?.[0]?.content?.parts?.length : responses ? responsesText(data)?.trim() : data?.choices?.[0]?.message)) return failure('服务未返回模型结果。');
     const reported = native ? data.modelVersion : data.model;
     // 服务商回包不是可信诊断文本；只确认与请求完全一致的模型标识。
