@@ -61,17 +61,15 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
 const batchStateText = { done: '已完成', running: '进行中', failed: '失败', paused: '已暂停', blocked: '已阻塞', skipped: '已跳过', pending: '未开始' };
 const batchMarks = { done: '✓', running: '●', failed: '✕', paused: 'Ⅱ', blocked: '!', skipped: '–', pending: '○' };
 const batchRange = (batch) => batch.start === undefined ? '' : '第 ' + (batch.start + 1) + '–' + batch.end + ' 章';
-const stageRanges = (stage) => stage.batches.filter(batch => batch.start !== undefined).map(batch => (batch.start + 1) + '–' + batch.end);
-const stageMeta = (stage) => {
-  const ranges = stageRanges(stage), rangeText = ranges.length ? '第 ' + ranges.join('、') + ' 章' : '';
+const stageSummary = (stage) => {
   const current = stage.batches.find(batch => ['running', 'failed', 'paused', 'blocked'].includes(batch.state));
   const where = current ? batchRange(current) : '';
   if (stage.state === 'running') return '进行中' + (where ? ' · ' + where : '');
   if (['failed', 'paused', 'blocked'].includes(stage.state)) return batchStateText[stage.state] + (where ? ' · ' + where : '');
   if (stage.state === 'skipped') return '已跳过 · 旧候选已出段';
-  if (stage.state === 'done') return stage.batches.length > 1 ? '已完成 · ' + stage.done + '/' + stage.total + ' 批 · ' + rangeText : '已完成';
-  if (stage.done) return '已完成 ' + stage.done + '/' + stage.total + ' 批' + (rangeText ? ' · ' + rangeText : '');
-  return '未开始' + (rangeText ? ' · ' + rangeText : '');
+  if (stage.state === 'done') return stage.batches.length > 1 ? '已完成 · ' + stage.done + '/' + stage.total + ' 批' : '已完成';
+  if (stage.done) return '已完成 ' + stage.done + '/' + stage.total + ' 批';
+  return '未开始';
 };
 function stageDuration(task, kind) {
   const ms = (task?.steps ?? []).filter(step => step.status === 'ok' && step.startedAt && String(step.label).includes(batchLabels[kind]))
@@ -82,31 +80,42 @@ function failureAction(book, stop, batch) {
   if (batch?.state !== 'failed' || !stop || stop.state !== 'failed' || book.production.usedCalls >= book.production.callLimit) return '';
   return button('重试本批', resumeAction(stop)[0], { style: 'toolbar' });
 }
-function overviewBatchChain(book, view, task, stop) {
+function defaultStage(stages) {
+  const active = stages.find(stage => ['failed', 'paused', 'blocked', 'running'].includes(stage.state));
+  return active ?? stages[stages.length - 1];
+}
+function overviewBatchBoard(book, view, task, stop) {
   const copy = formalDisplayText(book);
+  const selected = defaultStage(view.stages);
   const reasonOf = (batch) => batch.reason ? '<span class="batch-reason">' + escape(copy(batch.reason)) + '</span>' : '';
-  const item = (batch) => '<li class="batch-item' + (batch.state === 'running' ? ' is-current' : '') + '" data-kind="' + escape(batch.kind) + '" data-state="' + escape(batch.state) + '"'
-    + (batch.start === undefined ? '' : ' data-start="' + batch.start + '" data-end="' + batch.end + '"') + '>'
-    + '<span class="batch-mark" aria-hidden="true">' + (batchMarks[batch.state] ?? '○') + '</span>'
-    + '<span class="batch-range">' + escape(batchRange(batch) || batchLabels[batch.kind]) + '</span>'
-    + '<span class="batch-state">' + escape(batchStateText[batch.state] ?? batch.state) + '</span>'
-    + reasonOf(batch) + failureAction(book, stop, batch) + '</li>';
-  return view.stages.map(stage => {
-    const duration = stageDuration(task, stage.kind);
-    const line = '<span class="batch-line"><span class="batch-mark" aria-hidden="true">' + (batchMarks[stage.state] ?? '○') + '</span>'
-      + '<strong class="batch-name">' + escape(stage.label) + '</strong>'
-      + '<span class="batch-state">' + escape(stageMeta(stage)) + '</span>'
-      + (duration ? '<span class="batch-time">耗时 ' + escape(duration) + '</span>' : '') + '</span>';
-    if (stage.batches.length > 1) {
-      const open = ['running', 'failed', 'paused', 'blocked'].includes(stage.state) ? ' open' : '';
-      return '<li class="batch-stage" data-kind="' + escape(stage.kind) + '" data-state="' + escape(stage.state) + '">'
-        + '<details' + open + '><summary>' + line + '</summary><ol class="batch-list">' + stage.batches.map(item).join('') + '</ol></details></li>';
-    }
-    const batch = stage.batches[0];
-    return '<li class="batch-stage" data-kind="' + escape(stage.kind) + '" data-state="' + escape(stage.state) + '">' + line
-      + (batch && (batch.reason || batch.state === 'failed') ? '<div class="batch-item" data-kind="' + escape(batch.kind) + '" data-state="' + escape(batch.state) + '">'
-        + (batch.reason ? reasonOf(batch) : '') + failureAction(book, stop, batch) + '</div>' : '') + '</li>';
+  const item = (batch) => {
+    const detail = Boolean(batch.reason) || batch.state === 'failed';
+    return '<li class="batch-item' + (batch.state === 'running' ? ' is-current' : '') + (detail ? ' has-detail' : '') + '" data-kind="' + escape(batch.kind) + '" data-state="' + escape(batch.state) + '"'
+      + (batch.start === undefined ? '' : ' data-start="' + batch.start + '" data-end="' + batch.end + '"') + '>'
+      + '<span class="batch-mark" aria-hidden="true">' + (batchMarks[batch.state] ?? '○') + '</span>'
+      + '<span class="batch-range">' + escape(batchRange(batch) || '全书') + '</span>'
+      + '<span class="batch-state">' + escape(batchStateText[batch.state] ?? batch.state) + '</span>'
+      + reasonOf(batch) + failureAction(book, stop, batch) + '</li>';
+  };
+  const stages = view.stages.map(stage => {
+    const duration = stageDuration(task, stage.kind), active = stage.kind === selected.kind;
+    return '<label class="batch-stage" data-kind="' + escape(stage.kind) + '" data-value="' + escape(stage.kind) + '" data-state="' + escape(stage.state) + '">'
+      + '<input class="batch-radio" type="radio" name="prep-stage" value="' + escape(stage.kind) + '"' + (active ? ' checked' : '') + '>'
+      + '<span class="batch-mark" aria-hidden="true">' + (batchMarks[stage.state] ?? '○') + '</span>'
+      + '<span class="batch-stage-copy"><strong class="batch-name">' + escape(stage.label) + '</strong><span class="batch-state">' + escape(stageSummary(stage)) + '</span></span>'
+      + (duration ? '<span class="batch-time">耗时 ' + escape(duration) + '</span>' : '') + '</label>';
   }).join('');
+  const panels = view.stages.map(stage => {
+    const duration = stageDuration(task, stage.kind);
+    return '<section class="batch-panel" id="batch-panel-' + escape(stage.kind) + '" data-kind="' + escape(stage.kind) + '" data-state="' + escape(stage.state) + '" aria-label="' + escape(stage.label) + '批次明细">'
+      + '<div class="batch-panel-head"><span class="batch-mark" aria-hidden="true">' + (batchMarks[stage.state] ?? '○') + '</span>'
+      + '<strong class="batch-panel-title">' + escape(stage.label) + '</strong><span class="batch-state">' + escape(stageSummary(stage)) + '</span>'
+      + (duration ? '<span class="batch-time">耗时 ' + escape(duration) + '</span>' : '') + '</div>'
+      + '<ol class="batch-list">' + stage.batches.map(item).join('') + '</ol></section>';
+  }).join('');
+  return '<div class="batch-board" data-selected="' + escape(selected.kind) + '">'
+    + '<div class="batch-stages" role="group" aria-label="筹备阶段">' + stages + '</div>'
+    + '<div class="batch-panels">' + panels + '</div></div>';
 }
 export function preparationOverview(book, ui, embedded = false) {
   const p = book.production, stop = ui.running ? null : p.preparation;
@@ -138,7 +147,7 @@ export function preparationOverview(book, ui, embedded = false) {
     + (embedded ? '' : button('查看筹备', 'preparation-details', { style: 'toolbar' }))
     + (!embedded && shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
     + '</div>' + (stop || complete ? '' : '<progress aria-label="已完成筹备批次" max="' + total + '" value="' + done + '"></progress>')
-    + '<div class="formal-batches" aria-label="筹备批次链"><ol class="batch-chain">' + overviewBatchChain(book, view, task, stop) + '</ol>' + stopReason + '</div>'
+    + '<div class="formal-batches" aria-label="筹备批次链">' + overviewBatchBoard(book, view, task, stop) + stopReason + '</div>'
     + (reason ? '<div class="formal-overview-failures" aria-label="' + (complete ? '筹备记录' : '失败回看') + '">' + (complete ? '<p class="prep-note">以下是已处理的历史记录，不影响本次放行。</p>' : '') + reason + '</div>' : '') + '</section>';
 }
 

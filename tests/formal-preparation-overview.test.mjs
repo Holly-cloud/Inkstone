@@ -18,9 +18,10 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   const runningOverview = preparationOverview(b, { task, running: true });
   assert.match(runningOverview, /已完成 2\/19 批.*最近活动/u);
   assert.doesNotMatch(runningOverview, /校验中|预计剩余|调用/u);
-  assert.match(runningOverview, /data-kind="story" data-state="done"/);
-  assert.match(runningOverview, /data-kind="timeline" data-state="running"/);
-  assert.match(runningOverview, /第 1–20、21–40、41–60 章/u);
+  assert.match(runningOverview, /class="batch-board" data-selected="timeline"/u, '进行中的阶段默认选中');
+  assert.match(runningOverview, /data-kind="story" data-value="story" data-state="done"><input class="batch-radio" type="radio" name="prep-stage" value="story">/u);
+  assert.match(runningOverview, /data-kind="timeline" data-value="timeline" data-state="running"><input class="batch-radio" type="radio" name="prep-stage" value="timeline" checked>/u);
+  assert.match(runningOverview, /第 1–20 章[\s\S]*第 21–40 章[\s\S]*第 41–60 章/u, '批次明细按批列出章号范围');
   assert.match(view(), /校验中.*调用：3\/45.*估算中/u);
   task.steps.push(step('世界规则', 2, 6), { status: 'fail', at: stamp(9), startedAt: stamp(0), label: '无效样本' });
   assert.match(view(), /预计剩余：约 51 秒/u);
@@ -46,11 +47,14 @@ test('停止原因转义、额度耗尽不提供重试，完成后的历史失�
   assert.match(overview, /成功完成 19\/19 批.*总耗时 30 秒/u);
   assert.doesNotMatch(overview, /失败回看|批次失败|重试本批/u);
   assert.match(overview, /<div class="formal-overview-failures" aria-label="筹备记录">.*已处理的历史记录.*限流；无效结果/u);
-  assert.match(overview, /data-kind="segments" data-state="done"[\s\S]*已完成 · 3\/3 批 · 第 1–20、21–40、41–60 章/u);
+  assert.match(overview, /class="batch-board" data-selected="outlines"/u, '完成态默认看最后的多批阶段');
+  assert.match(overview, /class="batch-radio" type="radio" name="prep-stage" value="outlines" checked>/u);
+  assert.match(overview, /data-kind="segments" data-value="segments" data-state="done"><input class="batch-radio" type="radio" name="prep-stage" value="segments">/u);
+  assert.match(overview, /class="batch-panel" id="batch-panel-outlines" data-kind="outlines" data-state="done"[\s\S]*已完成 · 12\/12 批/u);
   assert.match(overview, /<li class="batch-item" data-kind="segments" data-state="done" data-start="20" data-end="40"><span class="batch-mark" aria-hidden="true">✓<\/span><span class="batch-range">第 21–40 章<\/span><span class="batch-state">已完成<\/span><\/li>/u, '展开后每批打勾并写明章号范围');
   assert.match(overview, /<li class="batch-item" data-kind="outlines" data-state="done" data-start="55" data-end="60"><span class="batch-mark" aria-hidden="true">✓<\/span><span class="batch-range">第 56–60 章<\/span><span class="batch-state">已完成<\/span><\/li>/u);
-  assert.match(overview, /data-kind="outlines" data-state="done"[\s\S]*已完成 · 12\/12 批 · 第 1–5、6–10、11–15/u);
-  assert.match(overview, /第 56–60 章/u);
+  assert.match(overview, /第 1–5 章[\s\S]*第 6–10 章[\s\S]*第 56–60 章/u);
+  assert.match(overview, /data-kind="segments" data-state="done" data-start="0" data-end="20">/u);
   assert.match(overview, /耗时 2 秒/u);
 });
 
@@ -59,7 +63,9 @@ test('运行中的多批阶段默认展开，当前批高亮', () => {
   p.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(b), story: {}, world: {}, timeline: {}, volumes: [{}], segmentDraft: [{}] };
   p.usedCalls = 5;
   const html = preparationOverview(b, { running: true });
-  assert.match(html, /data-kind="segments" data-state="running"><details open>/u);
+  assert.match(html, /class="batch-board" data-selected="segments"/u);
+  assert.match(html, /data-kind="segments" data-value="segments" data-state="running"><input class="batch-radio" type="radio" name="prep-stage" value="segments" checked>/u);
+  assert.match(html, /class="batch-panel" id="batch-panel-segments" data-kind="segments" data-state="running"/u);
   assert.match(html, /<li class="batch-item" data-kind="segments" data-state="done" data-start="0" data-end="20">[\s\S]*?✓[\s\S]*?第 1–20 章[\s\S]*?已完成/u);
   assert.match(html, /<li class="batch-item is-current" data-kind="segments" data-state="running" data-start="20" data-end="40">[\s\S]*?第 21–40 章[\s\S]*?进行中/u, '当前批高亮并写明范围');
 });

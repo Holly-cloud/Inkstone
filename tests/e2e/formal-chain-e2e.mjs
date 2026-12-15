@@ -145,6 +145,15 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.match(await overview.innerText(), /最近活动/u);
     assert.equal(await overview.locator('.batch-stage').count(), 6, '批次链覆盖六个阶段');
     assert.ok(await overview.locator('.batch-stage[data-state="running"], .batch-item[data-state="running"]').count() >= 1, '运行中的阶段或当前批高亮');
+    const runningKind = await overview.locator('.batch-stage[data-state="running"]').first().getAttribute('data-kind');
+    assert.equal(await overview.locator('.batch-radio[value="' + runningKind + '"]').isChecked(), true, '进行中的阶段默认选中');
+    assert.equal(await overview.locator('.batch-panel:visible').count(), 1, '右侧只展示当前阶段的批次明细');
+    assert.equal(await overview.locator('.batch-panel[data-kind="' + runningKind + '"]').isVisible(), true);
+    const runningCols = await overview.locator('.batch-board').evaluate((el) => {
+      const stages = el.querySelector('.batch-stages').getBoundingClientRect(), panel = el.querySelector('.batch-panels').getBoundingClientRect();
+      return { gap: Math.round(panel.left - stages.right), stagesW: Math.round(stages.width), panelW: Math.round(panel.width) };
+    });
+    assert.ok(runningCols.gap >= 8 && runningCols.panelW > runningCols.stagesW, '宽屏两栏：左阶段索引、右批次明细：' + JSON.stringify(runningCols));
     const mid = load().production;
     assert.ok(mid.usedCalls >= 1 && mid.usedCalls < 19, '中途仍在批次里：' + mid.usedCalls);
     await overview.screenshot({ path: join(shots, '1-running-task.png') });
@@ -188,11 +197,19 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.match(await overview.innerText(), /成功完成 19\/19 批.*总耗时/su);
     const chain = await overview.innerText();
     for (const label of ['故事骨架', '人物、关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']) assert.ok(chain.includes(label), '批次链缺少阶段：' + label);
-    assert.match(chain, /第 1–20、21–40、41–60 章/u, '叙事段每批范围在摘要行可见');
-    assert.match(chain, /第 1–5、6–10、11–15/u, '章纲每批范围在摘要行可见');
-    assert.match(chain, /第 1–5、[\s\S]*56–60 章/u);
+    assert.equal(await overview.locator('.batch-radio[value="outlines"]').isChecked(), true, '完成态默认展示最后一个多批阶段');
+    assert.match(chain, /章纲与短简报[\s\S]*第 1–5 章[\s\S]*第 6–10 章/u, '右侧按批列出章纲范围');
+    assert.match(chain, /第 56–60 章/u);
     assert.equal(await overview.locator('.batch-stage[data-state="done"]').count(), 6, '完成后六阶段都打勾');
-    assert.equal(await overview.locator('.batch-stage details[open]').count(), 0, '完成后阶段默认折叠，摘要行仍写明批次范围');
+    assert.equal(await overview.locator('.batch-panel:visible').count(), 1, '完成后右侧仍只展示一个阶段的明细');
+    await overview.locator('.batch-stage[data-value="segments"]').click();
+    await page.waitForFunction(() => document.querySelector('.batch-radio[value="segments"]')?.checked === true);
+    const segmentPanel = overview.locator('.batch-panel[data-kind="segments"]');
+    await segmentPanel.waitFor();
+    assert.match(await segmentPanel.innerText(), /第 1–20 章[\s\S]*第 21–40 章[\s\S]*第 41–60 章/u, '切换阶段后右侧展示叙事段每批范围');
+    assert.equal(await overview.locator('.batch-panel[data-kind="segments"]').isVisible(), true);
+    await overview.locator('.batch-stage[data-value="outlines"]').click();
+    await page.waitForFunction(() => document.querySelector('.batch-radio[value="outlines"]')?.checked === true);
     await checkCard(page, /已放行/u, /^调用：19\/45$/u, '前往正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
@@ -204,11 +221,48 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
       await page.locator('.page-rail-item[data-value="' + id + '"]').click();
       await page.waitForFunction((key) => document.querySelector('.page-rail-item[aria-current="true"]')?.dataset.value === key, id);
       tops.push(Math.round(await page.locator('.page-main').evaluate(el => el.getBoundingClientRect().top)));
+      if (id === 'prep') {
+        const layout = await page.evaluate(() => {
+          const scroll = document.querySelector('.main-scroll').getBoundingClientRect();
+          const card = document.querySelector('#formal-preparation-card').getBoundingClientRect();
+          const board = document.querySelector('.batch-board');
+          const stages = board.querySelector('.batch-stages').getBoundingClientRect();
+          const panel = board.querySelector('.batch-panels').getBoundingClientRect();
+          return { cardW: Math.round(card.width), rightGap: Math.round(scroll.right - card.right), colGap: Math.round(panel.left - stages.right), stagesW: Math.round(stages.width), panelW: Math.round(panel.width) };
+        });
+        assert.ok(layout.cardW > 900, '筹备卡利用宽屏右侧空间：' + JSON.stringify(layout));
+        assert.ok(layout.rightGap >= 12 && layout.rightGap <= 24, '卡片右侧留出页面边距：' + JSON.stringify(layout));
+        assert.ok(layout.colGap >= 8 && layout.panelW > layout.stagesW, '筹备批次链宽屏两栏：' + JSON.stringify(layout));
+      }
       await page.screenshot({ path: join(shots, name + '.png') });
     }
     // 切组时主区顶部基线不动；侧栏是骨架，贴左缘并通到窗口底部。
     console.log('✓ 切组基线：' + JSON.stringify(tops));
     assert.equal(new Set(tops).size, 1, '切组时主区顶部基线不动：' + JSON.stringify(tops));
+    // 中窄窗（880 宽）：批次链退回单列纵向展开，阶段索引隐藏，六个阶段明细全部可见且不横向溢出。
+    await page.locator('.page-rail-item[data-value="prep"]').click();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(880, 921));
+    await page.waitForFunction(() => innerWidth === 880 && innerHeight === 921);
+    const narrowPrep = await page.evaluate(() => {
+      const main = document.querySelector('.main-scroll');
+      const scroll = main.getBoundingClientRect();
+      const card = document.querySelector('#formal-preparation-card').getBoundingClientRect();
+      const stages = document.querySelector('.batch-stages');
+      const panels = [...document.querySelectorAll('.batch-panel')];
+      const visible = panels.filter(node => getComputedStyle(node).display !== 'none');
+      const first = panels[0].getBoundingClientRect(), second = panels[1].getBoundingClientRect();
+      const board = document.querySelector('.batch-board').getBoundingClientRect();
+      return { overflow: main.scrollWidth - main.clientWidth, cardRight: Math.round(card.right), scrollRight: Math.round(scroll.right), stagesDisplay: getComputedStyle(stages).display, panels: panels.length, visible: visible.length, stacked: Math.round(second.top - first.bottom), boardW: Math.round(board.width), cardW: Math.round(card.width) };
+    });
+    assert.equal(narrowPrep.stagesDisplay, 'none', '中窄窗隐藏阶段索引：' + JSON.stringify(narrowPrep));
+    assert.equal(narrowPrep.visible, 6, '中窄窗六个阶段明细全部纵向展开：' + JSON.stringify(narrowPrep));
+    assert.ok(narrowPrep.stacked >= 4, '阶段明细纵向堆叠：' + JSON.stringify(narrowPrep));
+    assert.ok(narrowPrep.overflow <= 1 && narrowPrep.cardRight <= narrowPrep.scrollRight, '中窄窗没有横向溢出：' + JSON.stringify(narrowPrep));
+    await page.screenshot({ path: join(artifacts, 'formal-preparation-narrow-880.png') });
+    await page.screenshot({ path: join(shots, '09b-group-prep-narrow.png') });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    await page.locator('.page-rail-item[data-value="results"]').click();
     // 三页共用度量：左栏是留白里的卡片，主区与左栏同一顶部基线。
     const box = async (selector) => page.locator(selector).first().evaluate((el) => {
       const rect = el.getBoundingClientRect(), style = getComputedStyle(el);
@@ -448,10 +502,11 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
     await overview.getByText(/成功完成 19\/19 批/u).waitFor();
-    // 历史记录平铺：不用点开就能读到；进度里不再有折叠。
+    // 历史记录平铺：不用点开就能读到；批次链没有折叠层。
     assert.match(await overview.innerText(), /已处理的历史记录.*第 3.*等待模型返回时，本机超时/su);
-    assert.ok(await overview.locator('.batch-stage details').count() >= 2, '批次链按阶段折叠');
-    assert.equal(await overview.locator('.batch-stage details[open]').count(), 0, '完成后阶段默认收起');
+    assert.equal(await overview.locator('details').count(), 0, '批次链不再使用折叠层');
+    assert.equal(await overview.locator('.batch-panel').count(), 6, '六个阶段明细都在 DOM');
+    assert.equal(await overview.locator('.batch-panel:visible').count(), 1, '宽屏只显示当前阶段的明细');
     assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|重试本批/u);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
@@ -593,8 +648,10 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
       assert.match(await bar.innerText(), /第 6\/19 批.*批次失败/u);
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
       const failedStage = view.page.locator('.formal-overview .batch-stage[data-kind="segments"]');
-      assert.equal(await failedStage.locator('details').evaluate(node => node.open), true, '失败的阶段默认展开');
-      const failedBatch = failedStage.locator('.batch-item[data-state="failed"]');
+      assert.equal(await failedStage.locator('.batch-radio').isChecked(), true, '失败阶段默认选中');
+      const failedPanel = view.page.locator('.formal-overview .batch-panel[data-kind="segments"]');
+      assert.equal(await failedPanel.isVisible(), true, '失败阶段右侧明细默认展示');
+      const failedBatch = failedPanel.locator('.batch-item[data-state="failed"]');
       await failedBatch.getByText('第 21–40 章', { exact: true }).waitFor();
       assert.match(await failedBatch.innerText(), /第 2 段/u, '失败的批写明原因');
       assert.equal(await failedBatch.locator('[data-action="production-run"]').isVisible(), true, '失败批接回现有重试入口');
