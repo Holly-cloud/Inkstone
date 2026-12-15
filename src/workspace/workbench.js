@@ -29,7 +29,7 @@ import { diagnosisBody, modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool, nativeReadPlan, readData } from '../assistant/tools.js';
-import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText } from '../assistant/agent-loop.js';
+import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText, pausedWritingText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { beginTask, taskNote, taskStep, endTask, relativeTime } from '../assistant/task-model.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
@@ -926,7 +926,8 @@ function confirmAppend(action, key, data) {
 function confirmWriting(action, key, data) {
   const book = project(), current = chapter();
   const state = capabilityState(book, current, { desktop, closing, activeTask: Boolean(formalJob), wrongTarget: Boolean(key && key !== book?.id && key !== current?.id) });
-  if (!capabilityPolicy('production-' + action, state, 'confirm').allowed) return;
+  const decision = capabilityPolicy('production-' + action, state, 'confirm');
+  if (!decision.allowed) { notice(decision.message || pausedWritingText(book.production?.writingBatch) || '当前不能执行这个操作。'); return; }
   const p = book.production, batch = p.writingBatch;
   const header = '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + ' · 计划 v' + p.planVersion + '</p>';
   const target = c => '<li>' + escape(chapterLabel(book, c.id)) + ' · ' + escape(c.id) + ' · 正文 v' + c.version + '</li>';
@@ -1564,8 +1565,13 @@ function assistantSend(text, mode = '') {
         }
       } else if (typeof reply === 'string') plan = parsePlan(reply);
       else {
-        try { plan = parsePlan(reply.text); }
-        catch { plan = { kind: 'message', text: reply.text }; }
+        const raw = typeof reply?.text === 'string' ? reply.text.trim() : '';
+        try { plan = parsePlan(raw); }
+        catch (error) {
+          // Responses 允许直接写正文；但坏掉的 JSON 不能原样贴给作者。
+          if (/^[\[{]/u.test(raw)) throw error;
+          plan = { kind: 'message', text: raw };
+        }
       }
       const action = nextAction(plan, { used, formal: isFormal(book) });
       if (action.kind === 'message') return { message: action.text };
@@ -1599,6 +1605,13 @@ function assistantSend(text, mode = '') {
       }
       if (action.kind === 'write') {
         validateTool(plan, { db, book, chapter: current });
+        if (plan.tool.startsWith('production-')) {
+          const writingTools = ['production-single', 'production-range', 'production-all', 'production-rewrite', 'production-resume', 'production-write-pause', 'production-handoff', 'production-finalize', 'production-reopen', 'production-close', 'production-body'];
+          if (writingTools.includes(plan.tool)) {
+            const decision = capabilityPolicy(plan.tool, capabilityState(book, current, { desktop, closing, activeTask: Boolean(formalJob), wrongTarget: Boolean(plan.id && plan.id !== book.id && plan.id !== current?.id) }), 'confirm');
+            if (!decision.allowed) return { message: decision.message || pausedWritingText(book.production?.writingBatch) || '这一步没有执行：当前不能执行这个操作。作品没有改动。' };
+          } else if (!Object.hasOwn(actions, plan.tool)) return { message: '这一步没有执行：当前界面没有这个正式档操作的入口，请到「正文」或「写作准备」页继续。作品没有改动。' };
+        }
         if (plan.tool === 'continue') return previewContinuation(book, current, draft, signal);
         if (typeof (plan.fields?.body ?? plan.fields?.text) === 'string') {
           if (book !== project() || db.chapterId !== fromChapter) throw new Error('工作区位置已变，请重新请求。');

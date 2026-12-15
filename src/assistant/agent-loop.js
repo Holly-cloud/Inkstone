@@ -53,3 +53,10 @@ export function toolFeed(tool, ok, summary) {
 export function suggestText(label) {
   return '助手建议：' + label + '。为不打断你正在看的内容，循环里不替你切换界面；需要时自己在界面上点开。';
 }
+
+// 上一批正文还在暂停或运行时，正式档不允许另开单章/批量生成；说明下一步而不是静默拦下。
+export function pausedWritingText(batch) {
+  if (batch?.state === 'running') return '上一批正文生成还在进行中，请等它暂停或结束，再发起新的生成。';
+  if (batch?.state === 'paused') return '上一批正文生成已暂停，还有未完成的章节。请先到「正文」点「继续正文生成」接着写，或先收口本批后再发起新的生成。';
+  return '';
+}

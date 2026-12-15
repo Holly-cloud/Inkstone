@@ -73,10 +73,42 @@ export async function generate(task, input, signal) {
   return result.text;
 }
 
+// 模型偶尔把 JSON 引号写成全角「」；只把紧跟结构分隔的引号当作 JSON 引号，正文里的「」保留。
+function repairPlanQuotes(text) {
+  const closers = '」』”';
+  const openers = '「『“';
+  let out = '', open = false, escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!open) {
+      if (ch === '"') { open = true; out += ch; continue; }
+      if (openers.includes(ch) || closers.includes(ch)) { open = true; out += '"'; continue; }
+      out += ch; continue;
+    }
+    if (escaped) { escaped = false; out += ch; continue; }
+    if (ch === '\\') { escaped = true; out += ch; continue; }
+    if (ch === '"') { open = false; out += ch; continue; }
+    if (closers.includes(ch)) {
+      let next = i + 1;
+      while (next < text.length && /\s/u.test(text[next])) next++;
+      if (':,}]'.includes(text[next])) { open = false; out += '"'; continue; }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export function parsePlan(text) {
   try {
     const unfenced = text.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, '$1').trim();
-    const result = JSON.parse(unfenced);
+    let result;
+    try { result = JSON.parse(unfenced); }
+    catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      const repaired = repairPlanQuotes(unfenced);
+      if (repaired === unfenced) throw error;
+      result = JSON.parse(repaired);
+    }
     if (result && typeof result === 'object' && !Array.isArray(result)) return result;
   } catch (error) {
     if (error instanceof SyntaxError) throw failureError('syntax', '模型返回的方案格式不正确。未应用任何修改。');

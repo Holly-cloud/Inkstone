@@ -107,6 +107,16 @@ try {
     await page.fill('#assistant-input', value);
     await page.locator('#composer [type=submit]').click();
   };
+  await send('全角回包');
+  const chat = page.locator('.messages');
+  await chat.getByText('进展正常，伏笔仍是「待埋设」。', { exact: true }).waitFor();
+  assert.equal(await chat.getByText('「kind」', { exact: false }).count(), 0, '全角引号 JSON 修复后不把原文贴给作者');
+  assert.equal(await task.getAttribute('data-task-state'), 'done');
+  await send('坏格式');
+  await chat.getByText(/模型返回的内容无法解析/).last().waitFor();
+  assert.equal(await chat.getByText('「kind」', { exact: false }).count(), 0, '坏 JSON 显示失败提示而非原文');
+  assert.equal(await task.getAttribute('data-task-state'), 'failed');
+  console.log('✓ 模型格式容错：全角引号可恢复，坏 JSON 不再把原文暴露给作者');
   for (const [prompt, count] of [['单次收尾', 1], ['两次收尾', 2], ['非法后修正', 1]]) {
     const start = (await requests()).length;
     await send(prompt);

@@ -66,3 +66,9 @@ test('助手区分非法 JSON 和不是对象的结果', () => {
   assert.throws(() => parsePlan('{'), { failureCode: 'syntax' });
   assert.throws(() => parsePlan('[]'), { failureCode: 'structure' });
 });
+
+test('助手容错全角引号包裹的 JSON，保留正文里的「」', () => {
+  const plan = parsePlan('{「kind」:「message」,「text」:「进展正常，伏笔仍是「待埋设」。」}');
+  assert.deepEqual(plan, { kind: 'message', text: '进展正常，伏笔仍是「待埋设」。' });
+  assert.throws(() => parsePlan('{「kind」:「message」'), { failureCode: 'syntax' });
+});

@@ -17,6 +17,8 @@ globalThis[Symbol.for('inkstone.testTransports')] = {
       await new Promise(resolve => { globalThis.assistantResponses.release = resolve; });
     }
     if (prompt === '非法后修正' && used === 0) call.arguments = '{"id":"other-project"}';
+    if (prompt === '全角回包' && used === 0) return Response.json(responsesFixture(body.model, '{「kind」:「message」,「text」:「进展正常，伏笔仍是「待埋设」。」}'));
+    if (prompt === '坏格式' && used === 0) return Response.json(responsesFixture(body.model, '{「kind」:「message」,'));
     if ((prompt === '单次收尾' && used === 1) || (['两次收尾', '非法后修正'].includes(prompt) && used === 2)) {
       return Response.json(responsesFixture(body.model, prompt + '：已完成。'));
     }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clipStep, readData, toolGuide } from '../src/assistant/tools.js';
-import { budgetText, maxSteps, nextAction, stepText, suggestText, toolFeed } from '../src/assistant/agent-loop.js';
+import { budgetText, maxSteps, nextAction, pausedWritingText, stepText, suggestText, toolFeed } from '../src/assistant/agent-loop.js';
 
 // 合成夹具：章节、人物与伏笔都是单测假数据，不对应任何真实作品。
 const secret = '合成秘密：钥匙能开档案馆。';
@@ -117,6 +117,13 @@ test('无法识别的方案类型点名类型，不静默当成 changes', () => 
   assert.match(nextAction({ kind: 'proposal' }).message, /proposal/);
   assert.match(nextAction({}).message, /回包格式无法识别/);
   assert.match(nextAction({}).message, /作品没有改动/);
+});
+
+test('暂停或运行中的正文批次拦下新生成时给出下一步', () => {
+  assert.match(pausedWritingText({ state: 'paused' }), /继续正文生成/);
+  assert.match(pausedWritingText({ state: 'running' }), /进行中/);
+  assert.equal(pausedWritingText({ state: 'done' }), '');
+  assert.equal(pausedWritingText(undefined), '');
 });
 
 test('取数工具出现在给模型的工具清单里', () => {
