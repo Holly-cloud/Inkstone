@@ -207,7 +207,7 @@ function annotationEditForm(view, ui, book, ann) {
 }
 function annotationCard(ann, view, ui, book) {
   const proposal = ann.currentProposalId ? view.proposals.find((item) => item.id === ann.currentProposalId) : null;
-  const busy = ui.busy === ann.id;
+  const busy = Boolean(ui.busy && ui.busy[ann.id]);
   let html = `<article class="review-card is-${escape(ann.status)}" data-annotation-id="${escape(ann.id)}">
     <header class="review-card-head">
       <span class="review-dot tone-${toneOf(ann.id)}"></span>

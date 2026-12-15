@@ -32,6 +32,8 @@ import { localTool, toolMap, validateTool, nativeReadPlan, readData } from '../a
 import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText, pausedWritingText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { beginTask, taskNote, taskStep, endTask, relativeTime } from '../assistant/task-model.js';
+import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deriveStartupTasks } from '../tasks/task-log.js';
+import { taskTrigger, taskPanel } from '../tasks/task-view.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
 import { escape, fmt, badge, button } from '../shared/ui/dom.js';
@@ -51,12 +53,22 @@ const desktop = globalThis.zhijianDesktop;
 let workspaceInitialized = false;
 const canClearData = (await desktop?.canClearData?.())?.value === true;
 let db = await load();
+const recoveredBatchIds = [];
 for (const book of db.projects) {
   const batch = book.production?.writingBatch;
   if (batch?.state === 'running') {
     batch.state = 'paused';
     batch.reason = '上次运行中断；不会自动调用。可从已保存分段继续。';
     delete batch.attempt; delete batch.extraction;
+    recoveredBatchIds.push(batch.id);
+  }
+}
+let taskEntries = [];
+let taskPanelOpen = false;
+let activeHandoff = null;
+for (const book of db.projects) {
+  for (const spec of deriveStartupTasks(book, { recoveredBatchIds, at: new Date().toISOString() })) {
+    taskEntries = pruneTasks(addTask(taskEntries, spec));
   }
 }
 let normalDb = db;
@@ -273,12 +285,67 @@ function saveAndRender(message) {
   if (message || !ok) notice(ok ? message : '本地存储不可用，这次修改尚未保存。请导出备份。');
 }
 
+function pushTask(spec) {
+  const next = addTask(taskEntries, spec);
+  taskEntries = pruneTasks(next);
+  return next[0];
+}
+
+function touchTask(id, patch) {
+  if (id) taskEntries = updateTask(taskEntries, id, patch, new Date().toISOString());
+}
+
+function settleTask(id, { status, error = null, result = null, unread } = {}) {
+  if (!id) return;
+  taskEntries = finishTask(taskEntries, id, { status, error, result, unread: unread ?? !taskPanelOpen, at: new Date().toISOString() });
+}
+
+function recordDoneTask({ kind, action, book, chapterId = '', summary = '', target = null, source = null }) {
+  if (!book) return;
+  taskEntries = pruneTasks(addTask(taskEntries, {
+    kind, action, projectId: book.id, projectTitle: book.title, chapterId,
+    chapterLabel: chapterId ? chapterLabel(book, chapterId) : '', status: 'done', phase: '已完成',
+    result: { summary }, source, target: target || { view: chapterId ? 'write' : 'project', chapterId },
+    unread: !taskPanelOpen,
+  }));
+}
+
+function writingTaskFields(book, batch) {
+  const chapterId = batch.chapterIds?.[batch.cursor] ?? batch.chapterIds?.[batch.chapterIds.length - 1] ?? '';
+  return {
+    chapterId, chapterLabel: chapterId ? chapterLabel(book, chapterId) : '',
+    phase: batch.extraction ? '正在提取事实与角色状态' : batch.attempt ? '正在等模型返回' : '正在准备本章正文',
+    progress: { done: batch.cursor ?? 0, total: batch.chapterIds?.length ?? 0, unit: '章', callsUsed: batch.usedCalls ?? 0, callLimit: batch.callLimit ?? 0 },
+    target: { view: 'write', chapterId },
+  };
+}
+
+function writingOutcome(batch) {
+  if (batch?.state === 'done') {
+    return { status: 'done', result: { summary: '已生成本批 ' + batch.chapterIds.length + ' 章正文，并更新事实与角色状态。' } };
+  }
+  const code = batch?.failureCode || '';
+  const status = batch?.state === 'paused' && (!code || code === 'cancelled' || code === 'budget') ? 'paused' : 'failed';
+  return { status, error: { code: code || (batch?.state === 'paused' ? 'paused' : 'operation'), message: batch?.reason || '本批没有完成。' } };
+}
+
+function closeWritingTask(batch) {
+  const task = taskEntries.find((item) => item.kind === 'formal-writing' && item.source?.id === batch.id && ['paused', 'interrupted'].includes(item.status));
+  if (!task) return;
+  taskEntries = finishTask(taskEntries, task.id, { status: 'done', result: { summary: '已收口本批，保留已写入正本与旧稿。' }, at: new Date().toISOString(), unread: !taskPanelOpen });
+}
+
+function handoffSummary(review) {
+  const facts = review?.facts?.length ?? 0, states = review?.characters?.length ?? 0, mentions = review?.mentions?.length ?? 0;
+  return '已更新 ' + facts + ' 条事实、' + states + ' 条角色状态' + (mentions ? '、' + mentions + ' 条他人转述' : '') + '。';
+}
+
 function header() {
   const book = project();
   return `<header class="topbar">
     <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
-    <div class="top-actions">${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
+    <div class="top-actions">${taskTrigger(taskEntries, taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
 }
 
@@ -434,10 +501,13 @@ function resizeEditor(area) {
 }
 
 function workflowState(book, current) {
+  const handoffTask = activeHandoff ? taskEntries.find((task) => task.id === activeHandoff.taskId) : null;
   return {
     state: session(), trialRunning: trialJob?.book === book, reviewUi: { ...reviewUi, developerMode, formal: isFormal(book) },
     review: current && reviewIsCurrent(book, current) ? current.aiReview : null,
     proposals: current ? pendingProposals(db, current.id) : [],
+    busy: Boolean(formalJob),
+    handoff: activeHandoff && handoffTask ? { taskId: activeHandoff.taskId, projectId: activeHandoff.projectId, chapterId: activeHandoff.chapterId, startedAt: handoffTask.startedAt, lastAt: handoffTask.lastAt } : null,
   };
 }
 
@@ -496,7 +566,8 @@ function render({ restoreFocus = false } = {}) {
   resetScroll = false;
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
+  const taskOffset = document.querySelector('.task-panel .task-scroll')?.scrollTop ?? 0;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(taskEntries, Date.now()) : ''}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
   const continuation = document.getElementById('writing-continuation');
@@ -528,6 +599,8 @@ function render({ restoreFocus = false } = {}) {
   document.querySelector('.main-scroll').scrollTop = scrollTop;
   const contextScroller = document.querySelector('.dock-scroll');
   if (contextScroller) contextScroller.scrollTop = contextOffset;
+  const taskScroller = document.querySelector('.task-panel .task-scroll');
+  if (taskScroller) taskScroller.scrollTop = taskOffset;
   if (rulesEditor.open) rulesEditor.render();
   if (keepId && !rulesEditor.open) {
     const kept = document.getElementById(keepId);
@@ -980,7 +1053,7 @@ function confirmWriting(action, key, data) {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
-        await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, callLimit:budget.callLimit, chapterUsed:0, perChapterLimit:budget.perChapterLimit, parts:[], rewrite:action === 'rewrite' });
+        await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, callLimit:budget.callLimit, chapterUsed:0, perChapterLimit:budget.perChapterLimit, parts:[], rewrite:action === 'rewrite' }, label);
         return false;
       });
     };
@@ -991,7 +1064,7 @@ function confirmWriting(action, key, data) {
     return;
   }
   if (action === 'close') {
-    modal('收口本批正文', dialogCopy('会结束本批，不定稿。', ['保留所有已写入的正本与旧稿；新批次需另行确认。', `不调用模型；原批 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>'), () => { guard(); return save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; }); });
+    modal('收口本批正文', dialogCopy('会结束本批，不定稿。', ['保留所有已写入的正本与旧稿；新批次需另行确认。', `不调用模型；原批 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>'), async () => { guard(); await save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; }); closeWritingTask(batch); render(); return false; });
     return;
   }
   if (!current) return;
@@ -1014,26 +1087,42 @@ function confirmWriting(action, key, data) {
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
       formalJob = { controller };
       dialog.close();
+      let task = null;
       try {
         await save(() => { current.handoffAttempt = attempt; });
+        task = pushTask({ kind: 'handoff', action: '重新提取事实与角色状态', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: '正在等模型返回', target: { view: 'write', chapterId: current.id, dock: 'context' }, source: { type: 'handoff', id: attempt.id }, dedupeKey: 'handoff:' + book.id + ':' + current.id });
+        activeHandoff = { taskId: task.id, projectId: book.id, chapterId: current.id, controller };
+        notice('已开始：重新提取第 ' + chapterNumber(book, current.id) + ' 章事实与角色状态');
+        render();
         const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
         if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
         const review = stageHandoff(book,current,result);
         await save(() => { applyFormalHandoff(book,current,review); });
-      } catch (error) { notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'handoff', error.authorDetail ?? '', error.transportHint)); }
-      finally { formalJob = null; render(); }
+        const summary = handoffSummary(review);
+        settleTask(task.id, { status: 'done', result: { summary } });
+        notice('重新提取完成：' + summary);
+      } catch (error) {
+        const aborted = controller.signal.aborted;
+        const code = aborted ? 'cancelled' : error.failureCode;
+        const reason = failureText(code, 'handoff', error.authorDetail ?? '', error.transportHint);
+        if (current.handoffAttempt === attempt) { await save(() => { delete current.handoffAttempt; }).catch(() => {}); }
+        if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: '已取消，原正文和资料未改动。' } } : { status: 'failed', error: { code: code || 'operation', message: reason } });
+        notice(reason);
+      }
+      finally { activeHandoff = activeHandoff?.taskId === task?.id ? null : activeHandoff; formalJob = null; render(); }
       return false;
     });
 
   }
 }
 
-async function startFormalWriting(book, batch) {
+async function startFormalWriting(book, batch, actionLabel = '生成正文') {
   const controller = new AbortController();
   const p = book.production;
   let checkpoint = structuredClone(book);
   let chapterId = db.chapterId;
   formalJob = { controller };
+  let task = null;
   const save = async () => {
     persist(() => { Object.assign(book, checkpoint); db.chapterId = chapterId; });
     if (!await latestSave) throw failureError('save');
@@ -1043,17 +1132,26 @@ async function startFormalWriting(book, batch) {
   try {
     batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.attempt; delete batch.extraction;
     p.phase = 'writing'; p.writingBatch = batch;
+    const fields = writingTaskFields(book, batch);
+    task = pushTask({ kind: 'formal-writing', action: actionLabel, projectId: book.id, projectTitle: book.title, chapterId: fields.chapterId, chapterLabel: fields.chapterLabel, phase: fields.phase, progress: fields.progress, target: fields.target, source: { type: 'writingBatch', id: batch.id }, dedupeKey: 'formal-writing:' + book.id + ':' + batch.id });
+    notice('已开始：' + actionLabel + (fields.chapterId ? ' · ' + chapterLabel(book, fields.chapterId) : ''));
     await save();
     render();
-    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:render});
+    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); render(); }});
     if (batch.state === 'done') {
       const first = book.chapters.find(c => c.id === batch.chapterIds[0]);
-      if (first) { openChapter(first.id); await save(); }
+      if (first) {
+        if (task) touchTask(task.id, { chapterId: first.id, chapterLabel: chapterLabel(book, first.id), target: { view: 'write', chapterId: first.id } });
+        openChapter(first.id);
+        await save();
+      }
     }
+    if (task) settleTask(task.id, writingOutcome(batch));
   } catch (error) {
     const restored = book.production.writingBatch;
     const reason = failureText(error.failureCode, 'writing', error.authorDetail ?? '', error.transportHint);
     if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; }
+    if (task) settleTask(task.id, restored?.state === 'paused' ? writingOutcome(restored) : { status: 'failed', error: { code: failureCode(error.failureCode), message: reason } });
     notice(reason);
   } finally { formalJob = null; render(); }
 }
@@ -1343,7 +1441,7 @@ function refreshAi(book) {
   }
 }
 
-function startModel(book, label, text, task, targetId = '') {
+function startModel(book, label, text, task, targetId = '', kind = 'assistant') {
   if (project().id !== book.id || !modelAvailable()) return;
   const state = session();
   if (state.job) {
@@ -1359,10 +1457,26 @@ function startModel(book, label, text, task, targetId = '') {
   // 任务视图只记时间线：开始、每次请求、每步结果、结束；不改这一轮的判断与流程。
   state.task = beginTask({ label, phase: '正在等模型返回', at: new Date().toISOString() });
   state.draft = '';
+  const taskChapterId = kind === 'project-ai' ? '' : (targetId || db.chapterId || '');
+  const isLedger = kind === 'facts-extract';
+  const target = isLedger ? { view: 'library', group: '事实账本', factChapterId: targetId || '' }
+    : kind === 'project-ai' ? { view: 'project' } : { view: 'write', chapterId: taskChapterId };
+  const entry = pushTask({
+    kind, action: label, projectId: book.id, projectTitle: book.title,
+    chapterId: isLedger ? (targetId || '') : taskChapterId,
+    chapterLabel: (isLedger ? targetId : taskChapterId) ? chapterLabel(book, isLedger ? targetId : taskChapterId) : '',
+    phase: '正在等模型返回', target, source: { type: 'model', id: '' },
+    dedupeKey: 'model:' + book.id + ':' + kind + ':' + taskChapterId + ':' + label,
+  });
+  job.taskId = entry.id;
+  notice('已开始：' + label + (taskChapterId ? ' · ' + chapterLabel(book, taskChapterId) : ''));
   appendMessage(state, 'human', text);
   if (targetId) refreshChapter(book); else refreshAi(book);
   const complete = async () => {
-    const settle = (outcome) => { state.task = endTask(state.task, { at: new Date().toISOString(), outcome }); };
+    const settle = (outcome, extra = {}) => {
+      state.task = endTask(state.task, { at: new Date().toISOString(), outcome });
+      settleTask(job.taskId, { status: outcome === 'done' ? 'done' : outcome === 'cancelled' ? 'cancelled' : 'failed', error: extra.error ?? null, result: extra.result ?? null });
+    };
     try {
       const result = await task(job.controller.signal);
       if (state.job !== job) return;
@@ -1382,7 +1496,7 @@ function startModel(book, label, text, task, targetId = '') {
       if (result.tool) {
         if (book !== project() || result.tool.view !== view || result.tool.chapterId !== db.chapterId || dock !== 'assistant' || dialog.open || rulesEditor.open) throw failureError('stale', '工作区位置已变，请重新请求。');
         state.job = null;
-        settle('done');
+        settle('done', { result: { summary: result.message || '已核对助手操作。' } });
         appendMessage(state, 'system', result.message);
         render();
         // 导航类工具在循环里只作建议：不执行，也不接着请求。
@@ -1390,7 +1504,12 @@ function startModel(book, label, text, task, targetId = '') {
         try { runAssistantTool(result.tool.plan); } catch (error) { appendMessage(state, 'system', error.message); refreshAi(book); }
         return;
       }
-      settle('done');
+      const summary = result.proposal?.kind === 'draft' ? (result.message || '稿件已生成，请到本章人工审阅。')
+        : result.review ? (result.message || '辅助审阅已完成。')
+          : result.factBatch ? (result.message || '提取完成，请在事实账本核对候选。')
+            : result.artifact ? '已准备' + result.artifact.type + '。'
+              : (result.message || '已完成。');
+      settle('done', { result: { summary } });
       if (result.artifact) {
         const { artifact } = result;
         appendMessage(state, 'system', '已准备' + artifact.type + '。要使用这份产物吗？' +
@@ -1402,7 +1521,7 @@ function startModel(book, label, text, task, targetId = '') {
       if (targetId) state.chapterFeedback.set(targetId, message);
       // 失败单独记一步，步骤列表里不和成功的混在一起。
       state.task = taskStep(state.task, { at: new Date().toISOString(), label: '这一步没有完成', detail: message, status: 'fail' });
-      settle('failed');
+      settle('failed', { error: { code: error?.failureCode || (job.controller.signal.aborted ? 'cancelled' : 'operation'), message } });
       appendMessage(state, 'system', message);
     } finally {
       if (state.job === job) {
@@ -1412,6 +1531,16 @@ function startModel(book, label, text, task, targetId = '') {
     }
   };
   void complete();
+}
+
+function cancelModelJob(state, job) {
+  job.controller.abort();
+  state.job = null;
+  state.task = endTask(state.task, { at: new Date().toISOString(), outcome: 'cancelled' });
+  const message = failureText('cancelled', 'assistant');
+  settleTask(job.taskId, { status: 'cancelled', result: { summary: message } });
+  appendMessage(state, 'system', message);
+  if (job.targetId) state.chapterFeedback.set(job.targetId, message);
 }
 
 function requireUnchanged(book, snapshot) {
@@ -1433,7 +1562,7 @@ function projectAi(task) {
     if (!proposal) throw new Error('模型未返回符合要求的新方案，作品没有改动。');
     if (task === 'intro') proposal.closeOnApply = true;
     return { artifact: preparePlanArtifact(book, proposal) };
-  });
+  }, '', 'project-ai');
 }
 
 function draftRequest(book, current) {
@@ -1484,7 +1613,7 @@ function runSpecialist(task) {
     }
     if (task === 'extract' && (current.version !== version || current.pendingDraft !== pending)) throw new Error('提取期间稿件有更新，请重新提取。');
     return { artifact: textArtifact(label + ' · ' + context.title, task === 'extract' ? '信息条目' : '构思草稿', redact(text)) };
-  }, task === 'dialogue' ? current.id : '');
+  }, task === 'dialogue' ? current.id : '', 'assistant');
 }
 
 function extractFacts(chapterId) {
@@ -1499,7 +1628,7 @@ function extractFacts(chapterId) {
     if (source.state !== '已完成' || source.version !== revision || JSON.stringify(protectedSecrets(book, source)) !== JSON.stringify(secrets)) throw new Error('提取期间来源已更新，请重新提取。');
     const items = factCandidates(result, excerpt).filter((item) => source.body.includes(item.quote) && !secrets.some((secret) => item.claim.includes(secret))).map((item) => ({ ...item, key: id() }));
     return { factBatch: { chapterId, revision, items }, message: '提取完成，请在事实账本核对候选。未写入任何事实。' };
-  }, chapterId);
+  }, chapterId, 'facts-extract');
 }
 
 function assistantSend(text, mode = '') {
@@ -1530,7 +1659,7 @@ function assistantSend(text, mode = '') {
   const draft = draftRequest(book, current);
   if (mode === 'draft') {
     if (!draft) { notice('请先选择一个章节。'); return; }
-    startModel(book, current.body.trim() ? '续写' : '生成初稿', text, draft, current.id);
+    startModel(book, current.body.trim() ? '续写' : '生成初稿', text, draft, current.id, 'draft');
     return;
   }
   if (text.length > 2000) { notice('指令过长，请控制在 2000 字以内。'); return; }
@@ -1546,6 +1675,7 @@ function assistantSend(text, mode = '') {
     for (;;) {
       if (feeds.length || items.length) {
         state.task = taskNote(state.task, { at: new Date().toISOString(), phase: '正在等模型决定下一步' });
+        if (state.job?.taskId) touchTask(state.job.taskId, { phase: '正在等模型决定下一步' });
         // 不重绘的话，任务视图要等到这一轮结束才更新；这里只把已发生的事先画出来。
         refreshAi(book);
       }
@@ -1596,6 +1726,7 @@ function assistantSend(text, mode = '') {
           feeds.push(toolFeed(plan.tool, true, result));
         }
         state.task = taskStep(state.task, { at: new Date().toISOString(), label, detail: result.split('\n')[0], step: used, limit: maxSteps });
+        if (state.job?.taskId) touchTask(state.job.taskId, { phase: label + ' · 正在决定下一步' });
         appendMessage(session(), 'system', stepText(used, maxSteps, label, result));
         refreshAi(book);
         continue;
@@ -1628,7 +1759,7 @@ function assistantSend(text, mode = '') {
       }
       throw new Error('模型返回的方案无法执行。作品没有改动。');
     }
-  });
+  }, '', 'assistant');
 }
 
 async function previewContinuation(book, current, draft, signal) {
@@ -1739,7 +1870,7 @@ function requestReview() {
     const text = await generate('review', input, signal);
     if (reviewKey(book, current) !== key) throw new Error('审阅期间稿件已有变化，请重新检查。');
     return { review: { key, text: redact(text).slice(0, 4000) }, message: '辅助审阅已完成，只提供建议，不作通过决定。' };
-  }, current.id);
+  }, current.id, 'review-ai');
 }
 
 function generateChapter() {
@@ -1752,13 +1883,19 @@ function generateChapter() {
 }
 
 function approveCurrent() {
+  const book = project();
   const current = chapter();
   if (!current || session().job?.targetId === current.id) return;
-  if (!approveChapter(project(), current)) { notice('稿件内容为空、依据已更新，或还有未处理的形态硬项，未通过审阅。'); return; }
+  const adopted = Boolean(current.pendingDraft);
+  if (!approveChapter(book, current)) { notice('稿件内容为空、依据已更新，或还有未处理的形态硬项，未通过审阅。'); return; }
   delete current.aiReview;
   editingChapter = '';
   session().chapterFeedback.delete(current.id);
   saveAndRender('本章已通过人工审阅。');
+  if (adopted) {
+    recordDoneTask({ kind: 'review-apply', action: '通过审阅并采纳待审稿', book, chapterId: current.id, summary: '待审稿已写入正文。', target: { view: 'write', chapterId: current.id }, source: { type: 'review', id: current.id } });
+    render();
+  }
 }
 
 function returnCurrent() {
@@ -1842,6 +1979,8 @@ const actions = {
     }
     render();
     notice('正文已更新。');
+    recordDoneTask({ kind: 'review-apply', action: '确认写入正文', book, chapterId: current.id, summary: '正文已更新，可查看版本历史。', target: { view: 'write', chapterId: current.id }, source: { type: 'write', id: current.id } });
+    render();
   },
   directory: () => { directoryOpen = !directoryOpen; render(); if (directoryOpen) document.getElementById('directory-search')?.focus({ preventScroll: true }); else document.querySelector('.mobile-directory button')?.focus(); },
   'manual-edit': () => {
@@ -2079,6 +2218,58 @@ const actions = {
     if (check.status === 'stale') { notice('正文在此之后被改过，撤回会覆盖这些修改，没有撤回。'); return; }
     showDialog('撤回这次 AI 改动', dialogCopy('会将正文恢复到这次改动前。', ['新增一条撤回记录，保留原记录。'], '<p>' + escape(changeLine(check.target)) + '</p>'), () => revertOnce(book, current, check.target), undefined, '', 'confirm');
   },
+  'task-center': () => {
+    taskPanelOpen = !taskPanelOpen;
+    if (taskPanelOpen) taskEntries = markRead(taskEntries);
+    render();
+  },
+  'close-task-panel': () => {
+    if (!taskPanelOpen) return;
+    taskPanelOpen = false;
+    render();
+  },
+  'task-pause': (taskId) => {
+    const task = taskEntries.find((item) => item.id === taskId);
+    if (!task || task.kind !== 'formal-writing' || task.status !== 'running') return;
+    if (project()?.id !== task.projectId) { notice('请先打开该作品，再暂停正文生成。'); return; }
+    confirmWriting('write-pause', task.projectId);
+  },
+  'task-cancel': (taskId) => {
+    const task = taskEntries.find((item) => item.id === taskId);
+    if (!task || task.status !== 'running') return;
+    if (task.kind === 'handoff') {
+      if (activeHandoff?.taskId === taskId && formalJob) formalJob.controller.abort();
+      return;
+    }
+    const book = normalDb.projects.find((item) => item.id === task.projectId);
+    const state = book ? (project() === book ? session() : sessions.get(book)) : null;
+    if (state?.job?.taskId === taskId) { cancelModelJob(state, state.job); render(); return; }
+    notice('这个任务当前不能取消，请等它结束。');
+  },
+  'task-jump': async (taskId) => {
+    const task = taskEntries.find((item) => item.id === taskId);
+    if (!task) return;
+    taskEntries = markRead(taskEntries, taskId);
+    taskPanelOpen = false;
+    const targetBook = normalDb.projects.find((book) => book.id === task.projectId);
+    if (!targetBook) { notice('目标作品已不存在。'); render(); return; }
+    if (view === 'home' || db !== normalDb || project()?.id !== task.projectId) {
+      if (!await openProject(task.projectId, normalDb)) { render(); return; }
+    }
+    const target = task.target || {};
+    if (target.view === 'library') {
+      view = 'library'; group = target.group || '事实账本';
+      factChapterId = target.factChapterId || task.chapterId || db.chapterId || '';
+      dock = ''; render(); return;
+    }
+    if (target.view === 'project') { view = 'project'; dock = ''; render(); return; }
+    if (target.chapterId && chapterNumber(project(), target.chapterId)) openChapter(target.chapterId);
+    else view = 'write';
+    if (target.review) { reviewMode = true; dock = 'review'; }
+    else if (target.dock) { dock = target.dock; }
+    render();
+    if (target.annotationId) document.querySelector('.review-card[data-annotation-id="' + CSS.escape(target.annotationId) + '"]')?.scrollIntoView({ block: 'nearest' });
+  },
   prompt: assistantSend,
   'new-assistant-session': () => {
     const state = session();
@@ -2096,18 +2287,13 @@ const actions = {
     const book = project(), current = chapter();
     const draft = draftRequest(book, current);
     if (!draft || book.production?.mode === trialDirectory) { notice('当前章节不能生成续写草稿。'); return; }
-    startModel(book, '预览本章续写', '预览本章续写', signal => previewContinuation(book, current, draft, signal));
+    startModel(book, '预览本章续写', '预览本章续写', signal => previewContinuation(book, current, draft, signal), '', 'draft');
   },
   'cancel-ai': () => {
     const state = session();
     // 筹备链也在「这次任务」里：面板上的取消要能停它，不能停不了还看着像在跑。
     if (!state.job) { formalJob?.controller.abort(); return; }
-    const job = state.job;
-    job.controller.abort();
-    state.job = null;
-    state.task = endTask(state.task, { at: new Date().toISOString(), outcome: 'cancelled' });
-    appendMessage(state, 'system', failureText('cancelled', 'assistant'));
-    if (job.targetId) state.chapterFeedback.set(job.targetId, failureText('cancelled', 'assistant'));
+    cancelModelJob(state, state.job);
     render();
   },
   'view-artifact': (index) => {
@@ -2148,7 +2334,9 @@ function refreshReview() {
   }
 }
 
-async function reviewOp(op, payload, message) {
+const approvalTasks = { acceptChange: ['接受修订并写入正文', '已写入正本，可撤销接受。'], acceptAll: ['接受全部修订并写入正文', '已写入正本，可撤销接受。'], undoRevision: ['撤销修订', '正文已恢复到修订前。'] };
+
+async function reviewOp(op, payload, message, onError = null) {
   if (isFormal(project()) && (formalJob || reviewing)) { notice('请先等当前任务完成。'); return null; }
   reviewing++;
   try {
@@ -2165,11 +2353,17 @@ async function reviewOp(op, payload, message) {
       reviewState = result.view;
       saveAndRender(message);
     }
+    const approval = approvalTasks[op];
+    if (approval) {
+      recordDoneTask({ kind: 'review-apply', action: approval[0], book, chapterId: db.chapterId, summary: approval[1], target: { view: 'write', chapterId: db.chapterId, dock: 'review', review: true }, source: { type: 'review', id: payload.proposalId || payload.revisionId || '' } });
+      render();
+    }
     return result;
   } catch (error) {
     refreshReview();
     saveAndRender();
     notice(error.message);
+    onError?.(error.message);
     return null;
   } finally { reviewing--; }
 }
@@ -2402,13 +2596,27 @@ const reviewActions = {
   'review-generate': (annotationId) => {
     if (isFormal(project()) && (formalJob || reviewing)) return;
     if (reviewState?.settings?.provider === 'zhijian' && !modelAvailable()) return;
-    reviewUi.busy = annotationId;
+    if (reviewUi.busy?.[annotationId]) return;
+    const book = project(), current = chapter();
+    if (!book || !current) return;
+    const annotation = reviewState?.annotations?.find((item) => item.id === annotationId);
+    const task = pushTask({ kind: 'review-generate', action: '审阅生成修订', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: '正在生成修订提案', target: { view: 'write', chapterId: current.id, dock: 'review', review: true, annotationId }, source: { type: 'review', id: annotationId }, dedupeKey: 'review-generate:' + book.id + ':' + current.id + ':' + annotationId });
+    reviewUi.busy = { ...reviewUi.busy, [annotationId]: true };
+    notice('已开始：生成审阅修订 · ' + chapterLabel(book, current.id));
     render();
-    void reviewOp('generateProposal', { annotationId }, '修订提案已生成（正文未改动）').then((result) => {
-      reviewUi.busy = null;
-      if (result?.data.blocked) {
+    let failure = '';
+    void reviewOp('generateProposal', { annotationId }, '修订提案已生成（正文未改动）', (message) => { failure = message; }).then((result) => {
+      const busy = { ...reviewUi.busy };
+      delete busy[annotationId];
+      reviewUi.busy = busy;
+      if (result) {
         const proposal = reviewState?.proposals.find((item) => item.id === result.data.proposalId);
-        notice('未给出改动：' + (proposal?.cannotSatisfy ?? ''));
+        const blocked = Boolean(result.data.blocked);
+        const summary = blocked ? '未给出改动：' + (proposal?.cannotSatisfy || annotation?.note || '模型没有给出可执行的修订。') : '已生成修订提案，正文未改动，等待你接受。';
+        settleTask(task.id, { status: 'done', result: { summary, annotationId } });
+        if (blocked) notice('未给出改动：' + (proposal?.cannotSatisfy ?? ''));
+      } else {
+        settleTask(task.id, { status: 'failed', error: { code: 'operation', message: failure || '生成审阅修订没有完成。' } });
       }
       render();
     });

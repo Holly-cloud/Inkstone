@@ -22,6 +22,7 @@ const paths = {
   export: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   link: '<path d="m10 14 4-4m-6 5-1 1a3 3 0 0 0 4 4l3-3a3 3 0 0 0 0-4m2-4 1-1a3 3 0 0 0-4-4l-3 3a3 3 0 0 0 0 4"/>',
+  task: '<path d="M8 6h12M8 12h12M8 18h8"/><circle cx="4.2" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.2" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.2" cy="18" r="1" fill="currentColor" stroke="none"/>',
 };
 
 export const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;

@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTask, addTask, updateTask, resumeTask, finishTask, markRead, pruneTasks, findActiveTask, displayState, deriveStartupTasks } from '../src/tasks/task-log.js';
+import { taskTrigger, taskPanel } from '../src/tasks/task-view.js';
+
+const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+
+test('任务条目开始后即可投影，终态保留结果且只收口一次', () => {
+  let list = addTask([], { id: 't1', kind: 'handoff', action: '重新提取事实与角色状态', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', at: at(0) });
+  assert.equal(list[0].status, 'running');
+  assert.equal(list[0].lastAt, at(0));
+  list = updateTask(list, 't1', { phase: '正在等模型返回' }, at(5));
+  assert.equal(list[0].phase, '正在等模型返回');
+  list = finishTask(list, 't1', { status: 'done', result: { summary: '已更新 2 条事实、1 条角色状态。' }, at: at(8), unread: true });
+  assert.equal(list[0].status, 'done');
+  assert.equal(list[0].endedAt, at(8));
+  assert.equal(list[0].unread, true);
+  list = updateTask(list, 't1', { phase: '迟到' }, at(9));
+  assert.equal(list[0].phase, '正在等模型返回', '终态后迟到事件不修改任务');
+  list = finishTask(list, 't1', { status: 'failed', error: { message: '迟到失败' }, at: at(9) });
+  assert.equal(list[0].status, 'done', '结束只记一次');
+});
+
+test('暂停或中断的批次继续生成时复用原任务条目，不留下旧暂停项', () => {
+  let list = addTask([], { id: 't1', kind: 'formal-writing', action: '生成本章', status: 'paused', error: { message: '额度用完' }, startedAt: at(0), endedAt: at(2), lastAt: at(2), unread: true });
+  list = resumeTask(list, 't1', { phase: '正在等模型返回', progress: { done: 0, total: 1, unit: '章', callsUsed: 0, callLimit: 4 } }, at(10));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].status, 'running');
+  assert.equal(list[0].error, null);
+  assert.equal(list[0].phase, '正在等模型返回');
+  assert.equal(list[0].unread, false);
+  assert.equal(list[0].startedAt, at(10));
+});
+
+test('去重按 dedupeKey 找进行中条目，未读可全部或单条清除', () => {
+  let list = addTask([], { id: 't1', action: '生成正文', dedupeKey: 'k1', at: at(0) });
+  list = addTask(list, { id: 't2', action: '另一条', dedupeKey: 'k1', at: at(0) });
+  assert.equal(findActiveTask(list, 'k1').id, 't2', '同键取最新进行中的一条');
+  list = finishTask(list, 't2', { status: 'done', at: at(1), unread: true });
+  assert.equal(findActiveTask(list, 'k1').id, 't1');
+  assert.equal(markRead(list, 't2')[0].unread, false);
+  assert.equal(markRead(list)[0].unread, false);
+  assert.equal(markRead(list)[1].unread, false);
+});
+
+test('超过上限时优先淘汰最旧的已收口条目，保留进行中', () => {
+  let list = [];
+  for (let i = 0; i < 6; i++) list = addTask(list, { id: 'done-' + i, action: '旧任务', status: 'running', at: at(i) });
+  list = list.map((task) => ({ ...task, status: 'done', endedAt: at(20) }));
+  list = addTask(list, { id: 'live', action: '进行中', at: at(30) });
+  const kept = pruneTasks(list, 3);
+  assert.equal(kept.length, 3);
+  assert.ok(kept.some((task) => task.id === 'live'));
+  assert.ok(kept.some((task) => task.id === 'done-5'));
+});
+
+test('长时间没有新活动只是展示为「没有新动静」，不改写任务状态', () => {
+  const task = createTask({ id: 't1', action: '处理指令', at: at(0) });
+  assert.equal(displayState(task, Date.parse(at(0)) + 30000), 'running');
+  assert.equal(displayState(task, Date.parse(at(0)) + 60000), 'stale');
+  assert.equal(task.status, 'running');
+  const done = { ...task, status: 'done', lastAt: at(0) };
+  assert.equal(displayState(done, Date.parse(at(999))), 'done');
+});
+
+test('重启从既有持久状态派生中断提示，并清理残留 handoffAttempt', () => {
+  const chapterId = 'c1';
+  const book = {
+    id: 'p1', title: '雾港来信',
+    production: { writingBatch: { id: 'b1', state: 'paused', chapterIds: ['c0', chapterId], cursor: 1, usedCalls: 4, callLimit: 12, rewrite: false, reason: '上次运行中断；不会自动调用。可从已保存分段继续。' } },
+    chapters: [
+      { id: 'c0', title: '第一章' },
+      { id: chapterId, title: '第二章', handoffAttempt: { id: 'a1', revision: 3 } },
+    ],
+  };
+  const tasks = deriveStartupTasks(book, { recoveredBatchIds: ['b1'], at: at(0) });
+  assert.equal(tasks.length, 2);
+  const batchTask = tasks.find((task) => task.kind === 'formal-writing');
+  assert.equal(batchTask.status, 'interrupted');
+  assert.equal(batchTask.action, '上次正文生成');
+  assert.deepEqual([batchTask.progress.done, batchTask.progress.total, batchTask.progress.callsUsed], [1, 2, 4]);
+  assert.equal(batchTask.chapterId, chapterId);
+  assert.equal(batchTask.chapterLabel, '第 2 章 · 第二章');
+  assert.equal(batchTask.unread, true);
+  const handoffTask = tasks.find((task) => task.kind === 'handoff');
+  assert.equal(handoffTask.status, 'interrupted');
+  assert.equal(handoffTask.chapterId, chapterId);
+  assert.equal(handoffTask.target.dock, 'context');
+  assert.equal(book.chapters[1].handoffAttempt, undefined, '残留交接尝试在派生时清掉');
+});
+
+test('已收口或没有未完成章节的批次不派生任务；普通暂停不冒充中断', () => {
+  const closed = { id: 'p', title: '书', production: { writingBatch: { id: 'b', state: 'closed', chapterIds: ['c1'], cursor: 0 } }, chapters: [] };
+  assert.deepEqual(deriveStartupTasks(closed), []);
+  const paused = { id: 'p', title: '书', production: { writingBatch: { id: 'b', state: 'paused', chapterIds: ['c1'], cursor: 0, usedCalls: 1, callLimit: 5, failureCode: 'budget', reason: '已达本次调用上限' } }, chapters: [{ id: 'c1', title: '一' }] };
+  const [task] = deriveStartupTasks(paused, { at: at(0) });
+  assert.equal(task.status, 'paused');
+  assert.equal(task.action, '生成本章正文');
+  assert.equal(task.unread, false);
+  assert.match(task.error.message, /调用上限/);
+});
+
+test('顶栏按钮区分进行中数字、未读圆点与默认静默；面板列出分组与失败原因', () => {
+  const tasks = [
+    createTask({ id: 'run', kind: 'formal-writing', action: '生成本章正文', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', progress: { done: 1, total: 2, unit: '章', callsUsed: 5, callLimit: 10 }, at: at(0) }),
+    createTask({ id: 'bad', action: '审阅生成修订', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'failed', error: { message: '当前没有可用的模型线路。' }, startedAt: at(0), endedAt: at(2), lastAt: at(2), unread: true }),
+    createTask({ id: 'done', action: '重新提取事实与角色状态', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'done', result: { summary: '已更新 2 条事实、1 条角色状态。' }, startedAt: at(0), endedAt: at(3), lastAt: at(3), unread: true }),
+  ];
+  const active = taskTrigger(tasks);
+  assert.match(active, /task-trigger is-active/);
+  assert.match(active, /task-count">1</);
+  assert.match(active, /data-action="task-center"/);
+  const unreadOnly = taskTrigger(tasks.filter((task) => task.status !== 'running'));
+  assert.match(unreadOnly, /task-pip is-danger/);
+  assert.doesNotMatch(unreadOnly, /task-count/);
+  const read = taskTrigger(tasks.filter((task) => task.status === 'done').map((task) => ({ ...task, unread: false })));
+  assert.doesNotMatch(read, /task-pip|task-count/);
+  const html = taskPanel(tasks, Date.parse(at(5)));
+  assert.ok(html.includes('进行中 <small>1</small>'));
+  assert.ok(html.includes('最近 <small>2</small>'));
+  assert.ok(html.includes('本批 1/2 章 · 调用 5/10'));
+  assert.match(html, /这一步没有完成/);
+  assert.match(html, /当前没有可用的模型线路。/);
+  assert.match(html, /已更新 2 条事实、1 条角色状态。/);
+  assert.match(html, /data-action="task-pause" data-value="run"/);
+  assert.match(html, /data-action="task-jump" data-value="done"/);
+  assert.match(html, /data-action="task-jump" data-value="bad"/);
+});

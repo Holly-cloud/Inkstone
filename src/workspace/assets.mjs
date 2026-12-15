@@ -57,6 +57,8 @@ const files = new Map([
     'story-library/continuity.js',
     'story-library/formal-library.js',
     'story-library/library-view.js',
+    'tasks/task-log.js',
+    'tasks/task-view.js',
   ].map((path) => [`/${path}`, [path, 'text/javascript']]),
 ]);
 

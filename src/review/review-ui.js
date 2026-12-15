@@ -13,7 +13,7 @@ export function createReviewUi() {
     editing: null,          // 正在改字段的批注 id
     editDraft: null,        // 编辑表单草稿：类型与严重度可以为空
     returnFocusParaId: null,// 小窗关闭后把焦点送回哪一段正文
-    busy: null              // 正在生成修订的批注 id
+    busy: {}                // 正在生成修订的批注 id 映射（可同时多条）
   };
 }
 

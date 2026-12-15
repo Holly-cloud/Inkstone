@@ -1,6 +1,6 @@
 import { isFormal, formalCanDraft } from '../project/formal-production.js';
 
-const busyBypass = new Set(['preparation-details','production-pause','production-write-pause','production-status','production-check','close-dialog']);
+const busyBypass = new Set(['preparation-details','production-pause','production-write-pause','production-status','production-check','close-dialog','task-center','close-task-panel','task-pause','task-cancel','task-jump']);
 const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-ai','apply-plan','apply-proposal','specialist','edit-thread']);
 
 export const formalPremiseHint = '「编辑作品」可修改故事主线与结局；修改不会直接改动已发布的计划。';
