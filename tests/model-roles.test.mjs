@@ -29,7 +29,7 @@ test('岗位默认线路逐条复现改造前的任务映射，未知任务仍�
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
-    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.2-sol', 'bl'],
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.3-astra', 'bl'],
   ]);
   assert.deepEqual(catalog.gateways.map((gateway) => [gateway.id, gateway.baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
 });
@@ -128,10 +128,10 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   assert.match(builtin, /BL 线路<\/h3><code>https:\/\/buliangrenai\.com<\/code>/);
   const [pa, gc, bl] = [...builtin.matchAll(/<ul class="gateway-models">([\s\S]*?)<\/ul>/gu)].map((match) => match[1]);
   assert.match(pa, /Gemini · gemini-4-neon[\s\S]*DeepSeek · deepseek-flash/);
-  assert.doesNotMatch(pa, /gpt-6\.2-sol/);
+  assert.doesNotMatch(pa, /gpt-6\.2-sol|gpt-6\.3-astra/);
   assert.match(gc, /GPT · gpt-6\.2-sol/);
   assert.doesNotMatch(gc, /gemini-4-neon|deepseek-flash/);
-  assert.match(bl, /GPT · gpt-6\.2-sol/);
+  assert.match(bl, /GPT · gpt-6\.3-astra/);
   assert.doesNotMatch(bl, /gemini-4-neon|deepseek-flash/);
   // 岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路；线路名只出现一次，不再套一层分组。
   assert.doesNotMatch(builtin, /<optgroup/);
@@ -144,7 +144,7 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   assert.match(roleHtml, /<option value="gc" selected>GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
   assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
   assert.match(roleHtml, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
-  assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
+  assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.3-astra<\/option>/);
 
   const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
   assert.match(custom, /value="user" checked/);

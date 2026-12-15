@@ -143,13 +143,14 @@ try {
     await checkDisplayedRequest(protocol);
   }
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).url), 'https://buliangrenai.com/responses', 'BL 线路走站点公布的基址与根路径 /responses');
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).body.model), 'gpt-6.3-astra', 'BL 线路请求体使用新模型名');
   await panel().locator('select').selectOption('gc');
   await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
   assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
   await lineCheck('bl').click();
   await panel().locator('select').evaluate((node) => { if (node.value !== 'bl') throw new Error('检查按钮未切换到 BL 线路'); return true; });
   await panel().getByText('检查成功', { exact: false }).waitFor();
-  assert.match(await panel().innerText(), /BL 线路 · GPT · gpt-6.2-sol/);
+  assert.match(await panel().innerText(), /BL 线路 · GPT · gpt-6.3-astra/);
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 7, '线路旁按钮只发一次检查');
   await checkDisplayedRequest('responses');
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-04-line-button.png') });
@@ -174,10 +175,10 @@ try {
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [node.dataset.gateway, node.querySelector('code').textContent])),
     [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
-    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT · gpt-6.2-sol']]);
+    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT · gpt-6.3-astra']]);
   await showGroup(page, 'roles');
   assert.deepEqual(await page.locator('[data-role-line="plan"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
-    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol', 'BL 线路 · GPT · gpt-6.2-sol'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
+    ['Pa 线路 · Gemini · gemini-4-neon', 'Pa 线路 · DeepSeek · deepseek-flash', 'GC 线路 · GPT · gpt-6.2-sol', 'BL 线路 · GPT · gpt-6.3-astra'], '岗位行直接写清线路名与模型，不展开下拉也知道走哪条线路');
   console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）、GC 线路（GPT）与 BL 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });

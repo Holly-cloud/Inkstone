@@ -12,7 +12,7 @@ export const lines = Object.freeze({
   gemini: { name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', gateway: 'pa', baseUrl: 'https://cf.api.fan', purpose: '发散构思、撰写台词' },
   deepseek: { name: 'DeepSeek', model: 'deepseek-flash', protocol: 'responses', gateway: 'pa', baseUrl: 'https://cf.api.fan/v1', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
   gc: { name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'gc', baseUrl: 'https://gptcodex.top/v1', purpose: '整理大纲、提取小说信息点' },
-  bl: { name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'bl', baseUrl: 'https://buliangrenai.com', purpose: '备用 GPT 线路' },
+  bl: { name: 'GPT', model: 'gpt-6.3-astra', protocol: 'responses', gateway: 'bl', baseUrl: 'https://buliangrenai.com', purpose: '备用 GPT 线路' },
 });
 
 // 任务归哪个岗位是固定的，岗位用哪条线路由作者在「按岗位选模型」里选；默认沿用改造前的分工。

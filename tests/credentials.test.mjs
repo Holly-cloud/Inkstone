@@ -33,7 +33,7 @@ test('没有保存密钥时不能生成；目录给出网关与四条线路', ()
   assert.deepEqual(catalog.gateways.map(({ id, baseUrl }) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
   assert.deepEqual(catalog.gateways.map(({ id, builtin }) => [id, builtin]), [['pa', true], ['gc', false], ['bl', false]], '只有 Pa 线路有安装包自带密钥');
   assert.deepEqual(catalog.lines.map(({ lineId, model, gateway }) => [lineId, model, gateway]), [
-    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.2-sol', 'bl'],
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.3-astra', 'bl'],
   ]);
   assert.ok(catalog.lines.every(({ available }) => available === true));
   assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'gateway', 'lineId', 'model', 'name', 'purpose']);

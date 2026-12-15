@@ -68,7 +68,7 @@ test('连通性检查遇到拒绝时保留 HTTP 状态与脱敏后的上游原�
 test('线路页固定展示诊断入口，每条线路带自己的检查按钮和密钥禁用态', () => {
   const lines = [
     { lineId: 'gemini', name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', gateway: 'pa', label: 'Pa 线路 · Gemini · gemini-4-neon' },
-    { lineId: 'bl', name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'bl', label: 'BL 线路 · GPT · gpt-6.2-sol' },
+    { lineId: 'bl', name: 'GPT', model: 'gpt-6.3-astra', protocol: 'responses', gateway: 'bl', label: 'BL 线路 · GPT · gpt-6.3-astra' },
   ];
   const gateways = [
     { id: 'pa', name: 'Pa 线路', baseUrl: 'https://cf.api.fan', builtin: true },
