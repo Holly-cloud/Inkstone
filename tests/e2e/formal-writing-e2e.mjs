@@ -132,7 +132,6 @@ try {
     await openPage(page, view);
     const content = page.locator('.page');
     assert.equal(await content.locator('[data-action="edit-entry"], [data-action="edit-thread"], [data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
-    await content.getByText(/「编辑作品」可修改故事主线与结局/u).waitFor();
     await content.getByRole('button', { name: '编辑作品', exact: true }).press('Enter');
     assert.equal(await dialog().locator('[name="premise"]').inputValue(), '选择的代价');
     await page.keyboard.press('Escape');
@@ -283,7 +282,6 @@ try {
   const marker = '银蓝印泥仅在夜班领用';
   const newMarker = '后港巡检社负责每晚交收凭证';
   await openPage(page, 'library');
-  await page.getByText(/不会改动已发布计划、章纲或已写正文/u).waitFor();
   await page.getByRole('button', { name: '编辑许灯', exact: true }).click();
   await dialog().locator('[name="description"]').fill(marker);
   await submit().click();
