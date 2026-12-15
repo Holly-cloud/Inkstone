@@ -59,7 +59,7 @@ for (const book of db.projects) {
   if (batch?.state === 'running') {
     batch.state = 'paused';
     batch.reason = '上次运行中断；不会自动调用。可从已保存分段继续。';
-    delete batch.attempt; delete batch.extraction;
+    delete batch.attempt; delete batch.extraction; delete batch.repair;
     recoveredBatchIds.push(batch.id);
   }
 }
@@ -314,7 +314,7 @@ function writingTaskFields(book, batch) {
   const chapterId = batch.chapterIds?.[batch.cursor] ?? batch.chapterIds?.[batch.chapterIds.length - 1] ?? '';
   return {
     chapterId, chapterLabel: chapterId ? chapterLabel(book, chapterId) : '',
-    phase: batch.extraction ? '正在提取事实与角色状态' : batch.attempt ? '正在等模型返回' : '正在准备本章正文',
+    phase: batch.repair ? '正在改写命中句段' : batch.extraction ? '正在提取事实与角色状态' : batch.attempt ? '正在等模型返回' : '正在准备本章正文',
     progress: { done: batch.cursor ?? 0, total: batch.chapterIds?.length ?? 0, unit: '章', callsUsed: batch.usedCalls ?? 0, callLimit: batch.callLimit ?? 0 },
     target: { view: 'write', chapterId },
   };
@@ -1064,7 +1064,7 @@ function confirmWriting(action, key, data) {
     return;
   }
   if (action === 'close') {
-    modal('收口本批正文', dialogCopy('会结束本批，不定稿。', ['保留所有已写入的正本与旧稿；新批次需另行确认。', `不调用模型；原批 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>'), async () => { guard(); await save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; }); closeWritingTask(batch); render(); return false; });
+    modal('收口本批正文', dialogCopy('会结束本批，不定稿。', ['保留所有已写入的正本与旧稿；新批次需另行确认。', `不调用模型；原批 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>'), async () => { guard(); await save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; delete batch.repair; }); closeWritingTask(batch); render(); return false; });
     return;
   }
   if (!current) return;
@@ -1130,14 +1130,14 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     chapterId = db.chapterId;
   };
   try {
-    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.attempt; delete batch.extraction;
+    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.attempt; delete batch.extraction; delete batch.repair;
     p.phase = 'writing'; p.writingBatch = batch;
     const fields = writingTaskFields(book, batch);
     task = pushTask({ kind: 'formal-writing', action: actionLabel, projectId: book.id, projectTitle: book.title, chapterId: fields.chapterId, chapterLabel: fields.chapterLabel, phase: fields.phase, progress: fields.progress, target: fields.target, source: { type: 'writingBatch', id: batch.id }, dedupeKey: 'formal-writing:' + book.id + ':' + batch.id });
     notice('已开始：' + actionLabel + (fields.chapterId ? ' · ' + chapterLabel(book, fields.chapterId) : ''));
     await save();
     render();
-    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); render(); }});
+    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),repair:(input,signal) => generate('formal-prose-repair',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); render(); }});
     if (batch.state === 'done') {
       const first = book.chapters.find(c => c.id === batch.chapterIds[0]);
       if (first) {
@@ -1150,7 +1150,7 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
   } catch (error) {
     const restored = book.production.writingBatch;
     const reason = failureText(error.failureCode, 'writing', error.authorDetail ?? '', error.transportHint);
-    if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; }
+    if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; delete restored.repair; }
     if (task) settleTask(task.id, restored?.state === 'paused' ? writingOutcome(restored) : { status: 'failed', error: { code: failureCode(error.failureCode), message: reason } });
     notice(reason);
   } finally { formalJob = null; render(); }

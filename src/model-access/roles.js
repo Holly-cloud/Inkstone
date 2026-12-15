@@ -27,7 +27,7 @@ export const roles = Object.freeze({
     summary: '按章纲和写作规则写出正文段落',
     detail: '按本章任务、章纲、人物状态和已启用的写作规则，写 400 到 900 字正文；已有正文时只往后接，不重写你写过的句子，正式档按简报一段段生成。稿件只进本章待审区，你不点采纳就不会改正文。',
     line: 'deepseek',
-    tasks: ['draft', 'formal-chapter', 'trial-chapter'],
+    tasks: ['draft', 'formal-chapter', 'formal-prose-repair', 'trial-chapter'],
   },
   intro: {
     name: '简介润色',

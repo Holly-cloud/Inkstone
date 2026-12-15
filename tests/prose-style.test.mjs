@@ -5,7 +5,7 @@ import { PROSE_STYLE_GUIDE_VERSION, proseStyleGuide } from '../src/manuscript/pr
 import { runModel } from '../src/model-access/service.mjs';
 
 const config = { mode: 'live', endpoint: 'https://stub.test/v1/chat/completions', model: 'stub-model', headers: {}, line: 'stub', redaction: { sanitize: value => value, redact: value => value } };
-const replyFor = task => task === 'formal-chapter' ? JSON.stringify({ text: '桩正文。' }) : task === 'formal-handoff' ? JSON.stringify({ handoffs: [], facts: [] }) : '桩回包';
+const replyFor = task => task === 'formal-chapter' ? JSON.stringify({ text: '桩正文。' }) : task === 'formal-prose-repair' ? JSON.stringify({ paragraphs: [] }) : task === 'formal-handoff' ? JSON.stringify({ handoffs: [], facts: [] }) : '桩回包';
 
 async function systemOf(task, input, trace) {
   let seen = '';
@@ -55,7 +55,7 @@ test('自由写作 draft 注入正文写法，位于连贯性约束之后、写�
   assert.equal(withoutRules.includes('输入里的 writingRules 是作者为本部作品设定的写作规则'), false);
 });
 
-const excluded = ['formal-prepare', 'formal-handoff', 'trial-chapter', 'outline', 'extract', 'brainstorm', 'dialogue', 'intro', 'bootstrap', 'review', 'rule-complete', 'rule-polish', 'facts'];
+const excluded = ['formal-prepare', 'formal-prose-repair', 'formal-handoff', 'trial-chapter', 'outline', 'extract', 'brainstorm', 'dialogue', 'intro', 'bootstrap', 'review', 'rule-complete', 'rule-polish', 'facts'];
 for (const task of excluded) {
   test('任务 ' + task + ' 不注入正文写法', async () => {
     const system = await systemOf(task, { part: 1, sceneBrief: {}, writingRules: ['只用短句'] });
@@ -67,6 +67,16 @@ test('修订 revise 仍保留写作规则提示但不注入正文写法', async 
   const system = await systemOf('revise', { sceneBrief: {}, writingRules: ['只用短句'] });
   assert.equal(system.includes(proseStyleGuide), false);
   assert.ok(system.includes('输入里的 writingRules 是作者为本部作品设定的写作规则'));
+});
+
+test('正文修复提示写明只改命中句段、不编造事实，并优先遵守作者写作规则', async () => {
+  const system = await systemOf('formal-prose-repair', { targets: [{ paragraph: 2, text: '他不是来道歉的，是来收账的。' }], writingRules: ['只用短句'] });
+  assert.ok(system.includes('只改写 targets 里命中规则的问题句段'));
+  assert.ok(system.includes('不改未命中的句子和其他段落，不重写整章'));
+  assert.ok(system.includes('不补写没有依据的信息'));
+  assert.ok(system.includes('作者写作规则优先'));
+  assert.ok(system.includes('输入里的 writingRules 是作者为本部作品设定的写作规则'));
+  assert.equal(system.includes(proseStyleGuide), false);
 });
 
 test('调用记录分块包含正文写法且拼接等于完整 system', async () => {

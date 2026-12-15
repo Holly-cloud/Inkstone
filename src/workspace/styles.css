@@ -144,7 +144,8 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .task-steps { display: grid; gap: 3px; margin-top: 2px; padding: 6px 0 0; border-top: 1px solid var(--rule); list-style: none; }
 .task-step { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; gap: 1px 6px; align-items: baseline; padding-bottom: 3px; }
 .task-step-mark, .task-step time { color: var(--quiet); font-variant-numeric: tabular-nums; }
-.task-step-label, .task-step-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-step-detail { overflow-wrap: anywhere; }
 .task-step-label { color: var(--ink); }
 .task-step-detail { grid-column: 2 / -1; color: var(--quiet); }
 .task-step.is-fail .task-step-mark, .task-step.is-fail .task-step-label, .task-step.is-fail .task-step-detail { color: var(--color-danger); }

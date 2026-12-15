@@ -9,8 +9,10 @@ import { confirmFact, factCandidates, factStatus } from '../story-library/contin
 import { writingLibrary } from '../story-library/formal-library.js';
 import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
 import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
+import { splitParagraphs } from '../review/core/text.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
+export const PROSE_REPAIR_ROUNDS = 2;
 export const writingFingerprint = input => fingerprint(JSON.stringify(input));
 const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
 const protectedChapter = c => c.state === '已完成';
@@ -402,21 +404,63 @@ export function finalizeFormal(book, chapter, rows = []) {
   refreshWritingChecks(book);
 }
 
-export function generatedBodyProblem(book, chapter, body) {
+const findingProblem = finding => '正文第 ' + finding.paragraph + ' 段「' + finding.excerpt + '」命中「' + (PROSE_LEVEL_LABELS[finding.level] ?? finding.level) + '」项：' + finding.message;
+
+export function generatedBodyProblem(book, chapter, body, findings = unresolvedFindings(checkChapter(body))) {
   if (chapter.recheck?.some(row => row.hard)) return '本章还有未处理的硬冲突，需先复核。';
   if (blockPlaceholder(placeholderBody(body))) return '正文仍含占位、拒绝语或缺少收尾。';
-  const findings = unresolvedFindings(checkChapter(body));
   if (!findings.length) return '';
-  const first = findings[0];
-  const excerpt = first.excerpt.length > 60 ? first.excerpt.slice(0, 60) + '…' : first.excerpt;
-  return '正文第 ' + first.paragraph + ' 段「' + excerpt + '」命中「' + (PROSE_LEVEL_LABELS[first.level] ?? first.level) + '」项：' + first.message + (findings.length > 1 ? '（另有 ' + (findings.length - 1) + ' 条未处理）' : '');
+  return findings.map(finding => findingProblem(finding).replace(/。$/u, '')).join('；') + '。';
 }
 
 export function validateGeneratedBody(book, chapter, body) {
   try { validateFormalText(book, chapter, body); }
   catch (error) { throw Object.assign(error, { authorDetail: error.message }); }
-  const problem = generatedBodyProblem(book, chapter, body);
-  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem });
+  const findings = unresolvedFindings(checkChapter(body));
+  const problem = generatedBodyProblem(book, chapter, body, findings);
+  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem, ...(findings.length && !chapter.recheck?.some(row => row.hard) && !blockPlaceholder(placeholderBody(body)) ? { proseFindings: findings } : {}) });
+}
+
+// 只把命中段落及对应规则交给模型，避免重写整章；作者写作规则一并带上，仍然优先。
+export function proseRepairInput(book, chapter, body, round) {
+  const paragraphs = splitParagraphs(body);
+  const secrets = protectedSecrets(book, chapter);
+  const scrub = text => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text);
+  const targets = new Map();
+  for (const finding of unresolvedFindings(checkChapter(body))) {
+    const row = targets.get(finding.paragraph) ?? { paragraph: finding.paragraph, text: scrub(paragraphs[finding.paragraph - 1] ?? ''), findings: [] };
+    row.findings.push({ rule: finding.rule, level: finding.level, label: PROSE_LEVEL_LABELS[finding.level] ?? finding.level, message: scrub(finding.message), excerpt: scrub(finding.excerpt) });
+    targets.set(finding.paragraph, row);
+  }
+  return { projectId: book.id, chapterId: chapter.id, round, targets: [...targets.values()].sort((first, second) => first.paragraph - second.paragraph), writingRules: enabledRuleTexts(book).map(scrub) };
+}
+
+// 只替换命中段落的正文，未命中的段落保持原样，原分隔符不动。
+export function applyProseRepair(body, result) {
+  if (!Array.isArray(result?.paragraphs)) throw failureError('structure', '正文修复结果缺少段落改写列表。');
+  const allowed = new Set(unresolvedFindings(checkChapter(body)).map(item => item.paragraph));
+  const replacements = new Map();
+  for (const row of result.paragraphs) {
+    if (!row || !Number.isSafeInteger(row.paragraph) || typeof row.text !== 'string' || !row.text.trim() || /[\r\n]/u.test(row.text)) continue;
+    if (!allowed.has(row.paragraph)) continue;
+    replacements.set(row.paragraph, row.text.trim());
+  }
+  if (!replacements.size) return body;
+  const paragraphs = splitParagraphs(body);
+  const pieces = body.split(/(\n[ \t\u3000]*\n+)/u);
+  const contentIndexes = [];
+  pieces.forEach((piece, index) => { if (index % 2 === 0 && piece.trim()) contentIndexes.push(index); });
+  if (contentIndexes.length === paragraphs.length) {
+    for (const [paragraph, next] of replacements) {
+      const index = contentIndexes[paragraph - 1];
+      const original = pieces[index];
+      const lead = original.match(/^\s*/u)?.[0] ?? '';
+      const tail = original.match(/\s*$/u)?.[0] ?? '';
+      pieces[index] = lead + next + tail;
+    }
+    return pieces.join('');
+  }
+  return paragraphs.map((text, index) => replacements.get(index + 1) ?? text).join('\n\n');
 }
 
 export function writeFormalBody(book, chapter, body, inputs) {

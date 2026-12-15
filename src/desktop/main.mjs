@@ -18,7 +18,7 @@ import { maxBackup, parseBackup } from '../project-transfer/backup.js';
 import { assetFor } from '../workspace/assets.mjs';
 import { trialDirectory, trialInput, trialTask } from '../project/trial-production.js';
 import { formalBasis, formalInput, formalTask, inspectFormalReply, isFormal, nextFormalRequest } from '../project/formal-production.js';
-import { formalHandoffInput, formalWritingInput, writingFingerprint } from '../project/formal-writing.js';
+import { applyProseRepair, formalHandoffInput, formalWritingInput, proseRepairInput, writingFingerprint, PROSE_REPAIR_ROUNDS } from '../project/formal-writing.js';
 import { appendInput, nextAppendBatch } from '../project/formal-append.js';
 import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
@@ -49,6 +49,7 @@ const requests = new Map();
 const usedFormalAttempts = new Set();
 const usedWritingAttempts = new Set();
 const completedWritingParts = new Map();
+const repairedWritingAttempts = new Set();
 const usedHandoffAttempts = new Set();
 let store;
 let appConfig;
@@ -315,9 +316,10 @@ function registerHandlers() {
     }
     const formal = task === formalTask;
     const formalChapter = task === 'formal-chapter';
+    const formalRepair = task === 'formal-prose-repair';
     const formalHandoff = task === 'formal-handoff';
     const inputBookId = input?.projectId;
-    let inspectReply, completedWriting;
+    let inspectReply, completedWriting, completedRepair;
     if (formalChapter) {
       const fields = ['projectId', 'batchId', 'attemptId'];
       if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式正文输入格式无效。');
@@ -333,6 +335,23 @@ function registerHandlers() {
       if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。', 'stale');
       usedWritingAttempts.add(attempt.id);
       if (input.part === input.parts) completedWriting = { book, batch, chapter, attempt };
+    }
+
+    if (formalRepair) {
+      const fields = ['projectId', 'batchId', 'attemptId'];
+      if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正文修复输入格式无效。');
+      const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+      const p = book?.production, batch = p?.writingBatch, repair = batch?.repair;
+      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已放行并保存的批次检查点。');
+      const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
+      if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || usedWritingAttempts.has(repair.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
+      const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
+      if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || repair.used !== usedCalls || batch.parts.length >= chapterUsed || !Number.isSafeInteger(repair.round) || repair.round < 1 || repair.round > PROSE_REPAIR_ROUNDS || typeof repair.body !== 'string') fail('正文修复没有已预留的调用额度。');
+      if (completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, repair.body])) fail('正文修复依据已变化，请重新确认后再试。', 'stale');
+      input = proseRepairInput(book, chapter, repair.body, repair.round);
+      if (writingFingerprint(input) !== repair.fingerprint || repair.revision !== chapter.version) fail('正文修复输入已变化，请重新确认后再试。', 'stale');
+      usedWritingAttempts.add(repair.id);
+      completedRepair = { book, batch, chapter, repair };
     }
 
     if (formal) {
@@ -357,19 +376,19 @@ function registerHandlers() {
       const batch = book?.production?.writingBatch;
       const generating = batch?.state === 'running';
       const attempt = generating ? batch.extraction : chapter?.handoffAttempt;
-      if (generating && (!chapter || !attempt || batch.chapterIds?.[batch.cursor] !== chapter?.id || batch.planVersion !== plan?.planVersion || chapter?.planVersion !== batch.planVersion || chapter.state === '已完成' || !Array.isArray(batch.parts) || !batch.attempt || completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, attempt.body]) || batch.attempt.used + 1 !== attempt?.used || attempt.used !== batch.usedCalls || ![batch.usedCalls,batch.callLimit,batch.chapterUsed,batch.perChapterLimit].every(Number.isSafeInteger) || batch.usedCalls > batch.callLimit || batch.chapterUsed > batch.perChapterLimit || batch.chapterUsed < batch.parts.length + 2 || typeof attempt.body !== 'string' || (batch.parts.length && !attempt.body.startsWith(batch.parts.join('\n\n') + '\n\n')))) fail('正式交接没有已保存的正文调用额度或输入。');
+      if (generating && (!chapter || !attempt || batch.chapterIds?.[batch.cursor] !== chapter?.id || batch.planVersion !== plan?.planVersion || chapter?.planVersion !== batch.planVersion || chapter.state === '已完成' || !Array.isArray(batch.parts) || !batch.attempt || completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, attempt.body]) || attempt.used <= batch.attempt.used || attempt.used !== batch.usedCalls || ![batch.usedCalls,batch.callLimit,batch.chapterUsed,batch.perChapterLimit].every(Number.isSafeInteger) || batch.usedCalls > batch.callLimit || batch.chapterUsed > batch.perChapterLimit || batch.chapterUsed < batch.parts.length + 2 || typeof attempt.body !== 'string' || (!repairedWritingAttempts.has(batch.attempt.id) && batch.parts.length && !attempt.body.startsWith(batch.parts.join('\n\n') + '\n\n')))) fail('正式交接没有已保存的正文调用额度或输入。');
       if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || !chapter || (!generating && chapter.confirmedHandoff?.revision === chapter.version) || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || usedHandoffAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
       try { input = formalHandoffInput(book, chapter, generating ? attempt.body : chapter.body); } catch (error) { fail(error.message, error.failureCode); }
       if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。', 'stale');
       usedHandoffAttempts.add(attempt.id);
-      if (generating) completedWritingParts.delete(batch.attempt.id);
+      if (generating) { completedWritingParts.delete(batch.attempt.id); repairedWritingAttempts.delete(batch.attempt.id); }
     }
     const transport = stub ? testTransports.trialTransport
-      : formal ? testTransports?.formalTransport : formalChapter ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
+      : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
     const connection = transport ? null : await credentials.resolve(task);
     const controller = new AbortController();
     if (stub) controller.trialChapter = input.chapterId;
-    if (formal || formalChapter || formalHandoff) controller.formalBook = inputBookId;
+    if (formal || formalChapter || formalRepair || formalHandoff) controller.formalBook = inputBookId;
     requests.set(requestId, controller);
     const config = stub ? { mode: 'live', model: testTransports.trialModel } : transport ? { mode: 'live', model: testTransports.formalModel, line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
@@ -379,6 +398,12 @@ function registerHandlers() {
         const { book, batch, chapter, attempt } = completedWriting;
         completedWritingParts.set(attempt.id, writingFingerprint([book.id, batch.id, chapter.id, [...batch.parts, result.text.trim()].join('\n\n')]));
         if (completedWritingParts.size > 1000) completedWritingParts.delete(completedWritingParts.keys().next().value);
+      }
+      if (completedRepair && Array.isArray(result?.paragraphs)) {
+        const { book, batch, chapter, repair } = completedRepair;
+        const body = applyProseRepair(repair.body, result);
+        completedWritingParts.set(batch.attempt.id, writingFingerprint([book.id, batch.id, chapter.id, body]));
+        repairedWritingAttempts.add(batch.attempt.id);
       }
       return result;
     };

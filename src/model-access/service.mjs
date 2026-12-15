@@ -11,6 +11,7 @@ import { proseStyleGuide } from '../manuscript/prose-style-guide.mjs';
 const instructions = {
   'formal-prepare': '只为指定批次生成计划候选，不写正文。返回 JSON 对象 result，不发布计划。',
   'formal-chapter': '「本章在场角色当前状态」里标为回溯值或听来的说法的条目，是来源章的当时记载，不是本章的现状：按本章场景、章纲与前情推断他现在可能如何，可能延续也可能已经改变，不要当成已确认的事实陈述。仅根据已放行的写作简报写本章第 part 段（共 parts 段），目标约 goal 字。没有可靠依据时不要补写已发生的事实或揭示未到期的伏笔；返回 JSON 对象 {"text":"正文"}；遇到必须由作者裁决的冲突时仅返回 {"report":"需立即汇报的原因"}。',
+  'formal-prose-repair': '你是中文小说正文的定向修复助手。只根据 targets 里每个命中段落的 findings 规则说明，改写该段落中触发规则的问题句段；保留段落其余内容，不改未命中的句子和其他段落，不重写整章，不改变剧情、事实、设定、人物关系或叙述视角，不编造新事实，不揭示未到期伏笔；遵守输入里的写作规则，作者写作规则优先于默认写法。每个段落的 text 返回改写后的完整单段，不要换行；paragraph 只能取 targets 里出现的段号。只返回 JSON 对象 {"paragraphs":[{"paragraph":命中段落的段号,"text":"改写后的完整段落"}]}。',
   'formal-handoff': '根据 excerpt 核对 keys 中的计划交接，同时提取可供作者核对的已发生事实。只返回 JSON 对象 {"handoffs":[{"key":"输入原键","status":"same|different|missing|unknown","value":"实际值","quote":"连续逐字原文"}],"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果","claim":"可核对的事实","quote":"连续逐字原文"}]}，"characters":[{"name":"在场角色名","location":"位置","goal":"本章目标","state":"当前状态","abilities":"能力或伤势","relationships":"与谁是什么关系","knowledge":"知道什么","openThreads":"未了结的线","quote":"连续逐字原文"}]}。characters 只写 present 名单里的角色，没有依据的字段留空串，quote 必须是 excerpt 里的连续逐字原文，否则不要报这一条。同时在 mentions 里列本章没在场、却被台词或叙述提到动向、处境、情绪、计划的角色：{"mentions":[{"name":"被提到的角色名","by":"提到他的人","clue":"关于他的处境或动向","quote":"连续逐字原文"}]}，只写确实提到状态线索的，不写只是名字出现。计划不等于事实，证据不足标为 unknown；不确认或写入任何资料。',
   'trial-chapter': '按合成种子及本章简纲写一个完整的试用章节，只输出正文。',
   facts: '从 excerpt 中提取少量可能影响后文的可核对事实。只输出 JSON 对象 {"facts":[{"kind":"人设|人物状态|知情范围|关系|时间地点|物品|事件因果 中的一项", "claim":"谨慎表述", "quote":"excerpt 中逐字相同的连续原文"}]}，最多 12 项。传闻、撒谎、猜测、将来计划及省略内容不当作现实事实；信息不足就省略。你只提议候选，不决定可见范围或是否确认。',
@@ -39,7 +40,7 @@ export const maxInput = 192 * 1024;
 const maxOutput = 1024 * 1024;
 const modelTimeoutMs = { interactive: 90000, formal: 300000 };
 // 60 章时间线实测在 90 秒被本机中止，完成时间未知；先把正式长任务的等待上限放宽到 5 分钟。
-const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-handoff']);
+const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-prose-repair', 'formal-handoff']);
 
 const transportCodes = {
   dns: ['ENOTFOUND', 'EAI_AGAIN'],
@@ -307,6 +308,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
     if (task === 'revise' && input.targetOnly === true) systemBlocks.push({ label: '所选段落边界', text: '只改 target 里的段落，每条只替换一段，不得换行或改动相邻段落。需要扩大范围时返回 needsWiderScope，不要提供连带改动。' });
     if (task === 'formal-chapter') systemBlocks.push({ label: '文风与续写约束', text: '正文会经过自动形态检查，以下会被拦下：细纲、章纲、简报、情节点、交接等写作术语；占位符、AI 自指或拒绝语；相邻段或同句复读；结尾没有收尾标点；「不是A，是B」「是A，不是B」否定对比句；「声音不大…却…」音量反差腔；章尾总结或预告体。输入带 continuation 时紧接着它继续写，不要重述已经发生的情节，也不要重复已写过的结尾。' });
     if (task === 'formal-chapter') systemBlocks.push({ label: '正文写法', text: proseStyleGuide });
+    if (task === 'formal-prose-repair') systemBlocks.push({ label: '修复边界', text: '只改写 targets 里命中规则的问题句段，不改未命中的句子和其他段落，不重写整章；不改动剧情、事实、设定、人物关系和叙述视角，不补写没有依据的信息；作者写作规则优先于默认写法。' });
     if (task === 'formal-prepare') systemBlocks.push({ label: '筹备批次契约', text: formalProtocol(input.kind, input.continuation === true) });
     if (task === 'formal-prepare' && input.worldIncludesLibraryEdits) systemBlocks.push({ label: '故事资料', text: '使用 world 中的当前设定；沿用同一条目的 ID，不重复创建。输出须遵守本批字段契约及 allowedIds（如有）；未获准引用的条目只作背景。' });
     if (input.currentLibrary && ['formal-chapter', 'formal-handoff'].includes(task)) systemBlocks.push({ label: '故事资料', text: task === 'formal-chapter' ? 'currentLibrary 是作者更新的故事资料；用最新资料补充场景简报，不把资料当成已发生的事件。' : 'currentLibrary 仅用于辨认角色与设定；只能从 excerpt 取证，不把资料当成本章事实。' });
@@ -314,7 +316,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
     else if (task === 'assistant') systemBlocks.push({ label: '助手工具清单', text: '此外可为明确请求返回 {kind:"tool",tool:"下列名称",id:"仅在声明时提供",fields:{仅声明的字段}}。每步只给一个工具，不要一次给多个；界面数据仅用于定位目标。只为作者明确要求的操作提议工具。read 直接执行；write 由作者确认，确认执行后本轮立即结束，不能宣称已执行。一轮最多 ' + maxSteps + ' 步取数，步数用尽就停下并说明还差多少步。get-chapter、get-thread、get-entry、search-text 返回作品数据（每条有长度上限），可在同一轮内先查再答；navigate、filter、group 等界面动作本轮只作建议，不会执行。\n工具清单：\n' + toolGuide });
     if (['draft', 'dialogue', 'review', 'revise'].includes(task) && input.sceneBrief) systemBlocks.push({ label: '连贯性约束', text: continuity });
     if (task === 'draft') systemBlocks.push({ label: '正文写法', text: proseStyleGuide });
-    if ((task === 'formal-chapter' || ['draft', 'revise'].includes(task)) && Array.isArray(input.writingRules) && input.writingRules.length) systemBlocks.push({ label: '写作规则提示', text: writingRulesNote });
+    if ((task === 'formal-chapter' || task === 'formal-prose-repair' || ['draft', 'revise'].includes(task)) && Array.isArray(input.writingRules) && input.writingRules.length) systemBlocks.push({ label: '写作规则提示', text: writingRulesNote });
     const system = systemBlocks.map((block) => block.text).join('\n');
     const prior = turns.map((turn) => native
       ? { role: turn.role === 'user' ? 'user' : 'model', parts: [{ text: turn.text }] }
@@ -415,6 +417,16 @@ export async function runModel(config, task, input, signal, trace, transport = f
         result = { text: stripReplyFence(text) };
       }
       if ((!result || (!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim()))) throw new RequestError(502, '正式正文模型未返回正文或汇报。', 'structure');
+      return result;
+    }
+    if (task === 'formal-prose-repair') {
+      const parsed = parseReplyObject(text);
+      if (!parsed.value) {
+        const detail = replySyntaxDetail(parsed.error);
+        throw Object.assign(new RequestError(502, `正文修复模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+      }
+      const result = parsed.value;
+      if (!Array.isArray(result?.paragraphs)) throw new RequestError(502, '正文修复模型未返回段落改写列表。', 'structure');
       return result;
     }
     if (task === 'formal-handoff') {

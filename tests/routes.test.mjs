@@ -210,7 +210,7 @@ test('预览 HTTP：无线路拒绝普通生成，有线路也拒绝正式和试
     assert.equal(missing.status, 503);
     assert.deepEqual(await missing.json(), { error: '没有可用模型线路，无法生成。请检查 .env 后重启。' });
     config = { mode: 'live', endpoint: 'http://127.0.0.1:0', model: 'test-only' };
-    for (const task of ['formal-prepare', 'formal-chapter', 'formal-handoff', 'trial-chapter']) {
+    for (const task of ['formal-prepare', 'formal-chapter', 'formal-prose-repair', 'formal-handoff', 'trial-chapter']) {
       const response = await post(task);
       assert.equal(response.status, 400);
       assert.deepEqual(await response.json(), { error: '此任务只能从对应的桌面入口启动。' });

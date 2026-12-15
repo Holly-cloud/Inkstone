@@ -1,7 +1,7 @@
 import { formalDisplayText } from './formal-copy.js';
 import { failureCode, failureError, failureText } from '../model-access/failures.js';
 import { id } from '../chapters/chapter-model.js';
-import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts } from './formal-writing.js';
+import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
 
 const eligible = (chapter, rewrite) => chapter.state !== '已完成' &&
   (rewrite || !chapter.body.trim());
@@ -44,7 +44,7 @@ function backoff(delay, signal) {
   });
 }
 
-export async function runFormalWriting(book, batch, { signal, save, generate, extract, onProgress }) {
+export async function runFormalWriting(book, batch, { signal, save, generate, extract, repair, onProgress }) {
   const projectId = book.id, batchId = batch.id;
   const ownsBatch = () => book.id === projectId && batch.id === batchId && book.production.writingBatch === batch;
   if (!ownsBatch() || !['running', 'paused'].includes(batch.state) || activeRuns.has(batch)) return batch;
@@ -61,6 +61,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       (batch.failureCode !== 'budget' && exhausted() ? ' 本批调用额度已用完，请先收口本批，再重新发起生成。' : '');
     delete batch.attempt;
     delete batch.extraction;
+    delete batch.repair;
     await checkpoint();
     return batch;
   };
@@ -73,6 +74,9 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
   const ownsAttempt = (cursor, attempt) => ownsBatch() && batch.state === 'running' && batch.cursor === cursor &&
     batch.attempt?.id === attempt.id && batch.attempt.fingerprint === attempt.fingerprint &&
     batch.attempt.revision === attempt.revision && batch.attempt.used === attempt.used;
+  const ownsRepair = (cursor, item) => ownsBatch() && batch.state === 'running' && batch.cursor === cursor &&
+    batch.repair?.id === item.id && batch.repair.fingerprint === item.fingerprint &&
+    batch.repair.revision === item.revision && batch.repair.used === item.used;
   try {
     batch.state = 'running';
     let retries = 0;
@@ -137,8 +141,38 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       if (!text) return await pause('structure');
       if (input.part === input.parts) {
         try {
-          const body = [...batch.parts, text].join('\n\n');
-          validateGeneratedBody(book, chapter, body);
+          let body = [...batch.parts, text].join('\n\n');
+          const unchanged = () => planMatches() && validTarget() && chapter.version === attempt.revision &&
+            chapter.pendingDraft === existingDraft && chapter.pendingDraft?.body === existingDraftBody && chapter.body === existingBody &&
+            (() => { try { return writingFingerprint(formalWritingInput(book, chapter, batch)) === attempt.fingerprint; } catch { return false; } })();
+          let repairRounds = 0;
+          for (;;) {
+            try { validateGeneratedBody(book, chapter, body); break; }
+            catch (error) {
+              if (!error?.proseFindings?.length || repairRounds >= PROSE_REPAIR_ROUNDS || !repair) throw error;
+              if (signal?.aborted) return await pause(stopped);
+              if (!unchanged()) return await pause(stale);
+              if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) throw failureError('budget');
+              repairRounds += 1;
+              const repairFingerprint = writingFingerprint(proseRepairInput(book, chapter, body, repairRounds));
+              const item = { id: id(), round: repairRounds, revision: chapter.version, fingerprint: repairFingerprint, body, used: ++batch.usedCalls };
+              batch.chapterUsed += 1;
+              batch.repair = { ...item };
+              await checkpoint();
+              if (!ownsRepair(cursor, item)) return batch;
+              if (signal?.aborted) return await pause(stopped);
+              if (!unchanged() || batch.usedCalls !== item.used) return await pause(stale);
+              let result, repairFailure;
+              try { result = await repair({ projectId, batchId, attemptId: item.id }, signal); }
+              catch (repairError) { repairFailure = { error: repairError }; }
+              if (!ownsRepair(cursor, item)) return batch;
+              if (signal?.aborted) return await pause(stopped);
+              if (!unchanged() || batch.usedCalls !== item.used) return await pause(stale);
+              if (repairFailure) throw repairFailure.error;
+              body = applyProseRepair(body, result);
+              delete batch.repair;
+            }
+          }
           if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) throw failureError('budget');
           const fingerprint = writingFingerprint(formalHandoffInput(book, chapter, body));
           batch.chapterUsed++;
@@ -165,6 +199,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
         batch.parts.push(text);
       }
       delete batch.attempt;
+      delete batch.repair;
       retries = 0;
       await checkpoint();
     }

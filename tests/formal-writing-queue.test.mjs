@@ -110,6 +110,91 @@ test('形态拦截在暂停原因里写清具体段落与规则', async () => {
   assert.equal(chapters[0].body, '');
 });
 
+test('命中形态校验后只定向改写命中段落，整章复验通过再写入正本', async () => {
+  const { book, batch, chapters } = fixture(1000);
+  const body = '第一段保持原样。\n\n他不是来道歉的，是来收账的。\n\n第三段也保持原样。';
+  let durable, repaired = 0, extracted = 0;
+  const save = async () => { durable = structuredClone(book); };
+  await runFormalWriting(book, batch, {
+    save,
+    generate: async () => ({ text: body }),
+    repair: async request => {
+      repaired += 1;
+      const saved = durable.production.writingBatch;
+      assert.deepEqual(request, { projectId: book.id, batchId: batch.id, attemptId: saved.repair.id });
+      assert.equal(saved.repair.round, 1);
+      assert.equal(saved.repair.body, body);
+      return { paragraphs: [{ paragraph: 1, text: '第一段不应被改。' }, { paragraph: 2, text: '他收起账本，转身往外走。' }] };
+    },
+    extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; },
+  });
+  assert.equal(batch.state, 'done', batch.reason);
+  assert.equal(repaired, 1);
+  assert.equal(extracted, 1);
+  assert.equal(batch.usedCalls, 3);
+  assert.equal(batch.chapterUsed, 0);
+  assert.equal(batch.repair, undefined);
+  assert.equal(chapters[0].body, '第一段保持原样。\n\n他收起账本，转身往外走。\n\n第三段也保持原样。');
+});
+
+test('修复两轮仍不通过就暂停，并完整列出全部未处理项', async () => {
+  const { book, batch, chapters } = fixture(1000);
+  const body = '第一段。\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。';
+  let repaired = 0, extracted = 0;
+  await runFormalWriting(book, batch, {
+    save: async () => {},
+    generate: async () => ({ text: body }),
+    repair: async () => {
+      repaired += 1;
+      return { paragraphs: [{ paragraph: 2, text: '他不是来道歉的，是来收账的。' }, { paragraph: 3, text: '他压低声音，声音不大却让屋里静下来。' }] };
+    },
+    extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; },
+  });
+  assert.equal(repaired, 2);
+  assert.equal(extracted, 0);
+  assert.equal(batch.state, 'paused');
+  assert.equal(batch.failureCode, 'semantic');
+  assert.equal(batch.usedCalls, 3);
+  assert.equal(batch.repair, undefined);
+  assert.equal(chapters[0].body, '');
+  assert.match(batch.reason, /正文第 2 段/);
+  assert.match(batch.reason, /正文第 3 段/);
+  assert.match(batch.reason, /不是来道歉的，是来收账的/);
+  assert.match(batch.reason, /声音不大却/);
+  assert.match(batch.reason, /不是A，是B/);
+  assert.match(batch.reason, /音量反差腔/);
+  assert.doesNotMatch(batch.reason, /另有 1 条未处理/);
+});
+
+test('修复调用计入额度，额度用尽或修复失败都按既有分类暂停', async () => {
+  const { book, batch, chapters } = fixture(1000);
+  batch.callLimit = 1;
+  let repairCalls = 0;
+  await runFormalWriting(book, batch, {
+    save: async () => {},
+    generate: async () => ({ text: '他不是来道歉的，是来收账的。' }),
+    repair: async () => { repairCalls += 1; return { paragraphs: [] }; },
+  });
+  assert.equal(repairCalls, 0);
+  assert.equal(batch.usedCalls, 1);
+  assert.equal(batch.state, 'paused');
+  assert.equal(batch.failureCode, 'budget');
+  assert.match(batch.reason, /请先收口本批/);
+  assert.equal(chapters[0].body, '');
+  const failed = fixture(1000);
+  await runFormalWriting(failed.book, failed.batch, {
+    save: async () => {},
+    generate: async () => ({ text: '他不是来道歉的，是来收账的。' }),
+    repair: async () => { throw failureError('rate-limit'); },
+    extract: async () => assert.fail('修复失败后不应继续提取'),
+  });
+  assert.equal(failed.batch.state, 'paused');
+  assert.equal(failed.batch.failureCode, 'rate-limit');
+  assert.equal(failed.batch.usedCalls, 2);
+  assert.equal(failed.batch.repair, undefined);
+  assert.equal(failed.chapters[0].body, '');
+});
+
 test('解析失败保留定位详情；最后一次失败触顶时提示先收口本批', async () => {
   const { book, batch, chapters } = fixture(2500);
   batch.parts = ['上一段正文'];

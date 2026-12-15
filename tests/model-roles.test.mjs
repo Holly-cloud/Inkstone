@@ -15,7 +15,7 @@ import { attach } from '../src/model-access/credentials/local-source.mjs';
 const before = {
   'formal-prepare': 'gc', bootstrap: 'gc', outline: 'gc', extract: 'gc', facts: 'gc', 'formal-handoff': 'gc',
   brainstorm: 'gemini', dialogue: 'gemini',
-  draft: 'deepseek', 'formal-chapter': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
+  draft: 'deepseek', 'formal-chapter': 'deepseek', 'formal-prose-repair': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
   revise: 'deepseek', assistant: 'deepseek', 'rule-complete': 'deepseek', 'rule-polish': 'deepseek',
 };
 

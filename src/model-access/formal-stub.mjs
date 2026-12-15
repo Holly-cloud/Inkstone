@@ -1,10 +1,27 @@
 import { volumeFunctions } from '../project/formal-production.js';
 import { setTimeout } from 'node:timers/promises';
 
+const proseFixes = [
+  ['他不是来道歉的，是来收账的。', '他收起账本，转身往外走。'],
+  ['他压低声音，声音不大却让屋里静下来。', '他压低声音，把账本合上，屋里静了下来。'],
+];
+
 export async function formalWritingTransport(_endpoint, { body, signal }) {
-  const { part, parts, goal } = JSON.parse(JSON.parse(body).messages[1].content);
-  if (![part, parts, goal].every(Number.isSafeInteger) || part < 1 || part > parts || goal < 1 || goal > 20000) return new Response(null, { status: 400 });
+  const input = JSON.parse(JSON.parse(body).messages[1].content);
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
+  if (Array.isArray(input.targets)) {
+    if (!input.targets.every(target => target && Number.isSafeInteger(target.paragraph) && typeof target.text === 'string')) return new Response(null, { status: 400 });
+    await setTimeout(mode === 'slow' || mode === 'prose-repair-slow' ? 1500 : 120, undefined, { signal });
+    if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
+    if (mode === 'provider-400') return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
+    const paragraphs = input.targets.map(target => ({
+      paragraph: target.paragraph,
+      text: mode === 'prose-stuck' ? target.text : proseFixes.reduce((value, [from, to]) => value.replaceAll(from, to), target.text),
+    }));
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ paragraphs }) }, finish_reason: 'stop' }] });
+  }
+  const { part, parts, goal } = input;
+  if (![part, parts, goal].every(Number.isSafeInteger) || part < 1 || part > parts || goal < 1 || goal > 20000) return new Response(null, { status: 400 });
   await setTimeout(mode === 'slow' ? 1500 : 120, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
   if (mode === 'provider-400') return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
@@ -20,7 +37,9 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
     filler.push(sentence);
     filled += sentence.length + 2;
   }
-  const text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending;
+  const prose = ['prose-repair', 'prose-repair-slow', 'prose-stuck'].includes(mode);
+  const proseTail = part === parts && prose ? '\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。' : '';
+  const text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending + proseTail;
   const result = mode === 'report' ? { report: '请立即汇报：现有记录互相矛盾，需要作者裁决。' } : { text };
   const content = mode === 'raw-prose' ? text : mode === 'bad-json' ? '{"text":"半句' : JSON.stringify(result);
   return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
