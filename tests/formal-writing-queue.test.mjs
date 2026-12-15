@@ -98,6 +98,18 @@ test('重试触顶不扩额，报告无需重试', async () => {
   assert.equal(next.chapters[0].pendingDraft, undefined);
 });
 
+test('形态拦截在暂停原因里写清具体段落与规则', async () => {
+  const { book, batch, chapters } = fixture(1000);
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: '他不是来道歉的，是来收账的。' }) });
+  assert.equal(batch.state, 'paused');
+  assert.equal(batch.failureCode, 'semantic');
+  assert.match(batch.reason, /正文第 1 段/);
+  assert.match(batch.reason, /不是来道歉的，是来收账的/);
+  assert.match(batch.reason, /不是A，是B/);
+  assert.match(batch.reason, /此前已保存的章节和检查点仍在/);
+  assert.equal(chapters[0].body, '');
+});
+
 test('迟到回包不能覆盖变化的章节，也不能改动新批次', async () => {
   const { book, batch, chapters } = fixture(1000);
   const save = async () => {};

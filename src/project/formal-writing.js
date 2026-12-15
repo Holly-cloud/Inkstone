@@ -8,7 +8,7 @@ import { fingerprint } from '../review/core/ids.mjs';
 import { confirmFact, factCandidates, factStatus } from '../story-library/continuity.js';
 import { writingLibrary } from '../story-library/formal-library.js';
 import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
-import { checkChapter, proseCheckBlocked } from '../manuscript/prose-check/index.mjs';
+import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
 export const writingFingerprint = input => fingerprint(JSON.stringify(input));
@@ -402,9 +402,21 @@ export function finalizeFormal(book, chapter, rows = []) {
   refreshWritingChecks(book);
 }
 
+export function generatedBodyProblem(book, chapter, body) {
+  if (chapter.recheck?.some(row => row.hard)) return '本章还有未处理的硬冲突，需先复核。';
+  if (blockPlaceholder(placeholderBody(body))) return '正文仍含占位、拒绝语或缺少收尾。';
+  const findings = unresolvedFindings(checkChapter(body));
+  if (!findings.length) return '';
+  const first = findings[0];
+  const excerpt = first.excerpt.length > 60 ? first.excerpt.slice(0, 60) + '…' : first.excerpt;
+  return '正文第 ' + first.paragraph + ' 段「' + excerpt + '」命中「' + (PROSE_LEVEL_LABELS[first.level] ?? first.level) + '」项：' + first.message + (findings.length > 1 ? '（另有 ' + (findings.length - 1) + ' 条未处理）' : '');
+}
+
 export function validateGeneratedBody(book, chapter, body) {
-  validateFormalText(book, chapter, body);
-  if (chapter.recheck?.some(row => row.hard) || blockPlaceholder(placeholderBody(body)) || proseCheckBlocked(checkChapter(body))) throw failureError('semantic', '正文未通过形态或冲突检查，请重试。');
+  try { validateFormalText(book, chapter, body); }
+  catch (error) { throw Object.assign(error, { authorDetail: error.message }); }
+  const problem = generatedBodyProblem(book, chapter, body);
+  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem });
 }
 
 export function writeFormalBody(book, chapter, body, inputs) {

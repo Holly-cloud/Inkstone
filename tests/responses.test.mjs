@@ -18,6 +18,9 @@ for (const [line, field, value] of [['gc', 'text', '正文'], ['deepseek', 'repo
     assert.equal(trace.requestBytes, Buffer.byteLength(request.body));
     const body = JSON.parse(request.body);
     assert.match(body.instructions, /需立即汇报/);
+    assert.match(body.instructions, /自动形态检查/);
+    assert.match(body.instructions, /不是A，是B/);
+    assert.match(body.instructions, /不要重述已经发生的情节/);
     assert.deepEqual(body, { model: config.model, instructions: body.instructions, input: [{ role: 'user', content: '{"part":1}' }], store: false, stream: false });
     return Response.json(fixture);
   });

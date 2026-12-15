@@ -106,6 +106,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
       ? instructions.assistant.replace('始终返回一个 JSON 对象，无 Markdown。只用以下能力：{kind:"message",text:"回答或澄清"}；', '回答或澄清时直接写正文。有写入提议时只输出一个 JSON 对象（无 Markdown）：')
       : instructions[task] + (task.startsWith('formal-') || ['outline', 'bootstrap', 'facts'].includes(task) ? '\n' + authorCopyRule : '') }];
     if (task === 'revise' && input.targetOnly === true) systemBlocks.push({ label: '所选段落边界', text: '只改 target 里的段落，每条只替换一段，不得换行或改动相邻段落。需要扩大范围时返回 needsWiderScope，不要提供连带改动。' });
+    if (task === 'formal-chapter') systemBlocks.push({ label: '文风与续写约束', text: '正文会经过自动形态检查，以下会被拦下：细纲、章纲、简报、情节点、交接等写作术语；占位符、AI 自指或拒绝语；相邻段或同句复读；结尾没有收尾标点；「不是A，是B」「是A，不是B」否定对比句；「声音不大…却…」音量反差腔；章尾总结或预告体。输入带 continuation 时紧接着它继续写，不要重述已经发生的情节，也不要重复已写过的结尾。' });
     if (task === 'formal-prepare') systemBlocks.push({ label: '筹备批次契约', text: formalProtocol(input.kind, input.continuation === true) });
     if (task === 'formal-prepare' && input.worldIncludesLibraryEdits) systemBlocks.push({ label: '故事资料', text: '使用 world 中的当前设定；沿用同一条目的 ID，不重复创建。输出须遵守本批字段契约及 allowedIds（如有）；未获准引用的条目只作背景。' });
     if (input.currentLibrary && ['formal-chapter', 'formal-handoff'].includes(task)) systemBlocks.push({ label: '故事资料', text: task === 'formal-chapter' ? 'currentLibrary 是作者更新的故事资料；用最新资料补充场景简报，不把资料当成已发生的事件。' : 'currentLibrary 仅用于辨认角色与设定；只能从 excerpt 取证，不把资料当成本章事实。' });

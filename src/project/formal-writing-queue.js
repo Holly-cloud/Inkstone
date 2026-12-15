@@ -153,7 +153,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           applyFormalHandoff(book, chapter, review);
           delete batch.extraction;
         }
-        catch (error) { if (!ownsBatch()) throw error; return await pause(signal?.aborted ? stopped : error?.failureCode, undefined, error?.transportHint); }
+        catch (error) { if (!ownsBatch()) throw error; const code = signal?.aborted ? stopped : error?.failureCode; return await pause(code, code === stopped ? undefined : error?.authorDetail, error?.transportHint); }
         batch.cursor += 1;
         batch.chapterUsed = 0;
         batch.parts = [];
