@@ -5,7 +5,7 @@ import { historyTurns } from '../assistant/session-model.js';
 import { maxSteps } from '../assistant/agent-loop.js';
 import { responsesText, responsesCall, responsesCallIds } from './responses.js';
 import { transportFailureCopy } from './failures.js';
-import { repairPlanQuotes } from './client.js';
+import { parseReplyJson, stripReplyFence, describeReplySyntax } from './reply-json.js';
 import { proseStyleGuide } from '../manuscript/prose-style-guide.mjs';
 
 const instructions = {
@@ -72,72 +72,91 @@ export class RequestError extends Error {
   }
 }
 
-function stripReplyFence(text) {
-  const trimmed = text.trim();
-  const whole = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(trimmed);
-  if (whole) return whole[1].trim();
-  const embedded = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/iu.exec(trimmed);
-  return embedded ? embedded[1].trim() : trimmed;
+const diagnosticPreviewLimit = 600;
+
+function cleanDiagnostic(redact, value, limit = 160) {
+  let text = '';
+  try { text = redact(String(value ?? '')); } catch { text = ''; }
+  text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/gu, ' ');
+  if (text.length <= limit) return { text, truncated: false };
+  let cut = text.slice(0, limit);
+  if (/[\ud800-\udbff]$/u.test(cut)) cut = cut.slice(0, -1);
+  return { text: cut, truncated: true };
 }
 
-function repairJsonControls(text) {
-  let out = '', inString = false, escaped = false;
-  for (const ch of text) {
-    if (!inString) {
-      if (ch === '"') inString = true;
-      out += ch;
-      continue;
-    }
-    if (escaped) { escaped = false; out += ch; continue; }
-    if (ch === '\\') { escaped = true; out += ch; continue; }
-    if (ch === '"') { inString = false; out += ch; continue; }
-    if (ch === '\n') { out += '\\n'; continue; }
-    if (ch === '\r') { out += '\\r'; continue; }
-    if (ch === '\t') { out += '\\t'; continue; }
-    if (ch < ' ') { out += '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'); continue; }
-    out += ch;
+function responseShape(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array(' + value.length + ')';
+  if (typeof value !== 'object') return typeof value;
+  const keys = Object.keys(value);
+  return 'object{' + keys.slice(0, 12).join(',') + (keys.length > 12 ? ',…' : '') + '}';
+}
+
+function classifyResponse(raw, error, parsed, tooLarge = false) {
+  if (tooLarge) return { kind: 'too-large', label: '响应体超过大小上限' };
+  const text = String(raw ?? '');
+  if (!text.trim()) return { kind: 'empty', label: '上游返回了空响应' };
+  if (parsed !== undefined) return { kind: 'json', label: '已解析的线路回包' };
+  if (/^\s*</u.test(text)) return { kind: 'html', label: '网关返回了网页或 HTML 错误页' };
+  if (error instanceof SyntaxError || /JSON/iu.test(error?.message ?? '')) {
+    const info = error instanceof SyntaxError ? describeReplySyntax(error, text) : null;
+    const truncated = info?.reason === 'JSON 不完整，可能被截断' || /Unexpected end|Unterminated/iu.test(error?.message ?? '');
+    return truncated ? { kind: 'truncated', label: '上游响应不完整，可能被截断' }
+      : { kind: 'invalid-json', label: '上游响应不是合法 JSON' };
   }
-  return out;
+  return { kind: 'unreadable', label: '响应体无法读取' };
+}
+
+function makeResponseDiagnostic({ task, config, redact, httpStatus, contentType, raw, responseBytes, error, parsed, failureCode, classification }) {
+  const clean = (value, limit) => cleanDiagnostic(redact, value, limit);
+  const rawText = String(raw ?? '');
+  const preview = clean(rawText, diagnosticPreviewLimit);
+  const info = error instanceof SyntaxError ? describeReplySyntax(error, rawText) : null;
+  const shape = classification ?? classifyResponse(rawText, error, parsed);
+  return {
+    failureCode,
+    task,
+    at: new Date().toISOString(),
+    line: config.line ?? null,
+    model: clean(config.model, 80).text,
+    protocol: config.protocol ?? 'chat-completions',
+    httpStatus: Number.isInteger(httpStatus) ? httpStatus : null,
+    contentType: clean(contentType ?? '', 80).text,
+    responseBytes: Number.isFinite(responseBytes) ? responseBytes : (rawText ? Buffer.byteLength(rawText) : 0),
+    responseKind: shape.kind,
+    responseLabel: shape.label,
+    structure: parsed !== undefined ? responseShape(parsed) : null,
+    parseError: error ? {
+      reason: info?.reason || clean(error.message, 120).text || '解析失败',
+      position: info?.position ?? null,
+      at: info?.at ?? '',
+      message: clean(error.message, 160).text,
+    } : null,
+    preview: preview.text,
+    previewTruncated: preview.truncated,
+  };
 }
 
 function parseReplyObject(text) {
-  const base = stripReplyFence(text);
-  const candidates = [base];
-  const start = base.indexOf('{'), end = base.lastIndexOf('}');
-  if (start >= 0 && end > start) candidates.push(base.slice(start, end + 1));
-  let firstError;
-  for (const candidate of [...new Set(candidates)]) {
-    const variants = [candidate];
-    const controls = repairJsonControls(candidate);
-    if (controls !== candidate) variants.push(controls);
-    for (const variant of [...variants]) {
-      const quotes = repairPlanQuotes(variant);
-      if (quotes !== variant && !variants.includes(quotes)) variants.push(quotes);
-    }
-    for (const variant of variants) {
-      try {
-        const value = JSON.parse(variant);
-        if (value && typeof value === 'object' && !Array.isArray(value)) return { value };
-      } catch (error) { firstError ??= error; }
-    }
-  }
-  return { error: firstError };
-}
-
-function replySyntaxDetail(error) {
-  const raw = error?.message ?? '';
-  const found = /position (\d+)/u.exec(raw);
-  const at = found ? `第 ${Number(found[1]) + 1} 个字符附近` : '位置未知';
-  const kind = /control character/iu.test(raw) ? '字符串里有未转义的换行或控制字符'
-    : /end of JSON|Unterminated/iu.test(raw) ? 'JSON 不完整，可能被截断'
-      : /Unexpected token|Unexpected end|Unexpected first char/iu.test(raw) ? '内容不是完整 JSON'
-        : '语法错误';
-  return `回包 JSON 语法错误：${kind}（${at}）`;
+  return parseReplyJson(text, { allowArray: false });
 }
 
 function looksLikeJsonAttempt(text) {
   const base = stripReplyFence(text);
   return /^[\[{]/u.test(base) || /\{\s*["「『]?(?:text|report)["」』]?\s*:/u.test(base);
+}
+
+function describeMissingText(result, { native, responses, choice, candidate, text, blocked }) {
+  if (blocked) {
+    if (native) return '模型响应未正常结束（finishReason=' + (candidate?.finishReason || result?.promptFeedback?.blockReason || '未知') + '）';
+    if (choice?.finish_reason === 'length') return '模型响应被截断（finish_reason=length）';
+    if (choice?.finish_reason === 'content_filter') return '模型响应被内容过滤（finish_reason=content_filter）';
+    return '模型响应被拦截或未正常结束';
+  }
+  if (responses && result?.status && result.status !== 'completed') return '模型响应未完成（status=' + result.status + '）';
+  if (typeof text === 'string' && text.length > 28000) return '模型返回文本超过长度上限';
+  if (typeof text === 'string' && !text.trim()) return '模型响应里没有可用的正文';
+  return '响应结构里没有可用的模型正文';
 }
 
 function responseErrorText(result, redact = value => value) {
@@ -294,7 +313,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   const retry = task === 'formal-prepare' ? '已保存的候选不受影响，可以重试本批。' : '请重试。';
   const timeout = AbortSignal.timeout(timeoutMs);
   const started = performance.now();
-  let traceId, response = '', usage = null, httpStatus = null, errorCode = null;
+  let traceId, response = '', usage = null, httpStatus = null, errorCode = null, diagnostic = null;
   let sanitize, redact, diagnosticError, timeoutSource = null, responseBytes = null;
   let sent = false, replyCheck, failureCode, transportCode = null;
   let transportStage = 'not-sent';
@@ -362,7 +381,28 @@ export async function runModel(config, task, input, signal, trace, transport = f
     } catch (error) {
       if (upstream.ok) {
         if (stream && traceId && !response) { try { response = redact(raw); } catch {} }
-        throw error instanceof SyntaxError ? new RequestError(502, '线路响应不是合法 JSON。', 'envelope') : error;
+        const tooLarge = error instanceof Error && error.message === 'limit';
+        const responseDiagnostic = makeResponseDiagnostic({
+          task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '',
+          raw, responseBytes, error, failureCode: error instanceof SyntaxError ? 'envelope' : error?.failureCode ?? 'network',
+          ...(tooLarge ? { classification: { kind: 'too-large', label: '响应体超过大小上限' } } : {}),
+        });
+        if (error instanceof SyntaxError) {
+          const failure = new RequestError(502, '线路响应不是合法 JSON。', 'envelope');
+          failure.authorDetail = responseDiagnostic.responseLabel;
+          failure.diagnostic = responseDiagnostic;
+          throw failure;
+        }
+        if (error instanceof RequestError) {
+          if (!error.diagnostic) error.diagnostic = responseDiagnostic;
+          if (!error.authorDetail) error.authorDetail = responseDiagnostic.responseLabel;
+          throw error;
+        }
+        const failure = new RequestError(502, '无法读取模型服务响应。请检查网络和服务配置。', 'network');
+        failure.authorDetail = responseDiagnostic.responseLabel;
+        failure.diagnostic = responseDiagnostic;
+        throw failure;
       }
     }
     if (traceId) {
@@ -396,7 +436,14 @@ export async function runModel(config, task, input, signal, trace, transport = f
     if (assistantTools) {
       let call;
       try { call = responsesCall(result, priorIds); }
-      catch (error) { throw new RequestError(502, error.message, 'envelope'); }
+      catch (error) {
+        const failure = new RequestError(502, error.message, 'envelope');
+        failure.authorDetail = '响应结构不符合工具调用格式';
+        failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '', raw, responseBytes, parsed: result, failureCode: 'envelope',
+          classification: { kind: 'shape', label: '响应结构不符合工具调用格式' } });
+        throw failure;
+      }
       if (call) return { call };
     }
     const choice = result?.choices?.[0];
@@ -404,39 +451,80 @@ export async function runModel(config, task, input, signal, trace, transport = f
     const parts = candidate?.content?.parts;
     const text = native ? (Array.isArray(parts) ? parts.filter((part) => part?.thought !== true && typeof part?.text === 'string').map((part) => part.text).join('') : '') : responses ? responsesText(result) : choice?.message?.content;
     const blocked = native ? (candidate?.finishReason && candidate.finishReason !== 'STOP') || (result?.promptFeedback?.blockReason && result.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') : ['length', 'content_filter'].includes(choice?.finish_reason);
-    if (typeof text !== 'string' || !text.trim() || text.length > 28000 || blocked) throw new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete');
+    if (typeof text !== 'string' || !text.trim() || text.length > 28000 || blocked) {
+      const label = describeMissingText(result, { native, responses, choice, candidate, text, blocked });
+      const failure = new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete');
+      failure.authorDetail = label;
+      failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+        contentType: upstream.headers?.get?.('content-type') ?? '', raw, responseBytes, parsed: result, failureCode: 'incomplete',
+        classification: { kind: 'missing-content', label } });
+      throw failure;
+    }
     if (task === 'formal-chapter') {
       const parsed = parseReplyObject(text);
       let result = parsed.value;
       if (!result) {
         if (looksLikeJsonAttempt(text)) {
-          const detail = replySyntaxDetail(parsed.error);
-          throw Object.assign(new RequestError(502, `正式正文模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+          const detail = parsed.detail;
+          const failure = Object.assign(new RequestError(502, `正式正文模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+          failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+            contentType: upstream.headers?.get?.('content-type') ?? '', raw: text, error: parsed.error, failureCode: 'syntax',
+            classification: { kind: 'model-reply', label: '模型回包正文不是合法 JSON' } });
+          throw failure;
         }
         // 纯正文回包（未包 {"text":...}）按正文接收，后续仍走完整正文形态与内容校验。
         result = { text: stripReplyFence(text) };
       }
-      if ((!result || (!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim()))) throw new RequestError(502, '正式正文模型未返回正文或汇报。', 'structure');
+      if ((!result || (!Object.hasOwn(result, 'text') || typeof result.text !== 'string' || !result.text.trim()) && (!Object.hasOwn(result, 'report') || typeof result.report !== 'string' || !result.report.trim()))) {
+        const failure = new RequestError(502, '正式正文模型未返回正文或汇报。', 'structure');
+        failure.authorDetail = '模型回包缺少 text 或 report 字段';
+        failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '', raw: text, parsed, failureCode: 'structure',
+          classification: { kind: 'model-reply', label: '模型回包缺少正文或汇报字段' } });
+        throw failure;
+      }
       return result;
     }
     if (task === 'formal-prose-repair') {
       const parsed = parseReplyObject(text);
       if (!parsed.value) {
-        const detail = replySyntaxDetail(parsed.error);
-        throw Object.assign(new RequestError(502, `正文修复模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+        const detail = parsed.detail;
+        const failure = Object.assign(new RequestError(502, `正文修复模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+        failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '', raw: text, error: parsed.error, failureCode: 'syntax',
+          classification: { kind: 'model-reply', label: '模型回包正文不是合法 JSON' } });
+        throw failure;
       }
       const result = parsed.value;
-      if (!Array.isArray(result?.paragraphs)) throw new RequestError(502, '正文修复模型未返回段落改写列表。', 'structure');
+      if (!Array.isArray(result?.paragraphs)) {
+        const failure = new RequestError(502, '正文修复模型未返回段落改写列表。', 'structure');
+        failure.authorDetail = '模型回包缺少 paragraphs 列表';
+        failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '', raw: text, parsed, failureCode: 'structure',
+          classification: { kind: 'model-reply', label: '模型回包缺少段落改写列表' } });
+        throw failure;
+      }
       return result;
     }
     if (task === 'formal-handoff') {
       const parsed = parseReplyObject(text);
       if (!parsed.value) {
-        const detail = replySyntaxDetail(parsed.error);
-        throw Object.assign(new RequestError(502, `正式交接模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+        const detail = parsed.detail;
+        const failure = Object.assign(new RequestError(502, `正式交接模型返回格式无效：${detail}。`, 'syntax'), { authorDetail: detail });
+        failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '', raw: text, error: parsed.error, failureCode: 'syntax',
+          classification: { kind: 'model-reply', label: '模型回包正文不是合法 JSON' } });
+        throw failure;
       }
       const result = parsed.value;
-      if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) throw new RequestError(502, '正式交接模型未返回候选列表。', 'structure');
+      if (!Array.isArray(result?.handoffs) || !Array.isArray(result?.facts)) {
+        const failure = new RequestError(502, '正式交接模型未返回候选列表。', 'structure');
+        failure.authorDetail = '模型回包缺少 handoffs 或 facts 列表';
+        failure.diagnostic = makeResponseDiagnostic({ task, config, redact: redactorFor(config, redact), httpStatus,
+          contentType: upstream.headers?.get?.('content-type') ?? '', raw: text, parsed, failureCode: 'structure',
+          classification: { kind: 'model-reply', label: '模型回包缺少候选列表' } });
+        throw failure;
+      }
       return result;
     }
     if (traceId && inspectReply) {
@@ -462,12 +550,16 @@ export async function runModel(config, task, input, signal, trace, transport = f
         ['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(transportCode))) transportStage = 'not-sent';
     const hint = ['not-sent', 'no-response'].includes(transportStage) ? kind ?? transportStage : transportStage;
     if (failure instanceof RequestError && failure.failureCode !== 'rejected') failure.transportHint = hint;
+    if (failure.diagnostic) {
+      diagnostic = { ...failure.diagnostic, failureCode, code: hint === 'invalid-response' ? 'invalid-response' : failureCode };
+      failure.diagnostic = diagnostic;
+    }
     diagnosticError = transportFailureCopy(failureCode, hint)[0] + (failure.authorDetail ? ' ' + failure.authorDetail : '');
     throw failure;
   } finally {
     if (sent) onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) });
     if (traceId) {
-      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, failureCode, transportStage: errorCode ? transportStage : null, transportCode, ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
+      try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, failureCode, transportStage: errorCode ? transportStage : null, transportCode, ...(diagnostic && { diagnostic }), ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
       catch { console.warn('纸间：无法补全本机模型调用记录。'); }
     }
   }

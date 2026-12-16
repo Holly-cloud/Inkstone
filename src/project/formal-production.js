@@ -3,6 +3,7 @@ import { id, makeChapter } from '../chapters/chapter-model.js';
 import { formalCopyErrors, hasInternalId } from './formal-copy.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
+import { parseReplyJson } from '../model-access/reply-json.js';
 
 export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
 export const formalCallLimits = Object.freeze({ formal60: 45, formal80: 42 });
@@ -219,18 +220,16 @@ export function validateSegmentRequest(book, batch, result, includeIds = true) {
 }
 
 export function inspectFormalReply(book, batch, text) {
-  const json = text.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, '$1').trim();
-  let envelope;
-  try { envelope = JSON.parse(json); }
-  catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    // shortcut: 仅识别 V8 的位置后缀；其他引擎退回无位置提示，不展示异常原文。
-    const match = /\bat position (\d+) \(line \d+ column \d+\)$/u.exec(error.message);
-    const offset = match ? Number(match[1]) : error.message === 'Unexpected end of JSON input' ? json.length : -1;
-    const location = offset >= 0 && offset <= json.length ? '：第 ' + (offset + 1) + ' 个字符附近' : '';
-    return { failure: 'syntax', failureCode: 'syntax', detail: '回包 JSON 语法错误' + location,
-      errors: ['上一个回包不是合法 JSON' + location + '有语法错误，请完整重发当前批次，不要只补片段。'] };
+  const parsed = parseReplyJson(text, { allowArray: false });
+  if (!parsed.value) {
+    if (!(parsed.error instanceof SyntaxError)) throw parsed.error;
+    const detail = parsed.detail;
+    const location = parsed.at === '位置未知' ? '' : '：' + parsed.at;
+    return { failure: 'syntax', failureCode: 'syntax', detail,
+      authorDetail: detail,
+      errors: ['上一个回包不是合法 JSON' + location + '有语法错误（' + parsed.reason + '），请完整重发当前批次，不要只补片段。'] };
   }
+  const envelope = parsed.value;
   const result = normalizeFormalResult(book, batch, objectRow(envelope) ? envelope.result : undefined);
   let semantic = false;
   const markSemantic = () => { semantic = true; };

@@ -169,10 +169,26 @@ try {
     await confirmAction('production-single');
     const failed = await until('传输失败：' + mode, book => book.production.writingBatch?.state === 'paused');
     const { reason, usedCalls } = failed.production.writingBatch;
-    assert.equal(usedCalls, 1);
+    const retried = mode === 'html';
+    assert.equal(usedCalls, retried ? 2 : 1);
     assert.equal(failed.chapters[0].body, '');
-    assert.equal(reason, happened + ' 此前已保存的章节和检查点仍在。 ' + next);
+    assert.equal(reason, retried
+      ? happened + ' 网关返回了网页或 HTML 错误页；已自动重试 1 次仍失败。 此前已保存的章节和检查点仍在。 ' + next
+      : happened + ' 此前已保存的章节和检查点仍在。 ' + next);
     await panel.getByText(reason, { exact: true }).waitFor();
+    if (retried) {
+      assert.equal(failed.production.writingBatch.failureCode, 'envelope');
+      assert.equal(failed.production.writingBatch.transportHint, 'invalid-response');
+      assert.equal(failed.production.writingBatch.diagnostic.code, 'invalid-response');
+      assert.equal(failed.production.writingBatch.diagnostic.httpStatus, 200);
+      await page.locator('.task-trigger').click();
+      const taskItem = page.locator('.task-panel .task-view').filter({ hasText: '生成本章' }).first();
+      await taskItem.getByText('错误码：invalid-response', { exact: true }).waitFor();
+      await taskItem.getByRole('button', { name: '复制诊断', exact: true }).waitFor();
+      await taskItem.locator('details.failure-diagnostic summary').click();
+      assert.match(await taskItem.locator('details.failure-diagnostic pre').innerText(), /HTTP 状态：200/u);
+      await page.locator('.task-panel [data-action="close-task-panel"]').click();
+    }
     assert.doesNotMatch(await panel.innerText(), /\b(?:502|503)\b|ENOTFOUND|ECONNRESET|SELF_SIGNED_CERT_IN_CHAIN/u);
     uniqueReasons.add(reason);
     const rows = JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8'));

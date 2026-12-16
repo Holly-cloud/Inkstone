@@ -2,6 +2,7 @@ import { icon } from '../shared/ui/icons.js';
 import { escape, button } from '../shared/ui/dom.js';
 import { relativeTime } from '../assistant/task-model.js';
 import { displayState, taskStatusText } from './task-log.js';
+import { diagnosticText } from '../model-access/failures.js';
 
 const clockText = (at) => {
   const time = Date.parse(at);
@@ -33,6 +34,15 @@ function actionFor(task, state) {
   return button(label, 'task-jump', { value: task.id, style: task.unread ? 'toolbar' : 'ghost subtle' });
 }
 
+function failurePanel(task) {
+  const diagnostic = task.error?.diagnostic;
+  const code = diagnostic?.code || task.error?.transportHint || task.error?.code || '';
+  if (!diagnostic && !code) return '';
+  return '<div class="failure-meta"><span class="failure-code">错误码：' + escape(code || '未知') + '</span>' +
+    button('复制诊断', 'copy-failure-diagnostic', { value: 'task:' + task.id, style: 'ghost' }) + '</div>' +
+    (diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(diagnostic)) + '</pre></details>' : '');
+}
+
 function taskItem(task, now) {
   const state = displayState(task, now);
   const target = task.chapterLabel || task.projectTitle || '';
@@ -46,10 +56,11 @@ function taskItem(task, now) {
     const message = task.error?.message || '这一步没有完成。';
     html += '<ol class="task-steps"><li class="task-step is-fail"><span class="task-step-mark">1</span>' +
       '<span class="task-step-label">这一步没有完成</span><time>' + escape(clockText(task.endedAt || task.lastAt)) + '</time>' +
-      '<span class="task-step-detail" title="' + escape(message) + '">' + escape(message) + '</span></li></ol>';
+      '<span class="task-step-detail" title="' + escape(message) + '">' + escape(message) + '</span></li></ol>' + failurePanel(task);
   } else if (state === 'paused' || state === 'interrupted') {
     const message = task.error?.message || task.result?.summary || '';
     if (message) html += '<p class="task-reason is-warn">' + escape(message) + '</p>';
+    if (task.error?.diagnostic || (task.error?.code && !['paused', 'cancelled', 'interrupted'].includes(task.error.code))) html += failurePanel(task);
   } else if (task.result?.summary) {
     html += '<p class="task-result">' + escape(task.result.summary) + '</p>';
   }

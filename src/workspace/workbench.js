@@ -1,5 +1,5 @@
 import { dialogCopy } from '../shared/ui/dialog.js';
-import { failureCode, failureError, failureText } from '../model-access/failures.js';
+import { failureCode, failureError, failureText, failureDiagnosticText, isInvalidResponseFailure, redactDiagnosticText } from '../model-access/failures.js';
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
 import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText } from '../project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
@@ -326,7 +326,8 @@ function writingOutcome(batch) {
   }
   const code = batch?.failureCode || '';
   const status = batch?.state === 'paused' && (!code || code === 'cancelled' || code === 'budget') ? 'paused' : 'failed';
-  return { status, error: { code: code || (batch?.state === 'paused' ? 'paused' : 'operation'), message: batch?.reason || '本批没有完成。' } };
+  return { status, error: { code: code || (batch?.state === 'paused' ? 'paused' : 'operation'), message: batch?.reason || '本批没有完成。',
+    ...(batch?.transportHint && { transportHint: batch.transportHint }), ...(batch?.diagnostic && { diagnostic: batch.diagnostic }) } };
 }
 
 function closeWritingTask(batch) {
@@ -786,7 +787,14 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const now = () => new Date().toISOString();
   const context = () => JSON.stringify([formalBasis(book), p]);
   const save = async rollback => { persist(rollback); if (!await latestSave) throw failureError('save'); };
-  const stop = (kind, code, authorDetail) => { throw Object.assign(failureError(code), { formalStop: kind, authorDetail }); };
+  const stop = (kind, code, authorDetail, diagnostic) => { throw Object.assign(failureError(code), { formalStop: kind, authorDetail, ...(diagnostic && { diagnostic }) }); };
+  const replyDiagnostic = (response, failureCode, detail) => {
+    const preview = redactDiagnosticText(String(response ?? '')).slice(0, 600);
+    return { failureCode, code: failureCode, task: formalTask, at: now(), line: null, model: null, httpStatus: null,
+      responseKind: 'model-reply', responseLabel: '模型回包解析未通过',
+      parseError: { reason: String(detail || '').replace(/\s+/gu, ' ').slice(0, 300) || '解析或字段校验未通过' },
+      preview, previewTruncated: String(response ?? '').length > 600 };
+  };
   const previousTask = !restart && state.task?.label === formalChainLabel ? state.task : null;
   const started = now();
   state.task = { ...beginTask({ label: formalChainLabel, phase: '共 ' + total + ' 批 · 从「' + formalBatchLabel(batch) + '」开始', at: started }),
@@ -804,21 +812,39 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
       const request = nextFormalRequest(book), segment = request.kind === 'segments';
       const label = '第 ' + (formalProgress(book).done + 1) + '/' + total + ' 批 · ' + formalBatchLabel(request);
-      state.task = taskNote(state.task, { at: now(), phase: label + ' · 正在等模型返回' + (attempt > 1 ? '（第 2 次，按校验错误修正）' : '') });
-      const spent = p.usedCalls;
-      p.attempt = { id: id(), batch: request, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
-      const charged = p.attempt;
-      render();
-      await save(() => { p.usedCalls = spent; delete p.attempt; });
-      const snapshot = context();
-      const response = await generate(formalTask, { projectId: book.id, attemptId: charged.id }, controller.signal);
+      let response, spent, charged, snapshot;
+      for (let responseTry = 1;; responseTry++) {
+        if (controller.signal.aborted) stop('paused', 'cancelled');
+        if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
+        const waiting = responseTry > 1 ? ' · 响应无法读取，正在同线路自动重试（第 2 次，已计入调用）'
+          : attempt > 1 ? '（第 2 次，按校验错误修正）' : '';
+        state.task = taskNote(state.task, { at: now(), phase: label + ' · 正在等模型返回' + waiting });
+        spent = p.usedCalls;
+        p.attempt = { id: id(), batch: request, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
+        charged = p.attempt;
+        render();
+        await save(() => { p.usedCalls = spent; delete p.attempt; });
+        snapshot = context();
+        try {
+          response = await generate(formalTask, { projectId: book.id, attemptId: charged.id }, controller.signal);
+          break;
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
+          if (isInvalidResponseFailure(error) && responseTry === 1 && p.usedCalls < p.callLimit) continue;
+          if (isInvalidResponseFailure(error) && responseTry >= 2) {
+            error.authorDetail = [error.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
+          }
+          throw error;
+        }
+      }
       state.task = taskNote(state.task, { at: now(), phase: label + ' · 校验中' });
       render();
       if (project() !== book || context() !== snapshot) stop('failed', 'stale');
       let { result, errors, failureCode: replyFailure, authorDetail } = inspectFormalReply(book, request, response);
       batchErrors = errors;
       if (batchErrors.length) {
-        if (attempt === 2) stop('failed', replyFailure, authorDetail);
+        if (attempt === 2) stop('failed', replyFailure, authorDetail,
+          replyDiagnostic(response, replyFailure, authorDetail ?? failureText(replyFailure, 'prepare', authorDetail)));
         state.task = taskStep(state.task, { at: now(), label, detail: failureText(replyFailure, 'prepare', authorDetail), status: 'fail' });
         attempt++;
         continue;
@@ -874,7 +900,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     const reason = failureText(code, 'prepare', error.authorDetail ?? '', error.transportHint);
     const done = formalProgress(book).done, stalled = nextFormalRequest(book), failure = Math.min(done + 1, total);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
-    p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code, reason, at: now() };
+    p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code,
+      ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }), reason, at: now() };
     state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + (stalled ? formalBatchLabel(stalled) : '收尾') + ' · 没有完成', detail: reason, status: kind === 'failed' ? 'fail' : kind });
     state.task = endTask(state.task, { at: now(), outcome: kind === 'paused' ? 'cancelled' : 'failed' });
     await save(() => {}).catch(() => {});
@@ -986,10 +1013,26 @@ function confirmAppend(action, key, data) {
         let batch, errors = [];
         while ((batch = nextAppendBatch(book))) {
           if (p.usedCalls >= p.callLimit) throw failureError('budget');
-          const attempt = { id: id(), batch, used: ++p.usedCalls, ...(errors.length && { errors }) };
-          p.attempt = attempt;
-          await save(() => {});
-          const { result } = parsePlan(await generate(formalTask, { projectId: book.id, attemptId: attempt.id }, controller.signal));
+          let response;
+          for (let responseTry = 1;; responseTry++) {
+            if (controller.signal.aborted) throw failureError('cancelled');
+            if (p.usedCalls >= p.callLimit) throw failureError('budget');
+            const attempt = { id: id(), batch, used: ++p.usedCalls, ...(errors.length && { errors }) };
+            p.attempt = attempt;
+            await save(() => {});
+            try {
+              response = await generate(formalTask, { projectId: book.id, attemptId: attempt.id }, controller.signal);
+              break;
+            } catch (error) {
+              if (controller.signal.aborted) throw error;
+              if (isInvalidResponseFailure(error) && responseTry === 1 && p.usedCalls < p.callLimit) continue;
+              if (isInvalidResponseFailure(error) && responseTry >= 2) {
+                error.authorDetail = [error.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
+              }
+              throw error;
+            }
+          }
+          const { result } = parsePlan(response);
           if (project() !== book || closing) throw failureError('stale');
           const copyErrors = formalCopyErrors({ [batch.kind]: result });
           if (copyErrors.length) {
@@ -1139,7 +1182,7 @@ function confirmWriting(action, key, data) {
         const code = aborted ? 'cancelled' : error.failureCode;
         const reason = failureText(code, 'handoff', error.authorDetail ?? '', error.transportHint);
         if (current.handoffAttempt === attempt) { await save(() => { delete current.handoffAttempt; }).catch(() => {}); }
-        if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: '已取消，原正文和资料未改动。' } } : { status: 'failed', error: { code: code || 'operation', message: reason } });
+        if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: '已取消，原正文和资料未改动。' } } : { status: 'failed', error: { code: code || 'operation', message: reason, ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
         notice(reason);
       }
       finally { activeHandoff = activeHandoff?.taskId === task?.id ? null : activeHandoff; formalJob = null; render(); }
@@ -1163,7 +1206,7 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     chapterId = db.chapterId;
   };
   try {
-    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.attempt; delete batch.extraction; delete batch.repair;
+    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.transportHint; delete batch.diagnostic; delete batch.attempt; delete batch.extraction; delete batch.repair;
     p.phase = 'writing'; p.writingBatch = batch;
     const fields = writingTaskFields(book, batch);
     task = pushTask({ kind: 'formal-writing', action: actionLabel, projectId: book.id, projectTitle: book.title, chapterId: fields.chapterId, chapterLabel: fields.chapterLabel, phase: fields.phase, progress: fields.progress, target: fields.target, source: { type: 'writingBatch', id: batch.id }, dedupeKey: 'formal-writing:' + book.id + ':' + batch.id });
@@ -2110,6 +2153,27 @@ const actions = {
     try {
       const result = await desktop.copyModelDiagnosis(line);
       notice(result.ok ? '已复制诊断信息。' : result.error);
+    } catch { notice('未能复制诊断信息。'); }
+  },
+  'copy-failure-diagnostic': async (key) => {
+    let payload = null;
+    if (key === 'preparation') {
+      const stop = project()?.production?.preparation;
+      if (stop) payload = { code: stop.diagnostic?.code || stop.transportHint || stop.failureCode, message: stop.reason, diagnostic: stop.diagnostic };
+    } else if (typeof key === 'string' && key.startsWith('task:')) {
+      const task = taskEntries.find((item) => item.id === key.slice(5));
+      if (task?.error) payload = { code: task.error.diagnostic?.code || task.error.code, message: task.error.message, diagnostic: task.error.diagnostic };
+    }
+    if (!payload) { notice('没有可复制的诊断信息。'); return; }
+    const text = failureDiagnosticText(payload);
+    try {
+      if (desktop?.copyDiagnosticText) {
+        const result = await desktop.copyDiagnosticText(text);
+        notice(result.ok ? '已复制诊断信息。' : (result.error || '未能复制诊断信息。'));
+      } else {
+        await navigator.clipboard.writeText(text);
+        notice('已复制诊断信息。');
+      }
     } catch { notice('未能复制诊断信息。'); }
   },
   'model-settings': modelSettings,

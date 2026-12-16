@@ -4,6 +4,11 @@ import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
+  const mode = process.env.ZHIJIAN_FORMAL_STUB;
+  if (mode === 'invalid-response' || mode === 'invalid-response-once') {
+    if (mode === 'invalid-response-once') process.env.ZHIJIAN_FORMAL_STUB = '';
+    return new Response('<html><body>Bad Gateway</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  }
   const response = await formal.formalTransport(endpoint, options);
   const input = JSON.parse(JSON.parse(options.body).messages[1].content);
   if (input.title === '离线 world 回包' && input.kind === 'world' && response.ok) {

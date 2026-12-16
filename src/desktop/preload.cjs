@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   modelDiagnosis: (line) => ipcRenderer.invoke('model:diagnosis', line),
   checkModelLine: (line) => ipcRenderer.invoke('model:check-line', line),
   copyModelDiagnosis: (line) => ipcRenderer.invoke('model:copy-diagnosis', line),
+  copyDiagnosticText: (text) => ipcRenderer.invoke('model:copy-diagnostic-text', text),
   modelRoles: () => ipcRenderer.invoke('model:roles'),
   setRoleLine: (roleId, lineId) => ipcRenderer.invoke('model:set-role-line', roleId, lineId),
   setLineModel: (lineId, model) => ipcRenderer.invoke('model:set-line-model', lineId, model),

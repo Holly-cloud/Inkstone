@@ -1,5 +1,6 @@
 import { failureCode, failureError } from './failures.js';
 import { isFormal, nextFormalBatch } from '../project/formal-production.js';
+import { parseReplyJson, repairReplyQuotes } from './reply-json.js';
 
 export async function modelStatus() {
   try {
@@ -64,7 +65,7 @@ export async function generate(task, input, signal) {
     try {
       const result = await globalThis.zhijianDesktop.generate(requestId, task, input);
       signal?.throwIfAborted();
-      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint, authorDetail: result.authorDetail });
+      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint, authorDetail: result.authorDetail, diagnostic: result.diagnostic });
       return result.value;
     } finally { signal?.removeEventListener('abort', cancel); }
   }
@@ -72,53 +73,22 @@ export async function generate(task, input, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, input }), signal,
   }).catch(error => { throw failureError(signal?.aborted ? 'cancelled' : 'network', error.message); });
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw Object.assign(failureError(failureCode(result?.failureCode), result?.error), { transportHint: result?.transportHint, authorDetail: result?.authorDetail });
+  if (!response.ok) throw Object.assign(failureError(failureCode(result?.failureCode), result?.error), { transportHint: result?.transportHint, authorDetail: result?.authorDetail, diagnostic: result?.diagnostic });
   if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return result.text;
   if (typeof result?.text !== 'string' || !result.text.trim()) throw failureError('incomplete');
   return result.text;
 }
 
 // 模型偶尔把 JSON 引号写成全角「」；只把紧跟结构分隔的引号当作 JSON 引号，正文里的「」保留。
-export function repairPlanQuotes(text) {
-  const closers = '」』”';
-  const openers = '「『“';
-  let out = '', open = false, escaped = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (!open) {
-      if (ch === '"') { open = true; out += ch; continue; }
-      if (openers.includes(ch) || closers.includes(ch)) { open = true; out += '"'; continue; }
-      out += ch; continue;
-    }
-    if (escaped) { escaped = false; out += ch; continue; }
-    if (ch === '\\') { escaped = true; out += ch; continue; }
-    if (ch === '"') { open = false; out += ch; continue; }
-    if (closers.includes(ch)) {
-      let next = i + 1;
-      while (next < text.length && /\s/u.test(text[next])) next++;
-      if (':,}]'.includes(text[next])) { open = false; out += '"'; continue; }
-    }
-    out += ch;
-  }
-  return out;
-}
+export const repairPlanQuotes = repairReplyQuotes;
 
 export function parsePlan(text) {
-  try {
-    const unfenced = text.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, '$1').trim();
-    let result;
-    try { result = JSON.parse(unfenced); }
-    catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      const repaired = repairPlanQuotes(unfenced);
-      if (repaired === unfenced) throw error;
-      result = JSON.parse(repaired);
-    }
-    if (result && typeof result === 'object' && !Array.isArray(result)) return result;
-  } catch (error) {
-    if (error instanceof SyntaxError) throw failureError('syntax', '模型返回的方案格式不正确。未应用任何修改。');
-    throw error;
+  const parsed = parseReplyJson(text, { allowArray: false });
+  if (!parsed.value) {
+    if (parsed.error instanceof SyntaxError) throw Object.assign(failureError('syntax', '模型返回的方案格式不正确。未应用任何修改。'), { authorDetail: parsed.detail });
+    throw parsed.error;
   }
+  if (parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value)) return parsed.value;
   throw failureError('structure', '模型返回的方案格式不正确。未应用任何修改。');
 }
 

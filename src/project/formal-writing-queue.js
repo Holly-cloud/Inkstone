@@ -1,5 +1,5 @@
 import { formalDisplayText } from './formal-copy.js';
-import { failureCode, failureError, failureText } from '../model-access/failures.js';
+import { failureCode, failureError, failureText, isInvalidResponseFailure } from '../model-access/failures.js';
 import { id } from '../chapters/chapter-model.js';
 import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
 
@@ -54,11 +54,13 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
     onProgress?.(batch);
   };
   const exhausted = () => batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit;
-  const pause = async (code, detail, transportHint) => {
+  const pause = async (code, detail, transportHint, diagnostic) => {
     batch.state = 'paused';
     batch.failureCode = failureCode(code);
     batch.reason = failureText(batch.failureCode, 'writing', detail, transportHint) +
       (batch.failureCode !== 'budget' && exhausted() ? ' 本批调用额度已用完，请先收口本批，再重新发起生成。' : '');
+    if (transportHint) batch.transportHint = transportHint; else delete batch.transportHint;
+    if (diagnostic) batch.diagnostic = diagnostic; else delete batch.diagnostic;
     delete batch.attempt;
     delete batch.extraction;
     delete batch.repair;
@@ -79,7 +81,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
     batch.repair.revision === item.revision && batch.repair.used === item.used;
   try {
     batch.state = 'running';
-    let retries = 0;
+    let retries = 0, invalidRetries = 0;
     while (ownsBatch() && batch.state === 'running' && batch.cursor < batch.chapterIds.length) {
       if (signal?.aborted) return await pause(stopped);
       if (!planMatches() || (batch.rewrite && batch.chapterIds.length !== 1)) return await pause(stale);
@@ -106,6 +108,8 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       batch.chapterFingerprint = chapterFingerprint;
       delete batch.reason;
       delete batch.failureCode;
+      delete batch.transportHint;
+      delete batch.diagnostic;
       batch.chapterUsed += 1;
       const attempt = { id: id(), fingerprint, revision: chapter.version, used: ++batch.usedCalls };
       batch.attempt = { ...attempt };
@@ -129,7 +133,19 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
 
       if (failure) {
         const { error } = failure;
-        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode, error?.authorDetail, error?.transportHint);
+        if (isInvalidResponseFailure(error)) {
+          if (invalidRetries >= 1) {
+            const detail = [error?.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
+            return await pause(error?.failureCode, detail, error?.transportHint, error?.diagnostic);
+          }
+          if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('budget');
+          invalidRetries += 1;
+          await backoff(150, signal);
+          if (!ownsAttempt(cursor, attempt)) return batch;
+          if (!stillMatches()) return await pause(stale);
+          continue;
+        }
+        if (!retryable(error) || retries >= 2) return await pause(error?.failureCode, error?.authorDetail, error?.transportHint, error?.diagnostic);
         if (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit) return await pause('budget');
         await backoff(150 * 2 ** retries++, signal);
         if (!ownsAttempt(cursor, attempt)) return batch;
@@ -189,7 +205,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           applyFormalHandoff(book, chapter, review);
           delete batch.extraction;
         }
-        catch (error) { if (!ownsBatch()) throw error; const code = signal?.aborted ? stopped : error?.failureCode; return await pause(code, code === stopped ? undefined : error?.authorDetail, error?.transportHint); }
+        catch (error) { if (!ownsBatch()) throw error; const code = signal?.aborted ? stopped : error?.failureCode; return await pause(code, code === stopped ? undefined : error?.authorDetail, error?.transportHint, error?.diagnostic); }
         batch.cursor += 1;
         batch.chapterUsed = 0;
         batch.parts = [];
@@ -201,6 +217,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       delete batch.attempt;
       delete batch.repair;
       retries = 0;
+      invalidRetries = 0;
       await checkpoint();
     }
     return batch;

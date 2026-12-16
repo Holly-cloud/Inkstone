@@ -6,6 +6,7 @@ import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationResults } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
 import { durationText, relativeTime } from '../assistant/task-model.js';
+import { diagnosticText } from '../model-access/failures.js';
 
 export const isFirstPreparation = p => p.phase === 'setup' && p.planVersion === 0 && p.usedCalls === 0 && !p.pendingPlan && !p.preparation;
 
@@ -37,6 +38,12 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const next = spent ? '请核对已有候选；当前调用额度无法补齐后续批次。' : rebuild ? '在「筹备方式」里选择「按当前资料重建候选」。'
     : blockers.length ? '补齐下列缺项后再发布。' : '';
   const block = [...new Set([reason, ...blockers].filter(Boolean))];
+  const errorCode = stop ? (stop.diagnostic?.code || stop.transportHint || stop.failureCode || '') : '';
+  const diagnosticPanel = stop && errorCode && ['failed', 'blocked'].includes(stop.state)
+    ? '<div class="failure-meta"><span class="failure-code">错误码：' + escape(errorCode) + '</span>' +
+      button('复制诊断', 'copy-failure-diagnostic', { value: 'preparation', style: 'ghost' }) + '</div>' +
+      (stop.diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(stop.diagnostic)) + '</pre></details>' : '')
+    : '';
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
   // 一句结论：当前状态 + 下一步该做什么。
   const tail = released ? '六项资料已发布，正文可以开始写。'
@@ -49,6 +56,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
                 : position + '，还没开始。';
   return '<p class="prep-summary"><strong class="preparation-state" role="status">' + escape(status) + '</strong>' + escape(tail) + '</p>'
     + '<p class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</p>'
+    + diagnosticPanel
     + '<dl class="prep-rows"><div class="prep-row"><dt>计划</dt><dd class="formal-plan-summary">' + (p.plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</dd></div></dl>'
     + preparationOverview(book, ui, true)
     + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '')

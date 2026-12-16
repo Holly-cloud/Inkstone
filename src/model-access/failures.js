@@ -37,7 +37,7 @@ const transportCopy = {
   'not-sent': ['请求未发出。', '请检查模型线路设置后重试。'],
   'no-response': ['请求已发出，服务没有回应。', '请重试，并留意代理是否丢包。'],
   'http-error': ['模型服务返回了错误，没有提供有效响应。', '请稍后重试；若反复失败，请检查模型线路。'],
-  'invalid-response': ['模型服务返回的数据无法读取。', '可以重试；若反复失败，请检查模型线路。'],
+  'invalid-response': ['模型服务返回的数据无法读取。', '请重试；若反复失败，请更换岗位所用线路或检查线路设置。'],
 };
 
 export function transportFailureCopy(code, hint) {
@@ -50,4 +50,57 @@ export function failureText(code, context, detail = '', transportHint) {
   const [happened, next] = transportFailureCopy(code, transportHint);
   if (code === 'structure' && context === 'prepare' && detail) return detail.replace(/。$/u, '') + '，本批候选未保存。 ' + retained[context] + ' ' + next;
   return happened + (detail ? ' ' + detail : '') + ' ' + retained[context] + ' ' + next;
+}
+
+export const isInvalidResponseFailure = (error) => error?.transportHint === 'invalid-response';
+
+const sensitiveName = (name) => {
+  try {
+    return /^(?:(?:proxy)?authorization|(?:x(?:goog|auth)?)?apikey|(?:access|refresh|auth|bearer|session|security|id)?token|key|sig|signature|(?:client)?secret|(?:private|signing|subscription)key|password|passwd|credentials?|(?:set)?cookie)$/iu.test(decodeURIComponent(name).replace(/[-_]/gu, ''));
+  } catch { return false; }
+};
+
+export function redactDiagnosticText(value) {
+  return String(value ?? '')
+    .replace(/\b((?:proxy[-_])?authorization)["']?[\t ]*[:=][\t ]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n]*)/giu, '$1: ［已隐藏］')
+    .replace(/\bBearer[\t ]+[^\s,;"'<>]+/giu, '［已隐藏］')
+    .replace(/([?&](?:amp;)?)([^?&#=\s"'<>]+)=([^&#\s"'<>]*)/giu, (match, prefix, name) => sensitiveName(name) ? prefix + name + '=［已隐藏］' : match);
+}
+
+export function diagnosticText(diagnostic) {
+  if (!diagnostic || typeof diagnostic !== 'object') return '';
+  const lines = [];
+  const add = (label, value) => {
+    if (value !== null && value !== undefined && String(value).trim() !== '') lines.push(label + '：' + redactDiagnosticText(value));
+  };
+  const code = diagnostic.code || diagnostic.failureCode;
+  add('错误码', code);
+  if (diagnostic.failureCode && diagnostic.failureCode !== code) add('失败分类', diagnostic.failureCode);
+  add('时间', diagnostic.at);
+  add('任务', diagnostic.task);
+  add('线路', diagnostic.lineLabel || diagnostic.line);
+  add('模型', diagnostic.model);
+  add('协议', diagnostic.protocol);
+  if (diagnostic.httpStatus !== null && diagnostic.httpStatus !== undefined) add('HTTP 状态', diagnostic.httpStatus);
+  add('响应归类', diagnostic.responseLabel);
+  add('内容类型', diagnostic.contentType);
+  if (diagnostic.responseBytes !== null && diagnostic.responseBytes !== undefined) add('响应大小', diagnostic.responseBytes + ' 字节');
+  add('响应结构', diagnostic.structure);
+  if (diagnostic.parseError && typeof diagnostic.parseError === 'object') {
+    const parts = [diagnostic.parseError.reason, diagnostic.parseError.at || diagnostic.parseError.detail].filter(Boolean);
+    add('解析位置与原因', parts.join(' · ') || diagnostic.parseError.message);
+  }
+  if (diagnostic.preview) {
+    lines.push('响应预览' + (diagnostic.previewTruncated ? '（已截断）' : '') + '：');
+    lines.push(redactDiagnosticText(diagnostic.preview));
+  }
+  return lines.join('\n');
+}
+
+export function failureDiagnosticText({ code, message = '', diagnostic } = {}) {
+  if (diagnostic && typeof diagnostic === 'object') {
+    const head = diagnosticText({ ...diagnostic, code: diagnostic.code || code });
+    return [head, message ? '失败说明：' + redactDiagnosticText(message) : ''].filter(Boolean).join('\n');
+  }
+  return ['错误码：' + redactDiagnosticText(code || '未知'), message ? '失败说明：' + redactDiagnosticText(message) : ''].filter(Boolean).join('\n');
 }

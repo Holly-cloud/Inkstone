@@ -148,6 +148,11 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .task-step-detail { overflow-wrap: anywhere; }
 .task-step-label { color: var(--ink); }
 .task-step-detail { grid-column: 2 / -1; color: var(--quiet); }
+.failure-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
+.failure-code { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid currentColor; border-radius: var(--radius-control); font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); overflow-wrap: anywhere; }
+.failure-diagnostic { margin-top: 4px; font-size: var(--size-small); }
+.failure-diagnostic summary { cursor: pointer; color: var(--muted); }
+.failure-diagnostic pre { max-height: 180px; margin: 4px 0 0; padding: 6px 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius-control); }
 .task-step.is-fail .task-step-mark, .task-step.is-fail .task-step-label, .task-step.is-fail .task-step-detail { color: var(--color-danger); }
 .review-item { padding: 7px 8px; margin-top: 8px; border: 1px solid var(--rule); border-radius: 8px; overflow-wrap: anywhere; }
 .review-item p, .review-item dd { font-size: var(--size-small); white-space: pre-wrap; }

@@ -599,7 +599,7 @@ for (const twice of [false, true]) test(twice ? '两条原始 world 坏回包均
     assert.equal(state.usedCalls, twice ? 4 : 3);
     const rows = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value.reverse();
     assert.deepEqual(rows.map(row => row.replyCheck?.failure ?? 'accepted'), twice ? ['syntax', 'syntax', 'accepted'] : ['syntax', 'accepted']);
-    assert.equal(rows[0].replyCheck.detail, '回包 JSON 语法错误：第 909 个字符附近');
+    assert.equal(rows[0].replyCheck.detail, '回包 JSON 语法错误：缺少逗号、引号或括号不匹配（第 909 个字符附近）');
     assert.match(JSON.parse(rows[1].user).errors[0], /不是合法 JSON：第 909 个字符附近.*完整重发当前批次.*不要只补片段/u);
   } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });
@@ -691,5 +691,56 @@ for (const twice of [false, true]) test(twice ? '第 2 段两次失败，重启�
     const shown = await overview.innerText();
     assert.match(shown, /模型返回的内容不符合本次写作或计划约束/u);
     assert.ok(!shown.includes('missing-reference'), '错误 ID 只进入模型回灌');
+  } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+
+test('筹备 invalid-response 同线路自动重试一次，二次失败保留脱敏诊断并提示换线', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-invalid-response-');
+  let app;
+  try {
+    const seed = formalProject({ title: '筹备解析失败', genre: '悬疑', premise: '选择的代价' });
+    seed.production.pendingPlan = { id: 'candidate', status: 'draft', basePlanVersion: 0, basis: formalBasis(seed) };
+    seedDesktopFixture(join(dir, 'Inkstone'), [seed]);
+    const view = await launch(dir);
+    ({ app } = view);
+    const { page, load, until } = view;
+    await openHomeProject(page, seed.title);
+    await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-response'; });
+    await page.locator('#dialog').getByRole('button', { name: '准备下一批', exact: true }).click();
+    await until(() => load().production.preparation, '未留下失败现场');
+    const p = load().production;
+    assert.equal(p.usedCalls, 2, '首次失败和自动重试各计一次调用');
+    assert.equal(p.preparation.state, 'failed');
+    assert.equal(p.preparation.failureCode, 'envelope');
+    assert.equal(p.preparation.transportHint, 'invalid-response');
+    assert.equal(p.preparation.diagnostic.code, 'invalid-response');
+    assert.equal(p.preparation.diagnostic.httpStatus, 200);
+    assert.equal(p.preparation.diagnostic.responseKind, 'html');
+    assert.equal(p.preparation.diagnostic.task, 'formal-prepare');
+    assert.match(p.preparation.diagnostic.preview, /Bad Gateway/u);
+    const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value.filter((row) => row.task === 'formal-prepare');
+    assert.equal(traces.length, 2, '自动重试的两次调用都进入追踪');
+    assert.ok(traces.every((row) => row.failureCode === 'envelope' && row.transportStage === 'invalid-response' && row.diagnostic?.code === 'invalid-response'));
+    assert.match(p.preparation.reason, /网关返回了网页或 HTML 错误页；已自动重试 1 次仍失败/u);
+    assert.match(p.preparation.reason, /更换岗位所用线路或检查线路设置/u);
+    const card = page.locator('#formal-preparation-card');
+    await card.getByText('错误码：invalid-response', { exact: true }).waitFor();
+    await card.getByRole('button', { name: '复制诊断', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: '已复制诊断信息' }).waitFor();
+    await card.locator('details.failure-diagnostic summary').click();
+    const detailText = await card.locator('details.failure-diagnostic pre').innerText();
+    assert.match(detailText, /HTTP 状态：200/u);
+    assert.match(detailText, /响应归类：网关返回了网页或 HTML 错误页/u);
+    assert.match(detailText, /任务：formal-prepare/u);
+    assert.match(detailText, /解析位置与原因：/u);
+    assert.doesNotMatch(detailText, /Authorization|Bearer/u);
+    // 同线路重试一次成功：恢复失败一次模式，再重试后只多占一次调用并保存候选。
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-response-once'; });
+    await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
+    await page.locator('#dialog').getByRole('button', { name: '重试本批', exact: true }).click();
+    await until(() => load().production.pendingPlan?.story, '重试一次后未保存本批候选');
+    assert.equal(load().production.usedCalls, 4);
+    assert.equal(load().production.preparation, undefined);
   } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });
