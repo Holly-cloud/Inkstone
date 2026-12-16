@@ -60,6 +60,8 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "runAfterFinish": true,
+      "shortcutName": "纸间Inkstone",
+      "uninstallDisplayName": "纸间Inkstone ${version}",
       "include": "installer.nsh"
     }
   }
