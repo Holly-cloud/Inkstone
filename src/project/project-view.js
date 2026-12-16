@@ -2,16 +2,13 @@ import { escape, button } from '../shared/ui/dom.js';
 import { field, memo, requireText } from '../shared/ui/fields.js';
 import { enabledRuleTexts, ruleItems } from '../writing-rules/rules-model.mjs';
 import { trialCount, trialDirectory, trialProject } from './trial-production.js';
-import { formalProject, formalModes, formalCallLimits, formalPreparationCalls, isFormal } from './formal-production.js';
+import { formalProject, formalModes, isFormal } from './formal-production.js';
 import { canBootstrap } from './project-model.js';
 import { id } from '../chapters/chapter-model.js';
 
 // 选项名的标准是只看名字就知道会得到什么，所以按「会发生什么」而不是实现方式取名。
 export const startPreparationLabel = '启动筹备';
 export const nextPreparationLabel = '准备下一批';
-export const modeHint = (mode) => Object.hasOwn(formalModes, mode) ? `创建后打开「写作准备」。「${startPreparationLabel}」连续执行，「${nextPreparationLabel}」只执行一批；连续筹备全部通过校验后自动放行。` : mode === 'manual' ? '直接建一本空书，章节随时加，AI 帮你写正文。' : '';
-// 调用上限旁的参照数字来自 formal-production 的真实批次序列。
-export const formalCallHint = (mode, limit) => `${formalModes[mode]} 章大约需要 ${formalPreparationCalls(mode)} 次准备` + (Number.isInteger(limit) && limit > 0 ? `，当前上限 ${limit} 次。` : '。');
 
 const premiseLabel = '故事主线与结局';
 const premiseFieldLabel = '这是个什么故事？';
@@ -98,28 +95,35 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
     ...(allowFormal ? [['formal20', '计划写作 · 20 章'], ['formal60', '计划写作 · 60 章'], ['formal80', '计划写作 · 80 章']] : []),
     ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : []),
   ] : [];
-  const modeField = modeItems.length ? `<fieldset class="mode-options"><legend>建项方式</legend>${modeItems.map(([value, label]) => `<label class="mode-option"><input type="radio" name="mode" value="${escape(value)}"${value === 'manual' ? ' checked' : ''}><span>${escape(label)}</span></label>`).join('')}</fieldset><p class="dialog-hint" data-mode-hint>${escape(modeHint('manual'))}</p>` : '';
-  const premiseExample = premiseOptions.map((item) => `<button type="button" class="premise-option" data-premise-option="${escape(item)}">${escape(item)}</button>`).join('');
-  const basics = `${field('书名', 'title', book?.title, 'required maxlength="80"')}${genreField}${modeField}${formal ? `<div data-formal hidden><label>${premiseFieldLabel}<textarea name="premise" rows="3" aria-describedby="premise-example"></textarea></label><div class="premise-example" id="premise-example"><p>两三句话就够：写清主角和谁对抗、要付出什么代价、最后走到哪。点一句示例可填入，再改成你的故事。</p><div class="premise-options" data-premise-options>${premiseExample}</div></div></div>` : ''}`;
-  const settings = book ? `${memo('内容简介', 'intro', book.intro)}${book.premise ? memo(premiseFieldLabel, 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}`
-    : `<details class="dialog-more"><summary>更多设置</summary><div class="dialog-more-body">${formal ? `<div data-formal hidden>${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', formalCallLimits.formal60, 'type="number" min="1" max="' + formalCallLimits.formal60 + '"')}<p class="dialog-hint" data-call-hint></p></div>` : ''}${memo('内容简介', 'intro', '')}${memo('全书创作指导', 'guide', '')}</div></details>`;
-  // 发送范围常驻在按钮上方，不随「更多设置」开合消失。
-  const sendHint = formal ? `<p class="dialog-hint" data-formal hidden>点击「${startPreparationLabel}」或「${nextPreparationLabel}」后会把书名、题材、${premiseLabel}、目标字数和要准备的章号发给模型，不会发正文、其他作品或你的密钥。</p>` : '';
-  showDialog(book ? '编辑作品' : '创建作品', basics + settings,
+  const modeField = modeItems.length ? `<fieldset class="mode-options"><legend>建项方式</legend>${modeItems.map(([value, label]) => `<label class="mode-option"><input type="radio" name="mode" value="${escape(value)}"${value === 'manual' ? ' checked' : ''}><span>${escape(label)}</span></label>`).join('')}</fieldset>` : '';
+  const premisePresets = premiseOptions.map((item) => `<button type="button" class="premise-preset" data-premise-option="${escape(item)}"><span class="sr-only">推荐预设：</span><span class="preset-text">${escape(item)}</span><span class="preset-state">已填入</span></button>`).join('');
+  const premiseBlock = formal ? `<div class="premise-block" data-formal hidden><label>${premiseFieldLabel}<textarea name="premise" rows="3" aria-describedby="premise-preset-hint"></textarea></label><section class="premise-presets" aria-labelledby="premise-preset-title"><div class="preset-head"><span class="preset-badge" id="premise-preset-title">推荐预设</span><span class="preset-hint" id="premise-preset-hint">点一句填入，可修改</span></div><div class="preset-list" role="group" aria-labelledby="premise-preset-title" aria-describedby="premise-preset-hint">${premisePresets}</div></section></div>` : '';
+  const guideBlock = formal ? `<aside class="create-ext" aria-labelledby="ext-title" data-formal hidden><h3 class="ext-title" id="ext-title">扩展项</h3><label class="ext-field">全书创作指导<textarea name="guide" rows="6"></textarea></label></aside>` : '';
+  const basics = `${field('书名', 'title', book?.title ?? '', 'required maxlength="80"')}${genreField}${modeField}`;
+  const contents = book
+    ? `${basics}${memo('内容简介', 'intro', book.intro)}${book.premise ? memo(premiseFieldLabel, 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}`
+    : `<div class="create-grid"><div class="create-main">${basics}${premiseBlock}</div>${guideBlock}</div>`;
+  // 错误提示固定在操作栏上方的 .dialog-foot；这个隐藏占位只用于让 showDialog 渲染该页脚。
+  const fixedErrorSlot = '<span hidden></span>';
+  showDialog(book ? '编辑作品' : '创建作品', contents,
     (values) => {
-      const details = { title: requireText(values, 'title', '书名'), genre: values.get('genre').trim(), intro: values.get('intro').trim(), guide: values.get('guide').trim() };
-      if (book && values.has('premise')) details.premise = values.get('premise').trim();
-      if (book) Object.assign(book, details);
-      else {
-        const mode = values.get('mode');
-        if (allowFormal && Object.hasOwn(formalModes, mode)) {
-          const defaultGoal = Number(values.get('defaultGoal')), callLimit = Number(values.get('callLimit'));
-          if (!Number.isInteger(defaultGoal) || defaultGoal < 1 || defaultGoal > 20000 || !Number.isInteger(callLimit) || callLimit < 1 || callLimit > formalCallLimits[mode]) throw new Error('请检查目标字数和调用上限（本档最多 ' + formalCallLimits[mode] + ' 次）。');
-          return addProject(formalProject({ ...details, genre: requireText(values, 'genre', '题材'), premise: requireText(values, 'premise', premiseFieldLabel), defaultGoal, callLimit }, mode));
-        }
-        const newBook = allowTrial && values.get('mode') === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
-        return addProject(newBook);
+      const title = requireText(values, 'title', '书名');
+      const genre = values.get('genre').trim();
+      if (book) {
+        const details = { title, genre, intro: values.get('intro').trim(), guide: values.get('guide').trim() };
+        if (values.has('premise')) details.premise = values.get('premise').trim();
+        Object.assign(book, details);
+        return '作品信息已更新';
       }
-      return '作品信息已更新';
-    }, undefined, sendHint);
+      const mode = values.get('mode');
+      if (allowFormal && Object.hasOwn(formalModes, mode)) {
+        const guide = values.get('guide')?.trim() ?? '';
+        return addProject(formalProject({
+          title, genre: requireText(values, 'genre', '题材'), intro: '', guide, premise: requireText(values, 'premise', premiseFieldLabel),
+        }, mode));
+      }
+      const details = { title, genre, intro: '', guide: '' };
+      const newBook = allowTrial && mode === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
+      return addProject(newBook);
+    }, undefined, fixedErrorSlot);
 }

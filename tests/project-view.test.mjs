@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editProject, genreOptions, premiseOptions, modeHint, projectPage, formalCallHint } from '../src/project/project-view.js';
+import { editProject, genreOptions, premiseOptions, projectPage } from '../src/project/project-view.js';
 import { formalProject } from '../src/project/formal-production.js';
 
-test('创建作品：题材候选、建项方式按钮、主线新标题与参考候选、无勾选项', () => {
+test('创建作品：布局结构、预设、文案裁剪与默认值', () => {
   let form, submit, created;
   const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save) { form = markup; submit = save; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);
@@ -12,23 +12,61 @@ test('创建作品：题材候选、建项方式按钮、主线新标题与参�
   assert.doesNotMatch(form, /<select[^>]*name="mode"/u);
   assert.match(form, /name="mode" value="manual" checked>.*name="mode" value="formal20".*name="mode" value="formal60".*name="mode" value="formal80"/u);
   assert.match(form, /<span>计划写作 · 20 章<\/span>/u);
-  assert.equal(formalCallHint('formal20', 30), '20 章大约需要 9 次准备，当前上限 30 次。');
-  assert.equal(formalCallHint('formal20', 0), '20 章大约需要 9 次准备。');
   assert.match(form, /data-genre-options hidden/u);
   for (const genre of genreOptions) assert.ok(form.includes('data-genre-option="' + genre + '"'), genre);
-  assert.match(form, /这是个什么故事？<textarea name="premise"[^>]*aria-describedby="premise-example"><\/textarea>/u);
-  assert.match(form, /id="premise-example"><p>两三句话就够/u);
-  assert.match(form, /data-premise-option="[^"]*林岚/u);
-  assert.doesNotMatch(form, /formalConsent|我确认素材范围/u);
-  assert.ok(premiseOptions.length >= 2 && premiseOptions.length <= 3);
   assert.equal(new Set(genreOptions).size, genreOptions.length);
-  const values = new URLSearchParams({ title: '潮门', genre: '悬疑', intro: '', guide: '', mode: 'formal60', defaultGoal: '2500', callLimit: '30', premise: ' ' });
-  assert.throws(() => submit(values), { message: '请填写这是个什么故事？' });
-  values.set('premise', '寻找真相');
-  submit(values);
-  assert.equal(created.premise, '寻找真相');
-  assert.equal(created.production.mode, 'formal60');
-  assert.equal(modeHint('manual'), '直接建一本空书，章节随时加，AI 帮你写正文。');
+  assert.ok(premiseOptions.length >= 2 && premiseOptions.length <= 3);
+
+  // 创建窗口：居中双栏结构，右栏直接显示全书创作指导；旧更多设置、内简介、目标字数与长说明全部移除
+  assert.match(form, /class="create-grid"><div class="create-main">/u);
+  assert.match(form, /<aside class="create-ext"[^>]*data-formal hidden><h3 class="ext-title" id="ext-title">扩展项<\/h3><label class="ext-field">全书创作指导<textarea name="guide" rows="6"><\/textarea><\/label><\/aside>/u);
+  assert.match(form, /这是个什么故事？<textarea name="premise"[^>]*aria-describedby="premise-preset-hint"><\/textarea>/u);
+  assert.match(form, /id="premise-preset-title">推荐预设<\/span><span class="preset-hint" id="premise-preset-hint">点一句填入，可修改<\/span>/u);
+  assert.match(form, /<button type="button" class="premise-preset" data-premise-option="[^"]*林岚[^"]*"><span class="sr-only">推荐预设：<\/span><span class="preset-text">/u);
+  assert.equal((form.match(/class="premise-preset"/gu) ?? []).length, premiseOptions.length);
+  assert.doesNotMatch(form, /<details|<summary|更多设置|内容简介|默认目标字数|调用上限|data-mode-hint|data-call-hint|data-goal|premise-example|两三句话就够|直接建一本空书|自动放行|不会发正文|目标字数和调用上限/u);
+  assert.doesNotMatch(form, /formalConsent|我确认素材范围/u);
+
+  // 自由写作：只写书名/题材/模式，隐藏的章节与指导草稿不提交
+  let values = new URLSearchParams({ title: '自由书', genre: '都市', mode: 'manual', intro: '不该写入', guide: '不该写入', premise: '不该写入' });
+  assert.equal(submit(values), '作品已创建');
+  assert.equal(created.title, '自由书');
+  assert.equal(created.genre, '都市');
+  assert.equal(created.intro, '');
+  assert.equal(created.guide, '');
+  assert.equal(Object.hasOwn(created, 'premise'), false);
+  assert.equal(created.production, undefined);
+
+  // 计划写作：无视旧目标字数/调用上限输入，使用 formalProject 默认值；只采集摆放出来的指导
+  for (const [mode, limit] of [['formal20', 30], ['formal60', 90], ['formal80', 84]]) {
+    values = new URLSearchParams({ title: '潮门', genre: '悬疑', mode, intro: '不该写入', guide: ' 第三人称限知 ', premise: ' 寻找真相 ', defaultGoal: '2600', callLimit: '3' });
+    assert.equal(submit(values), '作品已创建');
+    assert.equal(created.title, '潮门');
+    assert.equal(created.genre, '悬疑');
+    assert.equal(created.premise, '寻找真相');
+    assert.equal(created.intro, '');
+    assert.equal(created.guide, '第三人称限知');
+    assert.equal(created.production.mode, mode);
+    assert.equal(created.production.defaultGoal, 2500);
+    assert.equal(created.production.callLimit, limit);
+    assert.equal(created.chapters[0].goal, 2500);
+  }
+
+  // 校验规则保持：书名必填；计划写作题材与主线必填
+  assert.throws(() => submit(new URLSearchParams({ title: ' ', genre: '', mode: 'manual' })), { message: '请填写书名。' });
+  assert.throws(() => submit(new URLSearchParams({ title: '书', genre: ' ', mode: 'formal60', premise: '主线' })), { message: '请填写题材。' });
+  assert.throws(() => submit(new URLSearchParams({ title: '书', genre: '悬疑', mode: 'formal60', premise: ' ' })), { message: '请填写这是个什么故事？' });
+});
+
+test('创建作品：无正式档时只给基础字段，不渲染主线与右栏', () => {
+  let form, submit, created;
+  const ui = { allowFormal: false, allowTrial: false, showDialog(_, markup, save) { form = markup; submit = save; }, addProject: (book) => { created = book; return '作品已创建'; } };
+  editProject(null, ui);
+  assert.doesNotMatch(form, /create-ext|name="premise"|name="guide"|name="mode"/u);
+  submit(new URLSearchParams({ title: '空书', genre: '', mode: 'manual', guide: '不该写入' }));
+  assert.equal(created.title, '空书');
+  assert.equal(created.intro, '');
+  assert.equal(created.guide, '');
 });
 
 test('写作准备左栏按操作顺序命名，正式档放行前不把伏笔与章纲算作缺失', () => {
@@ -50,8 +88,21 @@ test('写作准备左栏按操作顺序命名，正式档放行前不把伏笔�
   assert.match(projectPage(free, { formal: null, group: 'library' }), /还缺故事设定、伏笔、章纲。/u);
 });
 
-test('编辑作品沿用新的主线标题', () => {
-  let form;
-  editProject({ title: '潮门', premise: '寻找真相' }, { showDialog(_, markup) { form = markup; }, addProject: () => assert.fail() });
+test('编辑作品保持旧布局与简介/主线/指导编辑', () => {
+  let form, submit;
+  const book = { title: '潮门', genre: '悬疑', intro: '旧简介', premise: '寻找真相', guide: '旧指导' };
+  editProject(book, { showDialog(_, markup, save) { form = markup; submit = save; }, addProject: () => assert.fail() });
+  assert.match(form, /内容简介<textarea name="intro" rows="3">\s*旧简介<\/textarea>/u);
   assert.match(form, /这是个什么故事？<textarea name="premise"[^>]*>\s*寻找真相<\/textarea>/u);
+  assert.match(form, /全书创作指导<textarea name="guide" rows="3">\s*旧指导<\/textarea>/u);
+  assert.doesNotMatch(form, /create-grid|create-ext|推荐预设|data-formal/u);
+  assert.equal(submit(new URLSearchParams({ title: '潮门 2', genre: '历史', intro: '新简介', guide: '新指导', premise: '新主线' })), '作品信息已更新');
+  assert.deepEqual({ title: book.title, genre: book.genre, intro: book.intro, guide: book.guide, premise: book.premise }, { title: '潮门 2', genre: '历史', intro: '新简介', guide: '新指导', premise: '新主线' });
+  const legacy = { title: '旧作', genre: '', intro: '旧简介', guide: '旧指导' };
+  let legacyForm, legacySubmit;
+  editProject(legacy, { showDialog(_, markup, save) { legacyForm = markup; legacySubmit = save; }, addProject: () => assert.fail() });
+  assert.match(legacyForm, /内容简介<textarea name="intro"/u);
+  assert.doesNotMatch(legacyForm, /name="premise"/u);
+  legacySubmit(new URLSearchParams({ title: '旧作', genre: '', intro: '旧简介', guide: '旧指导' }));
+  assert.equal(Object.hasOwn(legacy, 'premise'), false);
 });

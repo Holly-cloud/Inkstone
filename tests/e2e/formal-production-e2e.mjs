@@ -82,21 +82,17 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
     };
     await page.click('.home [data-action="new-project"]');
     await page.getByRole('radio', { name: '计划写作 · ' + count + ' 章' }).check();
-    await page.locator('[data-mode-hint]').getByText(/「启动筹备」连续执行.*「准备下一批」只执行一批/u).waitFor();
+    await page.waitForFunction(() => { const node = document.getElementById('dialog'); return node && !node.classList.contains('is-resizing') && node.dataset.creationLayout === 'wide'; });
+    assert.equal(await page.locator('[data-mode-hint], [data-call-hint], details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
+    assert.ok(await page.locator('.create-ext').isVisible());
+    assert.ok(await page.getByRole('textbox', { name: '全书创作指导' }).isVisible());
+    const creationBox = await page.locator('#dialog').evaluate(node => { const r = node.getBoundingClientRect(); return { w: Math.round(r.width), cx: (r.left + r.right) / 2, inner: innerWidth }; });
+    assert.equal(creationBox.w, 840);
+    assert.ok(Math.abs(creationBox.cx - creationBox.inner / 2) <= 1, JSON.stringify(creationBox));
     await page.fill('[name="title"]','潮门 '+count);
     await page.fill('[name="genre"]','悬疑');
     await page.fill('[name="premise"]','选择的代价');
-    // 切到计划写作不再自动展开「更多设置」，参数要作者自己展开。
-    assert.equal(await page.locator('[data-call-hint]').isVisible(),false);
-    assert.equal(await page.locator('details.dialog-more').evaluate(node=>node.open),false);
     assert.equal(await page.locator('[name="formalConsent"]').count(),0);
-    await page.click('details.dialog-more > summary');
-    assert.equal(await page.inputValue('[name="defaultGoal"]'),'2500');
-    const limit = ({ 20: '30', 60: '90', 80: '84' })[count];
-    assert.equal(await page.locator('[name="callLimit"]').getAttribute('max'), limit);
-    assert.equal(await page.inputValue('[name="callLimit"]'), limit);
-    assert.match(await page.locator('[data-call-hint]').innerText(), new RegExp('当前上限 ' + limit + ' 次'));
-    await page.fill('[name="defaultGoal"]','2600');
     await page.getByRole('button',{name:'取消',exact:true}).click();
     if (boundary) {
       await openHomeProject(page, boundary.title);

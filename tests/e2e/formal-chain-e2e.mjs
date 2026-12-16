@@ -104,10 +104,10 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     await page.click('.home [data-action="new-project"]');
     const dialog = page.getByRole('dialog', { name: '创建作品' });
     await dialog.getByRole('radio', { name: '计划写作 · 20 章' }).check();
-    await dialog.locator('details.dialog-more > summary').click();
-    assert.equal(await dialog.locator('[name="callLimit"]').inputValue(), '30');
-    assert.equal(await dialog.locator('[name="callLimit"]').getAttribute('max'), '30');
-    assert.match(await dialog.locator('[data-call-hint]').innerText(), /20 章大约需要 9 次准备，当前上限 30 次/u);
+    await page.waitForFunction(() => { const node = document.getElementById('dialog'); return node && !node.classList.contains('is-resizing') && node.dataset.creationLayout === 'wide'; });
+    assert.equal(await dialog.locator('details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"], [data-call-hint], [data-mode-hint]').count(), 0);
+    assert.ok(await dialog.locator('.create-ext').isVisible());
+    assert.ok(await dialog.getByRole('textbox', { name: '全书创作指导' }).isVisible());
     await dialog.locator('[name="title"]').fill('潮门 · 二十章筹备');
     await dialog.locator('[name="genre"]').fill('悬疑');
     await dialog.locator('[name="premise"]').fill('选择的代价');
@@ -128,7 +128,10 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     const book = load(), state = book.production;
     assert.equal(state.mode, 'formal20');
     assert.equal(state.targetCount, 20);
+    assert.equal(state.defaultGoal, 2500);
     assert.equal(state.callLimit, 30);
+    assert.equal(book.intro, '');
+    assert.equal(book.guide, '');
     assert.equal(state.usedCalls, 9, '20 章共 9 批：4 项基础 + 1 段 + 4 批章纲');
     assert.equal(state.plan.volumes.length, 1);
     assert.equal(state.plan.segments.length, 1);
@@ -255,6 +258,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.locator('#toast').filter({ hasText: '全部基础内容已准备并放行' }).waitFor();
     const book = load();
     const state = book.production;
+    assert.equal(state.defaultGoal, 2500);
     assert.equal(state.callLimit, 90);
     assert.equal(state.usedCalls, 19, '60 章共 19 批，叙事段分三次调用');
     assert.equal(state.pendingPlan, null, '放行后候选清空');

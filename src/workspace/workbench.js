@@ -6,9 +6,9 @@ import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.j
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView, isFirstPreparation } from '../project/formal-view.js';
-import { isFormal, formalCanDraft, formalBasis, formalTask, formalCallLimits, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
+import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
-import { projectPage, editProject, modeHint, formalCallHint } from '../project/project-view.js';
+import { projectPage, editProject } from '../project/project-view.js';
 import { outlinePage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
@@ -181,6 +181,7 @@ function refreshFormalProgress(book) {
   if (view === 'project' && project() === book && prepGroup === 'results') refreshResultsReader(book);
 }
 let modalSubmit;
+let creationResizeAnim = null;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
 let roleSettings = null;        // 岗位与线路目录，来自主进程；改岗位后直接换成新返回的目录
@@ -725,8 +726,19 @@ function showDialog(title, contents, submit = null, submitLabel = title, foot = 
   (kind === 'confirm' || kind === 'danger' || kind === 'result' ? dialog.querySelector('.dialog-actions button') : firstField ?? dialog.querySelector('.dialog-actions button, .dialog-head button'))?.focus({ preventScroll: true });
 }
 
+function stopCreationResize() {
+  dialog.classList.remove('is-entering');
+  if (!creationResizeAnim) return;
+  const old = creationResizeAnim;
+  creationResizeAnim = null;
+  old.cancel();
+  dialog.classList.remove('is-resizing');
+}
+
 function showProjectEditor(book) {
   if (trialJob) return;
+  if (book) { delete dialog.dataset.creating; delete dialog.dataset.creationLayout; }
+  else { dialog.dataset.creating = ''; dialog.dataset.creationLayout = 'compact'; }
   editProject(book, { showDialog, allowTrial: view !== 'home' && Boolean(trialDb), allowFormal: canClearData, async addProject(newBook) {
     if (!await beginSwitch()) return false;
     const prior = db;
@@ -753,25 +765,50 @@ function showProjectEditor(book) {
       return false;
     } finally { switching = false; }
   } });
+  if (book) return;
   const modeValue = () => dialog.querySelector('[name="mode"]:checked')?.value;
-  const callLimitInput = dialog.querySelector('[name="callLimit"]');
-  const syncCallHint = () => {
-    const line = dialog.querySelector('[data-call-hint]');
-    const mode = modeValue();
-    if (line && Object.hasOwn(formalCallLimits, mode)) line.textContent = formalCallHint(mode, Number(callLimitInput.value));
-  };
-  const syncMode = () => {
-    const mode = modeValue();
-    const formal = Object.hasOwn(formalCallLimits, mode);
-    const hint = dialog.querySelector('[data-mode-hint]');
-    if (hint) { const text = modeHint(mode); hint.textContent = text; hint.hidden = !text; }
+  const applyLayout = (formal) => {
+    dialog.dataset.creationLayout = formal ? 'wide' : 'compact';
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
-    if (!formal) return;
-    callLimitInput.max = callLimitInput.value = formalCallLimits[mode];
-    syncCallHint();
   };
-  dialog.querySelectorAll('[name="mode"]').forEach((radio) => radio.addEventListener('change', syncMode));
-  callLimitInput?.addEventListener('input', syncCallHint);
+  const syncMode = ({ animate = false } = {}) => {
+    const formal = Object.hasOwn(formalModes, modeValue());
+    const wasWide = dialog.dataset.creationLayout === 'wide';
+    if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      stopCreationResize();
+      applyLayout(formal);
+      return;
+    }
+    const from = dialog.getBoundingClientRect();
+    stopCreationResize();
+    if (!wasWide && formal) dialog.classList.add('is-entering');
+    applyLayout(formal);
+    const to = dialog.getBoundingClientRect();
+    if (Math.abs(to.width - from.width) < 0.5 && Math.abs(to.height - from.height) < 0.5) {
+      dialog.classList.remove('is-entering');
+      return;
+    }
+    dialog.classList.add('is-resizing');
+    const anim = dialog.animate([
+      { width: from.width + 'px', height: from.height + 'px' },
+      { width: to.width + 'px', height: to.height + 'px' },
+    ], { duration: 300, easing: 'ease-out' });
+    creationResizeAnim = anim;
+    const cleanup = () => {
+      if (creationResizeAnim !== anim) return;
+      creationResizeAnim = null;
+      dialog.classList.remove('is-resizing');
+      dialog.classList.remove('is-entering');
+    };
+    anim.addEventListener('finish', cleanup, { once: true });
+    anim.addEventListener('cancel', cleanup, { once: true });
+  };
+  dialog.querySelectorAll('[name="mode"]').forEach((radio) => radio.addEventListener('change', () => {
+    syncMode({ animate: true });
+    const line = dialog.querySelector('.form-error');
+    if (line) { line.textContent = ''; line.hidden = true; }
+  }));
+  syncMode();
   const genre = dialog.querySelector('[name="genre"]');
   const genreBox = dialog.querySelector('[data-genre-options]');
   let pickingGenre = false;
@@ -797,12 +834,22 @@ function showProjectEditor(book) {
     pickingGenre = false;
     genreBox.hidden = true;
   });
+  const premise = dialog.querySelector('[name="premise"]');
+  const syncPresetSelection = () => {
+    const value = premise?.value ?? '';
+    dialog.querySelectorAll('[data-premise-option]').forEach((option) => {
+      option.dataset.selected = String(option.dataset.premiseOption === value);
+    });
+  };
+  premise?.addEventListener('input', syncPresetSelection);
   dialog.querySelectorAll('[data-premise-option]').forEach((option) => option.addEventListener('click', () => {
-    const area = dialog.querySelector('[name="premise"]');
-    if (!area) return;
-    area.value = option.dataset.premiseOption;
-    area.focus({ preventScroll: true });
+    if (!premise) return;
+    premise.value = option.dataset.premiseOption;
+    syncPresetSelection();
+    premise.focus({ preventScroll: true });
+    premise.setSelectionRange(premise.value.length, premise.value.length);
   }));
+  syncPresetSelection();
 }
 
 // 首页卡片按 Delete 的唯一入口：确认后从整库快照里移除这本书；助手会话由主进程按消失的作品 ID 一并清掉。
@@ -3114,7 +3161,13 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-dialog.addEventListener('close', () => { if (!dialog.open) dialog.replaceChildren(); });
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  stopCreationResize();
+  delete dialog.dataset.creating;
+  delete dialog.dataset.creationLayout;
+  dialog.replaceChildren();
+});
 
 dialog.addEventListener('change', async (event) => {
   if (event.target.id === 'developer-mode') {

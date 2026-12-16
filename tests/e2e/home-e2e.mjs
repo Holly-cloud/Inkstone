@@ -427,7 +427,7 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     assert.equal(await scroll.evaluate((node) => node.scrollTop), offset);
   });
 });
-test('创建作品：建项方式按钮、题材候选、主线引导与必填提示与最小窗口无横溢出', timeout, async () => {
+test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边界、窄窗与默认值', timeout, async () => {
   const dir = join(run, 'project-premise');
   mkdirSync(dir);
   const launched = await launchDesktop({
@@ -440,16 +440,62 @@ test('创建作品：建项方式按钮、题材候选、主线引导与必填�
     },
   });
   const { app, page } = launched;
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(8000);
+  const rectOf = () => page.locator('#dialog').evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    return { w: r.width, h: r.height, l: r.left, r: r.right, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 };
+  });
+  const settle = async () => {
+    await page.waitForFunction(() => {
+      const node = document.getElementById('dialog');
+      return node && node.open && !node.classList.contains('is-resizing') && !node.classList.contains('is-entering') && !node.style.width && !node.style.height;
+    });
+  };
+  const startSampler = () => page.evaluate(() => {
+    window.__creationSamples = [];
+    window.__creationSampling = true;
+    window.__creationStart = 0;
+    const tick = () => {
+      const node = document.getElementById('dialog');
+      const anims = node ? node.getAnimations().filter(a => a.playState === 'running') : [];
+      if (anims.length) {
+        const r = node.getBoundingClientRect();
+        const now = performance.now();
+        if (!window.__creationStart) window.__creationStart = now;
+        window.__creationSamples.push({ t: Math.round(now - window.__creationStart), w: r.width, h: r.height, l: r.left, r: r.right, cx: (r.left + r.right) / 2, anim: [anims[0].effect.getTiming().duration, anims[0].effect.getTiming().easing] });
+      }
+      if (window.__creationSampling) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const stopSampler = () => page.evaluate(() => { window.__creationSampling = false; return window.__creationSamples; });
+  const visibleFields = () => page.locator('#dialog').evaluate((node) => [...node.querySelectorAll('input:not([type="radio"]), textarea')].filter(el => el.getClientRects().length > 0).map(el => el.name));
+
   try {
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setContentSize(1424, 921); });
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await page.locator('.home [data-action="new-project"]').click();
     const dialog = page.getByRole('dialog', { name: '创建作品' });
+    await dialog.waitFor();
     const mode = dialog.locator('fieldset.mode-options');
     assert.equal(await dialog.locator('select[name="mode"]').count(), 0, '建项方式不再使用下拉框');
     assert.equal(await mode.getByRole('radio', { name: '自由写作', exact: true }).isChecked(), true);
     assert.equal(await dialog.getByText('自由写作（章节自己加）').count(), 0);
     assert.equal(await mode.getByRole('radio').count(), 4);
     assert.equal(await mode.getByRole('radio', { name: '计划写作 · 20 章' }).count(), 1);
+
+    // 默认自由写作：紧凑 570px 居中；只显示书名、题材；右栏隐藏；旧入口、内简介、数字输入与长说明全部移除
+    let rect = await rectOf();
+    assert.ok(Math.abs(rect.w - 570) <= 1, JSON.stringify(rect));
+    assert.ok(Math.abs(rect.cx - 712) <= 1 && Math.abs(rect.l - 427) <= 1 && Math.abs(rect.r - 997) <= 1, JSON.stringify(rect));
+    assert.deepEqual(await visibleFields(), ['title', 'genre']);
+    assert.equal(await dialog.locator('.create-ext').isVisible(), false);
+    assert.equal(await dialog.locator('details, summary').count(), 0);
+    assert.equal(await dialog.locator('[name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
+    const defaultText = await dialog.innerText();
+    assert.doesNotMatch(defaultText, /更多设置|内容简介|默认目标字数|调用上限|直接建一本空书|两三句话就够|不会发正文|目标字数和调用上限|自动放行/u);
+    const smallHeight = rect.h;
+
     const genre = dialog.getByRole('textbox', { name: '题材' });
     await genre.focus();
     const genreOption = dialog.locator('[data-genre-option]');
@@ -459,42 +505,173 @@ test('创建作品：建项方式按钮、题材候选、主线引导与必填�
     await dialog.locator('[data-genre-option]:visible').click();
     assert.equal(await genre.inputValue(), '悬疑');
 
-    const premise = dialog.getByRole('textbox', { name: '这是个什么故事？' });
-    assert.equal(await premise.isVisible(), false);
+    // 切到计划写作 60 章：300ms ease-out 宽度 + 高度以中心为轴同步外扩；右栏直接显示全书创作指导
+    await startSampler();
     await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
-    await premise.waitFor();
-    assert.equal(await premise.inputValue(), '');
-    const example = dialog.locator('#premise-example');
-    assert.match(await example.innerText(), /林岚.*市长.*代价.*失去了父亲的信任/u);
+    await settle();
+    const growSamples = await stopSampler();
+    rect = await rectOf();
+    assert.ok(Math.abs(rect.w - 840) <= 1 && Math.abs(rect.cx - 712) <= 1 && Math.abs(rect.l - 292) <= 1 && Math.abs(rect.r - 1132) <= 1, JSON.stringify(rect));
+    assert.ok(rect.h > smallHeight + 100, JSON.stringify({ smallHeight, h: rect.h }));
+    assert.ok(growSamples.length >= 8, '动效中间采样不足：' + growSamples.length);
+    assert.deepEqual([...new Set(growSamples.map(s => s.anim[0]))], [300]);
+    assert.deepEqual([...new Set(growSamples.map(s => s.anim[1]))], ['ease-out']);
+    assert.ok(growSamples.every(s => Math.abs(s.cx - 712) <= 1 && s.l >= 292 - 1 && s.l <= 427 + 1 && s.r >= 997 - 1 && s.r <= 1132 + 1 && Math.abs(s.l + s.r - 1424) <= 2), JSON.stringify(growSamples.slice(0, 5)));
+    assert.ok(growSamples.some(s => s.w > 580 && s.w < 830 && s.h > smallHeight + 5 && s.h < rect.h - 5), '没有捕获到宽高同步中间态');
+    assert.equal(await dialog.evaluate(node => node.style.width + '|' + node.style.height + '|' + node.getAnimations().length), '||0');
+    assert.ok(await dialog.locator('.create-ext').isVisible());
+    assert.ok(await dialog.getByRole('textbox', { name: '全书创作指导' }).isVisible());
+    assert.equal(await dialog.locator('details, summary').count(), 0);
+    assert.equal(await dialog.locator('[name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
+    assert.equal(await dialog.locator('[name="formalConsent"]').count(), 0, '不再出现素材范围勾选项');
+    assert.deepEqual(await visibleFields(), ['title', 'genre', 'premise', 'guide']);
+    const formalText = await dialog.innerText();
+    assert.match(formalText, /推荐预设/u);
+    assert.match(formalText, /点一句填入，可修改/u);
+    assert.doesNotMatch(formalText, /更多设置|内容简介|默认目标字数|调用上限|两三句话就够|不会发正文|目标字数和调用上限/u);
+
+    const premise = dialog.getByRole('textbox', { name: '这是个什么故事？' });
     const candidates = dialog.locator('[data-premise-option]');
     assert.equal(await candidates.count(), 3);
     await candidates.first().click();
     assert.match(await premise.inputValue(), /^实习记者林岚为了查清洪灾真相/u);
+    assert.equal(await candidates.first().getAttribute('data-selected'), 'true');
+    assert.match(await candidates.first().innerText(), /已填入/u);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'premise');
+    assert.equal(await dialog.isVisible(), true, '点选预设不应提交表单');
     await premise.fill('');
-    assert.equal(await dialog.locator('[name="formalConsent"]').count(), 0, '不再出现素材范围勾选项');
+    await candidates.first().click();
+    await premise.fill('');
     mkdirSync(artifacts, { recursive: true });
     await page.screenshot({ path: join(artifacts, 'project-premise-planned.png'), animations: 'disabled' });
 
+    // 计划写作各档互切不播动画
+    await mode.locator('label', { hasText: '计划写作 · 20 章' }).click();
+    assert.equal(await dialog.evaluate(node => node.getAnimations().length), 0);
+    await settle();
+
+    // 校验：计划写作主线必填，错误固定在底部页脚
     await dialog.getByRole('textbox', { name: '书名' }).fill('潮门档案');
     await dialog.getByRole('textbox', { name: '题材' }).fill('悬疑');
     await dialog.getByRole('button', { name: '创建作品' }).click();
     const error = dialog.getByRole('alert');
     await error.waitFor();
     assert.equal(await error.innerText(), '请填写这是个什么故事？');
-    const window = await app.browserWindow(page);
-    await window.evaluate(win => { win.setSize(win.getMinimumSize()[0], 740); });
+
+    // prefers-reduced-motion: reduce 跳过宽度/高度动画，直接到位
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
+    await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
+    assert.equal(await dialog.evaluate(node => node.getAnimations().length), 0);
+    rect = await rectOf();
+    assert.ok(Math.abs(rect.w - 840) <= 1 && Math.abs(rect.cx - 712) <= 1 && Math.abs(rect.l - 292) <= 1, JSON.stringify(rect));
+    assert.equal(await dialog.evaluate(node => node.classList.contains('is-resizing') || node.classList.contains('is-entering')), false);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // 快速连点：从当前视觉边界接续，最终 60 章稳定，无内联宽高/残余 class
+    await mode.locator('label', { hasText: '自由写作' }).click();
+    await page.waitForTimeout(45);
+    await mode.locator('label', { hasText: '计划写作 · 20 章' }).click();
+    await page.waitForTimeout(45);
+    await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
+    await settle();
+    rect = await rectOf();
+    assert.equal(await mode.getByRole('radio', { name: '计划写作 · 60 章' }).isChecked(), true);
+    assert.ok(Math.abs(rect.w - 840) <= 1 && Math.abs(rect.cx - 712) <= 1, JSON.stringify(rect));
+    assert.equal(await dialog.evaluate(node => [node.style.width, node.style.height, node.classList.contains('is-resizing'), node.classList.contains('is-entering'), node.getAnimations().length].join('|')), '||false|false|0');
+    assert.deepEqual(await visibleFields(), ['title', 'genre', 'premise', 'guide']);
+
+    // 草稿在切回自由写作时隐藏且不采集，切回计划写作恢复
+    await candidates.first().click();
+    const draft = await premise.inputValue();
+    await dialog.getByRole('textbox', { name: '全书创作指导' }).fill('第三人称限知，克制留白。');
+    await mode.locator('label', { hasText: '自由写作' }).click();
+    await settle();
+    assert.deepEqual(await visibleFields(), ['title', 'genre']);
+    rect = await rectOf();
+    assert.ok(Math.abs(rect.w - 570) <= 1 && Math.abs(rect.cx - 712) <= 1, JSON.stringify(rect));
+    await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
+    await settle();
+    assert.equal(await premise.inputValue(), draft);
+    assert.equal(await dialog.getByRole('textbox', { name: '全书创作指导' }).inputValue(), '第三人称限知，克制留白。');
+
+    // 窄窗 490×740：居中、无横向溢出、双栏改单列、操作栏在视口内
+    await page.getByRole('textbox', { name: '这是个什么故事？' }).fill('');
+    await dialog.getByRole('button', { name: '创建作品' }).click();
+    await error.waitFor();
+    const win = await app.browserWindow(page);
+    await win.evaluate(w => { w.setSize(w.getMinimumSize()[0], 740); });
     await page.waitForFunction(() => innerWidth <= 490);
-    assert.ok(await dialog.evaluate(node => [node, ...node.querySelectorAll('.dialog-body, .dialog-foot, [name="premise"], #premise-example')].every(el => el.scrollWidth <= el.clientWidth)));
-    await example.scrollIntoViewIfNeeded();
-    const layout = await example.evaluate(el => {
+    await page.waitForTimeout(120);
+    const overflow = await dialog.evaluate((node) => {
+      const nodes = [node, ...node.querySelectorAll('.dialog-body, .dialog-actions, .dialog-foot, [name="title"], [name="genre"], [name="premise"], .premise-presets, .create-ext, [name="guide"]')];
+      const r = node.getBoundingClientRect();
+      const main = node.querySelector('.create-main').getBoundingClientRect();
+      const ext = node.querySelector('.create-ext').getBoundingClientRect();
+      const actions = node.querySelector('.dialog-actions').getBoundingClientRect();
+      const cols = getComputedStyle(node.querySelector('.create-grid')).gridTemplateColumns;
+      const body = node.querySelector('.dialog-body');
+      return {
+        win: [innerWidth, innerHeight], rect: [r.left, r.right, r.width],
+        failures: nodes.filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.name || el.id || el.tagName),
+        cols, mainBottom: main.bottom, extTop: ext.top, actionsBottom: actions.bottom,
+        body: [body.scrollWidth, body.clientWidth],
+        layout: node.dataset.creationLayout,
+      };
+    });
+    assert.ok(overflow.win[0] <= 490 && overflow.win[1] <= 740, JSON.stringify(overflow.win));
+    assert.equal(overflow.failures.length, 0, JSON.stringify(overflow));
+    assert.ok(overflow.rect[0] >= -1 && overflow.rect[1] <= overflow.win[0] + 1, JSON.stringify(overflow));
+    assert.ok(Math.abs((overflow.rect[0] + overflow.rect[1]) / 2 - overflow.win[0] / 2) <= 1, JSON.stringify(overflow.rect));
+    assert.equal(overflow.cols.split(' ').length, 1, '窄窗双栏应改单列');
+    assert.ok(overflow.extTop >= overflow.mainBottom - 1);
+    assert.ok(overflow.actionsBottom <= overflow.win[1] + 1, JSON.stringify(overflow));
+    assert.ok(overflow.body[0] <= overflow.body[1] + 1);
+    const premiseExample = dialog.locator('.premise-presets');
+    await premiseExample.scrollIntoViewIfNeeded();
+    const planLayout = await premiseExample.evaluate(el => {
       const rect = el.getBoundingClientRect();
       const body = el.closest('.dialog-body').getBoundingClientRect();
       return { top: rect.top - body.top, bottom: body.bottom - rect.bottom, width: innerWidth, height: innerHeight };
     });
-    assert.ok(layout.top >= -1 && layout.bottom >= -1, JSON.stringify(layout));
+    assert.ok(planLayout.top >= -1 && planLayout.bottom >= -1, JSON.stringify(planLayout));
     await page.screenshot({ path: join(artifacts, 'project-premise-required-narrow.png'), animations: 'disabled' });
 
-    console.log('题材候选、建项方式按钮、无勾选项、主线新标题与候选及最小窗口宽度无横溢出：通过');
+    // 窄窗下宽度被视口钳制、两种模式同宽且居中；切回自由写作仍保留高度动效与不裁切
+    const narrowFormal = await rectOf();
+    await mode.locator('label', { hasText: '自由写作' }).click();
+    const narrowAnims = await dialog.evaluate(node => node.getAnimations().filter(a => a.playState === 'running').map(a => [a.effect.getTiming().duration, a.effect.getTiming().easing]));
+    assert.equal(narrowAnims.length, 1);
+    assert.deepEqual(narrowAnims[0], [300, 'ease-out']);
+    await settle();
+    const narrowManual = await rectOf();
+    assert.ok(Math.abs(narrowManual.w - narrowFormal.w) <= 1 && Math.abs(narrowManual.cx - narrowFormal.cx) <= 1 && Math.abs(narrowManual.cx - overflow.win[0] / 2) <= 1, JSON.stringify({ narrowFormal, narrowManual, win: overflow.win }));
+    assert.deepEqual(await visibleFields(), ['title', 'genre']);
+    assert.equal(await dialog.locator('.create-ext').isVisible(), false);
+    assert.equal(await dialog.evaluate(node => node.dataset.creationLayout), 'compact');
+    assert.ok(narrowManual.h < narrowFormal.h, JSON.stringify({ narrowFormal, narrowManual }));
+    await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
+    await settle();
+
+    // 恢复 1424×921，提交计划写作 60 章，核对真实落库默认值与隐藏字段
+    await win.evaluate(w => { w.setContentSize(1424, 921); });
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    await settle();
+    await dialog.getByRole('textbox', { name: '这是个什么故事？' }).fill('选择的代价');
+    await dialog.getByRole('textbox', { name: '全书创作指导' }).fill('第三人称限知，克制留白。');
+    await dialog.getByRole('button', { name: '创建作品' }).click();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    const saved = snapshot(dir).projects.find(book => book.title === '潮门档案');
+    assert.ok(saved, '作品应写入隔离库');
+    assert.equal(saved.genre, '悬疑');
+    assert.equal(saved.premise, '选择的代价');
+    assert.equal(saved.intro, '');
+    assert.equal(saved.guide, '第三人称限知，克制留白。');
+    assert.equal(saved.production.mode, 'formal60');
+    assert.equal(saved.production.defaultGoal, 2500);
+    assert.equal(saved.production.callLimit, 90);
+
+    console.log('创建作品居中布局、推荐预设、宽高动效、reduce/快速切换、窄窗与默认值：通过');
   } finally {
     await stopApp(app);
   }
