@@ -25,8 +25,8 @@ function gatewayCard(gateway, lines, keys, editable) {
       return `<li>${choice}<span>${escape(protocolName[line.protocol] ?? line.protocol)}</span><button type="button" class="button compact toolbar line-check" data-action="check-model-line" data-value="${escape(line.lineId)}" aria-describedby="line-check-note" ${lineAvailable ? '' : 'disabled'}>检查连通性</button></li>`;
     }).join('');
   const source = gateway.builtin ? `<fieldset class="model-key-options" aria-labelledby="model-key-heading-${escape(gateway.id)}" ${editable && selected ? '' : 'disabled'}>
-        <label><input type="radio" name="local-key-source" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
-        <label><input type="radio" name="local-key-source" value="user" ${selected === 'user' ? 'checked' : ''}><span>自定义密钥</span></label>
+        <label><input type="radio" name="local-key-source-${escape(gateway.id)}" value="builtin" ${selected === 'builtin' ? 'checked' : ''}><span>内置密钥</span></label>
+        <label><input type="radio" name="local-key-source-${escape(gateway.id)}" value="user" ${selected === 'user' ? 'checked' : ''}><span>自定义密钥</span></label>
       </fieldset>` : '';
   const field = custom
     ? `<form id="model-key-form-${escape(gateway.id)}" data-key-gateway="${escape(gateway.id)}"><p>${mode === 'invalid' ? '本机无法解开已存密钥，请替换或清除。' : saved ? '已加密保存：••••••••。尚未验证服务。' : '密钥加密保存在本机。'}</p><label for="model-key-input-${escape(gateway.id)}">${saved ? '替换 API 密钥' : 'API 密钥'}</label><div class="model-key-fields"><input id="model-key-input-${escape(gateway.id)}" type="password" required maxlength="1024" autocomplete="new-password" spellcheck="false"><button class="button primary" type="submit">保存密钥</button>${saved ? button('清除密钥', 'clear-model-key', { value: gateway.id, style: 'ghost' }) : ''}</div></form>`

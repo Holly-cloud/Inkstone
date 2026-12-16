@@ -11,9 +11,9 @@ import { runModel } from '../src/model-access/service.mjs';
 import * as credentials from '../src/model-access/credentials/index.mjs';
 import { attach } from '../src/model-access/credentials/local-source.mjs';
 
-// 改造前 routes.js 里写死的任务到线路映射：默认岗位线路必须逐条复现它（原 GPT 线路的岗位整体转到 GC 线路）。
+// 改造前 routes.js 里写死的任务到线路映射：默认岗位线路必须逐条复现它（原 GPT 线路的岗位整体转到 BL 线路）。
 const before = {
-  'formal-prepare': 'gc', bootstrap: 'gc', outline: 'gc', extract: 'gc', facts: 'gc', 'formal-handoff': 'gc',
+  'formal-prepare': 'bl', bootstrap: 'bl', outline: 'bl', extract: 'bl', facts: 'bl', 'formal-handoff': 'bl',
   brainstorm: 'gemini', dialogue: 'gemini',
   draft: 'deepseek', 'formal-chapter': 'deepseek', 'formal-prose-repair': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
   revise: 'deepseek', assistant: 'deepseek', 'rule-complete': 'deepseek', 'rule-polish': 'deepseek',
@@ -25,7 +25,7 @@ test('岗位默认线路逐条复现改造前的任务映射，未知任务仍�
   assert.equal(lineFor('nope'), undefined);
   const catalog = roleCatalog();
   assert.deepEqual(catalog.roles.map((role) => [role.id, role.line]), [
-    ['plan', 'gc'], ['extract', 'gc'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
+    ['plan', 'bl'], ['extract', 'bl'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
@@ -71,7 +71,7 @@ test('岗位选择写进现有配置文件，重启后仍生效', () => {
     assert.equal(reopened.get().localKeySource, 'builtin');
     setRoleLines(reopened.get().roleLines);
     assert.equal(lineFor('formal-chapter'), 'gemini');
-    assert.equal(lineFor('extract'), 'gc');
+    assert.equal(lineFor('extract'), 'bl');
     // 文件被改坏时只丢坏键，不拖累其余岗位，也不让未知线路混进来。
     writeFileSync(join(directory, 'app-config.json'), JSON.stringify({ roleLines: { draft: 'claude', idea: 'gc', nope: 'gc' } }), 'utf8');
     setRoleLines(createAppConfig(directory).get().roleLines);
@@ -147,8 +147,8 @@ test('改岗位后，下一次请求真的发到新线路（本地桩记录实�
 
 test('模型线路页按线路分组，各带网关与组内模型，密钥表单按线路展开且不回填', () => {
   const catalog = roleCatalog();
-  const builtin = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
-  assert.equal((builtin.match(/type="radio"/g) ?? []).length, 2, '只有 Pa 线路有内置/自定义来源开关');
+  const builtin = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' }, bl: { mode: 'live', selected: 'builtin' } }, editable: true });
+  assert.equal((builtin.match(/type="radio"/g) ?? []).length, 4, 'Pa 与 BL 线路有内置/自定义来源开关');
   assert.match(builtin, /内置密钥/);
   assert.match(builtin, /自定义密钥/);
   assert.doesNotMatch(builtin, /model-key-form-pa|云端|可用线路/, '选内置密钥时 Pa 线路不展开输入框');
@@ -174,12 +174,13 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   // 左栏选组，右侧一次只显示一组：密钥页只有线路，岗位页只有岗位行。
   assert.match(builtin, /data-value="keys" aria-current="true"/);
   assert.doesNotMatch(builtin, /data-role-line/);
-  const roleHtml = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true, group: 'roles' });
+  const roleHtml = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' }, bl: { mode: 'live', selected: 'builtin' } }, editable: true, group: 'roles' });
   assert.match(roleHtml, /data-value="roles" aria-current="true"/);
   assert.doesNotMatch(roleHtml, /gateway-card/);
-  assert.match(roleHtml, /<option value="gc" selected>GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
+  assert.match(roleHtml, /<option value="bl" selected>BL 线路 · GPT · gpt-6\.3-astra<\/option>/);
   assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
   assert.match(roleHtml, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
+  assert.match(roleHtml, /<option value="gc">GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
   assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.3-astra<\/option>/);
   try {
     setLineModels({ bl: 'gpt-6.2-sol' });
@@ -192,10 +193,12 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
     assert.match(switchedDiagnosis, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
   } finally { setLineModels({}); }
 
-  const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' } }, editable: true });
+  const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' }, bl: { mode: 'live', selected: 'user', saved: true } }, editable: true });
   assert.match(custom, /value="user" checked/);
   assert.match(custom, /••••••••/);
   assert.doesNotMatch(custom.match(/<input id="model-key-input-pa"[^>]+>/)[0], /value=/);
   assert.match(custom, /<input id="model-key-input-gc"[^>]+>/, 'GC 线路没有内置密钥，始终给出输入框');
-  assert.match(custom, /<input id="model-key-input-bl"[^>]+>/, 'BL 线路没有内置密钥，始终给出输入框');
+  assert.match(custom, /<input id="model-key-input-bl"[^>]+>/, 'BL 线路选自定义密钥时给出输入框');
+  const blBuiltin = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' }, bl: { mode: 'live', selected: 'builtin' } }, editable: true });
+  assert.doesNotMatch(blBuiltin, /model-key-form-bl/, 'BL 线路选内置密钥时不展开输入框');
 });

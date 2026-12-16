@@ -13,7 +13,7 @@ const validBaseUrl = (value) => {
 
 export function createAppConfig(directory) {
   const file = join(directory, 'app-config.json');
-  const data = { modelSource: 'local', cloudBaseUrl: defaultCloudBaseUrl, roleLines: {}, lineModels: {}, localKeySource: 'auto' };
+  const data = { modelSource: 'local', cloudBaseUrl: defaultCloudBaseUrl, roleLines: {}, lineModels: {}, localKeySource: 'auto', gatewayKeySources: {} };
   const plainObject = (value) => value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -22,10 +22,11 @@ export function createAppConfig(directory) {
     data.roleLines = plainObject(saved?.roleLines);
     data.lineModels = plainObject(saved?.lineModels);
     if (['builtin', 'user'].includes(saved?.localKeySource)) data.localKeySource = saved.localKeySource;
+    data.gatewayKeySources = Object.fromEntries(Object.entries(plainObject(saved?.gatewayKeySources)).filter(([, value]) => ['auto', 'builtin', 'user'].includes(value)));
   } catch {}
   return {
     file,
-    get: () => ({ ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels } }),
+    get: () => ({ ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels }, gatewayKeySources: { ...data.gatewayKeySources } }),
     update(patch) {
       const next = { ...data };
       if (patch?.modelSource === 'cloud' || patch?.modelSource === 'local') next.modelSource = patch.modelSource;
@@ -36,8 +37,9 @@ export function createAppConfig(directory) {
       if (['auto', 'builtin', 'user'].includes(patch?.localKeySource)) next.localKeySource = patch.localKeySource;
       if (patch?.roleLines !== undefined) next.roleLines = plainObject(patch.roleLines);
       if (patch?.lineModels !== undefined) next.lineModels = plainObject(patch.lineModels);
+      if (patch?.gatewayKeySources !== undefined) next.gatewayKeySources = plainObject(patch.gatewayKeySources);
       // 岗位线路与线路模型由调用方校验后再写；这里只保证文件里存的是普通对象。
-      if (next.localKeySource === data.localKeySource && next.modelSource === data.modelSource && next.cloudBaseUrl === data.cloudBaseUrl && JSON.stringify(next.roleLines) === JSON.stringify(data.roleLines) && JSON.stringify(next.lineModels) === JSON.stringify(data.lineModels)) return { ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels } };
+      if (next.localKeySource === data.localKeySource && next.modelSource === data.modelSource && next.cloudBaseUrl === data.cloudBaseUrl && JSON.stringify(next.roleLines) === JSON.stringify(data.roleLines) && JSON.stringify(next.lineModels) === JSON.stringify(data.lineModels) && JSON.stringify(next.gatewayKeySources) === JSON.stringify(data.gatewayKeySources)) return { ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels }, gatewayKeySources: { ...data.gatewayKeySources } };
       mkdirSync(directory, { recursive: true });
       const temp = file + '.tmp';
       try {
@@ -48,7 +50,7 @@ export function createAppConfig(directory) {
         throw Object.assign(new Error('设置未能保存：' + (error.code || error.message)), { publicMessage: '设置未能保存到本机，请检查数据目录是否可写。' });
       }
       Object.assign(data, next);
-      return { ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels } };
+      return { ...data, roleLines: { ...data.roleLines }, lineModels: { ...data.lineModels }, gatewayKeySources: { ...data.gatewayKeySources } };
     },
   };
 }

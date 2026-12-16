@@ -276,7 +276,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const planFields = ({ beat, writingBrief, segmentId, planVersion, planMeta }) => ({ beat, writingBrief, segmentId, planVersion, planMeta });
     assert.deepEqual(restored.chapters.map(planFields), ready.chapters.map(planFields));
     const traces=await page.evaluate(async()=>(await window.zhijianDesktop.modelTraces()).value);
-    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line==='gc'&&t.model==='formal-stub'));
+    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line==='bl'&&t.model==='formal-stub'));
   } catch (error) { console.error(error.message); throw error; }
   finally {
     try {

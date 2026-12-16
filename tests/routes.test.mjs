@@ -8,7 +8,7 @@ import { aiConfig, handleAi } from '../tools/preview/model-http.mjs';
 test('任务路由：十个原有任务加定点修订与写作规则，未知任务不路由', () => {
   assert.deepEqual(
     ['bootstrap', 'outline', 'extract', 'facts', 'brainstorm', 'dialogue', 'draft', 'intro', 'review', 'revise', 'assistant', 'rule-complete', 'rule-polish'].map((task) => lineFor(task)),
-    ['gc', 'gc', 'gc', 'gc', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
+    ['bl', 'bl', 'bl', 'bl', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
   );
   assert.equal(lineFor('nope'), undefined);
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');

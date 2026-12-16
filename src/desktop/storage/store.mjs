@@ -32,7 +32,7 @@ const changeSchema = `CREATE TABLE IF NOT EXISTS change_log (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS change_log_chapter ON change_log (project_id, chapter_id, seq);`;
 
-// 每条线路各存一把密钥：旧版只有 credentials 一行（Pa 线路），GC 线路另存这张表，两把互不覆盖。
+// 每条线路各存一把密钥：旧版只有 credentials 一行（Pa 线路），其余线路另存这张表，互不覆盖。
 const gatewayKeySchema = 'CREATE TABLE IF NOT EXISTS gateway_keys (gateway TEXT PRIMARY KEY, encrypted BLOB NOT NULL) STRICT;';
 
 function changeFields(raw) {

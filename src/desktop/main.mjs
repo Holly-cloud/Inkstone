@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
 import { gateways, isLineModel, isRoleLine, lineFor, lineLabel, lines, lineConfig, roleCatalog, setLineModels, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
-import { readBuiltinKey } from '../model-access/credentials/builtin-key.mjs';
+import { readBuiltinKeys } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
 import { openCloudSession } from './storage/cloud-session.mjs';
 import { openStore } from './storage/store.mjs';
@@ -283,21 +283,26 @@ function registerHandlers() {
   handle('model:configure', async (action, key, gateway = 'pa') => {
     if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
     if (!Object.hasOwn(gateways, gateway)) fail('模型线路不存在。');
+    const setKeySource = (source) => {
+      if (gateway === 'pa') appConfig.update({ localKeySource: source });
+      else appConfig.update({ gatewayKeySources: { ...appConfig.get().gatewayKeySources, [gateway]: source } });
+    };
     if (action === 'builtin' || action === 'user') {
-      appConfig.update({ localKeySource: action });
+      if (!gateways[gateway].builtin) fail('这条线路没有内置密钥。');
+      setKeySource(action);
       return true;
     }
     if (action === 'clear') {
       abortAll();
       await credentials.clear('local', gateway);
-      if (gateway === 'pa') appConfig.update({ localKeySource: 'auto' });
+      if (gateways[gateway].builtin) setKeySource('auto');
       return true;
     }
     if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
     try { credentials.saveLocalKey(gateway, safeStorage.encryptString(key)); }
     catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
-    if (gateway === 'pa') appConfig.update({ localKeySource: 'user' });
+    if (gateways[gateway].builtin) setKeySource('user');
     return true;
   });
   handle('model:generate', async (requestId, task, input) => {
@@ -490,11 +495,11 @@ else {
       // 安装包自带的模型密钥：在数据目录之外，清除数据不会删它；作者填过自己的密钥就以自己的为准。
       // 试用与自动化用 --user-data-dir 指向隔离目录：那里只跑合成数据、不调真实模型，因此不注入内置密钥。
       const isolated = process.argv.some((arg) => arg.startsWith('--user-data-dir'));
-      const builtinKey = isolated ? null : readBuiltinKey({ packaged: app.isPackaged, appPath: app.getAppPath(), resourcesPath: process.resourcesPath });
-      if (app.isPackaged && !builtinKey && !isolated) console.error('纸间：安装包里没有内置密钥，需要作者自己填密钥。');
+      const builtinKeys = isolated ? {} : readBuiltinKeys({ packaged: app.isPackaged, appPath: app.getAppPath(), resourcesPath: process.resourcesPath });
+      if (app.isPackaged && !isolated && Object.entries(gateways).some(([id, gateway]) => gateway.builtin && !builtinKeys[id])) console.error('纸间：安装包里缺少线路内置密钥，需要作者自己填密钥。');
       credentials.attach({
         config: appConfig,
-        local: { store, safeStorage, builtin: builtinKey, keySource: () => appConfig.get().localKeySource },
+        local: { store, safeStorage, builtin: builtinKeys, keySource: () => appConfig.get().localKeySource, gatewayKeySources: () => appConfig.get().gatewayKeySources },
         cloud: {
           secrets: openCloudSession({ file: join(directory, 'account.bin'), safeStorage }),
           fetch: globalThis.fetch,

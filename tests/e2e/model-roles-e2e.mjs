@@ -30,7 +30,7 @@ const launch = async () => {
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value="models"]').click();
   await page.locator('.page-rail-item[data-value="keys"][aria-current="true"]').waitFor();
-  await page.getByRole('radio', { name: '内置密钥' }).filter({ visible: true }).waitFor();
+  await page.locator('[data-gateway="pa"]').getByRole('radio', { name: '内置密钥' }).waitFor();
   return { instance, page };
 };
 const rowOf = (page, role) => page.locator('.role-row').filter({ has: page.locator('[data-role-line="' + role + '"]') });
@@ -46,8 +46,9 @@ try {
   app = launched.instance;
   let page = launched.page;
 
-  const builtin = () => page.getByRole('radio', { name: '内置密钥', exact: true });
-  const custom = () => page.getByRole('radio', { name: '自定义密钥', exact: true });
+  const card = (gateway) => page.locator('.gateway-card[data-gateway="' + gateway + '"]');
+  const builtin = (gateway = 'pa') => card(gateway).getByRole('radio', { name: '内置密钥', exact: true });
+  const custom = (gateway = 'pa') => card(gateway).getByRole('radio', { name: '自定义密钥', exact: true });
   const input = () => page.locator('#model-key-input-pa');
   const keyStatus = () => page.locator('[data-gateway="pa"] .model-key-status');
   const status = () => page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.localKey);
@@ -78,9 +79,11 @@ try {
   await showGroup(page, 'keys');
   const firstKey = 'synthetic-model-key-initial';
   const secondKey = 'synthetic-model-key-replaced';
-  assert.deepEqual(await page.getByRole('radio').evaluateAll(nodes => nodes.map(node => node.labels[0].textContent)), ['内置密钥', '自定义密钥']);
+  assert.deepEqual(await page.getByRole('radio').evaluateAll(nodes => nodes.map(node => node.labels[0].textContent)), ['内置密钥', '自定义密钥', '内置密钥', '自定义密钥'], 'Pa 与 BL 线路各有内置/自定义来源开关');
   assert.equal(await builtin().isChecked(), true);
   assert.equal(await input().count(), 0);
+  assert.equal(await builtin('bl').isChecked(), true);
+  assert.equal(await page.locator('#model-key-input-bl').count(), 0, 'BL 线路有内置密钥选项时不默认展开输入框');
   assert.equal(await page.evaluate(() => window.zhijianDesktop.testTransports), true);
   assert.doesNotMatch(await page.locator('.model-key-sheet').innerText(), /云端|演示|示例/);
   await custom().check();
@@ -98,7 +101,9 @@ try {
   await page.locator('#model-key-input-gc').fill('synthetic-gc-key');
   await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
-  // BL 线路同样没有内置密钥，自己填的那把与 Pa、GC 分开保存。
+  // BL 线路有内置密钥，切到自定义后自己填的那把与 Pa、GC 分开保存。
+  await custom('bl').check();
+  await page.locator('#model-key-input-bl').waitFor();
   await page.locator('#model-key-input-bl').fill('synthetic-bl-key');
   await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
   await page.locator('[data-gateway="bl"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
@@ -107,7 +112,7 @@ try {
   await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
   const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
   assert.deepEqual(generated, { ok: true, value: 'OK' });
-  await panel().locator('select').selectOption('gc');
+  await panel().locator('select').selectOption('bl');
   assert.match(await panel().innerText(), /调用成功/);
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 1, '读取诊断不发请求');
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-02-record.png') });
@@ -129,17 +134,17 @@ try {
       if (stream !== undefined) assert.equal(intercepted.body.stream, stream, 'BL 流式，其余 Responses 线路非流式');
     } else assert.equal(intercepted.body.contents[0].parts[0].text, 'Reply OK.');
   };
-  await checkDisplayedRequest('responses', false);
+  await checkDisplayedRequest('responses', true);
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-03-failure.png') });
   await app.evaluate(({ clipboard }) => { clipboard.writeText = (text) => { globalThis.diagnosisCopied = text; }; });
   await panel().getByRole('button', { name: '复制诊断信息' }).click();
   await page.getByText('已复制诊断信息。', { exact: true }).waitFor();
   const copied = await app.evaluate(() => globalThis.diagnosisCopied);
-  assert.match(copied, /gpt-6.2-sol[\s\S]*自定义密钥[\s\S]*HTTP 401/);
+  assert.match(copied, /gpt-6\.3-astra[\s\S]*自定义密钥[\s\S]*HTTP 401/);
   assert.match(copied, /协议：responses/);
   for (const [line, protocol, stream] of [['deepseek', 'responses', false], ['gemini', 'gemini', undefined], ['bl', 'responses', true]]) {
     await panel().locator('select').selectOption(line);
-    await panel().getByText('尚无调用记录', { exact: true }).waitFor();
+    if (line !== 'bl') await panel().getByText('尚无调用记录', { exact: true }).waitFor();
     await panel().getByRole('button', { name: '检查连通性' }).click();
     await panel().getByText('检查成功', { exact: false }).waitFor();
     await checkDisplayedRequest(protocol, stream);
@@ -148,7 +153,7 @@ try {
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).body.model), 'gpt-6.3-astra', 'BL 线路请求体使用新模型名');
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.at(-1).body.stream), true, 'BL 线路检查使用流式 Responses');
   await panel().locator('select').selectOption('gc');
-  await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
+  await panel().getByText('尚无调用记录', { exact: true }).waitFor();
   assert.ok(!copied.includes(secondKey) && !(await page.content()).includes(secondKey));
   await lineCheck('bl').click();
   await panel().locator('select').evaluate((node) => { if (node.value !== 'bl') throw new Error('检查按钮未切换到 BL 线路'); return true; });
@@ -185,7 +190,7 @@ try {
   const rows = page.locator('.role-row');
   assert.equal(await rows.count(), 9);
   assert.deepEqual(await page.locator('[data-role-line]').evaluateAll((nodes) => nodes.map((node) => [node.dataset.roleLine, node.value])), [
-    ['plan', 'gc'], ['extract', 'gc'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
+    ['plan', 'bl'], ['extract', 'bl'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.equal(await page.locator('[data-role-line="draft"] option').count(), 4, '任一岗位都能挑任意一条线路');
@@ -207,7 +212,7 @@ try {
   console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）、GC 线路（GPT）与 BL 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });
-  console.log('✓ 岗位清单：9 个岗位、默认线路与改造前一致，说明默认收起');
+  console.log('✓ 岗位清单：9 个岗位、原 GC 岗位默认改走 BL，说明默认收起');
 
   await page.selectOption('[data-role-line="draft"]', 'gemini');
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('已保存'));
@@ -254,9 +259,10 @@ try {
   await showGroup(page, 'keys');
   console.log('✓ 模型切换：BL 两个模型可切换，配置写入并跨重启保持，诊断与岗位下拉同步');
   await panel().locator('select').selectOption('gc');
-  await panel().getByText('HTTP 401 · 密钥未获授权。').waitFor();
+  await panel().getByText('尚无调用记录', { exact: true }).waitFor();
   assert.equal(await lineCheck('bl').isEnabled(), true, '重启后 BL 线路仍可直接检查');
   assert.equal(await custom().isChecked(), true);
+  assert.equal(await custom('bl').isChecked(), true, '重启后 BL 仍使用作者填的自定义密钥');
   assert.deepEqual(await status(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
   assert.equal(await input().inputValue(), '');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-02-reopened.png') });

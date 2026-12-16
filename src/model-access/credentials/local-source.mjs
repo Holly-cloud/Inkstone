@@ -10,8 +10,16 @@ const subjectOf = (subject) => {
 let host;
 export function attach(next) { host = next; }
 
-const builtin = () => (typeof host?.builtin === 'string' ? host.builtin : null);
-const preference = () => host.keySource?.() ?? 'auto';
+const builtinKeyOf = (gateway) => {
+  if (!gateways[gateway]?.builtin) return null;
+  if (typeof host?.builtin === 'string') return gateway === 'pa' ? host.builtin : null;
+  return typeof host?.builtin?.[gateway] === 'string' ? host.builtin[gateway] : null;
+};
+const preference = (gateway = 'pa') => {
+  if (gateway === 'pa') return host?.keySource?.() ?? 'auto';
+  const value = host?.gatewayKeySources?.()?.[gateway];
+  return ['auto', 'builtin', 'user'].includes(value) ? value : 'auto';
+};
 
 // 报错点名线路：每条线路各有各的密钥，只说「没有可用密钥」会让作者不知道去填哪一条。
 const unreadable = (name) => `${name}的密钥保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可到「模型线路」→ ${name}清除后重新输入；作品数据不受影响。`;
@@ -25,20 +33,25 @@ function decrypt(encrypted) {
   return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
 }
 
-// 只有 Pa 线路有安装包自带的密钥；其他线路只认作者自己保存的那把，也不参与 Pa 的来源开关。
+// 带内置密钥的线路（Pa、BL）各自支持内置/自定义来源；没有内置密钥的线路只认作者自己保存的那把。
 function keyOf(gateway) {
+  const supportsBuiltin = Boolean(gateways[gateway]?.builtin);
+  const source = preference(gateway);
   // 选内置时不碰已存密钥：系统解不开也不该影响「用内置密钥」这条明确选择。
-  if (gateway === 'pa' && preference() === 'builtin') return builtin();
+  if (supportsBuiltin && source === 'builtin') return builtinKeyOf(gateway);
   const saved = decrypt(blobOf(gateway));
-  if (gateway !== 'pa') return saved;
-  return preference() === 'user' ? saved : saved ?? builtin();
+  if (!supportsBuiltin) return saved;
+  return source === 'user' ? saved : saved ?? builtinKeyOf(gateway);
 }
 
 export function status(subject, gateway = 'pa') {
   subjectOf(subject);
-  if (gateway === 'pa' && preference() === 'builtin') return builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
+  const supportsBuiltin = Boolean(gateways[gateway]?.builtin);
+  const source = preference(gateway);
+  const fallback = builtinKeyOf(gateway);
+  if (supportsBuiltin && source === 'builtin') return fallback ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
   try {
-    if (!blobOf(gateway)) return gateway === 'pa' && preference() !== 'user' && builtin() ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
+    if (!blobOf(gateway)) return supportsBuiltin && source !== 'user' && fallback ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
     return decrypt(blobOf(gateway)) ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable(gateways[gateway].name) };
   } catch { return { mode: 'invalid', reason: unreadable(gateways[gateway].name) }; }
 }
@@ -46,7 +59,8 @@ export function status(subject, gateway = 'pa') {
 export function keyStatus(gateway = 'pa') {
   const current = status('local', gateway);
   const saved = current.mode === 'invalid' || Boolean(blobOf(gateway));
-  const selected = gateway === 'pa' ? (preference() === 'auto' ? (saved ? 'user' : 'builtin') : preference()) : saved ? 'user' : 'auto';
+  const pref = preference(gateway);
+  const selected = gateways[gateway]?.builtin ? (pref === 'auto' ? (saved ? 'user' : 'builtin') : pref) : saved ? 'user' : 'auto';
   return { ...current, selected, saved };
 }
 
@@ -64,7 +78,7 @@ export function missingLines() {
 export function available(subject) {
   subjectOf(subject);
   if (preference() !== 'auto') return status(subject).mode === 'live';
-  try { return Boolean(decrypt(blobOf('pa')) ?? builtin()); } catch { return Boolean(builtin()); }
+  try { return Boolean(decrypt(blobOf('pa')) ?? builtinKeyOf('pa')); } catch { return Boolean(builtinKeyOf('pa')); }
 }
 
 export function catalog(subject) {

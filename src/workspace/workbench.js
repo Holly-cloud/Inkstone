@@ -2770,10 +2770,11 @@ dialog.addEventListener('change', async (event) => {
 
 app.addEventListener('change', async (event) => {
   if (event.target.id === 'diagnosis-line') { void readLineDiagnosis(); return; }
-  if (event.target.name === 'local-key-source') {
+  if (event.target.name?.startsWith('local-key-source')) {
+    const gateway = event.target.closest('.gateway-card')?.dataset.gateway ?? 'pa';
     event.target.closest('fieldset').disabled = true;
-    await configureLocalKey(event.target.value, undefined, 'pa');
-    if (view === 'models') app.querySelector('[name="local-key-source"]:checked')?.focus();
+    await configureLocalKey(event.target.value, undefined, gateway);
+    if (view === 'models') app.querySelector(`.gateway-card[data-gateway="${gateway}"] [name="${event.target.name}"]:checked`)?.focus();
     return;
   }
   if (event.target.dataset.lineModel) {

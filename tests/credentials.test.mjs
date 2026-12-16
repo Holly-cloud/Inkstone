@@ -31,7 +31,7 @@ test('没有保存密钥时不能生成；目录给出网关与四条线路', ()
   assert.equal(status.source, 'local');
   const catalog = credentials.catalog();
   assert.deepEqual(catalog.gateways.map(({ id, baseUrl }) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
-  assert.deepEqual(catalog.gateways.map(({ id, builtin }) => [id, builtin]), [['pa', true], ['gc', false], ['bl', false]], '只有 Pa 线路有安装包自带密钥');
+  assert.deepEqual(catalog.gateways.map(({ id, builtin }) => [id, builtin]), [['pa', true], ['gc', false], ['bl', true]], 'Pa 与 BL 线路有安装包自带密钥');
   assert.deepEqual(catalog.lines.map(({ lineId, model, gateway }) => [lineId, model, gateway]), [
     ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.3-astra', 'bl'],
   ]);
@@ -111,8 +111,8 @@ test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 
   gatewayCiphers.clear();
   assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
   await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
-  await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'GC 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ GC 线路填写。');
-  assert.throws(() => credentials.resolveLocalLine('bl'), (error) => error.publicMessage === 'BL 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ BL 线路填写。');
+  await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'BL 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ BL 线路填写。');
+  assert.throws(() => credentials.resolveLocalLine('gc'), (error) => error.publicMessage === 'GC 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ GC 线路填写。');
   assert.deepEqual(credentials.localMissingLines(), [
     { id: 'gc', name: 'GC 线路', mode: 'unavailable' },
     { id: 'bl', name: 'BL 线路', mode: 'unavailable' },
@@ -120,16 +120,16 @@ test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 
   assert.deepEqual(credentials.localKeyStatuses(), {
     pa: { mode: 'live', credential: 'user', selected: 'user', saved: true },
     gc: { mode: 'unavailable', selected: 'auto', saved: false },
-    bl: { mode: 'unavailable', selected: 'auto', saved: false },
+    bl: { mode: 'unavailable', selected: 'builtin', saved: false },
   });
   gatewayCiphers.set('gc', Buffer.from('gc-cipher'));
-  const gc = await credentials.resolve('outline');
-  assert.equal(gc.line, 'gc');
+  const gc = credentials.resolveLocalLine('gc');
   assert.equal(gc.endpoint, gateways.gc.baseUrl + '/responses');
   assert.equal(credentials.localKeyStatuses().gc.mode, 'live');
   assert.deepEqual(credentials.localMissingLines(), [{ id: 'bl', name: 'BL 线路', mode: 'unavailable' }]);
   gatewayCiphers.set('bl', Buffer.from('bl-cipher'));
-  const bl = credentials.resolveLocalLine('bl');
+  const bl = await credentials.resolve('outline');
+  assert.equal(bl.line, 'bl');
   assert.equal(bl.endpoint, gateways.bl.baseUrl + '/responses');
   assert.equal(bl.headers.Authorization, 'Bearer ' + secret);
   assert.equal(credentials.localKeyStatuses().bl.mode, 'live');
