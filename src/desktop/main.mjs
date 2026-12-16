@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
 import { gateways, isLineModel, isRoleLine, lineFor, lineLabel, lines, lineConfig, roleCatalog, setLineModels, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
-import { readBuiltinKeys } from '../model-access/credentials/builtin-key.mjs';
+import { maxBuiltinKeyFileBytes, parseBuiltinKeys, readBuiltinKeys } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
 import { openCloudSession } from './storage/cloud-session.mjs';
 import { openStore } from './storage/store.mjs';
@@ -309,6 +309,43 @@ function registerHandlers() {
     catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
     if (gateways[gateway].builtin) setKeySource('user');
     return true;
+  });
+  handle('model:import-keys', async () => {
+    if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
+    const choice = await dialog.showOpenDialog(win, { title: '选择密钥文件', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+    if (choice.canceled || !choice.filePaths?.length) return null;
+    const file = await open(choice.filePaths[0], 'r');
+    let text;
+    try {
+      const info = await file.stat();
+      if (!info.isFile()) fail('请选择 builtin-key.json 文件。');
+      if (info.size > maxBuiltinKeyFileBytes) fail('密钥文件不能超过 64 KB。');
+      const bytes = Buffer.alloc(info.size + 1);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== info.size) fail('读取时密钥文件发生变化，请重试。');
+      text = bytes.subarray(0, bytesRead).toString('utf8');
+    } finally { await file.close(); }
+    const { keys, skipped } = parseBuiltinKeys(text);
+    const valid = Object.entries(keys);
+    if (!valid.length) {
+      const detail = skipped.map((item) => `${gateways[item.id]?.name ?? item.id}：${item.reason}`).join('；');
+      fail('没有导入任何密钥' + (detail ? '：' + detail + '。' : '：文件中没有可用的线路密钥。'));
+    }
+    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
+    const encrypted = [];
+    try { for (const [gateway, key] of valid) encrypted.push([gateway, safeStorage.encryptString(key)]); }
+    catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
+    try { for (const [gateway, cipher] of encrypted) credentials.saveLocalKey(gateway, cipher); }
+    catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
+    for (const [gateway] of encrypted) {
+      if (!gateways[gateway].builtin) continue;
+      if (gateway === 'pa') appConfig.update({ localKeySource: 'user' });
+      else appConfig.update({ gatewayKeySources: { ...appConfig.get().gatewayKeySources, [gateway]: 'user' } });
+    }
+    return {
+      imported: valid.map(([gateway]) => ({ id: gateway, name: gateways[gateway].name })),
+      skipped: skipped.map((item) => ({ id: item.id, label: gateways[item.id]?.name ?? item.id, reason: item.reason })),
+    };
   });
   handle('model:generate', async (requestId, task, input) => {
     if (offlineTrial && task !== trialTask) fail('离线试用不调用真实模型；如需真实使用，请运行 npm run trial -- --live。');

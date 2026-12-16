@@ -2351,6 +2351,20 @@ const actions = {
       notice('已退出云端账号，改用本机线路。');
     } catch (error) { notice(error.message || '退出没有完成。'); }
   },
+  'import-model-keys': async () => {
+    if (!desktop) return;
+    try {
+      const result = await desktop.importModelKeys();
+      if (!result.ok) { notice(result.error); return; }
+      if (!result.value) return;
+      modelConnection = await modelStatus();
+      if (view === 'models') render();
+      const { imported, skipped } = result.value;
+      const names = imported.map((item) => item.name).join('、');
+      if (skipped.length) notice('已导入：' + names + '；未导入：' + skipped.map((item) => item.label + '（' + item.reason + '）').join('、'));
+      else notice('已导入密钥：' + names + '。');
+    } catch { notice('未能导入密钥文件。'); }
+  },
   'clear-model-key': (gateway) => {
     showDialog('清除本机密钥', dialogCopy('会删除本机保存的自定义密钥，改用内置密钥。', ['已保存的密钥无法恢复；作品和待审稿不受影响。']), async () => {
       const result = await desktop.configure('clear', undefined, gateway);

@@ -18,6 +18,8 @@
 /* 线路分组内容长短不同，左栏高度按可视区固定，切组和滚动都不跳动。 */
 .model-page .page-rail { height: calc(100dvh - 181px); }
 .model-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.model-key-head-side { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.model-key-head-side p { margin: 0; }
 .model-key-status { padding: 3px 9px; border-radius: 999px; background: #ece9ee; color: var(--muted); font-size: var(--size-small); }
 .model-key-status[data-mode="live"] { background: #e6f0e8; color: #285436; }
 .model-key-status[data-mode="invalid"] { background: #f8e8e5; color: #8a3024; }

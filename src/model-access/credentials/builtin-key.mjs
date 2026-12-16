@@ -1,3 +1,4 @@
+import { gateways } from '../routes.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -29,4 +30,33 @@ export function readBuiltinKeys(options) {
 
 export function readBuiltinKey(options, gateway = 'pa') {
   return readBuiltinKeys(options)[gateway] ?? null;
+}
+
+// 界面导入的密钥文件与内置文件同一格式：apiKey 是 Pa 线路，gatewayKeys 按网关分线路。
+export const maxBuiltinKeyFileBytes = 64 * 1024;
+const plainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+export function parseBuiltinKeys(text) {
+  let value;
+  try { value = JSON.parse(text); }
+  catch { throw Object.assign(new Error('密钥文件不是有效的 JSON。'), { publicMessage: '密钥文件不是有效的 JSON。' }); }
+  if (!plainObject(value)) throw Object.assign(new Error('密钥文件格式不正确。'), { publicMessage: '密钥文件格式不正确，应为 JSON 对象。' });
+  if (!Object.hasOwn(value, 'apiKey') && !Object.hasOwn(value, 'gatewayKeys')) {
+    throw Object.assign(new Error('密钥文件缺少字段。'), { publicMessage: '密钥文件格式不正确：缺少 apiKey 或 gatewayKeys。' });
+  }
+  const keys = {};
+  const skipped = [];
+  if (Object.hasOwn(value, 'apiKey')) {
+    if (validKey(value.apiKey)) keys.pa = value.apiKey;
+    else skipped.push({ id: 'pa', reason: 'apiKey 格式无效' });
+  }
+  if (Object.hasOwn(value, 'gatewayKeys')) {
+    if (!plainObject(value.gatewayKeys)) skipped.push({ id: 'gatewayKeys', reason: 'gatewayKeys 必须是对象' });
+    else for (const [gatewayId, key] of Object.entries(value.gatewayKeys)) {
+      if (!Object.hasOwn(gateways, gatewayId)) { skipped.push({ id: gatewayId, reason: '不是已知线路' }); continue; }
+      if (validKey(key)) keys[gatewayId] = key;
+      else skipped.push({ id: gatewayId, reason: '密钥格式无效' });
+    }
+  }
+  return { keys, skipped };
 }

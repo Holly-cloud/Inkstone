@@ -53,7 +53,7 @@ export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, ed
   // 和写作准备同一套骨架：左栏选一组，右侧只显示这一组。
   const groups = [
     { id: 'keys', label: '线路与密钥', note: gateways.length + ' 条线路', html: `<section class="sheet model-key-sheet">
-      <div class="model-section-head"><h2>线路与密钥</h2><p>各线路的密钥分开保存，互不覆盖。</p></div>
+      <div class="model-section-head"><h2>线路与密钥</h2><div class="model-key-head-side"><p>各线路的密钥分开保存，互不覆盖。</p>${editable ? button('导入密钥文件', 'import-model-keys', { style: 'toolbar' }) : ''}</div></div>
       <div class="gateway-list">${gateways.map((gateway) => gatewayCard(gateway, lines, keys, editable)).join('') || '<p>正在读取线路设置…</p>'}</div>${diagnosis}
       ${accountActive ? '<p>账号线路正在使用，本机密钥仅在回退时使用。</p>' : ''}
     </section>` },
