@@ -12,7 +12,7 @@ import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings
 import { splitParagraphs } from '../review/core/text.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
-export const PROSE_REPAIR_ROUNDS = 2;
+export const PROSE_REPAIR_ROUNDS = 4;
 export const writingFingerprint = input => fingerprint(JSON.stringify(input));
 const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
 const protectedChapter = c => c.state === '已完成';

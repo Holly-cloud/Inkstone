@@ -67,7 +67,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       Object.assign(seed.production, { phase:'plan', pendingPlan:{ story, basis:formalBasis(seed), basePlanVersion:0 } });
     }
     const boundary = count === 80 ? formalProject({title:'80 章预算边界', genre:'悬疑', premise:'选择的代价'}, 'formal80') : null;
-    if (boundary) boundary.production.usedCalls = 41;
+    if (boundary) boundary.production.usedCalls = 83;
     seedDesktopFixture(profile, boundary ? [seed, boundary] : [seed]);
     let page=await launch();
     // preload.load resets the renderer's CAS baseline; observe the isolated database independently.
@@ -90,7 +90,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(await page.locator('[name="formalConsent"]').count(),0);
     await page.click('details.dialog-more > summary');
     assert.equal(await page.inputValue('[name="defaultGoal"]'),'2500');
-    const limit = count === 80 ? '42' : '45';
+    const limit = count === 80 ? '84' : '90';
     assert.equal(await page.locator('[name="callLimit"]').getAttribute('max'), limit);
     assert.equal(await page.inputValue('[name="callLimit"]'), limit);
     assert.match(await page.locator('[data-call-hint]').innerText(), new RegExp('当前上限 ' + limit + ' 次'));
@@ -100,9 +100,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       await openHomeProject(page, boundary.title);
       await page.click('[data-action="production-run"]');
       await page.locator('#dialog').getByRole('button', {name:'准备下一批', exact:true}).click();
-      await page.locator('.preparation-progress').filter({ hasText: '调用：42/42' }).waitFor();
+      await page.locator('.preparation-progress').filter({ hasText: '调用：84/84' }).waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
-      assert.equal(load().production.usedCalls, 42);
+      assert.equal(load().production.usedCalls, 84);
       assert.ok(load().production.pendingPlan.story);
       assert.equal(await page.locator('[data-action="production-run"]').count(), 0);
       await page.locator('.preparation-blocker').filter({ hasText: '调用上限已用尽' }).waitFor();
@@ -229,7 +229,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       const card = page.locator('#formal-preparation-card');
       assert.match(await card.innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
       assert.equal(await card.locator('.preparation-state').innerText(), '筹备完成，待放行');
-      assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/45');
+      assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/90');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);
       assert.equal(await card.locator('.button.primary').count(), 0, '发布主按钮只在产出与发布页');
       await page.locator('.page-rail-item[data-value="results"]').click();

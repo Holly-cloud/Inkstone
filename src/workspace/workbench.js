@@ -59,7 +59,8 @@ for (const book of db.projects) {
   if (batch?.state === 'running') {
     batch.state = 'paused';
     batch.reason = '上次运行中断；不会自动调用。可从已保存分段继续。';
-    delete batch.attempt; delete batch.extraction; delete batch.repair;
+    if (batch.extraction?.validated === true && typeof batch.extraction.body === 'string' && batch.attempt) delete batch.repair;
+    else { delete batch.attempt; delete batch.extraction; delete batch.repair; }
     recoveredBatchIds.push(batch.id);
   }
 }
@@ -878,7 +879,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     if (restart || !p.pendingPlan) p.pendingPlan = { id: id(), basePlanVersion: p.planVersion, basis, status: 'draft' };
     if (p.pendingPlan.basis !== basis) stop('failed', 'stale');
     p.phase = 'plan';
-    let batchErrors = [], retried = false, retryKind = '', batchStartedAt = started, lastCompletedLabel = '';
+    let batchErrors = [], retried = 0, retryKind = '', batchStartedAt = started, lastCompletedLabel = '';
     const finishDone = (summary, message) => {
       state.task = endTask(state.task, { at: now(), outcome: 'done' });
       if (prepTask) settleTask(prepTask.id, { status: 'done', result: { summary } });
@@ -895,8 +896,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       for (;;) {
         if (controller.signal.aborted) stop('paused', 'cancelled');
         if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
-        const waiting = retryKind === 'invalid' ? ' · 响应无法读取，正在同线路自动重试（第 2 次，已计入调用）'
-          : retryKind === 'format' ? ' · 按校验错误让模型修正本次输出（第 2 次，已计入调用）' : '';
+        const waiting = retryKind === 'invalid' ? ' · 响应无法读取，正在同线路自动重试（第 ' + (retried + 1) + ' 次，已计入调用）'
+          : retryKind === 'format' ? ' · 按校验错误让模型修正本次输出（第 ' + (retried + 1) + ' 次，已计入调用）' : '';
         const stage = '正在调用模型';
         const phase = label + ' · ' + stage + waiting;
         state.task = taskNote(state.task, { at: now(), phase });
@@ -913,8 +914,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         } catch (error) {
           if (controller.signal.aborted) throw error;
           if (isInvalidResponseFailure(error)) {
-            if (!retried && p.usedCalls < p.callLimit) { retried = true; retryKind = 'invalid'; batchErrors = []; continue; }
-            if (retried) error.authorDetail = [error.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
+            if (retried < 2 && p.usedCalls < p.callLimit) { retried += 1; retryKind = 'invalid'; batchErrors = []; continue; }
+            if (retried > 0) error.authorDetail = [error.authorDetail, '已自动重试 ' + retried + ' 次仍失败。'].filter(Boolean).join('；');
           }
           throw error;
         }
@@ -929,13 +930,13 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       let { result, errors, failureCode: replyFailure, authorDetail, detail: replyDetail } = inspected;
       batchErrors = errors;
       if (batchErrors.length) {
-        if (retried) stop('failed', replyFailure, replyDetail ?? authorDetail,
+        if (retried >= 2) stop('failed', replyFailure, replyDetail ?? authorDetail,
           replyDiagnostic(response, replyFailure, replyDetail ?? authorDetail ?? failureText(replyFailure, 'prepare', authorDetail)));
-        retried = true; retryKind = 'format';
+        retried += 1; retryKind = 'format';
         state.task = taskStep(state.task, { at: now(), label, detail: '模型返回格式未通过校验，已让模型按校验错误修正本次输出。', status: 'fail' });
         continue;
       }
-      retried = false; retryKind = ''; batchErrors = [];
+      retried = 0; retryKind = ''; batchErrors = [];
       const candidate = structuredClone(p.pendingPlan);
       const saveStage = '写入候选';
       const savePhase = label + ' · ' + saveStage;
@@ -1039,7 +1040,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   showDialog('继续筹备', dialogCopy(`会连续保存《${escape(book.title)}》剩余 ${remaining} 批候选。`, [
     `从「${escape(formalBatchLabel(batch))}」做到章纲；全部校验通过后自动发布并放行，可开始写正文。`,
     '不写正文，不改正典。',
-    `本次最多 ${Math.min((remaining + Math.max(0, remainingSegmentCalls(book) - 1)) * 2, p.callLimit - p.usedCalls)} 次；每批或每段校验失败最多重试 1 次。全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次，触顶即停。`,
+    `本次最多 ${Math.min((remaining + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls)} 次；每批或每段校验失败最多重试 2 次。全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次，触顶即停。`,
   ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope)}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
@@ -1067,7 +1068,7 @@ function confirmFormal(action) {
   const title = releasing ? '发布并放行' : restarting ? '按当前资料重建候选' : p.preparation?.state === 'failed' ? '重试本批' : '准备下一批';
   showDialog(title, dialogCopy(releasing ? `会发布《${escape(book.title)}》的完整计划和章纲。` : restarting ? `会从故事骨架重建《${escape(book.title)}》的候选。` : `会保存《${escape(book.title)}》的「${escape(label)}」候选。`, [
     releasing ? '不写正文，不调用模型。' : restarting ? '不改已发布计划。' : '只保存本批候选，不改正典。',
-    `本次最多 ${releasing ? 0 : Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 2, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
+    `本次最多 ${releasing ? 0 : Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 3, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
   ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(releasing ? '无' : sendingScope)}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
@@ -1128,7 +1129,7 @@ function confirmAppend(action, key, data) {
       try {
         beginAppend(book, count, purpose);
         await save(() => {});
-        let batch, errors = [];
+        let batch, errors = [], formatRetries = 0;
         while ((batch = nextAppendBatch(book))) {
           if (p.usedCalls >= p.callLimit) throw failureError('budget');
           let response;
@@ -1143,9 +1144,9 @@ function confirmAppend(action, key, data) {
               break;
             } catch (error) {
               if (controller.signal.aborted) throw error;
-              if (isInvalidResponseFailure(error) && responseTry === 1 && p.usedCalls < p.callLimit) continue;
-              if (isInvalidResponseFailure(error) && responseTry >= 2) {
-                error.authorDetail = [error.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
+              if (isInvalidResponseFailure(error) && responseTry <= 2 && p.usedCalls < p.callLimit) continue;
+              if (isInvalidResponseFailure(error) && responseTry > 1) {
+                error.authorDetail = [error.authorDetail, '已自动重试 ' + (responseTry - 1) + ' 次仍失败。'].filter(Boolean).join('；');
               }
               throw error;
             }
@@ -1154,10 +1155,12 @@ function confirmAppend(action, key, data) {
           if (project() !== book || closing) throw failureError('stale');
           const copyErrors = formalCopyErrors({ [batch.kind]: result });
           if (copyErrors.length) {
-            if (errors.length) throw failureError('semantic');
+            if (formatRetries >= 2) throw failureError('semantic');
+            formatRetries += 1;
             errors = copyErrors;
             continue;
           }
+          formatRetries = 0;
           errors = [];
           stageAppendBatch(book, batch, result);
           delete p.attempt;
@@ -1324,7 +1327,10 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     chapterId = db.chapterId;
   };
   try {
-    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.transportHint; delete batch.diagnostic; delete batch.attempt; delete batch.extraction; delete batch.repair;
+    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.transportHint; delete batch.diagnostic;
+    if (!(batch.extraction?.validated === true && typeof batch.extraction.body === 'string' && batch.attempt)) {
+      delete batch.attempt; delete batch.extraction; delete batch.repair;
+    }
     p.phase = 'writing'; p.writingBatch = batch;
     const fields = writingTaskFields(book, batch);
     task = pushTask({ kind: 'formal-writing', action: actionLabel, projectId: book.id, projectTitle: book.title, chapterId: fields.chapterId, chapterLabel: fields.chapterLabel, phase: fields.phase, progress: fields.progress, target: fields.target, source: { type: 'writingBatch', id: batch.id }, dedupeKey: 'formal-writing:' + book.id + ':' + batch.id });

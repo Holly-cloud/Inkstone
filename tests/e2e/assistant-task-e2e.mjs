@@ -77,10 +77,10 @@ try {
 
   // —— 执行中：第一步做完，接着等第二步 ——
   await task.locator('.task-step').first().waitFor();
-  assert.equal((await task.locator('.task-index').innerText()).replace(/\s+/gu, ' '), '第 1 / 2 步');
+  assert.equal((await task.locator('.task-index').innerText()).replace(/\s+/gu, ' '), '第 1 / 4 步');
   assert.match(await task.innerText(), /正在等模型决定下一步/u);
   await shot(page, 'task-running-step.png', task);
-  console.log('✓ 执行中：取数完成后显示「第 1 / 2 步」与这一步的名字');
+  console.log('✓ 执行中：取数完成后显示「第 1 / 4 步」与这一步的名字');
 
   // —— 已结束：步骤序列与结论留在面板上 ——
   await page.waitForSelector('#assistant-task[data-task-state="done"]', { timeout: 20000 });
@@ -90,7 +90,7 @@ try {
   assert.match(done, /结束，用时 \d+ 秒/u);
   assert.equal(await task.locator('.task-step').count(), 1, '取过一步就留一步');
   assert.equal(await task.locator('.task-step.is-fail').count(), 0);
-  assert.equal((await task.locator('.task-index').innerText()).replace(/\s+/gu, ' '), '走到第 1 / 2 步', '结束后说清走到第几步，不冒充走完');
+  assert.equal((await task.locator('.task-index').innerText()).replace(/\s+/gu, ' '), '走到第 1 / 4 步', '结束后说清走到第几步，不冒充走完');
   assert.equal(await task.locator('[data-action="cancel-ai"]').count(), 0, '结束后没有取消按钮');
   await shot(page, 'task-done.png', task);
   console.log('✓ 已结束：已走过的步骤保留，取消按钮撤掉，结论只在对话里出现一次');

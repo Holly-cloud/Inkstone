@@ -9,7 +9,7 @@ import { nativeReadPlan, readData, validateTool } from '../../src/assistant/tool
 import { capabilityPolicy, capabilityState } from '../../src/workspace/capability-policy.js';
 import { checkChapter, unresolvedFindings } from '../../src/manuscript/prose-check/index.mjs';
 
-export const LIVE_CALL_CAP = 4;
+export const LIVE_CALL_CAP = 8;
 export const LIVE_ENV_NAMES = ['WRITING_AI_BASE_URL', 'WRITING_AI_MODEL', 'WRITING_AI_API_KEY'];
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 

@@ -37,7 +37,7 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
     filler.push(sentence);
     filled += sentence.length + 2;
   }
-  const prose = ['prose-repair', 'prose-repair-slow', 'prose-stuck'].includes(mode);
+  const prose = ['prose-repair', 'prose-repair-slow', 'prose-stuck', 'prose-repair-handoff-fail-once'].includes(mode);
   const proseTail = part === parts && prose ? '\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。' : '';
   const text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending + proseTail;
   const result = mode === 'report' ? { report: '请立即汇报：现有记录互相矛盾，需要作者裁决。' } : { text };

@@ -103,16 +103,16 @@ try {
   await page.locator('.task-panel').waitFor({ state: 'detached' });
   console.log('PASS 修复成功：命中→定向改写→复验通过→写入正本，调用 4 次');
 
-  // 2) 两轮修复仍不通过 → 暂停，且任务面板与批次原因完整列出全部未处理项。
+  // 2) 四轮修复仍不通过 → 暂停，且任务面板与批次原因完整列出全部未处理项。
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();
   await stub('prose-stuck');
   await action('production-single').click();
   await submitWriting().click();
-  const stuck = await until('两轮修复后暂停', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.production.writingBatch.chapterIds[book.production.writingBatch.cursor]));
+  const stuck = await until('四轮修复后暂停', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.production.writingBatch.chapterIds[book.production.writingBatch.cursor]));
   const batch = stuck.production.writingBatch;
   assert.equal(batch.failureCode, 'semantic');
-  assert.equal(batch.usedCalls, 4, '2 段正文 + 2 次修复，未调用提取');
-  assert.equal(batch.chapterUsed, 4);
+  assert.equal(batch.usedCalls, 6, '2 段正文 + 4 次修复，未调用提取');
+  assert.equal(batch.chapterUsed, 6);
   assert.equal(batch.repair, undefined);
   assert.equal(stuck.chapters[1].body, '');
   for (const part of ['不是来道歉的，是来收账的', '声音不大却', '不是A，是B', '音量反差腔']) {
@@ -121,8 +121,8 @@ try {
   assert.equal((batch.reason.match(/正文第 \d+ 段/gu) ?? []).length, 2, '暂停原因要逐条列出全部未处理项：' + batch.reason);
   assert.doesNotMatch(batch.reason, /另有 \d+ 条未处理/u);
   const stuckRows = traces().filter((row) => row.task === 'formal-prose-repair' && JSON.parse(row.user).chapterId === stuck.chapters[1].id);
-  assert.equal(stuckRows.length, 2);
-  assert.deepEqual(stuckRows.map((row) => JSON.parse(row.user).round).sort(), [1, 2]);
+  assert.equal(stuckRows.length, 4);
+  assert.deepEqual(stuckRows.map((row) => JSON.parse(row.user).round).sort(), [1, 2, 3, 4]);
   await page.locator('.task-trigger').click();
   await page.locator('.task-panel').waitFor();
   const pausedText = await page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '生成本章' }).first().innerText();
@@ -130,7 +130,7 @@ try {
   assert.match(pausedText, /不是A，是B/u);
   assert.match(pausedText, /音量反差腔/u);
   await page.screenshot({ path: join(artifacts, 'formal-repair-stuck-1424x921.png'), animations: 'disabled' });
-  console.log('PASS 两轮上限：暂停并完整展示全部未处理项，调用 4 次');
+  console.log('PASS 四轮上限：暂停并完整展示全部未处理项，调用 6 次');
   console.log('PASS formal repair: targeted rewrite, whole-chapter recheck, cap and full findings');
 } finally {
   try {

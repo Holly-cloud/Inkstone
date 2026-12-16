@@ -77,7 +77,7 @@ test('筹备格式失败的人话文案不把给模型的校验指令当主文�
   const structure = failureText('structure', 'prepare', '请将 result 改为本批契约要求的非空对象。');
   assert.match(structure, /模型返回的格式不符合本批要求/u);
   assert.match(structure, /不是你的操作问题/u);
-  assert.match(structure, /已自动重试 1 次仍未通过/u);
+  assert.match(structure, /已自动重试 2 次仍未通过/u);
   assert.match(structure, /此前已保存的候选和已发布计划不变/u);
   assert.match(structure, /重试本批/u);
   assert.doesNotMatch(structure, /请将 result|字段：/u);

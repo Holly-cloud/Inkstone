@@ -4,6 +4,7 @@ import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 
 let invalidThenBadUsed = false;
+let handoffFailedOnce = false;
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   if (mode === 'invalid-response' || mode === 'invalid-response-once') {
@@ -54,6 +55,12 @@ globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTra
 }, async formalWritingTransport(endpoint, options) {
   const scenario = transportFailureCases.find(([mode]) => process.env.ZHIJIAN_FORMAL_STUB === 'transport-' + mode);
   return scenario ? failTransport(scenario[0], scenario[3], scenario[4]) : formal.formalWritingTransport(endpoint, options);
+}, async formalHandoffTransport(endpoint, options) {
+  if (process.env.ZHIJIAN_FORMAL_STUB === 'prose-repair-handoff-fail-once' && !handoffFailedOnce) {
+    handoffFailedOnce = true;
+    return new Response('<html><body>Bad Gateway</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  }
+  return formal.formalHandoffTransport(endpoint, options);
 }, async revisionTransport(_endpoint, options) {
   const input = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
   const suffix = input.history.some(row => row.changes.some(change => change.rejectReason === '保留原意')) ? '［已采纳拒绝反馈］' : '［段落修订］';

@@ -103,7 +103,7 @@ try {
 
   await send('查');
   await page.getByText('第 2 步取到：雾抵达之前，章纲提到三号栈桥', { exact: true }).waitFor();
-  await page.getByText('第 1/2 步 · 读取章节资料', { exact: false }).waitFor();
+  await page.getByText('第 1/4 步 · 读取章节资料', { exact: false }).waitFor();
   const afterData = (await calls()).filter(({ request }) => request === '查');
   assert.deepEqual(afterData.map(({ fed, tool }) => [fed, tool]), [[0, 'get-chapter'], [1, 'message']], '一次发送内两步：先取数，再按真实资料作答');
   assert.equal(await confirm.count(), 0);
@@ -230,11 +230,11 @@ try {
   await page.getByText('还需要 1 步，是否继续', { exact: false }).waitFor();
   await page.waitForTimeout(400);
   const budgetCalls = (await calls()).slice(beforeBudget);
-  assert.deepEqual(budgetCalls.map(({ fed, tool }) => [fed, tool]), [[0, 'get-chapter'], [1, 'get-chapter'], [2, 'get-chapter']], 'K=2：两次取数后第三次只收到回包，不再执行');
+  assert.deepEqual(budgetCalls.map(({ fed, tool }) => [fed, tool]), [[0, 'get-chapter'], [1, 'get-chapter'], [2, 'get-chapter'], [3, 'get-chapter'], [4, 'get-chapter']], 'K=4：四次取数后第五次只收到回包，不再执行');
   assert.deepEqual(budgetCalls.at(-1).roles.slice(-3), ['user', 'assistant', 'user'], '两步之间补助手轮次，user / assistant 交替');
-  assert.equal((await calls()).length, beforeBudget + 3, '步数用尽后不自行续跑');
+  assert.equal((await calls()).length, beforeBudget + 5, '步数用尽后不自行续跑');
   assert.equal(await body.inputValue(), original);
-  console.log('✓ 步数上限：K=2 用尽给文案，自行停在第三次请求');
+  console.log('✓ 步数上限：K=4 用尽给文案，自行停在第五次请求');
 
   // 每次 desktop.load() 都会把 preload 的修订号基线刷成库里的值，其后保存必撞冲突；
   // 所以写入期间不读存储，读只放在最后一次写入之后。

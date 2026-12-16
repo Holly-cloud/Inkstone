@@ -10,18 +10,21 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { dir, cleanup } = trialTemp(root, 'assistant-responses-e2e-');
 const profile = path.join(dir, 'profile');
-const title = 'Responses 助手：顺序回喂两次取数，拒绝第三次并保留进度';
+const title = 'Responses 助手：顺序回喂四次取数，拒绝第五次并保留进度';
 const prompt = '请读取章节资料并整理线索';
 const summaries = [
   '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n章纲：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
   '【第 3 章《地图上的空白》】\n状态：已规划 · 目标 2600 字\n章纲：林岚叠比旧地图，并查出三号栈桥与旧邮局的关系。\n正文开头：（尚无正文）',
+  '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n章纲：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
+  '【第 3 章《地图上的空白》】\n状态：已规划 · 目标 2600 字\n章纲：林岚叠比旧地图，并查出三号栈桥与旧邮局的关系。\n正文开头：（尚无正文）',
+  '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n章纲：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
 ];
 const pair = (index, id, summary) => {
   const call_id = 'call_' + index;
   return [{ type: 'function_call', name: 'get-chapter', arguments: JSON.stringify({ id }), call_id },
     { type: 'function_call_output', call_id, output: JSON.stringify({ tool: 'get-chapter', ok: true, summary }) }];
 };
-const final = failureText('budget', 'assistant', '本轮已走 2 步（上限 2 步），助手还想继续取数。还需要 1 步，是否继续？回复「继续」我再接着查，不会自行往下跑。');
+const final = failureText('budget', 'assistant', '本轮已走 4 步（上限 4 步），助手还想继续取数。还需要 1 步，是否继续？回复「继续」我再接着查，不会自行往下跑。');
 let app;
 try {
   seedDesktopFixture(profile);
@@ -63,7 +66,7 @@ try {
     resolve();
   });
   const checkProgress = async (step) => {
-    await task.getByText('第 ' + step + ' / 2 步', { exact: true }).waitFor();
+    await task.getByText('第 ' + step + ' / 4 步', { exact: true }).waitFor();
     assert.equal(await task.getAttribute('data-task-state'), 'running');
     await task.getByRole('status').getByText('正在等模型决定下一步', { exact: true }).waitFor();
     assert.deepEqual(await steps.allTextContents(), names.slice(0, step));
@@ -72,26 +75,31 @@ try {
   await release();
   await checkProgress(2);
   await release();
+  await checkProgress(3);
+  await release();
+  await checkProgress(4);
+  await release();
 
   await page.waitForSelector('#assistant-task[data-task-state="done"]');
-  assert.deepEqual(await steps.allTextContents(), names, '结束后保留两次成功取数，第三章未读取');
-  assert.equal((await task.locator('.task-index').innerText()).replace(/\s+/gu, ' '), '走到第 2 / 2 步');
+  assert.deepEqual(await steps.allTextContents(), names.slice(0, 4), '结束后保留四次成功取数，第五次只收到回包');
+  assert.equal((await task.locator('.task-index').innerText()).replace(/\s+/gu, ' '), '走到第 4 / 4 步');
   assert.equal(await page.getByText(final, { exact: true }).count(), 1);
   assert.equal(await page.locator('.messages').getByText(final, { exact: true }).count(), 1);
 
   const calls = await requests();
-  assert.equal(calls.length, 3, '第三个提议只收到回包，不取数也不再请求');
+  assert.equal(calls.length, 5, '第五次只收到回包，不取数也不再请求');
   const author = JSON.parse(calls[0].body.input[0].content);
   assert.equal(author.request, prompt);
   assert.equal(author.currentChapter, 'arrive');
   assert.equal(Object.hasOwn(author, 'sessionHistory'), false);
-  const first = pair(1, 'arrive', summaries[0]);
-  const expected = [[], first, [...first, ...pair(2, 'map', summaries[1])]];
+  const pairRows = [pair(1, 'arrive', summaries[0]), pair(2, 'map', summaries[1]), pair(3, 'arrive', summaries[2]), pair(4, 'map', summaries[3])];
+  const expected = [[]];
+  for (const row of pairRows) expected.push([...expected.at(-1), ...row]);
   for (const [index, { url, method, body }] of calls.entries()) {
     assert.equal(url, 'https://cf.api.fan/v1/responses');
     assert.equal(method, 'POST');
     assert.match(body.instructions, /取数使用声明的原生函数/);
-    assert.match(body.instructions, /一轮最多 2 步取数/);
+    assert.match(body.instructions, /一轮最多 4 步取数/);
     assert.equal(body.instructions, calls[0].body.instructions);
     assert.deepEqual(Object.keys(body).sort(), ['input', 'instructions', 'model', 'parallel_tool_calls', 'store', 'stream', 'tool_choice', 'tools']);
     assert.equal(body.store, false);

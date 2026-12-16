@@ -44,7 +44,7 @@ test('六个横向标签按真实批次排序，运行中默认选中当前批�
   assert.match(html, /正在调用模型.*解析校验中.*写入候选/su);
   assert.match(html, /prep-step is-current">正在调用模型/u);
   assert.match(html, /本批已用 <time data-prep-elapsed=/u);
-  assert.match(html, /已完成 3\/19 批 · 调用：4\/45/u, '运行过程显示调用数');
+  assert.match(html, /已完成 3\/19 批 · 调用：4\/90/u, '运行过程显示调用数');
   assert.match(html, /自动重试（已计入调用）/u);
   assert.match(html, /进行中 · 本批已用 <time data-tab-elapsed=/u);
 

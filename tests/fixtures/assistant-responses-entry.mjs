@@ -1,6 +1,6 @@
 import { responsesFixture, chapterCall } from './responses-fixture.mjs';
 
-const chapters = ['arrive', 'map', 'tide'];
+const chapters = ['arrive', 'map', 'arrive', 'map', 'arrive'];
 const requests = [];
 globalThis.assistantResponses = { requests, release: null };
 globalThis.fetch = async () => { throw new Error('真实网络请求不允许用于此回归'); };

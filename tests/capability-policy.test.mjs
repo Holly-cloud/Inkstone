@@ -119,3 +119,14 @@ test('正式资料可编辑，伏笔和章纲仍只读', () => {
     }
   }
 });
+
+test('正文最后一位额度为提取保留，检查点存在时仍可续跑', () => {
+  const spent = batch => capabilityState({ id: 'b', production: { writingBatch: {
+    id: 'w', planVersion: 1, chapterIds: ['c1'], cursor: 0, state: 'paused', parts: [], callLimit: 10, perChapterLimit: 10, ...batch,
+  } } }, null, {}).budgetSpent;
+  assert.equal(spent({ usedCalls: 8, chapterUsed: 8 }), false);
+  assert.equal(spent({ usedCalls: 9, chapterUsed: 9 }), true);
+  assert.equal(spent({ usedCalls: 9, chapterUsed: 9, extraction: { validated: true } }), false);
+  assert.equal(spent({ usedCalls: 10, chapterUsed: 10, extraction: { validated: true } }), true);
+  assert.equal(spent({ usedCalls: 9, chapterUsed: 8 }), true, '整批只剩提取预留位时同样不能再起草');
+});

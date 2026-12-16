@@ -1,8 +1,8 @@
 // 单轮多步循环的决策层：给模型回包与已用步数，返回下一步做什么；不执行、不碰界面，可脱离界面单测。
 import { dataToolNames, toolMap } from './tools.js';
 
-// 本段只开只读多步，步数上限 K=2；写在执行并确认后立即结束本轮，不续跑。
-export const maxSteps = 2;
+// 本段只开只读多步，步数上限 K=4；写在执行并确认后立即结束本轮，不续跑。
+export const maxSteps = 4;
 
 // 正式档不走 changes：简介、指导与章纲由「准备」批次生成，这里直接说下一步，不让作者停在兜底句。
 export function formalChangesText() {
@@ -57,7 +57,8 @@ export function suggestText(label) {
 // 上一批正文还在暂停或运行时，正式档不允许另开单章/批量生成；说明下一步而不是静默拦下。
 export function pausedWritingText(batch) {
   if (batch?.state === 'running') return '上一批正文生成还在进行中，请等它暂停或结束，再发起新的生成。';
-  if (batch?.state === 'paused' && (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit)) return '上一批正文生成已暂停且调用额度已用完。请先到「正文」点「收口本批生成」，再发起新的生成。';
+  if (batch?.state === 'paused' && (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit ||
+      (!batch.extraction && (batch.usedCalls + 1 >= batch.callLimit || batch.chapterUsed + 1 >= batch.perChapterLimit)))) return '上一批正文生成已暂停且调用额度已用完。请先到「正文」点「收口本批生成」，再发起新的生成。';
   if (batch?.state === 'paused') return '上一批正文生成已暂停，还有未完成的章节。请先到「正文」点「继续正文生成」接着写，或先收口本批后再发起新的生成。';
   return '';
 }

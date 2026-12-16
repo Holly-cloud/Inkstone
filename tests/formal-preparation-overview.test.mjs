@@ -22,7 +22,7 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   assert.match(runningOverview, /data-kind="story" data-value="story" data-state="done"><input class="batch-radio" type="radio" name="prep-stage" value="story">/u);
   assert.match(runningOverview, /data-kind="timeline" data-value="timeline" data-state="running"><input class="batch-radio" type="radio" name="prep-stage" value="timeline" checked>/u);
   assert.match(runningOverview, /第 1–20 章[\s\S]*第 21–40 章[\s\S]*第 41–60 章/u, '批次明细按批列出章号范围');
-  assert.match(view(), /校验中.*调用：3\/45.*估算中/u);
+  assert.match(view(), /校验中.*调用：3\/90.*估算中/u);
   const fresh = formalView(b, { task, running: true, resultTab: '', batch: { kind: 'timeline' }, stage: '正在调用模型', batchStartedAt: new Date().toISOString() }).prep.html;
   assert.match(fresh, /data-prep-live data-prep-started="/u);
   assert.match(fresh, /第 3\/19 批 · 时间线与伏笔/u);
@@ -88,7 +88,7 @@ test('已成功批次的旧失败不再挂在底部，格式失败主文案是�
   p.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(b), story: {}, world: {} };
   p.preparation = {
     state: 'failed', index: 3, total: 19, kind: 'timeline', failureCode: 'structure',
-    reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 1 次仍未通过，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以点「重试本批」重新生成这一批。',
+    reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以点「重试本批」重新生成这一批。',
     diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } }, at: stamp(9),
   };
   const task = { label: formalChainLabel, outcome: 'failed', lastAt: stamp(9), steps: [

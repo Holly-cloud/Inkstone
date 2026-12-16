@@ -35,7 +35,7 @@ export function assistantPausedBook() {
   book.production.phase = 'writing';
   book.production.writingBatch = {
     id: 'batch-live', planVersion: 1, chapterIds: [chapter.id], cursor: 0, state: 'paused',
-    parts: [], usedCalls: 1, callLimit: 5, chapterUsed: 1, perChapterLimit: 5,
+    parts: [], usedCalls: 1, callLimit: 10, chapterUsed: 1, perChapterLimit: 10,
   };
   return { book, chapter };
 }

@@ -171,10 +171,10 @@ try {
     const failed = await until('传输失败：' + mode, book => book.production.writingBatch?.state === 'paused');
     const { reason, usedCalls } = failed.production.writingBatch;
     const retried = mode === 'html';
-    assert.equal(usedCalls, retried ? 2 : 1);
+    assert.equal(usedCalls, retried ? 3 : 1);
     assert.equal(failed.chapters[0].body, '');
     assert.equal(reason, retried
-      ? happened + ' 网关返回了网页或 HTML 错误页；已自动重试 1 次仍失败。 此前已保存的章节和检查点仍在。 ' + next
+      ? happened + ' 网关返回了网页或 HTML 错误页；已自动重试 2 次仍失败。 此前已保存的章节和检查点仍在。 ' + next
       : happened + ' 此前已保存的章节和检查点仍在。 ' + next);
     await panel.getByText(reason, { exact: true }).waitFor();
     if (retried) {

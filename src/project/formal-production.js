@@ -6,7 +6,7 @@ import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.
 import { parseReplyJson } from '../model-access/reply-json.js';
 
 export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
-export const formalCallLimits = Object.freeze({ formal60: 45, formal80: 42 });
+export const formalCallLimits = Object.freeze({ formal60: 90, formal80: 84 });
 export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
 // 卷级词汇与段级情绪弧线共用：校验与桩都从这里取，不各写一份。
 export const volumeFunctions = Object.freeze(['开篇', '发展', '高潮', '收尾']);

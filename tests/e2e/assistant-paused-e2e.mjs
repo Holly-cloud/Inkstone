@@ -23,7 +23,7 @@ try {
     p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
   }
   releaseFormalPlan(paused, JSON.stringify(p.pendingPlan));
-  p.writingBatch = { id: 'paused-batch', planVersion: p.planVersion, chapterIds: [paused.chapters[0].id], cursor: 0, state: 'paused', usedCalls: 1, callLimit: 5, chapterUsed: 1, perChapterLimit: 5, parts: [], rewrite: false };
+  p.writingBatch = { id: 'paused-batch', planVersion: p.planVersion, chapterIds: [paused.chapters[0].id], cursor: 0, state: 'paused', usedCalls: 1, callLimit: 10, chapterUsed: 1, perChapterLimit: 10, parts: [], rewrite: false };
   seedDesktopFixture(profile, [paused]);
   app = await electron.launch({ executablePath, cwd: root, args: [root, '--user-data-dir=' + profile] });
   const page = await app.firstWindow();

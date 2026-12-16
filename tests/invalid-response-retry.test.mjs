@@ -54,15 +54,15 @@ test('invalid-response 二次失败按原流程暂停并保留脱敏诊断', asy
     save: async () => {},
     generate: async ({ attemptId }) => { ids.push(attemptId); throw invalidResponse(); },
   });
-  assert.equal(ids.length, 2);
-  assert.equal(new Set(ids).size, 2);
-  assert.equal(batch.usedCalls, 2);
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(batch.usedCalls, 3);
   assert.equal(batch.state, 'paused');
   assert.equal(batch.failureCode, 'envelope');
   assert.deepEqual(batch.diagnostic, invalidResponse().diagnostic);
   assert.match(batch.reason, /模型服务返回的数据无法读取/u);
   assert.match(batch.reason, /网关返回了网页或 HTML 错误页/u);
-  assert.match(batch.reason, /已自动重试 1 次仍失败/u);
+  assert.match(batch.reason, /已自动重试 2 次仍失败/u);
   assert.match(batch.reason, /更换岗位所用线路或检查线路设置/u);
   assert.equal(chapters[0].body, '');
 });

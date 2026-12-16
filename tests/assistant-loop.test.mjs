@@ -38,13 +38,13 @@ test('模型一次给多个工具、或坏格式都被拒绝', () => {
   assert.match(nextAction({ kind: 'tool', tools: [] }).message, /一次只能给一个工具/);
 });
 
-test('步数上限 K=2：第三步取数停下并说明还需要 1 步', () => {
-  assert.equal(maxSteps, 2);
-  assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { used: 1 }).step, 2);
-  const action = nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { used: 2 });
+test('步数上限 K=4：第五步取数停下并说明还需要 1 步', () => {
+  assert.equal(maxSteps, 4);
+  assert.equal(nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { used: 3 }).step, 4);
+  const action = nextAction({ kind: 'tool', tool: 'get-chapter', id: 'one' }, { used: 4 });
   assert.equal(action.kind, 'budget');
   assert.match(action.text, /还需要 1 步，是否继续/);
-  assert.equal(action.text, budgetText(2, 2));
+  assert.equal(action.text, budgetText(4, 4));
 });
 
 test('取数结果脱敏、限长，超出标明截断', () => {
@@ -121,7 +121,7 @@ test('无法识别的方案类型点名类型，不静默当成 changes', () => 
 
 test('暂停或运行中的正文批次拦下新生成时给出下一步', () => {
   assert.match(pausedWritingText({ state: 'paused' }), /继续正文生成/);
-  assert.match(pausedWritingText({ state: 'paused', usedCalls: 5, callLimit: 5 }), /收口本批生成/u);
+  assert.match(pausedWritingText({ state: 'paused', usedCalls: 10, callLimit: 10 }), /收口本批生成/u);
   assert.match(pausedWritingText({ state: 'running' }), /进行中/);
   assert.equal(pausedWritingText({ state: 'done' }), '');
   assert.equal(pausedWritingText(undefined), '');
