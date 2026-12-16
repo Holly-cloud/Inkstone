@@ -609,6 +609,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .update-notes { white-space: pre-wrap; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
 .update-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
 .update-settings-row p { margin: 0; }
+.update-settings-copy { display: grid; gap: 3px; min-width: 0; }
 
 .formal-overview { position: sticky; top: 0; grid-column: 1 / -1; z-index: 2; min-width: 0; padding: 10px 12px; color: #453165; background: #faf6ff; border: 1px solid var(--edge); border-radius: var(--radius-control); font-size: var(--size-small); }
 .formal-overview[data-state="done"] { color: #24533e; background: #eef8f0; }

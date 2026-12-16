@@ -329,18 +329,63 @@ test('备用连接收到非白名单重定向立即停止，不再尝试更多�
   assert.equal(dohCalls, 0);
 });
 
-test('HTTP 错误分类：404/403/429 不进入备用连接，5xx 手动进入备用连接', async () => {
+test('无新版本是检查成功：版本相同与较旧都保留云端版本号且不进入 error', async () => {
+  const events = [];
+  const lines = [];
+  const manager = createManager({
+    fetchImpl: async () => jsonResponse(manifest({ version: '0.3.11', url: assetUrl('0.3.11') })),
+    notify: (state) => events.push(state),
+    log: (line) => lines.push(line),
+  });
+  const same = await manager.check({ manual: true });
+  assert.equal(same.state, 'none');
+  assert.equal(same.code, undefined);
+  assert.equal(same.empty, undefined);
+  assert.equal(same.version, '0.3.11');
+  assert.equal(same.cloudVersion, '0.3.11');
+  assert.equal(same.currentVersion, '0.3.11');
+  assert.equal(same.older, undefined);
+  assert.equal(lines.length, 0, '无新版本不记失败日志');
+  assert.equal(events.some((event) => event.state === 'error'), false);
+  assert.equal(events.at(-1).state, 'none');
+  assert.equal(events.at(-1).cloudVersion, '0.3.11');
+  assert.equal(manager.status().state, 'none');
+  assert.equal(manager.status().cloudVersion, '0.3.11');
+
+  const olderEvents = [];
+  const older = await createManager({
+    fetchImpl: async () => jsonResponse(manifest({ version: '0.3.10', url: assetUrl('0.3.10') })),
+    notify: (state) => olderEvents.push(state),
+  }).check({ manual: false });
+  assert.equal(older.state, 'none');
+  assert.equal(older.code, undefined);
+  assert.equal(older.version, '0.3.10');
+  assert.equal(older.cloudVersion, '0.3.10');
+  assert.equal(older.currentVersion, '0.3.11');
+  assert.equal(older.older, true);
+  assert.equal(olderEvents.some((event) => event.state === 'error'), false);
+  assert.equal(olderEvents.at(-1).state, 'none');
+  assert.equal(olderEvents.at(-1).cloudVersion, '0.3.10');
+});
+
+test('HTTP 错误分类：404 为云端暂无更新的信息态，403/429 不进入备用连接，5xx 手动进入备用连接', async () => {
   let resolverCalls = 0;
+  const notFoundEvents = [];
   const notFound = await createManager({
     fetchImpl: async () => new Response('', { status: 404 }),
     resolveSystem: async () => { resolverCalls += 1; return []; },
+    notify: (state) => notFoundEvents.push(state),
     log: () => {},
   }).check({ manual: true });
-  assert.equal(notFound.state, 'error');
-  assert.equal(notFound.code, 'E_HTTP_404');
-  assert.match(notFound.reason, /没有可用的更新信息/u);
+  assert.equal(notFound.state, 'none');
+  assert.equal(notFound.empty, true);
+  assert.equal(notFound.code, undefined);
+  assert.equal(notFound.version, undefined);
+  assert.equal(notFound.cloudVersion, undefined);
+  assert.equal(notFound.reason, '云端暂无更新信息。');
   assert.equal(notFound.fallbackTried, undefined);
   assert.equal(resolverCalls, 0);
+  assert.equal(notFoundEvents.some((event) => event.state === 'error'), false);
 
   const forbidden = await createManager({ fetchImpl: async () => new Response('', { status: 403 }), log: () => {} }).check({ manual: true });
   assert.equal(forbidden.code, 'E_HTTP_403');

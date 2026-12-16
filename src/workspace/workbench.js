@@ -526,8 +526,25 @@ function applyUpdateState(next) {
   const changed = previous?.state !== next.state
     || (next.state === 'fallback' && previous?.attempt !== next.attempt)
     || (next.state === 'error' && (previous?.reason !== next.reason || previous?.fallbackTried !== next.fallbackTried))
-    || (next.state === 'available' && previous?.version !== next.version);
+    || (next.state === 'none' && (previous?.empty !== next.empty || previous?.version !== next.version || previous?.cloudVersion !== next.cloudVersion || previous?.older !== next.older))
+    || (next.state === 'available' && (previous?.version !== next.version || previous?.cloudVersion !== next.cloudVersion));
   if (changed) showUpdatePanel();
+}
+
+function updateVersionLine(info = updateState ?? {}) {
+  if (!info) return '';
+  if (info.state === 'none') {
+    if (info.empty) return '云端暂无更新信息';
+    const cloud = info.cloudVersion ?? info.version;
+    if (!cloud) return '';
+    return '云端版本 v' + cloud + ' · 当前 v' + (info.currentVersion ?? '') + ' · ' + (info.older ? '云端版本较旧，已是最新' : '已是最新');
+  }
+  if (['available', 'ready', 'downloading', 'failed'].includes(info.state)) {
+    const cloud = info.cloudVersion ?? info.version;
+    if (!cloud) return '';
+    return '云端版本 v' + cloud + ' · 当前 v' + (info.currentVersion ?? '') + (info.state === 'available' ? ' · 有新版本' : '');
+  }
+  return '';
 }
 
 function showUpdatePanel() {
@@ -544,7 +561,13 @@ function showUpdatePanel() {
     body = '<p>当前版本 ' + current + '</p><p role="status">直连 GitHub 较慢，正在尝试备用连接…' + tried + '</p>';
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'none') {
-    body = '<p>当前版本 ' + current + ' 已是最新版本。</p>';
+    if (info.empty) {
+      body = '<p role="status">云端暂无更新信息。</p><p class="update-notes">云端还没有发布更新清单，当前版本可以继续使用。</p>';
+    } else {
+      const cloud = escape(String(info.cloudVersion ?? version ?? ''));
+      body = '<p>云端版本 v' + cloud + ' · 当前 v' + current + ' · ' + (info.older ? '云端版本较旧，已是最新' : '已是最新') + '</p>'
+        + (viaFallback ? '<p class="update-notes">已通过备用连接完成检查。</p>' : '');
+    }
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'error') {
     body = '<p>当前版本 ' + current + '</p><p class="form-error">' + escape(reason || '暂时连不上 GitHub，更新没有检查。') + '</p>'
@@ -552,7 +575,8 @@ function showUpdatePanel() {
     actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('重试', 'update-check', { style: 'primary' });
   } else if (state === 'available' || state === 'ready' || state === 'downloading' || state === 'failed') {
     if (!version) { notice('暂时没有可用的更新。'); return; }
-    const facts = '<p>当前 ' + current + ' → 新版本 ' + escape(version) + '</p>'
+    const cloud = escape(String(info.cloudVersion ?? version));
+    const facts = '<p>当前 v' + current + ' → 云端 v' + cloud + (state === 'available' ? ' · 有新版本' : '') + '</p>'
       + (fileName ? '<p>' + escape(fileName) + (size ? ' · ' + humanSize(size) : '') + '</p>' : '');
     if (state === 'ready') {
       body = facts + '<p>安装包已下载，SHA-256 与发布清单一致。</p><p>点「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。</p>';
@@ -1728,7 +1752,8 @@ async function modelSettings() {
     ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
     : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
   const currentVersion = updateState?.currentVersion ?? '';
-  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>线路：${gateways.map((item) => escape(item.name) + ' <code>' + escape(item.baseUrl) + '</code>').join(' · ')}</p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}<div class="update-settings-row"><p>当前版本 <code>${escape(currentVersion)}</code></p>${button('检查更新', 'update-check', { style: 'toolbar' })}</div>`);
+  const versionLine = updateVersionLine();
+  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>线路：${gateways.map((item) => escape(item.name) + ' <code>' + escape(item.baseUrl) + '</code>').join(' · ')}</p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}<div class="update-settings-row"><div class="update-settings-copy"><p>当前版本 <code>${escape(currentVersion)}</code></p>${versionLine ? `<p class="update-notes" data-update-cloud>${escape(versionLine)}</p>` : ''}</div>${button('检查更新', 'update-check', { style: 'toolbar' })}</div>`);
   for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
     dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }

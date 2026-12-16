@@ -4,7 +4,7 @@ import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isAllowedFetchUrl } from './config.mjs';
 import { createGithubFetcher, headerValue, normalizeError, shouldFallbackCode, updateErrorReason, UpdateFetchError } from './github-fetch.mjs';
-import { readManifest } from './manifest.mjs';
+import { compareVersions, readManifest } from './manifest.mjs';
 
 const downloadTimeout = 5 * 60 * 1000;
 const maxDownloadRedirects = 5;
@@ -20,9 +20,10 @@ export function createUpdateManager({
 }) {
   const fetcher = createGithubFetcher({ fetchImpl, httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts, allowLoopback });
   let available = null;
+  let knownCloudVersion = null;
   let state = { state: 'idle' };
   let inflight = null;
-  const status = () => ({ ...state, currentVersion: version });
+  const status = () => ({ ...state, currentVersion: version, ...(knownCloudVersion == null ? {} : { cloudVersion: knownCloudVersion }) });
   const publish = (next) => { state = next; const snapshot = status(); try { notify(snapshot); } catch {} return snapshot; };
 
   function failStatus(error) {
@@ -38,6 +39,24 @@ export function createUpdateManager({
     return next;
   }
 
+  function publishEmpty() {
+    available = null;
+    knownCloudVersion = null;
+    return publish({ state: 'none', empty: true, reason: '云端暂无更新信息。' });
+  }
+
+  function settleFailure(error) {
+    const normalized = normalizeError(error);
+    if (normalized.code === 'E_HTTP_404') {
+      // 仓库还没有发布 update/latest.json 是正常状态，不是检查失败。
+      log('[update] 云端暂无更新信息（尚未发布清单）。');
+      return publishEmpty();
+    }
+    const next = failStatus(normalized);
+    log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
+    return publish(next);
+  }
+
   function settleManifest(text, viaFallback) {
     let payload;
     try { payload = JSON.parse(text); }
@@ -48,15 +67,21 @@ export function createUpdateManager({
     const manifest = readManifest(payload, { channel, currentVersion: version, allowLoopback });
     if (manifest.state === 'available') {
       available = manifest;
+      knownCloudVersion = manifest.version;
       return {
-        state: 'available', version: manifest.version, fileName: manifest.fileName,
-        size: manifest.size, notes: manifest.notes, publishedAt: manifest.publishedAt,
+        state: 'available', version: manifest.version, cloudVersion: manifest.version,
+        fileName: manifest.fileName, size: manifest.size, notes: manifest.notes, publishedAt: manifest.publishedAt,
         ...(viaFallback ? { viaFallback: true } : {}),
       };
     }
     if (manifest.state === 'none') {
       available = null;
-      return { state: 'none', version: manifest.version };
+      knownCloudVersion = manifest.version;
+      return {
+        state: 'none', version: manifest.version, cloudVersion: manifest.version,
+        ...(compareVersions(manifest.version, version) < 0 ? { older: true } : {}),
+        ...(viaFallback ? { viaFallback: true } : {}),
+      };
     }
     log('[update] 清单不可用：' + manifest.reason);
     return { state: 'error', code: 'E_MANIFEST_INVALID', reason: updateErrorReason('E_MANIFEST_INVALID') };
@@ -68,6 +93,7 @@ export function createUpdateManager({
   };
 
   async function runCheck(manual) {
+    knownCloudVersion = null;
     publish({ state: 'checking', phase: 'direct' });
     if (!isAllowedFetchUrl(manifestUrl, { allowLoopback })) {
       const next = failStatus(new UpdateFetchError('E_SOURCE_URL'));
@@ -78,9 +104,7 @@ export function createUpdateManager({
       const response = await fetcher.fetchManifestText(manifestUrl, { manual, ...fallbackCallbacks });
       return publish(settleManifest(response.text, response.viaFallback));
     } catch (error) {
-      const next = failStatus(error);
-      log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
-      return publish(next);
+      return settleFailure(error);
     }
   }
 
@@ -89,9 +113,7 @@ export function createUpdateManager({
       const response = await fetcher.fallbackManifestText(manifestUrl, fallbackCallbacks);
       return publish(settleManifest(response.text, true));
     } catch (error) {
-      const next = failStatus(error);
-      log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
-      return publish(next);
+      return settleFailure(error);
     }
   }
 

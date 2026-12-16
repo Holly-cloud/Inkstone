@@ -60,6 +60,7 @@ test('静默检查：清单 0.3.4、当前 0.3.3 → 有更新，且未发生下
     const status = await manager.check();
     assert.equal(status.state, 'available');
     assert.equal(status.version, '0.3.4');
+    assert.equal(status.cloudVersion, '0.3.4');
     assert.equal(status.notes, '示例更新说明');
     assert.equal(hits.manifest, 1);
     assert.equal(hits.downloads, 0, '只提示，不自动下载');
@@ -74,6 +75,11 @@ test('清单版本与当前版本相同 → 不提示更新', async () => {
   try {
     const status = await managerFor(base, directory).check();
     assert.equal(status.state, 'none');
+    assert.equal(status.version, '0.3.3');
+    assert.equal(status.cloudVersion, '0.3.3');
+    assert.equal(status.currentVersion, '0.3.3');
+    assert.equal(status.code, undefined);
+    assert.equal(status.older, undefined);
     assert.equal(hits.downloads, 0);
   } finally { await close(); await done(); }
 });

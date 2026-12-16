@@ -33,7 +33,6 @@ export class UpdateFetchError extends Error {
 }
 
 export function updateErrorReason(code) {
-  if (code === 'E_HTTP_404') return '暂时没有可用的更新信息。';
   if (code === 'E_HTTP_403' || code === 'E_HTTP_429') return '更新服务暂时限制访问，请稍后再试。';
   if (code === 'E_HTTP_5XX') return '更新服务暂时不可用，稍后再试。';
   if (code === 'E_HTTP_OTHER') return '更新服务返回了异常状态，请稍后再试。';
