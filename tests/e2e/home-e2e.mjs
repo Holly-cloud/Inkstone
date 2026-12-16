@@ -4,32 +4,24 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
-import { _electron as electron } from 'playwright-core';
 import { openStore } from '../../src/desktop/storage/store.mjs';
 import { seed } from '../../src/project/example-project.js';
 import { trialDirectory, trialProject } from '../../src/project/trial-production.js';
 import { addRule } from '../../src/writing-rules/rules-model.mjs';
+import { cleanEnv, launchDesktop, readSnapshot, stopApp } from './helpers/desktop-session.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts');
 const executablePath = (await import('electron')).default;
-const env = { ...process.env };
-for (const name of Object.keys(env)) {
-  if (/^(?:NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/i.test(name)) delete env[name];
-}
+const env = cleanEnv();
 mkdirSync(artifacts, { recursive: true });
 const run = mkdtempSync(join(artifacts, 'home-e2e-'));
 const empty = { projects: [], projectId: '', chapterId: '' };
 const stamp = '2024-01-02T03:04:05.000Z';
 const cards = '.home button.home-card[data-action="open-project"][data-value]';
 const action = (page, name) => page.locator('[data-action="' + name + '"]');
-function snapshot(dir) {
-  // Inspect disk without resetting the renderer's tracked save revision via load().
-  const db = new DatabaseSync(join(dir, 'writing.sqlite'), { readOnly: true });
-  try { return JSON.parse(db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? 'null'); }
-  finally { db.close(); }
-}
+// Inspect disk without resetting the renderer's tracked save revision via load().
+const snapshot = (dir) => readSnapshot(dir);
 const timeout = { timeout: 60000 };
 
 function store(dir, data) {
@@ -44,16 +36,25 @@ async function desktop(name, data, check, trial) {
   if (data) store(dir, data);
   if (trial) store(join(dir, trialDirectory), { projects: [trial], projectId: trial.id, chapterId: trial.chapters[0].id });
   const start = performance.now();
-  const app = await electron.launch({ executablePath, args: [trial ? join(root, 'tests/fixtures/transport-entry.mjs') : root, ...(trial ? ['--inkstone-test-transports'] : []), '--user-data-dir=' + dir], env, cwd: root, timeout: 30000 });
+  const launched = await launchDesktop({
+    root,
+    profile: dir,
+    mode: trial ? 'transport' : 'app',
+    env,
+    timeout: 30000,
+    beforePage: async (app) => {
+      assert.deepEqual(await app.evaluate(({ app }) => ({ profile: app.getPath('userData'), packaged: app.isPackaged })), { profile: dir, packaged: false });
+    },
+  });
+  const app = launched.app;
   try {
-    assert.deepEqual(await app.evaluate(({ app }) => ({ profile: app.getPath('userData'), packaged: app.isPackaged })), { profile: dir, packaged: false });
-    const page = await app.firstWindow();
+    const page = launched.page;
     page.setDefaultTimeout(10000);
     await page.locator('.home').waitFor();
     const ready = performance.now() - start;
     assert.equal(await page.evaluate(async () => (await window.zhijianDesktop.modelStatus()).value.mode), trial ? 'live' : 'unavailable');
     await check(page, app, dir, ready);
-  } finally { await app.close(); }
+  } finally { await stopApp(app); }
 }
 
 for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stored-empty', empty, '暂无作品']]) {
@@ -425,4 +426,75 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     assert.equal(await chosen.evaluate((node) => node === document.activeElement), true);
     assert.equal(await scroll.evaluate((node) => node.scrollTop), offset);
   });
+});
+test('创建作品：建项方式按钮、题材候选、主线引导与必填提示与最小窗口无横溢出', timeout, async () => {
+  const dir = join(run, 'project-premise');
+  mkdirSync(dir);
+  const launched = await launchDesktop({
+    root,
+    profile: dir,
+    mode: 'app',
+    env: cleanEnv({ INKSTONE_UPDATE_BASE_URL: 'http://127.0.0.1:1' }),
+    beforePage: async (app) => {
+      assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir);
+    },
+  });
+  const { app, page } = launched;
+  page.setDefaultTimeout(5000);
+  try {
+    await page.locator('.home [data-action="new-project"]').click();
+    const dialog = page.getByRole('dialog', { name: '创建作品' });
+    const mode = dialog.locator('fieldset.mode-options');
+    assert.equal(await dialog.locator('select[name="mode"]').count(), 0, '建项方式不再使用下拉框');
+    assert.equal(await mode.getByRole('radio', { name: '自由写作', exact: true }).isChecked(), true);
+    assert.equal(await dialog.getByText('自由写作（章节自己加）').count(), 0);
+    assert.equal(await mode.getByRole('radio').count(), 3);
+    const genre = dialog.getByRole('textbox', { name: '题材' });
+    await genre.focus();
+    const genreOption = dialog.locator('[data-genre-option]');
+    assert.ok(await genreOption.count() >= 5);
+    await genre.fill('悬');
+    assert.equal(await dialog.locator('[data-genre-option]:visible').count(), 1);
+    await dialog.locator('[data-genre-option]:visible').click();
+    assert.equal(await genre.inputValue(), '悬疑');
+
+    const premise = dialog.getByRole('textbox', { name: '这是个什么故事？' });
+    assert.equal(await premise.isVisible(), false);
+    await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
+    await premise.waitFor();
+    assert.equal(await premise.inputValue(), '');
+    const example = dialog.locator('#premise-example');
+    assert.match(await example.innerText(), /林岚.*市长.*代价.*失去了父亲的信任/u);
+    const candidates = dialog.locator('[data-premise-option]');
+    assert.equal(await candidates.count(), 3);
+    await candidates.first().click();
+    assert.match(await premise.inputValue(), /^实习记者林岚为了查清洪灾真相/u);
+    await premise.fill('');
+    assert.equal(await dialog.locator('[name="formalConsent"]').count(), 0, '不再出现素材范围勾选项');
+    mkdirSync(artifacts, { recursive: true });
+    await page.screenshot({ path: join(artifacts, 'project-premise-planned.png'), animations: 'disabled' });
+
+    await dialog.getByRole('textbox', { name: '书名' }).fill('潮门档案');
+    await dialog.getByRole('textbox', { name: '题材' }).fill('悬疑');
+    await dialog.getByRole('button', { name: '创建作品' }).click();
+    const error = dialog.getByRole('alert');
+    await error.waitFor();
+    assert.equal(await error.innerText(), '请填写这是个什么故事？');
+    const window = await app.browserWindow(page);
+    await window.evaluate(win => { win.setSize(win.getMinimumSize()[0], 740); });
+    await page.waitForFunction(() => innerWidth <= 490);
+    assert.ok(await dialog.evaluate(node => [node, ...node.querySelectorAll('.dialog-body, .dialog-foot, [name="premise"], #premise-example')].every(el => el.scrollWidth <= el.clientWidth)));
+    await example.scrollIntoViewIfNeeded();
+    const layout = await example.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const body = el.closest('.dialog-body').getBoundingClientRect();
+      return { top: rect.top - body.top, bottom: body.bottom - rect.bottom, width: innerWidth, height: innerHeight };
+    });
+    assert.ok(layout.top >= -1 && layout.bottom >= -1, JSON.stringify(layout));
+    await page.screenshot({ path: join(artifacts, 'project-premise-required-narrow.png'), animations: 'disabled' });
+
+    console.log('题材候选、建项方式按钮、无勾选项、主线新标题与候选及最小窗口宽度无横溢出：通过');
+  } finally {
+    await stopApp(app);
+  }
 });
