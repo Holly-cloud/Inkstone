@@ -35,9 +35,6 @@ export function readManifest(payload, { channel, currentVersion, allowLoopback =
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return invalid('更新清单不是对象');
   if (payload.channel !== channel) return invalid('更新通道不一致');
   if (typeof payload.version !== 'string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/u.test(payload.version)) return invalid('只接受正式版本号');
-  const order = compareVersions(payload.version, currentVersion);
-  if (order === null) return invalid('版本号无法识别');
-  if (order <= 0) return { state: 'none', version: payload.version };
   const fileName = 'Inkstone-Setup-' + payload.version + '-x64.exe';
   let url = null;
   try { url = new URL(String(payload.url)); } catch {}
@@ -48,6 +45,9 @@ export function readManifest(payload, { channel, currentVersion, allowLoopback =
   if (payload.publishedAt != null && (typeof payload.publishedAt !== 'string' || Number.isNaN(Date.parse(payload.publishedAt)))) return invalid('发布时间格式无效');
   const notes = notesText(payload.notes);
   if (notes === null) return invalid('更新说明格式无效');
+  const order = compareVersions(payload.version, currentVersion);
+  if (order === null) return invalid('版本号无法识别');
+  if (order <= 0) return { state: 'none', version: payload.version };
   return {
     state: 'available', version: payload.version, fileName, url: url.href,
     size: payload.size, sha256: payload.sha256.toLowerCase(), notes, publishedAt: payload.publishedAt ?? null,

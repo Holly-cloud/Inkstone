@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { compareVersions, readManifest } from '../src/desktop/update/manifest.mjs';
-import { defaultUpdateBaseUrl } from '../src/desktop/update/config.mjs';
+import { defaultUpdateBaseUrl, isAllowedFetchUrl } from '../src/desktop/update/config.mjs';
 import { buildHttpsOptions } from '../src/desktop/update/github-fetch.mjs';
 import { createUpdateManager } from '../src/desktop/update/manager.mjs';
 
@@ -82,6 +85,20 @@ test('清单校验：只接受 stable 正式版、GitHub Release 资产路径、
   const loopback = 'http://127.0.0.1:4321/Holly-cloud/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe';
   assert.equal(readManifest(manifest({ url: loopback }), { channel: 'stable', currentVersion: '0.3.11' }).state, 'invalid');
   assert.equal(readManifest(manifest({ url: loopback }), { channel: 'stable', currentVersion: '0.3.11', allowLoopback: true }).state, 'available');
+});
+
+test('版本不高于当前时也先校验完整清单，非法旧清单报无效而非 none', () => {
+  const cases = [
+    ['旧版本 URL 非白名单', manifest({ version: '0.3.10', url: 'https://evil.example/Holly-cloud/Inkstone/releases/download/v0.3.10/Inkstone-Setup-0.3.10-x64.exe' })],
+    ['旧版本哈希非法', manifest({ version: '0.3.10', url: assetUrl('0.3.10'), sha256: 'abc' })],
+    ['旧版本大小非法', manifest({ version: '0.3.10', url: assetUrl('0.3.10'), size: 0 })],
+    ['同版本说明非法', manifest({ version: '0.3.11', url: assetUrl('0.3.11'), notes: 123 })],
+  ];
+  for (const [name, payload] of cases) {
+    const result = readManifest(payload, { channel: 'stable', currentVersion: '0.3.11' });
+    assert.equal(result.state, 'invalid', name);
+    assert.equal(result.code, 'E_MANIFEST_INVALID', name);
+  }
 });
 
 test('启动静默检查只直连一次：超时不进入备用连接、不解析 DNS、不重复日志', async () => {
@@ -461,4 +478,101 @@ test('HTTPS 连接参数保持 SNI、Host 与默认证书校验，未关闭校�
   const source = readFileSync(new URL('../src/desktop/update/github-fetch.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /rejectUnauthorized\s*:\s*false/u);
   assert.doesNotMatch(source, /checkServerIdentity\s*:/u);
+});
+
+test('Release 资产下载放行官方 release-assets.githubusercontent.com 重定向，非白名单主机仍拒绝', async () => {
+  assert.equal(isAllowedFetchUrl('https://release-assets.githubusercontent.com/github-production-release-asset/123'), true);
+  assert.equal(isAllowedFetchUrl('https://release-assets.githubusercontent.com.evil.example/github-production-release-asset/123'), false);
+  const content = Buffer.from('synthetic release asset bytes');
+  const hash = createHash('sha256').update(content).digest('hex');
+  const version = '0.3.12';
+  const fileName = 'Inkstone-Setup-0.3.12-x64.exe';
+  const asset = assetUrl(version);
+  const payload = manifest({ version, url: asset, size: content.length, sha256: hash });
+  const releaseAsset = 'https://release-assets.githubusercontent.com/github-production-release-asset/123/456?token=abc';
+  async function runDownload(redirectTo) {
+    const directory = await mkdtemp(join(tmpdir(), 'inkstone-update-redirect-'));
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(url);
+      if (url === manifestUrl) return jsonResponse(payload);
+      if (url === asset) return new Response(null, { status: 302, headers: { location: redirectTo } });
+      if (url === releaseAsset) return new Response(content, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+      return new Response('', { status: 404 });
+    };
+    try {
+      const manager = createUpdateManager({ version: '0.3.11', manifestUrl, directory, fetchImpl, log: () => {} });
+      await manager.check({ manual: false });
+      try {
+        const status = await manager.download();
+        return { status, calls, saved: await readFile(join(directory, fileName)) };
+      } catch (error) {
+        return { error, calls };
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+  const positive = await runDownload(releaseAsset);
+  assert.equal(positive.error, undefined);
+  assert.equal(positive.status.state, 'ready');
+  assert.equal(positive.saved.equals(content), true);
+  assert.deepEqual(positive.calls, [manifestUrl, asset, releaseAsset]);
+
+  const negative = await runDownload('https://release-assets.githubusercontent.com.evil.example/github-production-release-asset/123');
+  assert.ok(negative.error);
+  assert.match(negative.error.publicMessage, /不允许的位置/u);
+  assert.deepEqual(negative.calls, [manifestUrl, asset]);
+});
+
+test('备用总预算为硬上限：慢 DoH 多端点不超预算且限制请求次数', async () => {
+  async function run(timeouts, budgetMs) {
+    let calls = 0;
+    let httpsCalls = 0;
+    const started = Date.now();
+    const status = await createManager({
+      fetchImpl: async () => { throw new TypeError('failed'); },
+      resolveSystem: async () => [],
+      dohEndpoints: ['https://dns.alidns.com/resolve', 'https://doh.pub/dns-query', 'https://cloudflare-dns.com/dns-query'],
+      dohFetchImpl: () => { calls += 1; return new Promise(() => {}); },
+      httpsImpl: async () => { httpsCalls += 1; throw new Error('不应发起 IP 连接'); },
+      timeouts: { directMs: 15, dnsMs: 30, attemptMs: 40, fallbackBudgetMs: budgetMs, maxAttempts: 4, ...timeouts },
+    }).check({ manual: true });
+    return { status, calls, httpsCalls, elapsed: Date.now() - started };
+  }
+  const tight = await run({ dohMs: 2500 }, 150);
+  assert.equal(tight.status.state, 'error');
+  assert.equal(tight.status.fallbackTried, true);
+  assert.equal(tight.status.attempts, 0);
+  assert.equal(tight.httpsCalls, 0);
+  assert.equal(tight.calls, 1, '预算耗尽后不再发起 AAAA 或下一端点');
+  assert.ok(tight.elapsed >= 110 && tight.elapsed < 400, '总耗时受 150ms 预算约束：' + tight.elapsed);
+
+  const stepped = await run({ dohMs: 50 }, 150);
+  assert.equal(stepped.status.state, 'error');
+  assert.equal(stepped.status.fallbackTried, true);
+  assert.equal(stepped.status.attempts, 0);
+  assert.equal(stepped.httpsCalls, 0);
+  assert.ok(stepped.calls >= 1 && stepped.calls <= 3, '多端点慢响应只发有限请求：' + stepped.calls);
+  assert.ok(stepped.elapsed >= 110 && stepped.elapsed < 400, '多端点总耗时受 150ms 预算约束：' + stepped.elapsed);
+});
+
+test('备用总预算同样约束慢系统 DNS：耗尽后不再查 DoH 或连接 IP', async () => {
+  let dohCalls = 0;
+  let httpsCalls = 0;
+  const started = Date.now();
+  const status = await createManager({
+    fetchImpl: async () => { throw new TypeError('failed'); },
+    resolveSystem: () => new Promise(() => {}),
+    resolveDoh: async () => { dohCalls += 1; return ['10.0.0.1']; },
+    httpsImpl: async () => { httpsCalls += 1; return { status: 200, headers: {}, body: JSON.stringify(manifest()) }; },
+    timeouts: { directMs: 15, dnsMs: 500, attemptMs: 100, fallbackBudgetMs: 100, maxAttempts: 4 },
+  }).check({ manual: true });
+  const elapsed = Date.now() - started;
+  assert.equal(status.state, 'error');
+  assert.equal(status.code, 'E_TIMEOUT');
+  assert.equal(status.fallbackTried, true);
+  assert.equal(dohCalls, 0);
+  assert.equal(httpsCalls, 0);
+  assert.ok(elapsed >= 70 && elapsed < 350, 'DNS 超时后不继续消耗总预算：' + elapsed);
 });

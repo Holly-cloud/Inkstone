@@ -4,7 +4,7 @@ export const updateRepo = 'Holly-cloud/Inkstone';
 export const updateBranch = 'main';
 export const defaultUpdateBaseUrl = 'https://raw.githubusercontent.com/Holly-cloud/Inkstone/main';
 export const manifestPath = '/update/latest.json';
-export const githubHosts = new Set(['raw.githubusercontent.com', 'github.com', 'objects.githubusercontent.com', 'api.github.com']);
+export const githubHosts = new Set(['raw.githubusercontent.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'api.github.com']);
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
 export function isLoopbackHost(hostname) {

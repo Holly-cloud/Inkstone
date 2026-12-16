@@ -216,36 +216,42 @@ function createDohResolver({ fetchImpl, endpoints, timeouts }) {
     url.searchParams.set('name', host);
     url.searchParams.set('type', type);
     const controller = new AbortController();
-    const response = await withTimeout(
-      Promise.resolve().then(() => fetchImpl(url.href, { headers: { accept: 'application/dns-json' }, redirect: 'error', signal: controller.signal })),
-      timeoutMs,
-      () => controller.abort(),
-    );
-    if (!response.ok) throw new UpdateFetchError('E_DNS');
-    const text = await readTextLimited(response, timeouts.maxManifestBytes);
-    let data;
-    try { data = JSON.parse(text); } catch { throw new UpdateFetchError('E_DNS'); }
-    const answers = Array.isArray(data?.Answer) ? data.Answer : [];
-    return answers.map((item) => String(item?.data ?? '')).filter((value) => isIP(value));
+    const work = (async () => {
+      const response = await fetchImpl(url.href, { headers: { accept: 'application/dns-json' }, redirect: 'error', signal: controller.signal });
+      if (!response.ok) throw new UpdateFetchError('E_DNS');
+      const text = await readTextLimited(response, timeouts.maxManifestBytes);
+      let data;
+      try { data = JSON.parse(text); } catch { throw new UpdateFetchError('E_DNS'); }
+      const answers = Array.isArray(data?.Answer) ? data.Answer : [];
+      return answers.map((item) => String(item?.data ?? '')).filter((value) => isIP(value));
+    })();
+    return withTimeout(work, timeoutMs, () => controller.abort());
   }
   return async function resolveDoh(host, budgetMs) {
     const key = String(host).toLowerCase();
     const now = Date.now();
     const cached = cache.get(key);
     if (cached && cached.expiresAt > now) return cached.ips.slice();
+    const deadline = now + Math.max(1, Number.isFinite(budgetMs) ? budgetMs : timeouts.dohMs);
+    const left = () => deadline - Date.now();
+    const queryBudget = () => Math.min(timeouts.dohMs, left());
     const ips = [];
     const seen = new Set();
     for (const endpoint of endpoints) {
-      const remaining = Math.max(1, Math.min(timeouts.dohMs, budgetMs > 0 ? budgetMs : timeouts.dohMs));
+      if (left() <= 0) break;
+      let list = [];
       try {
-        let list = [];
-        try { list = await query(host, endpoint, 'A', remaining); } catch {}
-        if (!list.length) {
-          try { list = await query(host, endpoint, 'AAAA', Math.max(1, Math.min(timeouts.dohMs, budgetMs > 0 ? budgetMs - (timeouts.dohMs - remaining) : timeouts.dohMs))); } catch {}
-        }
-        for (const ip of list) if (!seen.has(ip)) { seen.add(ip); ips.push(ip); }
-        if (ips.length) break;
+        const first = queryBudget();
+        if (first > 0) list = await query(host, endpoint, 'A', first);
       } catch {}
+      if (!list.length && left() > 0) {
+        try {
+          const second = queryBudget();
+          if (second > 0) list = await query(host, endpoint, 'AAAA', second);
+        } catch {}
+      }
+      for (const ip of list) if (!seen.has(ip)) { seen.add(ip); ips.push(ip); }
+      if (ips.length || left() <= 0) break;
     }
     if (!ips.length) throw new UpdateFetchError('E_DNS');
     cache.set(key, { ips: ips.slice(), expiresAt: now + timeouts.dohCacheMs });
@@ -367,17 +373,26 @@ export function createGithubFetcher({
         const key = host.toLowerCase();
         let record = records.get(key);
         if (!record) { record = { system: null, doh: null }; records.set(key, record); }
-        if (record.system === null) record.system = await resolveSystemSafe(host, Math.min(timeouts.dnsMs, Math.max(1, remaining())));
+        if (record.system === null) {
+          const left = remaining();
+          record.system = left > 0 ? await resolveSystemSafe(host, Math.min(timeouts.dnsMs, left)) : [];
+        }
         // 系统 DNS 先试最多 2 个地址，连接失败后给公共 DoH 留出尝试余量；总 IP 尝试上限仍为 4 个。
         let outcome = await tryIps(record.system.slice(0, 2));
         if (outcome?.text !== undefined) return { text: outcome.text, viaFallback: true, attempts };
         if (outcome?.redirect) continue;
         if (attempts < timeouts.maxAttempts && remaining() > 0) {
           if (record.doh === null) {
-            try {
-              record.doh = await dohResolver(host, Math.max(1, Math.min(timeouts.dohMs, remaining())));
-            } catch (error) {
-              lastError ??= normalizeError(error);
+            const left = remaining();
+            if (left > 0) {
+              try {
+                const dohTask = Promise.resolve().then(() => dohResolver(host, left));
+                record.doh = resolveDoh ? await withTimeout(dohTask, left) : await dohTask;
+              } catch (error) {
+                lastError ??= normalizeError(error);
+                record.doh = [];
+              }
+            } else {
               record.doh = [];
             }
           }

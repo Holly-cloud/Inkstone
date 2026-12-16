@@ -32,6 +32,9 @@ export function buildLatestManifest({
 }
 
 export async function manifestForFile({ file, version, notes = '', publishedAt }) {
+  if (typeof version !== 'string' || !stableVersion.test(version)) throw new Error('版本号必须是 x.y.z 正式版本。');
+  const expectedName = 'Inkstone-Setup-' + version + '-x64.exe';
+  if (path.basename(file) !== expectedName) throw new Error('安装包文件名必须是 ' + expectedName + '，实际是：' + path.basename(file));
   const stat = await statSync(file);
   if (!stat.isFile() || stat.size <= 0) throw new Error('安装包不存在或不是文件：' + file);
   const hash = createHash('sha256');

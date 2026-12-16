@@ -26,7 +26,7 @@ test('发布清单生成：字段完整，URL 与文件名匹配版本', () => {
 test('发布清单生成：从合成安装包读取大小并计算 SHA-256', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'inkstone-release-'));
   try {
-    const file = join(directory, 'synthetic.exe');
+    const file = join(directory, 'Inkstone-Setup-0.3.12-x64.exe');
     const content = Buffer.from('synthetic installer bytes');
     await writeFile(file, content);
     const manifest = await manifestForFile({
@@ -34,6 +34,10 @@ test('发布清单生成：从合成安装包读取大小并计算 SHA-256', asy
     });
     assert.equal(manifest.size, content.length);
     assert.equal(manifest.sha256, createHash('sha256').update(content).digest('hex'));
-    await assert.rejects(manifestForFile({ file: join(directory, 'missing.exe'), version: '0.3.12' }));
+    const wrongName = join(directory, 'Inkstone-Setup-0.3.11-x64.exe');
+    await writeFile(wrongName, content);
+    await assert.rejects(manifestForFile({ file: wrongName, version: '0.3.12' }), /文件名必须是/u);
+    await assert.rejects(manifestForFile({ file, version: '0.3.13' }), /文件名必须是/u);
+    await assert.rejects(manifestForFile({ file: join(directory, 'missing', 'Inkstone-Setup-0.3.12-x64.exe'), version: '0.3.12' }));
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
