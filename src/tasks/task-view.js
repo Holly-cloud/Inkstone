@@ -1,6 +1,6 @@
 import { icon } from '../shared/ui/icons.js';
 import { escape, button } from '../shared/ui/dom.js';
-import { relativeTime } from '../assistant/task-model.js';
+import { relativeTime, elapsedText } from '../assistant/task-model.js';
 import { displayState, taskStatusText } from './task-log.js';
 import { diagnosticText } from '../model-access/failures.js';
 
@@ -14,20 +14,24 @@ function progressText(task) {
   const progress = task.progress;
   if (!progress) return '';
   const parts = [];
-  if (Number.isFinite(progress.total)) parts.push('本批 ' + (progress.done ?? 0) + '/' + progress.total + ' ' + (progress.unit || '章'));
+  if (Number.isFinite(progress.batchIndex) && Number.isFinite(progress.batchTotal)) {
+    parts.push('第 ' + progress.batchIndex + '/' + progress.batchTotal + ' 批');
+    if (Number.isFinite(progress.done)) parts.push('已完成 ' + progress.done + '/' + progress.batchTotal + ' 批');
+  } else if (Number.isFinite(progress.total)) parts.push('本批 ' + (progress.done ?? 0) + '/' + progress.total + ' ' + (progress.unit || '章'));
   if (Number.isFinite(progress.callsUsed) && Number.isFinite(progress.callLimit)) parts.push('调用 ' + progress.callsUsed + '/' + progress.callLimit);
   return parts.join(' · ');
 }
 
 function actionFor(task, state) {
   if (state === 'running' || state === 'stale') {
-    if (task.kind === 'formal-writing') return button('暂停', 'task-pause', { value: task.id, style: 'toolbar' });
+    if (['formal-writing', 'formal-prepare'].includes(task.kind)) return button('暂停', 'task-pause', { value: task.id, style: 'toolbar' });
     if (['handoff', 'assistant', 'draft', 'review-ai', 'facts-extract', 'project-ai'].includes(task.kind)) {
       return button('取消', 'task-cancel', { value: task.id, style: 'ghost subtle' });
     }
     return '';
   }
-  const label = task.kind === 'review-generate' ? '查看批注'
+  const label = task.kind === 'formal-prepare' ? '查看筹备'
+    : task.kind === 'review-generate' ? '查看批注'
     : task.kind === 'review-apply' ? '查看修订'
       : task.kind === 'handoff' ? '查看角色状态'
         : task.kind === 'facts-extract' ? '查看候选' : '查看';
@@ -64,8 +68,12 @@ function taskItem(task, now) {
   } else if (task.result?.summary) {
     html += '<p class="task-result">' + escape(task.result.summary) + '</p>';
   }
+  const batchStartedAt = task.kind === 'formal-prepare' ? task.progress?.batchStartedAt : '';
+  const elapsed = batchStartedAt
+    ? '本批已用 <time data-task-elapsed="' + escape(batchStartedAt) + '">' + escape(elapsedText(batchStartedAt, now)) + '</time>'
+    : '';
   const left = state === 'running' || state === 'stale'
-    ? [progressText(task), '最近活动：' + clock(task.lastAt, now)].filter(Boolean).join(' · ')
+    ? [progressText(task), elapsed, '最近活动：' + clock(task.lastAt, now)].filter(Boolean).join(' · ')
     : clock(task.endedAt || task.lastAt, now);
   html += '<p class="task-activity"><span class="task-activity-text">' + left + '</span>' +
     '<span class="task-actions">' + actionFor(task, state) + '</span></p>';

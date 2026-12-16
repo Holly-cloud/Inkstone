@@ -23,6 +23,19 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   assert.match(runningOverview, /data-kind="timeline" data-value="timeline" data-state="running"><input class="batch-radio" type="radio" name="prep-stage" value="timeline" checked>/u);
   assert.match(runningOverview, /第 1–20 章[\s\S]*第 21–40 章[\s\S]*第 41–60 章/u, '批次明细按批列出章号范围');
   assert.match(view(), /校验中.*调用：3\/45.*估算中/u);
+  const fresh = formalView(b, { task, running: true, resultTab: '', batch: { kind: 'timeline' }, stage: '正在调用模型', batchStartedAt: new Date().toISOString() }).prep.html;
+  assert.match(fresh, /data-prep-live data-prep-started="/u);
+  assert.match(fresh, /第 3\/19 批 · 时间线与伏笔/u);
+  assert.match(fresh, /正在调用模型/u);
+  assert.match(fresh, /已完成 2\/19 批/u);
+  assert.match(fresh, /本批已用 <time data-prep-elapsed="/u);
+  assert.match(fresh, /data-prep-live-hint hidden/u, '刚开始不急着显示等待过久的安抚文案');
+  const waited = formalView(b, { task, running: true, resultTab: '', batch: { kind: 'timeline' }, stage: '正在调用模型', batchStartedAt: stamp(0) }).prep.html;
+  assert.match(waited, /通常每批需要 1–3 分钟/u);
+  assert.doesNotMatch(waited, /data-prep-live-hint hidden/u, '等久了给出安抚文案');
+  const liveHtml = waited.match(/<div class="prep-live"[\s\S]*?<\/p><\/div>/u)?.[0] ?? '';
+  assert.match(liveHtml, /通常每批需要 1–3 分钟/u);
+  assert.doesNotMatch(liveHtml, /%|剩余/u, '等待进度不伪造百分比或剩余时间');
   task.steps.push(step('世界规则', 2, 6), { status: 'fail', at: stamp(9), startedAt: stamp(0), label: '无效样本' });
   assert.match(view(), /预计剩余：约 51 秒/u);
 });
@@ -46,7 +59,7 @@ test('停止原因转义、额度耗尽不提供重试，完成后的历史失�
   const overview = preparationOverview(b, { task });
   assert.match(overview, /成功完成 19\/19 批.*总耗时 30 秒/u);
   assert.doesNotMatch(overview, /失败回看|批次失败|重试本批/u);
-  assert.match(overview, /<div class="formal-overview-failures" aria-label="筹备记录">.*已处理的历史记录.*限流；无效结果/u);
+  assert.doesNotMatch(overview, /限流|无效结果|formal-overview-failures/u, '完成放行后旧失败不再挂在页面上');
   assert.match(overview, /class="batch-board" data-selected="outlines"/u, '完成态默认看最后的多批阶段');
   assert.match(overview, /class="batch-radio" type="radio" name="prep-stage" value="outlines" checked>/u);
   assert.match(overview, /data-kind="segments" data-value="segments" data-state="done"><input class="batch-radio" type="radio" name="prep-stage" value="segments">/u);
@@ -68,4 +81,27 @@ test('运行中的多批阶段默认展开，当前批高亮', () => {
   assert.match(html, /class="batch-panel" id="batch-panel-segments" data-kind="segments" data-state="running"/u);
   assert.match(html, /<li class="batch-item" data-kind="segments" data-state="done" data-start="0" data-end="20">[\s\S]*?✓[\s\S]*?第 1–20 章[\s\S]*?已完成/u);
   assert.match(html, /<li class="batch-item is-current" data-kind="segments" data-state="running" data-start="20" data-end="40">[\s\S]*?第 21–40 章[\s\S]*?进行中/u, '当前批高亮并写明范围');
+});
+
+test('已成功批次的旧失败不再挂在底部，格式失败主文案是人话、技术错误留在诊断详情', () => {
+  const b = book(), p = b.production;
+  p.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(b), story: {}, world: {} };
+  p.preparation = {
+    state: 'failed', index: 3, total: 19, kind: 'timeline', failureCode: 'structure',
+    reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 1 次仍未通过，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以点「重试本批」重新生成这一批。',
+    diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } }, at: stamp(9),
+  };
+  const task = { label: formalChainLabel, outcome: 'failed', lastAt: stamp(9), steps: [
+    { label: '第 2/19 批 · 人物、关系与世界规则', status: 'fail', detail: '旧回包语法错误' },
+    { label: '第 2/19 批 · 人物、关系与世界规则', status: 'ok', at: stamp(8), startedAt: stamp(6) },
+    { label: '第 3/19 批 · 时间线与伏笔', status: 'fail', detail: '中间尝试失败' },
+  ] };
+  const overview = preparationOverview(b, { task });
+  assert.match(overview, /第 3\/19 批/u);
+  assert.doesNotMatch(overview, /旧回包语法错误|中间尝试失败/u, '已成功批次和当前批的旧尝试不重复挂出');
+  const html = formalView(b, { resultTab: '' }).prep.html;
+  assert.match(html, /模型返回的格式不符合本批要求（不是你的操作问题）/u);
+  assert.match(html, /错误码：structure/u);
+  assert.match(html, /查看诊断详情/u);
+  assert.match(html, /请将 result 改为本批契约要求的非空对象/u, '技术校验错误保留在可展开诊断里');
 });

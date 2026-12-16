@@ -72,3 +72,14 @@ test('助手容错全角引号包裹的 JSON，保留正文里的「」', () => 
   assert.deepEqual(plan, { kind: 'message', text: '进展正常，伏笔仍是「待埋设」。' });
   assert.throws(() => parsePlan('{「kind」:「message」'), { failureCode: 'syntax' });
 });
+
+test('筹备格式失败的人话文案不把给模型的校验指令当主文案', () => {
+  const structure = failureText('structure', 'prepare', '请将 result 改为本批契约要求的非空对象。');
+  assert.match(structure, /模型返回的格式不符合本批要求/u);
+  assert.match(structure, /不是你的操作问题/u);
+  assert.match(structure, /已自动重试 1 次仍未通过/u);
+  assert.match(structure, /此前已保存的候选和已发布计划不变/u);
+  assert.match(structure, /重试本批/u);
+  assert.doesNotMatch(structure, /请将 result|字段：/u);
+  assert.match(failureText('syntax', 'prepare', '回包 JSON 语法错误：缺少逗号'), /模型返回的格式不符合本批要求/u);
+});

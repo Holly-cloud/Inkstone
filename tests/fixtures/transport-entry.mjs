@@ -3,14 +3,26 @@ import * as formal from '../../src/model-access/formal-stub.mjs';
 import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 
+let invalidThenBadUsed = false;
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   if (mode === 'invalid-response' || mode === 'invalid-response-once') {
     if (mode === 'invalid-response-once') process.env.ZHIJIAN_FORMAL_STUB = '';
     return new Response('<html><body>Bad Gateway</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
   }
+  if (mode === 'invalid-then-bad' && !invalidThenBadUsed) {
+    invalidThenBadUsed = true;
+    return new Response('<html><body>Bad Gateway</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  }
   const response = await formal.formalTransport(endpoint, options);
   const input = JSON.parse(JSON.parse(options.body).messages[1].content);
+  if (mode === 'invalid-then-bad' && input.kind === 'timeline' && response.ok) {
+    const payload = await response.json(), message = payload.choices[0].message;
+    const { result } = JSON.parse(message.content);
+    result.events[0].day = 0;
+    message.content = JSON.stringify({ result });
+    return Response.json(payload);
+  }
   if (input.title === '离线 world 回包' && input.kind === 'world' && response.ok) {
     const mode = process.env.ZHIJIAN_FORMAL_STUB;
     const sample = mode === 'world-valid' ? 'valid' : !input.errors ? 'bad-1'

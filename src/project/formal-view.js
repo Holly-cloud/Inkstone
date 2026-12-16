@@ -5,21 +5,37 @@ import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings,
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationResults } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
-import { durationText, relativeTime } from '../assistant/task-model.js';
+import { durationText, relativeTime, elapsedText } from '../assistant/task-model.js';
 import { diagnosticText } from '../model-access/failures.js';
 
 export const isFirstPreparation = p => p.phase === 'setup' && p.planVersion === 0 && p.usedCalls === 0 && !p.pendingPlan && !p.preparation;
 
 const continueLabel = '继续筹备', retryLabel = '重试本批';
 const resumeAction = stop => stop?.state === 'failed' ? ['production-run', retryLabel] : ['production-chain', continueLabel];
+const batchRange = (batch) => batch?.start === undefined ? '' : '第 ' + (batch.start + 1) + '–' + batch.end + ' 章';
 
 function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const p = book.production, stop = ui.running || released ? null : p.preparation;
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
   const { done, total, remaining } = formalProgress(book);
   const current = stop?.kind ? stop : batch;
+  const liveBatch = ui.running ? (ui.batch ?? batch) : null;
+  const liveStage = ui.running ? (ui.stage || task?.phase?.split(' · ').at(-1) || '正在调用模型') : '';
+  const liveStartedAt = ui.batchStartedAt || task?.lastAt || new Date().toISOString();
+  const liveElapsed = Date.now() - Date.parse(liveStartedAt);
+  const live = ui.running && liveBatch
+    ? '<div class="prep-live" data-prep-live data-prep-started="' + escape(liveStartedAt) + '" role="group" aria-label="当前筹备批次">'
+      + '<div class="prep-live-head"><strong class="prep-live-batch">第 ' + (done + 1) + '/' + total + ' 批 · ' + escape(batchLabels[liveBatch.kind] ?? '收尾')
+      + (batchRange(liveBatch) ? ' · ' + escape(batchRange(liveBatch)) : '') + '</strong>'
+      + (liveStage ? '<span class="prep-live-stage">' + escape(liveStage) + '</span>' : '')
+      + '<span class="prep-live-elapsed">本批已用 <time data-prep-elapsed="' + escape(liveStartedAt) + '">' + escape(elapsedText(liveStartedAt)) + '</time></span></div>'
+      + '<span class="prep-live-done">已完成 ' + done + '/' + total + ' 批</span>'
+      + '<p class="prep-live-hint" data-prep-live-hint' + (liveElapsed >= 60000 ? '' : ' hidden') + '>通常每批需要 1–3 分钟，模型正在生成这一批，请耐心等待；也可以先暂停准备。</p>'
+      + '</div>'
+    : '';
+  const runningStatus = '第 ' + (done + 1) + '/' + total + ' 批' + (liveBatch ? ' · ' + (batchLabels[liveBatch.kind] ?? '收尾') : '') + (liveStage ? ' · ' + liveStage : '');
   const position = current ? '第 ' + (stop?.index ?? done + 1) + '/' + total + ' 批 · ' + batchLabels[current.kind] : '';
-  const status = released ? '已放行' : ui.running ? task?.phase?.replace(/ · 第 \d+–\d+ 章(?= · )/u, '') ?? '正在处理筹备' : !batch ? '筹备完成，待放行'
+  const status = released ? '已放行' : ui.running ? runningStatus : !batch ? '筹备完成，待放行'
     : isFirstPreparation(p) ? '尚未启动筹备' : stop?.state === 'failed' ? '等待重试' : stop?.state === 'paused' ? '等待继续' : stop?.state === 'blocked' ? '筹备未完成' : position + ' · 待筹备';
   const samples = (task?.steps ?? []).filter(step => step.status === 'ok' && step.startedAt)
     .map(step => Date.parse(step.at) - Date.parse(step.startedAt)).filter(ms => Number.isFinite(ms) && ms >= 0);
@@ -56,6 +72,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
                 : position + '，还没开始。';
   return '<p class="prep-summary"><strong class="preparation-state" role="status">' + escape(status) + '</strong>' + escape(tail) + '</p>'
     + '<p class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</p>'
+    + live
     + diagnosticPanel
     + '<dl class="prep-rows"><div class="prep-row"><dt>计划</dt><dd class="formal-plan-summary">' + (p.plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</dd></div></dl>'
     + preparationOverview(book, ui, true)
@@ -68,7 +85,6 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
 }
 const batchStateText = { done: '已完成', running: '进行中', failed: '失败', paused: '已暂停', blocked: '已阻塞', skipped: '已跳过', pending: '未开始' };
 const batchMarks = { done: '✓', running: '●', failed: '✕', paused: 'Ⅱ', blocked: '!', skipped: '–', pending: '○' };
-const batchRange = (batch) => batch.start === undefined ? '' : '第 ' + (batch.start + 1) + '–' + batch.end + ' 章';
 const stageSummary = (stage) => {
   const current = stage.batches.find(batch => ['running', 'failed', 'paused', 'blocked'].includes(batch.state));
   const where = current ? batchRange(current) : '';
@@ -134,10 +150,14 @@ export function preparationOverview(book, ui, embedded = false) {
   if (!ui.running && !stop && !complete) return '';
   const state = ui.running ? 'running' : stop ? stop.state : complete ? 'done' : view.state;
   const lastAt = stop?.at || task?.lastAt;
+  // 已重试成功的批次不再挂旧失败；当前停下批次的原因已由批次卡与阻塞项展示。
+  const steps = task?.steps ?? [], completed = new Set(steps.filter(step => step.status === 'ok').map(step => step.label.replace(/ · 没有完成$/u, '')));
+  const stopPrefix = stop?.kind ? '第 ' + stop.index + '/' + total + ' 批' : '';
   const failures = new Map();
-  for (const step of task?.steps ?? []) {
-    if (step.status !== 'fail' || !step.detail || step.detail === stop?.reason) continue;
+  for (const step of steps) {
+    if (complete || step.status !== 'fail' || !step.detail || step.detail === stop?.reason) continue;
     const label = step.label.replace(/ · 没有完成$/u, '');
+    if (completed.has(label) || (stopPrefix && label.startsWith(stopPrefix))) continue;
     if (!failures.has(label)) failures.set(label, new Set());
     failures.get(label).add(step.detail);
   }

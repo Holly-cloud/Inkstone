@@ -126,3 +126,42 @@ test('顶栏按钮区分进行中数字、未读圆点与默认静默；面板�
   assert.match(html, /data-action="task-jump" data-value="done"/);
   assert.match(html, /data-action="task-jump" data-value="bad"/);
 });
+
+test('筹备任务在面板显示当前批次、已完成数、计时与诊断，且不被判成没有新动静', () => {
+  const prep = createTask({ id: 'prep', kind: 'formal-prepare', action: '筹备基础资料', projectId: 'p', projectTitle: '潮门',
+    phase: '第 3/19 批 · 时间线与伏笔 · 正在调用模型',
+    progress: { batchIndex: 3, batchTotal: 19, done: 2, total: 19, callsUsed: 6, callLimit: 45, batchStartedAt: at(0) }, at: at(0) });
+  const trigger = taskTrigger([prep]);
+  assert.match(trigger, /task-count">1</);
+  const html = taskPanel([prep], Date.parse(at(65)));
+  assert.match(html, /第 3\/19 批 · 时间线与伏笔 · 正在调用模型/u);
+  assert.match(html, /第 3\/19 批 · 已完成 2\/19 批 · 调用 6\/45/u);
+  assert.match(html, /本批已用 <time data-task-elapsed="[^"]+">1 分 5 秒<\/time>/u);
+  assert.match(html, /data-action="task-pause"/);
+  assert.equal(displayState(prep, Date.parse(at(120))), 'running');
+  const failed = createTask({ id: 'bad', kind: 'formal-prepare', action: '筹备基础资料', projectId: 'p', projectTitle: '潮门', status: 'failed',
+    error: { code: 'structure', message: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。',
+      diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } } }, at: at(0), endedAt: at(2) });
+  const failedHtml = taskPanel([failed], Date.parse(at(3)));
+  assert.match(failedHtml, /模型返回的格式不符合本批要求/u);
+  assert.match(failedHtml, /错误码：structure/u);
+  assert.match(failedHtml, /查看诊断详情/u);
+  assert.match(failedHtml, /查看筹备/u);
+  assert.match(failedHtml, /data-action="task-jump"/);
+});
+
+test('重启派生筹备失败或暂停任务，保留批次与诊断', () => {
+  const book = { id: 'p', title: '潮门', chapters: [], production: { usedCalls: 5, callLimit: 45,
+    preparation: { state: 'failed', index: 3, total: 19, kind: 'timeline', failureCode: 'structure',
+      reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。',
+      diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } }, at: at(0) } } };
+  const tasks = deriveStartupTasks(book, { at: at(1) });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].kind, 'formal-prepare');
+  assert.equal(tasks[0].status, 'failed');
+  assert.match(tasks[0].phase, /第 3\/19 批 · 时间线与伏笔 · 等待重试/u);
+  assert.equal(tasks[0].progress.batchIndex, 3);
+  assert.equal(tasks[0].progress.callsUsed, 5);
+  assert.equal(tasks[0].error.diagnostic.parseError.reason, '请将 result 改为本批契约要求的非空对象。');
+  assert.equal(tasks[0].unread, true);
+});

@@ -36,6 +36,15 @@ export function relativeTime(at, now) {
   return minutes < 60 ? minutes + ' 分钟前' : Math.floor(minutes / 60) + ' 小时前';
 }
 
+export function elapsedText(startedAt, now = Date.now()) {
+  const from = Date.parse(startedAt);
+  if (Number.isNaN(from)) return '';
+  const seconds = Math.max(0, Math.floor((now - from) / 1000));
+  if (seconds < 60) return seconds + ' 秒';
+  const minutes = Math.floor(seconds / 60), rest = seconds % 60;
+  return minutes + ' 分' + (rest ? ' ' + rest + ' 秒' : '');
+}
+
 export function durationText(start, end) {
   const ms = Date.parse(end) - Date.parse(start);
   if (!Number.isFinite(ms) || ms < 0) return '';

@@ -47,9 +47,15 @@ export function transportFailureCopy(code, hint) {
   return failures[failureCode(code)].slice(2);
 }
 
+const replyFormatCodes = new Set(['syntax', 'structure', 'semantic']);
+
 export function failureText(code, context, detail = '', transportHint) {
+  // 筹备回包的格式/契约错误是给模型看的校验指令，不能直接当作者主文案；技术细节留在诊断里。
+  if (context === 'prepare' && replyFormatCodes.has(code) && detail) {
+    return '模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 1 次仍未通过，本批候选未保存。 ' +
+      retained[context] + ' 可以点「重试本批」重新生成这一批。';
+  }
   const [happened, next] = transportFailureCopy(code, transportHint);
-  if (code === 'structure' && context === 'prepare' && detail) return detail.replace(/。$/u, '') + '，本批候选未保存。 ' + retained[context] + ' ' + next;
   return happened + (detail ? ' ' + detail : '') + ' ' + retained[context] + ' ' + next;
 }
 

@@ -31,7 +31,7 @@ import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool, nativeReadPlan, readData } from '../assistant/tools.js';
 import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText, pausedWritingText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
-import { beginTask, taskNote, taskStep, endTask, relativeTime } from '../assistant/task-model.js';
+import { beginTask, taskNote, taskStep, endTask, relativeTime, elapsedText } from '../assistant/task-model.js';
 import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deriveStartupTasks } from '../tasks/task-log.js';
 import { taskTrigger, taskPanel } from '../tasks/task-view.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
@@ -112,9 +112,19 @@ let taskClockTimer = null;
 function tickTaskClock() {
   const clocks = document.querySelectorAll('[data-task-clock]');
   const panel = document.querySelector('[data-task-stale-after]');
-  if (!clocks.length && !panel) { clearInterval(taskClockTimer); taskClockTimer = null; return; }
+  const prepLives = document.querySelectorAll('[data-prep-live]');
+  const elapsedNodes = document.querySelectorAll('[data-task-elapsed]');
+  if (!clocks.length && !panel && !prepLives.length && !elapsedNodes.length) { clearInterval(taskClockTimer); taskClockTimer = null; return; }
   const now = Date.now();
   for (const clock of clocks) clock.textContent = relativeTime(clock.dataset.taskClock, now);
+  for (const node of elapsedNodes) node.textContent = elapsedText(node.dataset.taskElapsed, now);
+  for (const live of prepLives) {
+    const from = live.dataset.prepStarted, started = Date.parse(from);
+    const time = live.querySelector('[data-prep-elapsed]');
+    if (time) time.textContent = elapsedText(from, now);
+    const hint = live.querySelector('[data-prep-live-hint]');
+    if (hint) hint.hidden = !Number.isFinite(started) || now - started < 60000;
+  }
   if (!panel) return;
   const stale = now - Number(panel.dataset.taskLastAt) > Number(panel.dataset.taskStaleAfter);
   panel.dataset.taskState = stale ? 'stale' : 'running';
@@ -540,7 +550,7 @@ function render({ restoreFocus = false } = {}) {
   const inlineAssistant = view === 'write' && current && capabilityPolicy('workspace-write', capabilityState(book)).visible && dock === 'assistant';
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab }) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
+    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab, batch: formalJob?.batch, stage: formalJob?.stage, batchStartedAt: formalJob?.batchStartedAt }) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
     outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
@@ -569,6 +579,7 @@ function render({ restoreFocus = false } = {}) {
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
   const taskOffset = document.querySelector('.task-panel .task-scroll')?.scrollTop ?? 0;
   app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(taskEntries, Date.now()) : ''}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
+  if (document.querySelector('[data-task-clock], [data-prep-live], [data-task-elapsed], [data-task-stale-after]')) startTaskClock();
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
   const continuation = document.getElementById('writing-continuation');
@@ -782,9 +793,10 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   let batch = restart ? { kind: 'story' } : nextFormalBatch(book);
   if (!batch || p.usedCalls >= p.callLimit) return;
   const controller = new AbortController();
-  formalJob = { controller };
-  const state = session();
+  const started = new Date().toISOString();
   const now = () => new Date().toISOString();
+  formalJob = { controller, batch, batchStartedAt: started, stage: '正在调用模型' };
+  const state = session();
   const context = () => JSON.stringify([formalBasis(book), p]);
   const save = async rollback => { persist(rollback); if (!await latestSave) throw failureError('save'); };
   const stop = (kind, code, authorDetail, diagnostic) => { throw Object.assign(failureError(code), { formalStop: kind, authorDetail, ...(diagnostic && { diagnostic }) }); };
@@ -792,13 +804,31 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     const preview = redactDiagnosticText(String(response ?? '')).slice(0, 600);
     return { failureCode, code: failureCode, task: formalTask, at: now(), line: null, model: null, httpStatus: null,
       responseKind: 'model-reply', responseLabel: '模型回包解析未通过',
-      parseError: { reason: String(detail || '').replace(/\s+/gu, ' ').slice(0, 300) || '解析或字段校验未通过' },
+      parseError: { reason: String(detail || '').replace(/\s+/gu, ' ').slice(0, 600) || '解析或字段校验未通过' },
       preview, previewTruncated: String(response ?? '').length > 600 };
   };
   const previousTask = !restart && state.task?.label === formalChainLabel ? state.task : null;
-  const started = now();
-  state.task = { ...beginTask({ label: formalChainLabel, phase: '共 ' + total + ' 批 · 从「' + formalBatchLabel(batch) + '」开始', at: started }),
+  const initialIndex = formalProgress(book).done + 1;
+  const initialPhase = '第 ' + initialIndex + '/' + total + ' 批 · ' + formalBatchLabel(batch) + ' · 正在调用模型';
+  const progressOf = (index, done, batchStartedAt, calls = p.usedCalls) => ({ batchIndex: index, batchTotal: total, done, total, callsUsed: calls, callLimit: p.callLimit, batchStartedAt });
+  const syncPrep = (phase, index, done, batchStartedAt, stage) => {
+    if (formalJob) { formalJob.stage = stage; formalJob.batchStartedAt = batchStartedAt; }
+    if (prepTask) touchTask(prepTask.id, { phase, progress: progressOf(index, done, batchStartedAt, p.usedCalls) });
+  };
+  state.task = { ...beginTask({ label: formalChainLabel, phase: initialPhase, at: started }),
     startedAt: previousTask?.startedAt ?? started, steps: previousTask?.steps ?? [], stepLimit: 2 * p.callLimit + total, detailLimit: Infinity };
+  let prepTask = null;
+  const previousPrep = taskEntries.find(item => item.kind === 'formal-prepare' && item.projectId === book.id && ['failed', 'paused', 'cancelled'].includes(item.status));
+  const initialProgress = progressOf(initialIndex, formalProgress(book).done, started);
+  if (previousPrep) {
+    taskEntries = resumeTask(taskEntries, previousPrep.id, { phase: initialPhase, progress: initialProgress, target: { view: 'project', prep: true } }, started);
+    prepTask = taskEntries.find(item => item.id === previousPrep.id) ?? null;
+  } else {
+    prepTask = pushTask({ kind: 'formal-prepare', action: '筹备基础资料', projectId: book.id, projectTitle: book.title,
+      phase: initialPhase, progress: initialProgress, target: { view: 'project', prep: true }, source: { type: 'preparation' },
+      dedupeKey: 'formal-prepare:' + book.id, startedAt: started, at: started });
+  }
+  notice('已开始：筹备第 ' + initialIndex + '/' + total + ' 批 · ' + formalBatchLabel(batch));
   try {
     delete p.preparation;
     const basis = formalBasis(book);
@@ -806,22 +836,32 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     if (p.pendingPlan.basis !== basis) stop('failed', 'stale');
     p.phase = 'plan';
     view = 'project';
-    let batchErrors = [], attempt = 1, batchStartedAt = now();
+    let batchErrors = [], retried = false, retryKind = '', batchStartedAt = started, lastCompletedLabel = '';
+    const finishDone = (summary, message) => {
+      state.task = endTask(state.task, { at: now(), outcome: 'done' });
+      if (prepTask) settleTask(prepTask.id, { status: 'done', result: { summary } });
+      if (message) notice(message);
+    };
     for (;;) {
       if (controller.signal.aborted) stop('paused', 'cancelled');
       if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
       const request = nextFormalRequest(book), segment = request.kind === 'segments';
-      const label = '第 ' + (formalProgress(book).done + 1) + '/' + total + ' 批 · ' + formalBatchLabel(request);
+      const index = formalProgress(book).done + 1;
+      const label = '第 ' + index + '/' + total + ' 批 · ' + formalBatchLabel(request);
+      if (formalJob) { formalJob.batch = request; formalJob.batchStartedAt = batchStartedAt; }
       let response, spent, charged, snapshot;
-      for (let responseTry = 1;; responseTry++) {
+      for (;;) {
         if (controller.signal.aborted) stop('paused', 'cancelled');
         if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
-        const waiting = responseTry > 1 ? ' · 响应无法读取，正在同线路自动重试（第 2 次，已计入调用）'
-          : attempt > 1 ? '（第 2 次，按校验错误修正）' : '';
-        state.task = taskNote(state.task, { at: now(), phase: label + ' · 正在等模型返回' + waiting });
+        const waiting = retryKind === 'invalid' ? ' · 响应无法读取，正在同线路自动重试（第 2 次，已计入调用）'
+          : retryKind === 'format' ? ' · 按校验错误让模型修正本次输出（第 2 次，已计入调用）' : '';
+        const stage = '正在调用模型';
+        const phase = label + ' · ' + stage + waiting;
+        state.task = taskNote(state.task, { at: now(), phase });
         spent = p.usedCalls;
         p.attempt = { id: id(), batch: request, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
         charged = p.attempt;
+        syncPrep(phase, index, formalProgress(book).done, batchStartedAt, stage);
         render();
         await save(() => { p.usedCalls = spent; delete p.attempt; });
         snapshot = context();
@@ -830,60 +870,77 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
           break;
         } catch (error) {
           if (controller.signal.aborted) throw error;
-          if (isInvalidResponseFailure(error) && responseTry === 1 && p.usedCalls < p.callLimit) continue;
-          if (isInvalidResponseFailure(error) && responseTry >= 2) {
-            error.authorDetail = [error.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
+          if (isInvalidResponseFailure(error)) {
+            if (!retried && p.usedCalls < p.callLimit) { retried = true; retryKind = 'invalid'; batchErrors = []; continue; }
+            if (retried) error.authorDetail = [error.authorDetail, '已自动重试 1 次仍失败。'].filter(Boolean).join('；');
           }
           throw error;
         }
       }
-      state.task = taskNote(state.task, { at: now(), phase: label + ' · 校验中' });
+      const checkStage = '解析校验中';
+      const checkPhase = label + ' · ' + checkStage;
+      state.task = taskNote(state.task, { at: now(), phase: checkPhase });
+      syncPrep(checkPhase, index, formalProgress(book).done, batchStartedAt, checkStage);
       render();
       if (project() !== book || context() !== snapshot) stop('failed', 'stale');
-      let { result, errors, failureCode: replyFailure, authorDetail } = inspectFormalReply(book, request, response);
+      const inspected = inspectFormalReply(book, request, response);
+      let { result, errors, failureCode: replyFailure, authorDetail, detail: replyDetail } = inspected;
       batchErrors = errors;
       if (batchErrors.length) {
-        if (attempt === 2) stop('failed', replyFailure, authorDetail,
-          replyDiagnostic(response, replyFailure, authorDetail ?? failureText(replyFailure, 'prepare', authorDetail)));
-        state.task = taskStep(state.task, { at: now(), label, detail: failureText(replyFailure, 'prepare', authorDetail), status: 'fail' });
-        attempt++;
+        if (retried) stop('failed', replyFailure, replyDetail ?? authorDetail,
+          replyDiagnostic(response, replyFailure, replyDetail ?? authorDetail ?? failureText(replyFailure, 'prepare', authorDetail)));
+        retried = true; retryKind = 'format';
+        state.task = taskStep(state.task, { at: now(), label, detail: '模型返回格式未通过校验，已让模型按校验错误修正本次输出。', status: 'fail' });
         continue;
       }
-      attempt = 1;
+      retried = false; retryKind = ''; batchErrors = [];
       const candidate = structuredClone(p.pendingPlan);
+      const saveStage = '写入候选';
+      const savePhase = label + ' · ' + saveStage;
+      state.task = taskNote(state.task, { at: now(), phase: savePhase });
+      syncPrep(savePhase, index, formalProgress(book).done, batchStartedAt, saveStage);
+      render();
       if (segment) {
         result = [...(candidate.segmentDraft ?? []), ...result];
         if (request.end < book.chapters.length) {
           p.pendingPlan.segmentDraft = result;
           delete p.attempt;
           await save(() => { p.pendingPlan = candidate; p.attempt = charged; });
+          const doneNow = formalProgress(book).done;
+          lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
+          state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
+          batchStartedAt = state.task.lastAt || now();
+          if (formalJob) formalJob.batchStartedAt = batchStartedAt;
           continue;
         }
-        const errors = validateBatch(book, 'segments', result, false);
-        if (errors.length) stop('failed', 'semantic');
+        const segmentErrors = validateBatch(book, 'segments', result, false);
+        if (segmentErrors.length) stop('failed', 'semantic');
         delete p.pendingPlan.segmentDraft;
       }
-      p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
+      p.pendingPlan[request.kind] = request.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
       delete p.attempt;
       if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';
       // 保存失败时回到上一次真正落盘的状态（本批已记额度、候选未收），不假装保存过。
       await save(() => { p.pendingPlan = candidate; p.attempt = charged; p.usedCalls = spent + 1; });
-      state.task = taskStep(state.task, { at: now(), label: '第 ' + formalProgress(book).done + '/' + total + ' 批 · ' + formalBatchLabel(batch), detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
-      batchStartedAt = state.task.lastAt;
+      const doneNow = formalProgress(book).done;
+      lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
+      state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
+      batchStartedAt = state.task.lastAt || now();
+      if (formalJob) formalJob.batchStartedAt = batchStartedAt;
       batch = nextFormalBatch(book);
       if (!chain || !batch) break;
     }
-    if (!chain) { state.task = endTask(state.task, { at: now(), outcome: 'done' }); notice('候选批次已保存。'); return; }
-    const errors = validateFormalPlan(book);
-    if (!errors.length && p.plan) {
-      state.task = endTask(state.task, { at: now(), outcome: 'done' });
-      notice('重建候选已保存；请检查后再发布，原计划未改动。');
+    if (!chain) { finishDone('已保存「' + lastCompletedLabel + '」候选，调用 ' + p.usedCalls + '/' + p.callLimit + '。', '候选批次已保存。'); return; }
+    const planErrors = validateFormalPlan(book);
+    if (!planErrors.length && p.plan) {
+      finishDone('重建候选已保存；请检查后再发布，原计划未改动。', '重建候选已保存；请检查后再发布，原计划未改动。');
       return;
     }
-    if (errors.length) {
+    if (planErrors.length) {
       p.preparation = { state: 'blocked', index: total, total, kind: '', failureCode: 'semantic', reason: failureText('semantic', 'prepare'), at: now() };
       state.task = taskStep(state.task, { at: now(), label: '第 ' + total + '/' + total + ' 批 · 已生成，未通过校验', detail: p.preparation.reason, status: 'fail' });
       state.task = endTask(state.task, { at: now(), outcome: 'failed' });
+      if (prepTask) settleTask(prepTask.id, { status: 'failed', error: { code: 'semantic', message: p.preparation.reason } });
       await save(() => {});
       notice(p.preparation.reason);
       return;
@@ -892,20 +949,24 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
     await save(() => Object.assign(book, priorBook));
     state.task = taskStep(state.task, { at: now(), label: '已放行 · 计划版本 v' + p.planVersion, detail: '全部 ' + total + ' 批候选通过校验' });
-    state.task = endTask(state.task, { at: now(), outcome: 'done' });
-    notice('全部基础内容已准备并放行，可以开始写正文。');
+    finishDone('全部 ' + total + '/' + total + ' 批基础内容已准备并放行。', '全部基础内容已准备并放行，可以开始写正文。');
   } catch (error) {
     const kind = error.formalStop ?? (controller.signal.aborted ? 'paused' : 'failed');
     const code = controller.signal.aborted ? 'cancelled' : failureCode(error.failureCode);
-    const reason = failureText(code, 'prepare', error.authorDetail ?? '', error.transportHint);
     const done = formalProgress(book).done, stalled = nextFormalRequest(book), failure = Math.min(done + 1, total);
+    const batchName = stalled ? formalBatchLabel(stalled) : '收尾';
+    const reason = '第 ' + failure + '/' + total + ' 批「' + batchName + '」：' + failureText(code, 'prepare', error.authorDetail ?? '', error.transportHint);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
     p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code,
       ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }), reason, at: now() };
-    state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + (stalled ? formalBatchLabel(stalled) : '收尾') + ' · 没有完成', detail: reason, status: kind === 'failed' ? 'fail' : kind });
+    state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + batchName + ' · 没有完成', detail: reason, status: kind === 'failed' ? 'fail' : kind });
     state.task = endTask(state.task, { at: now(), outcome: kind === 'paused' ? 'cancelled' : 'failed' });
+    if (prepTask) {
+      if (kind === 'paused') settleTask(prepTask.id, { status: 'paused', error: { code: 'paused', message: reason } });
+      else settleTask(prepTask.id, { status: 'failed', error: { code, message: reason, ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
+    }
     await save(() => {}).catch(() => {});
-    // 原因已经写进页面上的阻塞项，不再弹同一条 toast 压住内容。
+    notice(kind === 'paused' ? '已暂停筹备：停在第 ' + failure + '/' + total + ' 批。' : '筹备停在第 ' + failure + '/' + total + ' 批：本批没有保存，可查看原因后重试。');
   } finally {
     formalJob = null;
     view = 'project';
@@ -915,9 +976,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     resetScroll = ['ready', 'writing'].includes(book.production.phase);
     render();
   }
-}
-
-function confirmFormalChain() {
+}function confirmFormalChain() {
   const book = project(), p = book.production;
   if (!capabilityPolicy('production-chain', capabilityState(book, null, { closing, activeTask: Boolean(formalJob), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm').allowed) return;
   const batch = nextFormalBatch(book);
@@ -2327,7 +2386,13 @@ const actions = {
   },
   'task-pause': (taskId) => {
     const task = taskEntries.find((item) => item.id === taskId);
-    if (!task || task.kind !== 'formal-writing' || task.status !== 'running') return;
+    if (!task || task.status !== 'running') return;
+    if (task.kind === 'formal-prepare') {
+      if (project()?.id !== task.projectId) { notice('请先打开该作品，再暂停筹备。'); return; }
+      formalJob?.controller.abort();
+      return;
+    }
+    if (task.kind !== 'formal-writing') return;
     if (project()?.id !== task.projectId) { notice('请先打开该作品，再暂停正文生成。'); return; }
     confirmWriting('write-pause', task.projectId);
   },
@@ -2359,7 +2424,7 @@ const actions = {
       factChapterId = target.factChapterId || task.chapterId || db.chapterId || '';
       dock = ''; render(); return;
     }
-    if (target.view === 'project') { view = 'project'; dock = ''; render(); return; }
+    if (target.view === 'project') { view = 'project'; if (target.prep) prepGroup = 'prep'; dock = ''; render(); return; }
     if (target.chapterId && chapterNumber(project(), target.chapterId)) openChapter(target.chapterId);
     else view = 'write';
     if (target.review) { reviewMode = true; dock = 'review'; }

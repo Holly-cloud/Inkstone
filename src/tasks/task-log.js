@@ -1,5 +1,6 @@
 import { chapterLabel } from '../chapters/chapter-model.js';
 import { taskLimits } from '../assistant/task-model.js';
+import { batchLabels } from '../project/formal-production.js';
 
 // 任务聚合条目只做投影与索引：真相仍在 writingBatch / handoffAttempt / 审阅记录里，这里不落盘、不存正文。
 export const taskStatusText = Object.freeze({
@@ -79,6 +80,8 @@ export function findActiveTask(list, dedupeKey) {
 export function displayState(task, now = Date.now()) {
   if (!task) return '';
   if (task.status !== 'running') return task.status;
+  // 筹备单批模型调用通常 1–3 分钟，等待期间以已用时间计时，不按 45 秒判成卡住。
+  if (task.kind === 'formal-prepare') return 'running';
   return now - Date.parse(task.lastAt) > taskLimits.staleMs ? 'stale' : 'running';
 }
 
@@ -106,6 +109,22 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       source: { type: 'writingBatch', id: batch.id },
       target: { view: 'write', chapterId },
       unread: recovered, at,
+    }));
+  }
+  const prep = book?.production?.preparation;
+  if (prep && ['failed', 'paused', 'blocked'].includes(prep.state)) {
+    const status = prep.state === 'paused' ? 'paused' : 'failed';
+    const stage = prep.state === 'failed' ? '等待重试' : prep.state === 'paused' ? '已暂停' : '未完成';
+    tasks.push(createTask({
+      kind: 'formal-prepare', action: '筹备基础资料',
+      projectId: book.id, projectTitle: book.title, status,
+      phase: '第 ' + prep.index + '/' + prep.total + ' 批' + (prep.kind && batchLabels[prep.kind] ? ' · ' + batchLabels[prep.kind] : '') + ' · ' + stage,
+      progress: { batchIndex: prep.index, batchTotal: prep.total, done: Math.max(0, prep.index - 1), total: prep.total,
+        callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0, batchStartedAt: prep.at },
+      error: { code: prep.failureCode || 'operation', message: prep.reason || '这一批没有完成。',
+        ...(prep.transportHint && { transportHint: prep.transportHint }), ...(prep.diagnostic && { diagnostic: prep.diagnostic }) },
+      source: { type: 'preparation' }, target: { view: 'project', prep: true },
+      unread: status === 'failed', at,
     }));
   }
   for (const chapter of book?.chapters ?? []) {

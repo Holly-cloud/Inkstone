@@ -80,12 +80,31 @@ try {
   await page.fill('[name="premise"]', '选择的代价');
   await page.getByRole('button', { name: '创建作品', exact: true }).click();
   await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
+  await stub('slow');
   await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+  await toast().filter({ hasText: '已开始：筹备第 1/19 批' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
+  await openPanel();
+  const prepRun = page.locator('.task-panel .task-view[data-task-state="running"]');
+  await prepRun.waitFor();
+  const prepRunText = await prepRun.innerText();
+  assert.match(prepRunText, /筹备基础资料/);
+  assert.match(prepRunText, /第 \d+\/19 批/);
+  assert.match(prepRunText, /本批已用/);
+  assert.match(prepRunText, /已完成 \d+\/19 批/u);
+  await page.waitForFunction(() => /^[1-9]/u.test(document.querySelector('.task-panel [data-task-elapsed]')?.textContent ?? ''), null, { timeout: 5000 });
+  await closePanel();
   await until('准备放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  await toast().filter({ hasText: '全部基础内容已准备并放行' }).waitFor();
+  await openPanel();
+  const prepDone = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '筹备基础资料' }).first();
+  await prepDone.waitFor();
+  assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已准备并放行/);
+  await closePanel();
   await page.getByRole('button', { name: '前往正文', exact: true }).click();
   await page.locator('.task-trigger').waitFor();
-  assert.equal(await page.locator('.task-trigger .task-count, .task-trigger .task-pip').count(), 0, '没有任务时顶栏入口保持静默');
-  console.log('✓ 默认态：顶栏任务入口无徽标');
+  assert.equal(await page.locator('.task-trigger .task-count, .task-trigger .task-pip').count(), 0, '已读完成后顶栏入口保持静默');
+  console.log('✓ 筹备任务：开始 toast / 顶栏数字 / 面板批次与计时 / 完成条目');
 
   // 正文批次：开始即 toast、顶栏数字、面板可见进度，可在面板暂停并从控制台收口。
   await stub('slow');
