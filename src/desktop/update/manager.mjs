@@ -2,53 +2,134 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isTrustedUrl, readManifest } from './manifest.mjs';
+import { isAllowedFetchUrl } from './config.mjs';
+import { createGithubFetcher, headerValue, normalizeError, shouldFallbackCode, updateErrorReason, UpdateFetchError } from './github-fetch.mjs';
+import { readManifest } from './manifest.mjs';
 
-const checkTimeout = 8000;
 const downloadTimeout = 5 * 60 * 1000;
+const maxDownloadRedirects = 5;
+const isRedirect = (status) => status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 
 const fail = (message) => Object.assign(new Error(message), { publicMessage: message });
 
-// 只提示，不自动下载、不自动安装：check 由启动时静默触发一次，download/install 只由作者点击触发。
+// 只提示，不自动下载、不自动安装：启动静默直连一次；手动检查失败/超时才进入有限备用连接。
 export function createUpdateManager({
-  version, baseUrl, directory, app = 'inkstone', channel = 'stable',
+  version, manifestUrl, channel = 'stable', allowLoopback = false, directory,
   fetchImpl = globalThis.fetch, openPath, log = (line) => console.error(line), notify = () => {},
+  httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts,
 }) {
+  const fetcher = createGithubFetcher({ fetchImpl, httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts, allowLoopback });
   let available = null;
   let state = { state: 'idle' };
-  const status = () => ({ ...state, currentVersion: version, baseUrl });
-  const publish = (next) => { state = next; try { notify(status()); } catch {} return status(); };
+  let inflight = null;
+  const status = () => ({ ...state, currentVersion: version });
+  const publish = (next) => { state = next; const snapshot = status(); try { notify(snapshot); } catch {} return snapshot; };
 
-  async function check() {
-    if (!isTrustedUrl(baseUrl)) {
-      log('[update] 更新地址必须是 HTTPS（本机联调除外），已跳过检查：' + baseUrl);
-      return publish({ state: 'error', reason: '更新地址必须使用 HTTPS。' });
+  function failStatus(error) {
+    const normalized = normalizeError(error);
+    const code = normalized.code || 'E_NETWORK';
+    const next = { state: 'error', code, reason: updateErrorReason(code) };
+    if (normalized.status) next.status = normalized.status;
+    if (normalized.retryAfter) next.retryAfter = normalized.retryAfter;
+    if (normalized.fallbackTried) {
+      next.fallbackTried = true;
+      next.attempts = normalized.attempts ?? 0;
     }
-    if (state.state === 'downloading') return status();
-    const query = '/v1/releases/' + channel + '/latest?app=' + encodeURIComponent(app)
-      + '&platform=win32&arch=x64&current=' + encodeURIComponent(version);
-    try {
-      const response = await fetchImpl(baseUrl + query, {
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(checkTimeout),
-      });
-      if (response.status === 304) return publish({ state: 'none' });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const manifest = readManifest(await response.json(), { channel, currentVersion: version });
-      if (manifest.state !== 'available') {
-        if (manifest.reason) log('[update] 清单不可用：' + manifest.reason);
-        available = null;
-        return publish({ state: 'none', version: manifest.version });
-      }
+    return next;
+  }
+
+  function settleManifest(text, viaFallback) {
+    let payload;
+    try { payload = JSON.parse(text); }
+    catch {
+      log('[update] 清单不可用：不是有效的 JSON');
+      return { state: 'error', code: 'E_MANIFEST_INVALID', reason: updateErrorReason('E_MANIFEST_INVALID') };
+    }
+    const manifest = readManifest(payload, { channel, currentVersion: version, allowLoopback });
+    if (manifest.state === 'available') {
       available = manifest;
-      return publish({
+      return {
         state: 'available', version: manifest.version, fileName: manifest.fileName,
         size: manifest.size, notes: manifest.notes, publishedAt: manifest.publishedAt,
-      });
+        ...(viaFallback ? { viaFallback: true } : {}),
+      };
+    }
+    if (manifest.state === 'none') {
+      available = null;
+      return { state: 'none', version: manifest.version };
+    }
+    log('[update] 清单不可用：' + manifest.reason);
+    return { state: 'error', code: 'E_MANIFEST_INVALID', reason: updateErrorReason('E_MANIFEST_INVALID') };
+  }
+
+  const fallbackCallbacks = {
+    onFallbackStart: () => publish({ state: 'fallback', attempt: 0, attempts: fetcher.maxAttempts }),
+    onFallbackAttempt: ({ attempt, attempts }) => publish({ state: 'fallback', attempt, attempts }),
+  };
+
+  async function runCheck(manual) {
+    publish({ state: 'checking', phase: 'direct' });
+    if (!isAllowedFetchUrl(manifestUrl, { allowLoopback })) {
+      const next = failStatus(new UpdateFetchError('E_SOURCE_URL'));
+      log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
+      return publish(next);
+    }
+    try {
+      const response = await fetcher.fetchManifestText(manifestUrl, { manual, ...fallbackCallbacks });
+      return publish(settleManifest(response.text, response.viaFallback));
     } catch (error) {
-      // 静默降级：不弹窗、不阻断写作，只在日志里留一条。
-      log('[update] 检查更新失败：' + (error?.message || error));
-      return publish({ state: 'error', reason: '暂时连不上更新服务。' });
+      const next = failStatus(error);
+      log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
+      return publish(next);
+    }
+  }
+
+  async function runFallbackOnly() {
+    try {
+      const response = await fetcher.fallbackManifestText(manifestUrl, fallbackCallbacks);
+      return publish(settleManifest(response.text, true));
+    } catch (error) {
+      const next = failStatus(error);
+      log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
+      return publish(next);
+    }
+  }
+
+  async function check({ manual = false } = {}) {
+    if (state.state === 'downloading') return status();
+    if (inflight) {
+      if (!manual || inflight.manual) return inflight.promise;
+      const first = inflight.promise;
+      const join = (async () => {
+        const outcome = await first;
+        if (outcome?.state !== 'error' || !shouldFallbackCode(outcome.code)) return outcome;
+        if (!isAllowedFetchUrl(manifestUrl, { allowLoopback })) return publish(failStatus(new UpdateFetchError('E_SOURCE_URL')));
+        return runFallbackOnly();
+      })();
+      const entry = { promise: join, manual: true };
+      inflight = entry;
+      try { return await join; } finally { if (inflight === entry) inflight = null; }
+    }
+    const run = runCheck(manual);
+    const entry = { promise: run, manual };
+    inflight = entry;
+    try { return await run; } finally { if (inflight === entry) inflight = null; }
+  }
+
+  async function openAsset(url, signal) {
+    let current = new URL(url);
+    let redirects = 0;
+    for (;;) {
+      const response = await fetchImpl(current.href, { redirect: 'manual', headers: { accept: 'application/octet-stream' }, signal });
+      if (!isRedirect(response.status)) return response;
+      const location = headerValue(response.headers, 'location');
+      if (!location) throw fail('更新下载地址返回了无效的重定向。');
+      let next;
+      try { next = new URL(location, current); } catch { throw fail('更新下载地址返回了无效的重定向。'); }
+      if (!isAllowedFetchUrl(next.href, { allowLoopback })) throw fail('更新下载地址被重定向到了不允许的位置。');
+      redirects += 1;
+      if (redirects > maxDownloadRedirects) throw fail('更新下载地址重定向次数过多。');
+      current = next;
     }
   }
 
@@ -60,10 +141,7 @@ export function createUpdateManager({
     await mkdir(directory, { recursive: true });
     publish({ state: 'downloading', version: available.version, progress: 0 });
     try {
-      const response = await fetchImpl(available.url, {
-        headers: { accept: 'application/octet-stream' },
-        signal: AbortSignal.timeout(downloadTimeout),
-      });
+      const response = await openAsset(available.url, AbortSignal.timeout(downloadTimeout));
       if (!response.ok || !response.body) throw fail('下载安装包失败（更新服务返回 ' + response.status + '）。');
       const hash = createHash('sha256');
       let written = 0;

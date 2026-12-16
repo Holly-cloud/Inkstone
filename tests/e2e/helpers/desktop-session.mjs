@@ -17,6 +17,8 @@ export function cleanEnv(extra = {}, base = process.env) {
   for (const [key, value] of Object.entries(base)) {
     if (!/^(?:NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(key)) env[key] = value;
   }
+  // 自动化不访问真实更新源：默认指向关闭的本机回环端口，更新用例显式覆盖。
+  if (!Object.hasOwn(extra, 'INKSTONE_UPDATE_BASE_URL')) env.INKSTONE_UPDATE_BASE_URL = 'http://127.0.0.1:1';
   for (const [key, value] of Object.entries(extra)) {
     if (value === undefined) delete env[key];
     else env[key] = value;

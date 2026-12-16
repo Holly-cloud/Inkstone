@@ -24,7 +24,7 @@ import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
 import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_DISPLAY_NAME, PRODUCT_NAME, officialDataDir, samePath } from './trial/paths.mjs';
 import { checkDataLocation, writeLocation } from './storage/data-location.mjs';
-import { resolveUpdateBaseUrl, updateApp, updateChannel } from './update/config.mjs';
+import { resolveUpdateSource, updateChannel } from './update/config.mjs';
 import { createUpdateManager } from './update/manager.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
@@ -244,7 +244,8 @@ function registerHandlers() {
     await writeFile(result.filePath, text, 'utf8');
     return true;
   });
-  handle('update:status', () => updates?.status() ?? null);
+  handle('update:status', () => updates?.status() ?? { state: 'idle', currentVersion: app.getVersion() });
+  handle('update:check', () => updates ? updates.check({ manual: true }) : fail('此入口不检查更新。'));
   handle('update:download', () => updates ? updates.download() : fail('此入口不下载更新。'));
   handle('update:install', () => updates ? updates.install() : fail('此入口不打开安装包。'));
   handle('model:status', () => offlineTrial ? { mode: 'unavailable' } : { ...credentials.status(), ...(testTransports?.revisionTransport && { mode: 'live' }), localKey: credentials.localKeyStatus(), localKeys: credentials.localKeyStatuses(), missingLines: credentials.localMissingLines() });
@@ -569,9 +570,11 @@ else {
         },
       });
       modelTrace = createModelTrace(directory);
-      // 更新管理器：地址来自配置（默认本机服务端），离线试用不查。只检查，下载与安装由作者点击触发。
+      // 更新管理器：清单来自公开 GitHub 仓库（环境变量仅用于测试覆盖），离线试用不查。只检查，下载与安装由作者点击触发。
+      const updateSource = resolveUpdateSource(process.env);
       updates = offlineTrial ? null : createUpdateManager({
-        version: app.getVersion(), baseUrl: resolveUpdateBaseUrl(process.env), app: updateApp, channel: updateChannel,
+        version: app.getVersion(), manifestUrl: updateSource.manifestUrl, allowLoopback: updateSource.allowLoopback,
+        channel: updateChannel,
         directory: join(directory, 'updates'), openPath: (path) => shell.openPath(path),
         notify: (state) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', state); },
       });
@@ -596,8 +599,8 @@ else {
     });
     registerHandlers();
     createWindow();
-    // 启动后静默检查一次：不弹窗、不阻塞窗口，失败只在日志里留一条。
-    void updates?.check();
+    // 启动后静默直连检查一次：不弹窗、不阻塞窗口、不进入备用多 IP 流程，失败只在日志里留一条。
+    void updates?.check({ manual: false });
     if (!offlineTrial && appConfig.get().modelSource === 'cloud') void credentials.refresh();
     app.on('activate', () => { if (!win) createWindow(); });
   }).catch(() => { dialog.showErrorBox(PRODUCT_DISPLAY_NAME, '无法打开本地工作区数据库。'); app.quit(); });

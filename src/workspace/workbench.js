@@ -511,7 +511,7 @@ function updateChip() {
 
 function applyUpdateState(next) {
   if (!next) return;
-  const previous = updateState?.state;
+  const previous = updateState;
   updateState = next;
   const slot = document.querySelector('[data-update-slot]');
   if (slot) slot.innerHTML = updateChip();
@@ -521,21 +521,56 @@ function applyUpdateState(next) {
     if (line) line.textContent = (next.progress ?? 0) + '%';
     return;
   }
-  if (next.state !== previous) showUpdatePanel();
+  const changed = previous?.state !== next.state
+    || (next.state === 'fallback' && previous?.attempt !== next.attempt)
+    || (next.state === 'error' && (previous?.reason !== next.reason || previous?.fallbackTried !== next.fallbackTried))
+    || (next.state === 'available' && previous?.version !== next.version);
+  if (changed) showUpdatePanel();
 }
 
 function showUpdatePanel() {
-  const { state, version, size, notes, reason, progress, currentVersion, fileName } = updateState ?? {};
-  if (!version) { notice('暂时没有可用的更新。'); return; }
-  const facts = '<p>当前 ' + escape(currentVersion ?? '') + ' → 新版本 ' + escape(version) + '</p>'
-    + (fileName ? '<p>' + escape(fileName) + (size ? ' · ' + humanSize(size) : '') + '</p>' : '');
-  const body = state === 'ready' ? facts + '<p>安装包已下载，SHA-256 与发布清单一致。</p><p>点「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。</p>'
-    : state === 'downloading' ? facts + '<p>正在下载 <span data-update-progress>' + (progress ?? 0) + '%</span>，完成后校验 SHA-256。</p>'
-    : state === 'failed' ? facts + '<p class="form-error">' + escape(reason || '下载没有完成。') + '</p>'
-    : facts + (notes ? '<p class="update-notes">' + escape(notes) + '</p>' : '') + '<p>只在你点击「下载」后开始；纸间不会自动下载，也不会自动安装。</p>';
-  const actions = state === 'ready' ? button('关闭', 'close-dialog', { style: 'ghost' }) + button('打开安装包', 'update-install', { style: 'primary' })
-    : state === 'downloading' ? button('关闭', 'close-dialog', { style: 'ghost' })
-    : button('稍后', 'close-dialog', { style: 'ghost' }) + button(state === 'failed' ? '重新下载' : '下载更新包', 'update-download', { style: 'primary' });
+  const info = updateState ?? {};
+  const { state, version, size, notes, reason, progress, currentVersion, fileName, attempt, attempts, viaFallback } = info;
+  const current = escape(currentVersion ?? '');
+  let body = '';
+  let actions = '';
+  if (state === 'checking') {
+    body = '<p>当前版本 ' + current + '</p><p role="status">正在连接 GitHub 检查更新…</p>';
+    actions = button('关闭', 'close-dialog', { style: 'primary' });
+  } else if (state === 'fallback') {
+    const tried = attempt > 0 && attempts ? '（第 ' + escape(String(attempt)) + '/' + escape(String(attempts)) + ' 个地址）' : '';
+    body = '<p>当前版本 ' + current + '</p><p role="status">直连 GitHub 较慢，正在尝试备用连接…' + tried + '</p>';
+    actions = button('关闭', 'close-dialog', { style: 'primary' });
+  } else if (state === 'none') {
+    body = '<p>当前版本 ' + current + ' 已是最新版本。</p>';
+    actions = button('关闭', 'close-dialog', { style: 'primary' });
+  } else if (state === 'error') {
+    body = '<p>当前版本 ' + current + '</p><p class="form-error">' + escape(reason || '暂时连不上 GitHub，更新没有检查。') + '</p>'
+      + (info.fallbackTried ? '<p class="update-notes">直连失败后已尝试系统 DNS 与备用解析，仍未连上。可先检查网络或系统代理后再试。</p>' : '');
+    actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('重试', 'update-check', { style: 'primary' });
+  } else if (state === 'available' || state === 'ready' || state === 'downloading' || state === 'failed') {
+    if (!version) { notice('暂时没有可用的更新。'); return; }
+    const facts = '<p>当前 ' + current + ' → 新版本 ' + escape(version) + '</p>'
+      + (fileName ? '<p>' + escape(fileName) + (size ? ' · ' + humanSize(size) : '') + '</p>' : '');
+    if (state === 'ready') {
+      body = facts + '<p>安装包已下载，SHA-256 与发布清单一致。</p><p>点「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。</p>';
+      actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('打开安装包', 'update-install', { style: 'primary' });
+    } else if (state === 'downloading') {
+      body = facts + '<p>正在下载 <span data-update-progress>' + (progress ?? 0) + '%</span>，完成后校验 SHA-256。</p>';
+      actions = button('关闭', 'close-dialog', { style: 'ghost' });
+    } else if (state === 'failed') {
+      body = facts + '<p class="form-error">' + escape(reason || '下载没有完成。') + '</p>';
+      actions = button('稍后', 'close-dialog', { style: 'ghost' }) + button('重新下载', 'update-download', { style: 'primary' });
+    } else {
+      body = facts + (notes ? '<p class="update-notes">' + escape(notes) + '</p>' : '')
+        + (viaFallback ? '<p class="update-notes">已通过备用连接完成检查。</p>' : '')
+        + '<p>只在你点击「下载」后开始；纸间不会自动下载，也不会自动安装。</p>';
+      actions = button('稍后', 'close-dialog', { style: 'ghost' }) + button('下载更新包', 'update-download', { style: 'primary' });
+    }
+  } else {
+    notice('暂时没有可用的更新。');
+    return;
+  }
   modalSubmit = null;
   delete dialog.dataset.trace;
   dialog.dataset.update = '1';
@@ -1631,7 +1666,8 @@ async function modelSettings() {
   const accountBlock = account
     ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
     : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
-  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>线路：${gateways.map((item) => escape(item.name) + ' <code>' + escape(item.baseUrl) + '</code>').join(' · ')}</p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}`);
+  const currentVersion = updateState?.currentVersion ?? '';
+  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">没有可用模型线路，无法生成。</p>' : ''}<p>线路：${gateways.map((item) => escape(item.name) + ' <code>' + escape(item.baseUrl) + '</code>').join(' · ')}</p><p>本机密钥和岗位模型请到「模型线路」设置。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端线路：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}<div class="update-settings-row"><p>当前版本 <code>${escape(currentVersion)}</code></p>${button('检查更新', 'update-check', { style: 'toolbar' })}</div>`);
   for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
     dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }
@@ -2331,6 +2367,18 @@ const actions = {
     if (candidate && project().chapters.some((chapter) => chapter.id === batch.chapterId && chapter.version === batch.revision)) showFactEditor(batch.chapterId, null, candidate);
   },
   'edit-project': () => showProjectEditor(project()),
+  'update-check': async () => {
+    if (!desktop) return;
+    updateState = { ...(updateState ?? {}), state: 'checking', phase: 'direct' };
+    showUpdatePanel();
+    try {
+      const result = await desktop.updateCheck();
+      if (!result.ok) applyUpdateState({ ...(updateState ?? {}), state: 'error', reason: result.error || '未能检查更新。' });
+      else if (result.value) applyUpdateState(result.value);
+    } catch {
+      applyUpdateState({ ...(updateState ?? {}), state: 'error', reason: '暂时连不上 GitHub，更新没有检查。' });
+    }
+  },
   'update-panel': () => showUpdatePanel(),
   'update-download': async () => {
     if (!desktop) return;
@@ -3025,7 +3073,7 @@ function dispatchAction(name, value, data) {
   if (switching || closing) return;
   if (name === 'open-assistant') return actions[name](value);
   if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
-  if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-download', 'update-install'].includes(name)) return;
+  if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-check', 'update-download', 'update-install'].includes(name)) return;
   const decision = capabilityPolicy(name, capabilityState(project(), chapter(), { activeTask: Boolean(formalJob) }));
   if (!decision.allowed) {
     const hint = dock === 'context' && decision.feedback === 'context' && document.getElementById('formal-context-action-hint');

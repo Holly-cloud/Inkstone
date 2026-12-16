@@ -14,6 +14,10 @@ Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html
 
 迁移浏览器旧作品不需要先导出：关闭旧预览服务，在同一菜单选择「迁移浏览器旧作品」，填原主机和端口（通常 `127.0.0.1:4173`）。桌面版会打开一次性本机页面，请在原来的浏览器及用户配置中点击「复制作品到桌面版」，然后回到桌面版核对和确认。迁移不向模型发送数据，也不会删除浏览器原稿。如果端口不能释放，仍可从旧预览导出 JSON 再导入。
 
+## 更新检查与发布
+
+桌面版从公开仓库 `Holly-cloud/Inkstone` 读取 `update/latest.json`（`https://raw.githubusercontent.com/Holly-cloud/Inkstone/main/update/latest.json`），安装包放 GitHub Release 资产、不进 Git。启动后静默直连检查一次，有更新只在界面提示，不自动下载或安装；下载、SHA-256 校验和打开安装包都由作者点击触发。手动检查在「高级设置 → 检查更新」；直连超时或失败时按系统 DNS / 公共 DoH 与最多 4 个地址逐一重试（每个约 4 秒、总预算约 20 秒），全程保持 HTTPS 证书校验与重定向白名单，不使用第三方镜像。生成清单与上传 Release 的步骤见 [docs/发布更新说明.md](docs/发布更新说明.md)。
+
 ## 本地开发
 
 源码按使用场景组织在 `src/`：写作台先看 `workspace/` 和 `manuscript/`，大纲与章节看 `chapters/`，故事资料与事实账本看 `story-library/`，伏笔看 `foreshadowing/`。

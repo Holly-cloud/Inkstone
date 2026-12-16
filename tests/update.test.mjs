@@ -12,21 +12,26 @@ import { createUpdateManager } from '../src/desktop/update/manager.mjs';
 const installer = Buffer.from('synthetic inkstone installer placeholder');
 const sha = createHash('sha256').update(installer).digest('hex');
 
-async function serve({ version = '0.3.4', hash = sha, size = installer.length } = {}) {
+async function serve({ version = '0.3.4', hash = sha, size = installer.length, downloadRedirect = null } = {}) {
   const hits = { manifest: 0, downloads: 0 };
   const server = createServer((req, res) => {
-    if (req.url.startsWith('/v1/releases/stable/latest')) {
+    if (req.url.startsWith('/update/latest.json')) {
       hits.manifest += 1;
+      const fileName = 'Inkstone-Setup-' + version + '-x64.exe';
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
-        app: 'inkstone', channel: 'stable', version,
-        url: 'http://127.0.0.1:' + server.address().port + '/dl/inkstone/stable/Inkstone-Setup-' + version + '.exe',
-        size, sha256: hash, publishedAt: '2026-12-11T00:00:00.000Z', minVersion: null, notes: '示例更新说明',
+        channel: 'stable', version,
+        url: 'http://127.0.0.1:' + server.address().port + '/Holly-cloud/Inkstone/releases/download/v' + version + '/' + fileName,
+        size, sha256: hash, publishedAt: '2026-12-11T00:00:00.000Z', notes: '示例更新说明',
       }));
       return;
     }
-    if (req.url.startsWith('/dl/')) {
+    if (req.url.startsWith('/Holly-cloud/Inkstone/releases/download/')) {
       hits.downloads += 1;
+      if (downloadRedirect) {
+        res.writeHead(302, { Location: downloadRedirect }).end();
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': installer.length });
       res.end(installer);
       return;
@@ -43,7 +48,8 @@ async function scratch() {
 }
 
 const managerFor = (base, directory, extra = {}) => createUpdateManager({
-  version: '0.3.3', baseUrl: base, directory, log: () => {}, openPath: async () => '', ...extra,
+  version: '0.3.3', manifestUrl: base + '/update/latest.json', allowLoopback: true, directory,
+  log: () => {}, openPath: async () => '', ...extra,
 });
 
 test('静默检查：清单 0.3.4、当前 0.3.3 → 有更新，且未发生下载', async () => {
@@ -81,10 +87,10 @@ test('哈希正确：下载后校验通过、文件落地，安装交给系统�
     await manager.check();
     const status = await manager.download();
     assert.equal(status.state, 'ready');
-    assert.deepEqual(await readdir(directory), ['Inkstone-Setup-0.3.4.exe']);
+    assert.deepEqual(await readdir(directory), ['Inkstone-Setup-0.3.4-x64.exe']);
     assert.equal(hits.downloads, 1);
     assert.equal(await manager.install(), true);
-    assert.deepEqual(opened, [join(directory, 'Inkstone-Setup-0.3.4.exe')]);
+    assert.deepEqual(opened, [join(directory, 'Inkstone-Setup-0.3.4-x64.exe')]);
   } finally { await close(); await done(); }
 });
 
@@ -117,7 +123,10 @@ test('连不上服务：静默降级成 error，不抛给启动流程', async ()
   const { directory, done } = await scratch();
   const lines = [];
   try {
-    const manager = createUpdateManager({ version: '0.3.3', baseUrl: 'http://127.0.0.1:1', directory, log: (line) => lines.push(line) });
+    const manager = createUpdateManager({
+      version: '0.3.3', manifestUrl: 'http://127.0.0.1:1/update/latest.json', allowLoopback: true,
+      directory, log: (line) => lines.push(line), timeouts: { directMs: 2000 },
+    });
     const status = await manager.check();
     assert.equal(status.state, 'error');
     assert.match(status.reason, /连不上/u);
@@ -125,17 +134,37 @@ test('连不上服务：静默降级成 error，不抛给启动流程', async ()
   } finally { await done(); }
 });
 
-test('不是 HTTPS 的公网地址不请求；版本比较与回环放行', async () => {
+test('不是 HTTPS 的公网地址不请求；版本比较拒绝预发布后缀', async () => {
   const { directory, done } = await scratch();
   let called = false;
   try {
-    const manager = createUpdateManager({ version: '0.3.3', baseUrl: 'http://example.com', directory, log: () => {}, fetchImpl: async () => { called = true; } });
+    const manager = createUpdateManager({
+      version: '0.3.3', manifestUrl: 'http://example.com/update/latest.json', directory,
+      log: () => {}, fetchImpl: async () => { called = true; },
+    });
     const status = await manager.check();
     assert.equal(status.state, 'error');
+    assert.equal(status.code, 'E_SOURCE_URL');
     assert.equal(called, false);
   } finally { await done(); }
   assert.equal(compareVersions('0.3.4', '0.3.3'), 1);
   assert.equal(compareVersions('0.3.3', '0.3.3'), 0);
   assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
+  assert.equal(compareVersions('v0.3.4', '0.3.3'), 1);
+  assert.equal(compareVersions('0.3.4-beta.1', '0.3.3'), null);
+  assert.equal(compareVersions('0.3.4+build.1', '0.3.3'), null);
   assert.equal(compareVersions('next', '0.3.3'), null);
+});
+
+test('下载重定向到非 GitHub 白名单地址被拒绝并清理临时文件', async () => {
+  const { base, hits, close } = await serve({ downloadRedirect: 'https://evil.example/Inkstone-Setup-0.3.4-x64.exe' });
+  const { directory, done } = await scratch();
+  try {
+    const manager = managerFor(base, directory);
+    await manager.check();
+    await assert.rejects(manager.download(), (error) => /不允许的位置/u.test(error.publicMessage));
+    assert.equal(hits.downloads, 1);
+    assert.deepEqual(await readdir(directory), []);
+    assert.equal((await manager.status()).state, 'failed');
+  } finally { await close(); await done(); }
 });
