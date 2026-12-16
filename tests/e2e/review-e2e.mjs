@@ -166,7 +166,7 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
     check(tag + '面板打开时 AI 控制区不参与布局', base.aiDisplay === 'none', base.aiDisplay);
     if (!NARROW) {
       const toggle = await measure('[data-action="review-toggle"]');
-      check(tag + '「审阅」开关完整可见、不被面板盖住', Boolean(toggle) && toggle.items.every((it) => withinX(it, { left: 0, right: base.vw }) && !hit(it, base.dock)), toggle ? toggle.items.map(span).join(' | ') : '没有入口');
+      check(tag + '「我要修改」开关完整可见、不被面板盖住', Boolean(toggle) && toggle.items.every((it) => withinX(it, { left: 0, right: base.vw }) && !hit(it, base.dock)), toggle ? toggle.items.map(span).join(' | ') : '没有入口');
     }
     const aiEntry = await measure('[data-action="review-ai"]');
     check(tag + '「AI 辅助审阅」在面板头部可见', Boolean(aiEntry) && aiEntry.items.every((it) => hit(it, base.dock) && withinX(it, { left: 0, right: base.vw })), aiEntry ? aiEntry.items.map(span).join(' | ') : '没有入口');

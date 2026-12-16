@@ -67,6 +67,8 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   assert.match(projectPage(book), /写作规则/);
   assert.doesNotMatch(manuscript, /写作规则|作品信息/);
   assert.match(manuscript, /data-action="review-toggle"/);
+  assert.ok(manuscript.includes('title="对正文提出修改意见或批注" aria-label="对正文提出修改意见或批注"'));
+  assert.ok(manuscript.includes('<span>我要修改</span>'));
   assert.match(manuscript, /data-value="assistant" aria-expanded="false" aria-controls="assistant-region"/);
   assert.ok(manuscript.includes('title="AI 助手仍处于实验阶段，行为可能变化"'));
   assert.ok(manuscript.includes('<span>AI 助手</span><span class="badge ">实验性</span></button>'));

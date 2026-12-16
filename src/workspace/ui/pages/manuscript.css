@@ -90,6 +90,21 @@
 .paper-label, .paper-tools { display: flex; align-items: center; gap: 8px; }
 .paper-tools { gap: 3px; }
 .paper-tools .button:hover { background: #ebe6f1; }
+.paper-tools .review-button {
+  min-height: 34px;
+  padding: 0 14px;
+  letter-spacing: .015em;
+  border-color: #4a3b82;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(120deg, #6652a8, #50428b 55%, #46387d);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 2px 7px #45347f36, inset 0 1px 0 #ffffff2e;
+}
+.paper-tools .review-button svg { color: #f3ecff; }
+.paper-tools .review-button:hover { background: linear-gradient(120deg, #574694, #412f7e); box-shadow: 0 4px 12px #412f7e42; }
+.paper-tools .review-button[aria-pressed="true"] { border-color: #3a2d6e; background: linear-gradient(120deg, #46387d, #3a2d6e); color: #fff; box-shadow: inset 0 1px 3px #2a205833; }
+.paper-tools .review-button[aria-pressed="true"]:hover { background: linear-gradient(120deg, #412f7e, #33275f); }
 .paper-label { color: var(--muted); font-size: var(--size-small); }
 .paper-label svg { width: 16px; height: 16px; color: var(--accent); }
 .paper-label-divider, .status-divider { display: block; width: 1px; height: 13px; background: var(--rule); }
