@@ -67,11 +67,10 @@ async function launch() {
 try {
   await launch();
   await page.click('.home [data-action="new-project"]');
-  await page.selectOption('[name="mode"]', 'formal80');
+  await page.getByRole('radio', { name: '计划写作 · 80 章' }).check();
   await page.fill('[name="title"]', '潮门续篇专项');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');
-  await page.check('[name="formalConsent"]');
   await page.getByRole('button', { name: '创建作品', exact: true }).click();
   await saved();
 

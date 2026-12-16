@@ -661,23 +661,56 @@ function showProjectEditor(book) {
       return false;
     } finally { switching = false; }
   } });
-  const mode = dialog.querySelector('[name="mode"]');
+  const modeValue = () => dialog.querySelector('[name="mode"]:checked')?.value;
   const callLimitInput = dialog.querySelector('[name="callLimit"]');
   const syncCallHint = () => {
     const line = dialog.querySelector('[data-call-hint]');
-    if (line && Object.hasOwn(formalCallLimits, mode.value)) line.textContent = formalCallHint(mode.value, Number(callLimitInput.value));
+    const mode = modeValue();
+    if (line && Object.hasOwn(formalCallLimits, mode)) line.textContent = formalCallHint(mode, Number(callLimitInput.value));
   };
-  mode?.addEventListener('change', () => {
-    const formal = Object.hasOwn(formalCallLimits, mode.value);
+  const syncMode = () => {
+    const mode = modeValue();
+    const formal = Object.hasOwn(formalCallLimits, mode);
     const hint = dialog.querySelector('[data-mode-hint]');
-    if (hint) { const text = modeHint(mode.value); hint.textContent = text; hint.hidden = !text; }
+    if (hint) { const text = modeHint(mode); hint.textContent = text; hint.hidden = !text; }
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
     if (!formal) return;
-    callLimitInput.max = callLimitInput.value = formalCallLimits[mode.value];
-    dialog.querySelector('[name="formalConsent"]').checked = false;
+    callLimitInput.max = callLimitInput.value = formalCallLimits[mode];
     syncCallHint();
-  });
+  };
+  dialog.querySelectorAll('[name="mode"]').forEach((radio) => radio.addEventListener('change', syncMode));
   callLimitInput?.addEventListener('input', syncCallHint);
+  const genre = dialog.querySelector('[name="genre"]');
+  const genreBox = dialog.querySelector('[data-genre-options]');
+  let pickingGenre = false;
+  const filterGenres = () => {
+    if (!genre || !genreBox) return;
+    const term = genre.value.trim().toLowerCase();
+    let shown = 0;
+    for (const option of genreBox.querySelectorAll('[data-genre-option]')) {
+      const match = !term || option.dataset.genreOption.toLowerCase().includes(term);
+      option.hidden = !match;
+      if (match) shown++;
+    }
+    genreBox.hidden = !shown;
+  };
+  genre?.addEventListener('focus', () => { if (!pickingGenre) filterGenres(); });
+  genre?.addEventListener('input', filterGenres);
+  genreBox?.addEventListener('click', (event) => {
+    const option = event.target.closest('[data-genre-option]');
+    if (!option || !genre) return;
+    genre.value = option.dataset.genreOption;
+    pickingGenre = true;
+    genre.focus({ preventScroll: true });
+    pickingGenre = false;
+    genreBox.hidden = true;
+  });
+  dialog.querySelectorAll('[data-premise-option]').forEach((option) => option.addEventListener('click', () => {
+    const area = dialog.querySelector('[name="premise"]');
+    if (!area) return;
+    area.value = option.dataset.premiseOption;
+    area.focus({ preventScroll: true });
+  }));
 }
 
 // 首页卡片按 Delete 的唯一入口：确认后从整库快照里移除这本书；助手会话由主进程按消失的作品 ID 一并清掉。

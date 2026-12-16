@@ -9,6 +9,6 @@ export const choices = (items) => items.map((item) => [item, item]);
 
 export function requireText(values, key, label) {
   const text = String(values.get(key) || '').trim();
-  if (!text) throw new Error(`请填写${label}。`);
+  if (!text) throw new Error(`请填写${label}${/[？?]$/u.test(label) ? '' : '。'}`);
   return text;
 }

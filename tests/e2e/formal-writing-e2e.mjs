@@ -110,11 +110,10 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '返回首页' }).click();
   await page.click('.home [data-action="new-project"]');
-  await page.selectOption('[name="mode"]', 'formal60');
+  await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
   await page.fill('[name="title"]', '潮门正文专项');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');
-  await page.check('[name="formalConsent"]');
   await page.getByRole('button', { name: '创建作品', exact: true }).click();
   await saved();
 

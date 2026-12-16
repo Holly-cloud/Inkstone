@@ -89,11 +89,10 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
 
     await page.click('.home [data-action="new-project"]');
-    await page.selectOption('[name="mode"]', 'formal60');
+    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
     await page.fill('[name="title"]', '潮门 · 连续筹备');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.check('[name="formalConsent"]');
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
 
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
@@ -527,11 +526,10 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '两次失败�
     const { page, load, until } = view;
     await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? '' : '429-validation');
     await page.click('.home [data-action="new-project"]');
-    await page.selectOption('[name="mode"]', 'formal60');
+    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
     await page.fill('[name="title"]', twice ? '潮门 · 伏笔回灌' : '潮门 · 校验回灌');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.check('[name="formalConsent"]');
     await page.getByRole('button', { name: '创建作品', exact: true }).click();
     await page.getByRole('button', { name: '启动筹备', exact: true }).click();
     await until(() => { const p = load()?.production; return p?.preparation || p?.phase === 'ready'; }, '未到达校验停止或放行现场');

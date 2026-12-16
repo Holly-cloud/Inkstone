@@ -34,7 +34,7 @@ async function create(title) {
   await action('switcher').click();
   await action('new-project').click();
   await page.locator('#dialog [name="title"]').fill(title);
-  await page.locator('#dialog [name="mode"]').selectOption(trialDirectory);
+  await page.locator('#dialog [name="mode"][value="' + trialDirectory + '"]').check();
   await page.locator('#dialog [type="submit"]').click();
   await page.locator('.nav [data-value=write]').click();
   await action('trial-cancel').waitFor();

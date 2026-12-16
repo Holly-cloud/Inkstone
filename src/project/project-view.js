@@ -1,5 +1,5 @@
 import { escape, button } from '../shared/ui/dom.js';
-import { field, memo, requireText, select } from '../shared/ui/fields.js';
+import { field, memo, requireText } from '../shared/ui/fields.js';
 import { enabledRuleTexts, ruleItems } from '../writing-rules/rules-model.mjs';
 import { trialCount, trialDirectory, trialProject } from './trial-production.js';
 import { formalProject, formalModes, formalCallLimits, formalPreparationCalls } from './formal-production.js';
@@ -14,6 +14,13 @@ export const modeHint = (mode) => Object.hasOwn(formalModes, mode) ? `创建后�
 export const formalCallHint = (mode, limit) => `${formalModes[mode]} 章大约需要 ${formalPreparationCalls(mode)} 次准备` + (Number.isInteger(limit) && limit > 0 ? `，当前上限 ${limit} 次。` : '。');
 
 const premiseLabel = '故事主线与结局';
+const premiseFieldLabel = '这是个什么故事？';
+export const genreOptions = ['都市', '悬疑', '言情', '奇幻', '科幻', '仙侠', '玄幻', '武侠', '历史', '现实'];
+export const premiseOptions = [
+  '实习记者林岚为了查清洪灾真相，对抗篡改水位记录的市长。她以公开父亲伪造的签名为代价，最终揭开真相，却失去了父亲的信任。',
+  '落魄账房先生发现东家账本里多出一笔十年前的旧债，他顺着账目一路追查，才发现自己正是当年那笔债的担保人。',
+  '边陲小镇的守夜人每晚都能看见一列不存在的火车进站。为了找回失踪的妹妹，他登上了那列车，终点却是二十年前的家乡。',
+];
 
 export function projectPage(book, { formal = null, rulesOpen, group = 'basics' } = {}) {
   const bootstrap = canBootstrap(book);
@@ -81,11 +88,19 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
 export function editProject(book, { showDialog, addProject, allowTrial, allowFormal }) {
   allowTrial &&= globalThis.zhijianDesktop?.testTransports === true;
   const formal = !book && allowFormal;
-  const basics = `${field('书名', 'title', book?.title, 'required maxlength="80"')}${field('题材', 'genre', book?.genre, 'maxlength="60"')}${!book && (allowFormal || allowTrial) ? select('建项方式', 'mode', [['manual', '自由写作（章节自己加）'], ...(allowFormal ? [['formal60','计划写作 · 60 章'], ['formal80','计划写作 · 80 章']] : []), ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : [])], 'manual') : ''}${!book && (allowFormal || allowTrial) ? `<p class="dialog-hint" data-mode-hint>${escape(modeHint('manual'))}</p>` : ''}${formal ? `<div data-formal hidden><label>${premiseLabel}<textarea name="premise" rows="3" aria-describedby="premise-example"></textarea></label><p class="premise-example" id="premise-example">两三句话就够：写清主角和谁对抗、要付出什么代价、最后走到哪。<br>例如：实习记者林岚为了查清洪灾真相，对抗篡改水位记录的市长。她以公开父亲伪造的签名为代价，最终揭开真相，却失去了父亲的信任。</p></div>` : ''}`;
-  const settings = book ? `${memo('内容简介', 'intro', book.intro)}${book.premise ? memo(premiseLabel, 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}`
+  const genreField = `<div class="genre-field"><label>题材<input name="genre" value="${escape(book?.genre ?? '')}" maxlength="60"></label><div class="genre-options" data-genre-options hidden>${genreOptions.map((item) => `<button type="button" class="genre-option" data-genre-option="${escape(item)}">${escape(item)}</button>`).join('')}</div></div>`;
+  const modeItems = !book && (allowFormal || allowTrial) ? [
+    ['manual', '自由写作'],
+    ...(allowFormal ? [['formal60', '计划写作 · 60 章'], ['formal80', '计划写作 · 80 章']] : []),
+    ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : []),
+  ] : [];
+  const modeField = modeItems.length ? `<fieldset class="mode-options"><legend>建项方式</legend>${modeItems.map(([value, label]) => `<label class="mode-option"><input type="radio" name="mode" value="${escape(value)}"${value === 'manual' ? ' checked' : ''}><span>${escape(label)}</span></label>`).join('')}</fieldset><p class="dialog-hint" data-mode-hint>${escape(modeHint('manual'))}</p>` : '';
+  const premiseExample = premiseOptions.map((item) => `<button type="button" class="premise-option" data-premise-option="${escape(item)}">${escape(item)}</button>`).join('');
+  const basics = `${field('书名', 'title', book?.title, 'required maxlength="80"')}${genreField}${modeField}${formal ? `<div data-formal hidden><label>${premiseFieldLabel}<textarea name="premise" rows="3" aria-describedby="premise-example"></textarea></label><div class="premise-example" id="premise-example"><p>两三句话就够：写清主角和谁对抗、要付出什么代价、最后走到哪。点一句示例可填入，再改成你的故事。</p><div class="premise-options" data-premise-options>${premiseExample}</div></div></div>` : ''}`;
+  const settings = book ? `${memo('内容简介', 'intro', book.intro)}${book.premise ? memo(premiseFieldLabel, 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}`
     : `<details class="dialog-more"><summary>更多设置</summary><div class="dialog-more-body">${formal ? `<div data-formal hidden>${field('默认目标字数', 'defaultGoal', '2500', 'type="number" min="1" max="20000"')}${field('调用上限', 'callLimit', formalCallLimits.formal60, 'type="number" min="1" max="' + formalCallLimits.formal60 + '"')}<p class="dialog-hint" data-call-hint></p></div>` : ''}${memo('内容简介', 'intro', '')}${memo('全书创作指导', 'guide', '')}</div></details>`;
-  // 建项方式的确认是创建的前置条件，放在按钮上方常驻，不随「更多设置」开合消失。
-  const consent = formal ? `<label class="consent" data-formal hidden><input type="checkbox" name="formalConsent"> 我确认素材范围与调用上限（每批校验失败最多重试 1 次）</label><p class="dialog-hint" data-formal hidden>点击「${startPreparationLabel}」或「${nextPreparationLabel}」后会把书名、题材、${premiseLabel}、目标字数和要准备的章号发给模型，不会发正文、其他作品或你的密钥。</p>` : '';
+  // 发送范围常驻在按钮上方，不随「更多设置」开合消失。
+  const sendHint = formal ? `<p class="dialog-hint" data-formal hidden>点击「${startPreparationLabel}」或「${nextPreparationLabel}」后会把书名、题材、${premiseLabel}、目标字数和要准备的章号发给模型，不会发正文、其他作品或你的密钥。</p>` : '';
   showDialog(book ? '编辑作品' : '创建作品', basics + settings,
     (values) => {
       const details = { title: requireText(values, 'title', '书名'), genre: values.get('genre').trim(), intro: values.get('intro').trim(), guide: values.get('guide').trim() };
@@ -95,13 +110,12 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
         const mode = values.get('mode');
         if (allowFormal && Object.hasOwn(formalModes, mode)) {
           const defaultGoal = Number(values.get('defaultGoal')), callLimit = Number(values.get('callLimit'));
-          if (!values.has('formalConsent')) throw new Error('请确认素材范围与调用上限。');
           if (!Number.isInteger(defaultGoal) || defaultGoal < 1 || defaultGoal > 20000 || !Number.isInteger(callLimit) || callLimit < 1 || callLimit > formalCallLimits[mode]) throw new Error('请检查目标字数和调用上限（本档最多 ' + formalCallLimits[mode] + ' 次）。');
-          return addProject(formalProject({ ...details, genre: requireText(values, 'genre', '题材'), premise: requireText(values, 'premise', premiseLabel), defaultGoal, callLimit }, mode));
+          return addProject(formalProject({ ...details, genre: requireText(values, 'genre', '题材'), premise: requireText(values, 'premise', premiseFieldLabel), defaultGoal, callLimit }, mode));
         }
         const newBook = allowTrial && values.get('mode') === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
         return addProject(newBook);
       }
       return '作品信息已更新';
-    }, undefined, consent);
+    }, undefined, sendHint);
 }
