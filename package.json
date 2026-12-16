@@ -22,7 +22,8 @@
     "test:e2e:home": "node tests/e2e/home-e2e.mjs",
     "smoke": "node tests/e2e/desktop-smoke.mjs",
     "measure:save": "node tools/diagnostics/save-latency.mjs",
-    "dist:win": "node tools/build/check-builtin-key.mjs && install-electron && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist"
+    "dist:win": "node tools/build/check-builtin-key.mjs && install-electron && node tools/build/dist-win.mjs",
+    "preview:installer": "electron installer --demo"
   },
   "devDependencies": {
     "electron": "45.6.1",

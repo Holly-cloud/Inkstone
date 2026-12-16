@@ -1,0 +1,8 @@
+{
+  "name": "inkstone-installer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Inkstone installer wizard shell",
+  "main": "main.mjs",
+  "type": "module"
+}

@@ -20,6 +20,8 @@ Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html
 
 建议使用 Node.js 24 LTS 的 Windows x64 环境。先 `npm ci` 安装依赖：装完时项目自己的 `postinstall` 会调 Electron 自带的 `install.js`，把 Electron 二进制放进 `node_modules/electron/dist` 并写好 `path.txt`。Electron 45 起官方包不再自带安装脚本，npm 11 的 `allowScripts` 只审查依赖包、不覆盖根项目，所以这一步由本项目的 `postinstall` 承担（二进制已就位时直接跳过，不重复下载）。依赖装好后 `npm run desktop` 从当前源码正常启动 Inkstone，也是开发时的人工验收入口；`npm run dist:win` 构建安装包。
 
+`npm run dist:win` 分两步构建：先把原有 NSIS 安装内核（含 `build/installer.nsh` 的桌面快捷方式保留逻辑与 `builtin-key.json` 的 `extraResources`）产出到 `.tmp/installer-inner/`，再把内核与「晨读」Electron 安装向导外壳打成 `dist/Inkstone-Setup-<version>-x64.exe`（portable 单文件，约比旧包大 90 MB，冷启动需先解包外壳）。外层向导只负责四页界面与路径选择，实际安装通过静默参数 `/S /D=...` 交给原内核完成；升级与卸载行为不变。外层向导与内层内核均未签名，SmartScreen 可能提示未知发布者。开发预览向导：`npm run preview:installer`（等价于 `electron installer --demo`），加 `--demo-page=welcome|location|progress|finish` 可直接打开指定页；演示模式只切换界面，不执行安装。
+
 若启动报找不到 Electron 二进制（例如安装时加过 `--ignore-scripts`，或沿用了加 `postinstall` 之前的旧 `node_modules`），补跑一次 `npm run postinstall` 即可，不必手工执行 `install.js`。
 
 PowerShell 侧注意执行策略：默认策略可能挡住 `npm.ps1`，报「无法加载文件……因为在此系统上禁止运行脚本」。此时用 `npm.cmd ci`、`npm.cmd run desktop` 这类 `npm.cmd` 写法，或先确认 `Get-ExecutionPolicy` 的取值再决定是否放宽。
