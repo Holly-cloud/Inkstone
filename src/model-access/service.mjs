@@ -37,7 +37,9 @@ const instructions = {
 };
 
 export const maxInput = 192 * 1024;
-const maxOutput = 1024 * 1024;
+export const maxOutput = 1024 * 1024;
+// 流式 Responses 正式任务的事件外壳会重复正文，给独立且仍受控的上限，其他线路与任务维持原限额。
+export const maxStreamOutput = 8 * 1024 * 1024;
 const modelTimeoutMs = { interactive: 90000, formal: 300000 };
 // 60 章时间线实测在 90 秒被本机中止，完成时间未知；先把正式长任务的等待上限放宽到 5 分钟。
 const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-prose-repair', 'formal-handoff']);
@@ -69,6 +71,15 @@ export class RequestError extends Error {
     super(message);
     this.status = status;
     this.failureCode = failureCode;
+  }
+}
+
+class OutputLimitError extends Error {
+  constructor(bytes, limit) {
+    super('响应体超过大小上限');
+    this.name = 'OutputLimitError';
+    this.bytes = bytes;
+    this.limit = limit;
   }
 }
 
@@ -107,7 +118,7 @@ function classifyResponse(raw, error, parsed, tooLarge = false) {
   return { kind: 'unreadable', label: '响应体无法读取' };
 }
 
-function makeResponseDiagnostic({ task, config, redact, httpStatus, contentType, raw, responseBytes, error, parsed, failureCode, classification }) {
+function makeResponseDiagnostic({ task, config, redact, httpStatus, contentType, raw, responseBytes, responseLimitBytes, error, parsed, failureCode, classification }) {
   const clean = (value, limit) => cleanDiagnostic(redact, value, limit);
   const rawText = String(raw ?? '');
   const preview = clean(rawText, diagnosticPreviewLimit);
@@ -123,10 +134,11 @@ function makeResponseDiagnostic({ task, config, redact, httpStatus, contentType,
     httpStatus: Number.isInteger(httpStatus) ? httpStatus : null,
     contentType: clean(contentType ?? '', 80).text,
     responseBytes: Number.isFinite(responseBytes) ? responseBytes : (rawText ? Buffer.byteLength(rawText) : 0),
+    ...(Number.isFinite(responseLimitBytes) ? { responseLimitBytes } : {}),
     responseKind: shape.kind,
     responseLabel: shape.label,
     structure: parsed !== undefined ? responseShape(parsed) : null,
-    parseError: error ? {
+    parseError: error && !(error instanceof OutputLimitError) ? {
       reason: info?.reason || clean(error.message, 120).text || '解析失败',
       position: info?.position ?? null,
       at: info?.at ?? '',
@@ -188,106 +200,135 @@ function streamFailure(payload, redact) {
   });
 }
 
-function parseResponsesStream(raw, redact = value => value) {
-  const events = [];
-  for (const block of raw.replace(/\r\n?/gu, '\n').split(/\n{2,}/u)) {
-    let type = '';
-    const data = [];
-    for (const line of block.split('\n')) {
-      if (!line || line.startsWith(':')) continue;
-      const colon = line.indexOf(':');
-      const field = colon < 0 ? line : line.slice(0, colon);
-      const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /u, '');
-      if (field === 'event') type = value.trim();
-      else if (field === 'data') data.push(value);
-    }
-    if (!data.length) continue;
-    const joined = data.join('\n').trim();
-    if (!joined) continue;
-    if (joined === '[DONE]') continue;
-    let payload;
-    try { payload = JSON.parse(joined); }
-    catch { throw new RequestError(502, '线路返回的流式数据无法解析。', 'envelope'); }
-    events.push({ type: type || (typeof payload?.type === 'string' ? payload.type : ''), data: payload });
-  }
-  if (!events.length) throw Object.assign(new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete'), { authorDetail: '流式响应为空或没有事件数据。' });
-  const items = [];
+function createResponsesStreamState() {
+  return { events: 0, items: [], final: undefined, completed: false, model: '', usage: null, incomplete: false };
+}
+
+function applyResponsesEvent(state, kind, data, redact) {
+  const { items } = state;
   const put = (index, item) => { items[Number.isSafeInteger(index) && index >= 0 ? index : items.length] = item; };
-  let final, completed = false, model = '', usage = null, incomplete = false;
-  for (const { type, data } of events) {
-    const kind = type || (typeof data?.type === 'string' ? data.type : '');
-    if (kind === 'error' || kind === 'response.failed') throw streamFailure(data, redact);
-    if (kind === 'response.incomplete') {
-      incomplete = true;
-      completed = true;
-      final = data?.response && typeof data.response === 'object' ? { ...data.response, status: data.response.status || 'incomplete' } : { status: 'incomplete' };
-      continue;
-    }
-    if (kind === 'response.completed' || kind === 'response.done') {
-      final = data?.response && typeof data.response === 'object' ? { ...data.response } : {};
-      if (!final.status) final.status = 'completed';
-      completed = true;
-      continue;
-    }
-    if (kind === 'response.created' || kind === 'response.in_progress') {
-      if (data?.response?.model && !model) model = data.response.model;
-      if (data?.response?.usage) usage = data.response.usage;
-      continue;
-    }
-    if (kind === 'response.output_item.added' || kind === 'response.output_item.done') {
-      const item = data?.item;
-      if (!item || typeof item !== 'object') continue;
-      const index = Number.isSafeInteger(data.output_index) ? data.output_index : items.length;
-      if (kind === 'response.output_item.done') {
-        const prev = items[index];
-        const next = { ...item };
-        if (Array.isArray(item.content)) next.content = item.content.map(part => ({ ...part }));
-        if ((!Array.isArray(next.content) || !next.content.length) && Array.isArray(prev?.content) && prev.content.length) next.content = prev.content;
-        if (next.type === 'function_call' && !next.arguments && prev?.arguments) next.arguments = prev.arguments;
-        put(index, next);
-      } else {
-        put(index, { ...item, ...(Array.isArray(item.content) ? { content: item.content.map(part => ({ ...part })) } : {}) });
-      }
-      continue;
-    }
-    if (kind === 'response.output_text.delta' || kind === 'response.output_text.done') {
-      const index = Number.isSafeInteger(data?.output_index) ? data.output_index : 0;
-      const contentIndex = Number.isSafeInteger(data?.content_index) ? data.content_index : 0;
-      const item = items[index] ?? { type: 'message', role: 'assistant', content: [] };
-      if (!Array.isArray(item.content)) item.content = [];
-      const part = item.content[contentIndex] ?? { type: 'output_text', text: '' };
-      if (part.type !== 'output_text') part.type = 'output_text';
-      if (kind === 'response.output_text.delta') {
-        if (typeof data?.delta === 'string') part.text = (typeof part.text === 'string' ? part.text : '') + data.delta;
-      } else if (typeof data?.text === 'string') part.text = data.text;
-      item.content[contentIndex] = part;
-      put(index, item);
-      continue;
-    }
-    if (kind === 'response.function_call_arguments.delta' || kind === 'response.function_call_arguments.done') {
-      const index = Number.isSafeInteger(data?.output_index) ? data.output_index : 0;
-      const item = items[index] ?? { type: 'function_call', arguments: '' };
-      if (kind === 'response.function_call_arguments.delta') {
-        if (typeof data?.delta === 'string') item.arguments = (typeof item.arguments === 'string' ? item.arguments : '') + data.delta;
-      } else if (typeof data?.arguments === 'string') item.arguments = data.arguments;
-      put(index, item);
-    }
+  if (kind === 'error' || kind === 'response.failed') throw streamFailure(data, redact);
+  if (kind === 'response.incomplete') {
+    state.incomplete = true;
+    state.completed = true;
+    state.final = data?.response && typeof data.response === 'object' ? { ...data.response, status: data.response.status || 'incomplete' } : { status: 'incomplete' };
+    return;
   }
-  if (!completed) throw Object.assign(new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete'), { authorDetail: '流式响应在完成事件前中断。' });
-  if (incomplete) return final;
-  if (!final) final = {};
+  if (kind === 'response.completed' || kind === 'response.done') {
+    state.final = data?.response && typeof data.response === 'object' ? { ...data.response } : {};
+    if (!state.final.status) state.final.status = 'completed';
+    state.completed = true;
+    return;
+  }
+  if (kind === 'response.created' || kind === 'response.in_progress') {
+    if (data?.response?.model && !state.model) state.model = data.response.model;
+    if (data?.response?.usage) state.usage = data.response.usage;
+    return;
+  }
+  if (kind === 'response.output_item.added' || kind === 'response.output_item.done') {
+    const item = data?.item;
+    if (!item || typeof item !== 'object') return;
+    const index = Number.isSafeInteger(data.output_index) ? data.output_index : items.length;
+    if (kind === 'response.output_item.done') {
+      const prev = items[index];
+      const next = { ...item };
+      if (Array.isArray(item.content)) next.content = item.content.map(part => ({ ...part }));
+      if ((!Array.isArray(next.content) || !next.content.length) && Array.isArray(prev?.content) && prev.content.length) next.content = prev.content;
+      if (next.type === 'function_call' && !next.arguments && prev?.arguments) next.arguments = prev.arguments;
+      put(index, next);
+    } else {
+      put(index, { ...item, ...(Array.isArray(item.content) ? { content: item.content.map(part => ({ ...part })) } : {}) });
+    }
+    return;
+  }
+  if (kind === 'response.output_text.delta' || kind === 'response.output_text.done') {
+    const index = Number.isSafeInteger(data?.output_index) ? data.output_index : 0;
+    const contentIndex = Number.isSafeInteger(data?.content_index) ? data.content_index : 0;
+    const item = items[index] ?? { type: 'message', role: 'assistant', content: [] };
+    if (!Array.isArray(item.content)) item.content = [];
+    const part = item.content[contentIndex] ?? { type: 'output_text', text: '' };
+    if (part.type !== 'output_text') part.type = 'output_text';
+    if (kind === 'response.output_text.delta') {
+      if (typeof data?.delta === 'string') part.text = (typeof part.text === 'string' ? part.text : '') + data.delta;
+    } else if (typeof data?.text === 'string') part.text = data.text;
+    item.content[contentIndex] = part;
+    put(index, item);
+    return;
+  }
+  if (kind === 'response.function_call_arguments.delta' || kind === 'response.function_call_arguments.done') {
+    const index = Number.isSafeInteger(data?.output_index) ? data.output_index : 0;
+    const item = items[index] ?? { type: 'function_call', arguments: '' };
+    if (kind === 'response.function_call_arguments.delta') {
+      if (typeof data?.delta === 'string') item.arguments = (typeof item.arguments === 'string' ? item.arguments : '') + data.delta;
+    } else if (typeof data?.arguments === 'string') item.arguments = data.arguments;
+    put(index, item);
+  }
+}
+
+function consumeResponsesBlock(state, block, redact) {
+  let type = '';
+  const data = [];
+  for (const line of block.replace(/\r\n?/gu, '\n').split('\n')) {
+    if (!line || line.startsWith(':')) continue;
+    const colon = line.indexOf(':');
+    const field = colon < 0 ? line : line.slice(0, colon);
+    const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /u, '');
+    if (field === 'event') type = value.trim();
+    else if (field === 'data') data.push(value);
+  }
+  if (!data.length) return;
+  const joined = data.join('\n').trim();
+  if (!joined || joined === '[DONE]') return;
+  let payload;
+  try { payload = JSON.parse(joined); }
+  catch { throw new RequestError(502, '线路返回的流式数据无法解析。', 'envelope'); }
+  state.events += 1;
+  applyResponsesEvent(state, type || (typeof payload?.type === 'string' ? payload.type : ''), payload, redact);
+}
+
+function finishResponsesStream(state) {
+  if (!state.events) throw Object.assign(new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete'), { authorDetail: '流式响应为空或没有事件数据。' });
+  if (!state.completed) throw Object.assign(new RequestError(502, '模型没有返回可用的完整文本。', 'incomplete'), { authorDetail: '流式响应在完成事件前中断。' });
+  if (state.incomplete) return state.final;
+  const final = state.final ?? {};
   if (!Array.isArray(final.output) || !final.output.length) {
-    const assembled = items.filter(Boolean);
+    const assembled = state.items.filter(Boolean);
     if (assembled.length) final.output = assembled;
   }
   if (Array.isArray(final.output)) for (const item of final.output) if (item?.type === 'message' && !item.role) item.role = 'assistant';
-  if (!final.model && model) final.model = model;
-  if (!final.usage && usage) final.usage = usage;
+  if (!final.model && state.model) final.model = state.model;
+  if (!final.usage && state.usage) final.usage = state.usage;
   if (!final.status) final.status = 'completed';
   return final;
 }
 
-export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
+function parseResponsesStream(raw, redact = value => value) {
+  const state = createResponsesStreamState();
+  for (const block of raw.replace(/\r\n?/gu, '\n').split(/\n{2,}/u)) consumeResponsesBlock(state, block, redact);
+  return finishResponsesStream(state);
+}
+
+// 流式内容边读边按事件块解析，只保留当前块和有界预览，避免整段原文与事件数组重复占用内存。
+function createResponsesStreamAccumulator(redact) {
+  const state = createResponsesStreamState();
+  let pending = '';
+  return {
+    push(text) {
+      pending += text;
+      for (;;) {
+        const match = /(?:\r?\n){2,}/u.exec(pending);
+        if (!match) break;
+        const block = pending.slice(0, match.index);
+        pending = pending.slice(match.index + match[0].length);
+        consumeResponsesBlock(state, block, redact);
+      }
+    },
+    end() {
+      if (pending.trim()) consumeResponsesBlock(state, pending, redact);
+      return finishResponsesStream(state);
+    },
+  };
+}export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
   if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。', 'no-route');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
   // 历史作为独立的对话轮次发送，不塞进当前这句的内容里；没有历史时请求体与改动前逐字一致。
@@ -295,6 +336,7 @@ export async function runModel(config, task, input, signal, trace, transport = f
   const native = protocol === 'gemini';
   const responses = protocol === 'responses';
   const stream = responses && config.stream === true;
+  const outputLimit = stream && longTasks.has(task) ? maxStreamOutput : maxOutput;
   const assistantTools = task === 'assistant' && responses;
   const items = input.assistantToolItems ?? [];
   let priorIds;
@@ -366,28 +408,39 @@ export async function runModel(config, task, input, signal, trace, transport = f
     httpStatus = upstream.status;
     transportStage = upstream.ok ? 'invalid-response' : 'http-error';
     let result, raw = '';
+    const redaction = redactorFor(config, redact);
     try {
-      raw = await upstreamText(upstream);
-      responseBytes = Buffer.byteLength(raw);
       if (upstream.ok && stream) {
-        try { result = JSON.parse(raw); }
-        catch (error) {
-          if (!(error instanceof SyntaxError)) throw error;
-          result = parseResponsesStream(raw, redactorFor(config, redact));
-        }
+        const read = await upstreamStreamResult(upstream, outputLimit, redaction, (size) => { responseBytes = size; });
+        raw = read.raw;
+        responseBytes = read.bytes;
+        result = read.result;
       } else {
+        raw = await upstreamText(upstream, outputLimit);
+        responseBytes = Buffer.byteLength(raw);
         result = JSON.parse(raw);
       }
     } catch (error) {
       if (upstream.ok) {
-        if (stream && traceId && !response) { try { response = redact(raw); } catch {} }
-        const tooLarge = error instanceof Error && error.message === 'limit';
+        if (error?.rawPreview !== undefined) raw = error.rawPreview;
+        if (stream && traceId && !response) { try { response = redaction(raw); } catch {} }
+        const tooLarge = error instanceof OutputLimitError;
+        if (tooLarge) responseBytes = error.bytes;
         const responseDiagnostic = makeResponseDiagnostic({
-          task, config, redact: redactorFor(config, redact), httpStatus,
+          task, config, redact: redaction, httpStatus,
           contentType: upstream.headers?.get?.('content-type') ?? '',
-          raw, responseBytes, error, failureCode: error instanceof SyntaxError ? 'envelope' : error?.failureCode ?? 'network',
-          ...(tooLarge ? { classification: { kind: 'too-large', label: '响应体超过大小上限' } } : {}),
+          raw, responseBytes, error, failureCode: tooLarge ? 'too-large' : error instanceof SyntaxError ? 'envelope' : error?.failureCode ?? 'network',
+          ...(tooLarge ? {
+            classification: { kind: 'too-large', label: `响应过大：已读取 ${error.bytes} 字节，上限 ${error.limit} 字节` },
+            responseLimitBytes: error.limit,
+          } : {}),
         });
+        if (tooLarge) {
+          const failure = new RequestError(502, '模型返回的响应超过本机大小上限。', 'too-large');
+          failure.authorDetail = `已读取 ${error.bytes} 字节，上限 ${error.limit} 字节`;
+          failure.diagnostic = responseDiagnostic;
+          throw failure;
+        }
         if (error instanceof SyntaxError) {
           const failure = new RequestError(502, '线路响应不是合法 JSON。', 'envelope');
           failure.authorDetail = responseDiagnostic.responseLabel;
@@ -549,9 +602,9 @@ export async function runModel(config, task, input, signal, trace, transport = f
     if (transportStage === 'no-response' && (['dns', 'tls', 'not-sent'].includes(kind) ||
         ['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(transportCode))) transportStage = 'not-sent';
     const hint = ['not-sent', 'no-response'].includes(transportStage) ? kind ?? transportStage : transportStage;
-    if (failure instanceof RequestError && failure.failureCode !== 'rejected') failure.transportHint = hint;
+    if (failure instanceof RequestError && !['rejected', 'too-large'].includes(failure.failureCode)) failure.transportHint = hint;
     if (failure.diagnostic) {
-      diagnostic = { ...failure.diagnostic, failureCode, code: hint === 'invalid-response' ? 'invalid-response' : failureCode };
+      diagnostic = { ...failure.diagnostic, failureCode, code: failureCode === 'too-large' || hint !== 'invalid-response' ? failureCode : 'invalid-response' };
       failure.diagnostic = diagnostic;
     }
     diagnosticError = transportFailureCopy(failureCode, hint)[0] + (failure.authorDetail ? ' ' + failure.authorDetail : '');
@@ -591,7 +644,7 @@ export function createRedaction(key) {
   return { sanitize, redact };
 }
 
-async function upstreamText(response) {
+async function upstreamText(response, limit = maxOutput, onProgress) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('empty');
   const chunks = [];
@@ -601,10 +654,58 @@ async function upstreamText(response) {
       const { value, done } = await reader.read();
       if (done) return Buffer.concat(chunks, size).toString('utf8');
       size += value.length;
-      if (size > maxOutput) throw new Error('limit');
+      onProgress?.(size);
+      if (size > limit) throw new OutputLimitError(size, limit);
       chunks.push(value);
     }
   } finally { void reader.cancel().catch(() => {}); }
+}
+
+// 流式响应边读边解析：只保留有界预览和当前待处理块，超限时立即停止并带上已读字节。
+async function upstreamStreamResult(response, limit, redact, onProgress) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('empty');
+  const decoder = new TextDecoder();
+  const previewLimit = 64 * 1024;
+  let size = 0, raw = '', jsonText = '', head = '', mode = '', parser = null, result;
+  const appendRaw = (text) => { if (raw.length < previewLimit) raw += text.slice(0, previewLimit - raw.length); };
+  const feed = (text) => {
+    if (!text) return;
+    if (!mode) {
+      head += text;
+      const trimmed = head.trimStart();
+      if (!trimmed) return;
+      if (trimmed[0] === '{' || trimmed[0] === '[') { mode = 'json'; jsonText = head; head = ''; return; }
+      mode = 'stream';
+      parser = createResponsesStreamAccumulator(redact);
+      parser.push(head);
+      head = '';
+      return;
+    }
+    if (mode === 'json') jsonText += text;
+    else parser.push(text);
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      onProgress?.(size);
+      if (size > limit) throw new OutputLimitError(size, limit);
+      const text = decoder.decode(value, { stream: true });
+      appendRaw(text);
+      feed(text);
+    }
+    const tail = decoder.decode();
+    if (tail) { appendRaw(tail); feed(tail); }
+    if (mode === 'json') result = JSON.parse(jsonText);
+    else if (mode === 'stream') result = parser.end();
+    else result = JSON.parse('');
+  } catch (error) {
+    if (error && typeof error === 'object') error.rawPreview = raw;
+    throw error;
+  } finally { void reader.cancel().catch(() => {}); }
+  return { result, raw, bytes: size };
 }
 
 export async function checkModelLine(config, transport = fetch) {

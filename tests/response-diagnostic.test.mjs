@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runModel, createRedaction } from '../src/model-access/service.mjs';
-import { diagnosticText, failureDiagnosticText } from '../src/model-access/failures.js';
+import { runModel, createRedaction, maxOutput, maxStreamOutput } from '../src/model-access/service.mjs';
+import { diagnosticText, failureDiagnosticText, failureText } from '../src/model-access/failures.js';
+import { lineConfig } from '../src/model-access/routes.js';
+import { responsesStreamEvents, sseResponse } from './fixtures/responses-fixture.mjs';
 
 const secret = 'sk-fixture-secret-123456';
 const config = () => ({ mode: 'live', model: 'deepseek-flash', line: 'deepseek', protocol: 'chat-completions',
@@ -62,4 +64,58 @@ test('空 body、截断响应与缺少正文分别归类', async () => {
     assert.equal(error.diagnostic.structure, 'object{choices}');
     return true;
   });
+});
+
+test('BL 流式筹备响应体超过旧上限时仍能解析通过', async () => {
+  const config = lineConfig('bl', 'synthetic-key');
+  const expected = { result: { proposition: '潮门', conflict: '船期', stakes: '登记簿', opening: '潮水退到石阶。', turningPoint: '旧门牌', climax: '对质', ending: '船铃响' } };
+  const text = JSON.stringify(expected);
+  const events = responsesStreamEvents(config.model, text, { chunks: [text.slice(0, 24), text.slice(24)] });
+  events.splice(1, 0, { event: 'response.in_progress', data: { type: 'response.in_progress', response: {
+    model: config.model, status: 'in_progress', output: [], debug: 'x'.repeat(maxOutput + 64 * 1024),
+  } } });
+  const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
+  const reply = await runModel(config, 'formal-prepare', { kind: 'story' }, undefined, trace, async () => sseResponse(events));
+  assert.deepEqual(JSON.parse(reply), expected);
+  assert.ok(trace.responseBytes > maxOutput, '回包体量应超过旧的 1 MiB 上限');
+  assert.equal(trace.status, 'ok');
+});
+
+test('响应超过大小上限独立归类并记录已读字节与上限', async () => {
+  const streamConfig = lineConfig('bl', 'synthetic-key');
+  const trace = { enabled: () => true, start(row) { Object.assign(this, row); return 'id'; }, finish(_id, row) { Object.assign(this, row); } };
+  await assert.rejects(runModel(streamConfig, 'formal-prepare', { kind: 'story' }, undefined, trace,
+    async () => new Response('x'.repeat(maxStreamOutput + 1), { status: 200, headers: { 'content-type': 'text/event-stream' } })), (error) => {
+      assert.equal(error.failureCode, 'too-large');
+      assert.equal(error.transportHint, undefined);
+      assert.equal(error.diagnostic.code, 'too-large');
+      assert.equal(error.diagnostic.failureCode, 'too-large');
+      assert.equal(error.diagnostic.responseKind, 'too-large');
+      assert.equal(error.diagnostic.responseLimitBytes, maxStreamOutput);
+      assert.ok(error.diagnostic.responseBytes > maxStreamOutput);
+      assert.equal(error.diagnostic.responseBytes, trace.responseBytes);
+      assert.equal(error.diagnostic.parseError, null);
+      assert.match(error.diagnostic.responseLabel, /响应过大：已读取 \d+ 字节，上限 8388608 字节/u);
+      assert.equal(error.authorDetail, '已读取 ' + error.diagnostic.responseBytes + ' 字节，上限 ' + maxStreamOutput + ' 字节');
+      const lines = diagnosticText(error.diagnostic);
+      assert.match(lines, /错误码：too-large/u);
+      assert.match(lines, new RegExp('响应大小：' + error.diagnostic.responseBytes + ' 字节', 'u'));
+      assert.match(lines, /响应上限：8388608 字节/u);
+      const message = failureText('too-large', 'prepare', error.authorDetail, error.transportHint);
+      assert.match(message, /模型返回的响应超过本机大小上限/u);
+      assert.match(message, new RegExp('已读取 ' + error.diagnostic.responseBytes + ' 字节，上限 ' + maxStreamOutput + ' 字节', 'u'));
+      assert.match(message, /此前已保存的候选和已发布计划不变/u);
+      return true;
+    });
+  assert.equal(trace.failureCode, 'too-large');
+
+  const plainConfig = lineConfig('deepseek', 'synthetic-key');
+  await assert.rejects(runModel(plainConfig, 'formal-prepare', { kind: 'story' }, undefined, undefined,
+    async () => new Response('y'.repeat(maxOutput + 1), { status: 200 })), (error) => {
+      assert.equal(error.failureCode, 'too-large');
+      assert.equal(error.diagnostic.responseLimitBytes, maxOutput);
+      assert.ok(error.diagnostic.responseBytes > maxOutput);
+      assert.match(failureDiagnosticText({ code: 'too-large', message: failureText(error.failureCode, 'prepare', error.authorDetail), diagnostic: error.diagnostic }), /响应上限：1048576 字节/u);
+      return true;
+    });
 });

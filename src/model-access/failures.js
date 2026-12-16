@@ -8,6 +8,7 @@ export const failures = Object.freeze({
   cancelled: ['control', true, '已按你的操作停止。', '需要时可手动继续；已发出的调用可能已计费。'],
   network: ['transport', true, '没有收到模型服务的有效响应。', '请检查网络和线路后重试。'],
   envelope: ['transport', true, '模型线路返回的数据无法读取。', '可以重试；若反复失败，请检查模型线路。'],
+  'too-large': ['transport', true, '模型返回的响应超过本机大小上限。', '可以重试；若反复失败，请检查线路设置。'],
   incomplete: ['transport', true, '模型没有返回可用的完整文本。', '可以重试。'],
   syntax: ['syntax', true, '模型返回的内容无法解析。', '可以重试，让模型重新返回完整结果。'],
   structure: ['structure', true, '模型返回的内容缺少必需信息或格式不对。', '可以重试，让模型按要求修正本次结果。'],
@@ -85,6 +86,7 @@ export function diagnosticText(diagnostic) {
   add('响应归类', diagnostic.responseLabel);
   add('内容类型', diagnostic.contentType);
   if (diagnostic.responseBytes !== null && diagnostic.responseBytes !== undefined) add('响应大小', diagnostic.responseBytes + ' 字节');
+  if (diagnostic.responseLimitBytes !== null && diagnostic.responseLimitBytes !== undefined) add('响应上限', diagnostic.responseLimitBytes + ' 字节');
   add('响应结构', diagnostic.structure);
   if (diagnostic.parseError && typeof diagnostic.parseError === 'object') {
     const parts = [diagnostic.parseError.reason, diagnostic.parseError.at || diagnostic.parseError.detail].filter(Boolean);
