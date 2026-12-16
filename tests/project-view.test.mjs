@@ -4,9 +4,10 @@ import { editProject, genreOptions, premiseOptions, projectPage } from '../src/p
 import { formalProject } from '../src/project/formal-production.js';
 
 test('创建作品：布局结构、预设、文案裁剪与默认值', () => {
-  let form, submit, created;
-  const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save) { form = markup; submit = save; }, addProject: (book) => { created = book; return '作品已创建'; } };
+  let form, submit, created, footArg;
+  const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);
+  assert.equal(footArg, '<span hidden></span>', '创建分支才使用固定页脚错误占位');
   assert.match(form, /<span>自由写作<\/span>/u);
   assert.doesNotMatch(form, /自由写作（章节自己加）/u);
   assert.doesNotMatch(form, /<select[^>]*name="mode"/u);
@@ -59,9 +60,10 @@ test('创建作品：布局结构、预设、文案裁剪与默认值', () => {
 });
 
 test('创建作品：无正式档时只给基础字段，不渲染主线与右栏', () => {
-  let form, submit, created;
-  const ui = { allowFormal: false, allowTrial: false, showDialog(_, markup, save) { form = markup; submit = save; }, addProject: (book) => { created = book; return '作品已创建'; } };
+  let form, submit, created, footArg;
+  const ui = { allowFormal: false, allowTrial: false, showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);
+  assert.equal(footArg, '<span hidden></span>');
   assert.doesNotMatch(form, /create-ext|name="premise"|name="guide"|name="mode"/u);
   submit(new URLSearchParams({ title: '空书', genre: '', mode: 'manual', guide: '不该写入' }));
   assert.equal(created.title, '空书');
@@ -89,9 +91,10 @@ test('写作准备左栏按操作顺序命名，正式档放行前不把伏笔�
 });
 
 test('编辑作品保持旧布局与简介/主线/指导编辑', () => {
-  let form, submit;
+  let form, submit, footArg = 'unset';
   const book = { title: '潮门', genre: '悬疑', intro: '旧简介', premise: '寻找真相', guide: '旧指导' };
-  editProject(book, { showDialog(_, markup, save) { form = markup; submit = save; }, addProject: () => assert.fail() });
+  editProject(book, { showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: () => assert.fail() });
+  assert.equal(footArg, '', '编辑分支不渲染固定页脚，错误留在正文区');
   assert.match(form, /内容简介<textarea name="intro" rows="3">\s*旧简介<\/textarea>/u);
   assert.match(form, /这是个什么故事？<textarea name="premise"[^>]*>\s*寻找真相<\/textarea>/u);
   assert.match(form, /全书创作指导<textarea name="guide" rows="3">\s*旧指导<\/textarea>/u);

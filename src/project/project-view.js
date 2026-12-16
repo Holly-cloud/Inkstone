@@ -125,5 +125,5 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
       const details = { title, genre, intro: '', guide: '' };
       const newBook = allowTrial && mode === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
       return addProject(newBook);
-    }, undefined, fixedErrorSlot);
+    }, undefined, book ? '' : fixedErrorSlot);
 }

@@ -525,6 +525,14 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     assert.equal(await dialog.locator('[name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
     assert.equal(await dialog.locator('[name="formalConsent"]').count(), 0, '不再出现素材范围勾选项');
     assert.deepEqual(await visibleFields(), ['title', 'genre', 'premise', 'guide']);
+    assert.deepEqual(await dialog.evaluate((node) => {
+      const grid = node.querySelector('.create-grid');
+      return {
+        cols: getComputedStyle(grid).gridTemplateColumns,
+        main: Math.round(node.querySelector('.create-main').getBoundingClientRect().width),
+        ext: Math.round(node.querySelector('.create-ext').getBoundingClientRect().width),
+      };
+    }), { cols: '528px 248px', main: 528, ext: 248 });
     const formalText = await dialog.innerText();
     assert.match(formalText, /推荐预设/u);
     assert.match(formalText, /点一句填入，可修改/u);
@@ -568,17 +576,44 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     assert.equal(await dialog.evaluate(node => node.classList.contains('is-resizing') || node.classList.contains('is-entering')), false);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-    // 快速连点：从当前视觉边界接续，最终 60 章稳定，无内联宽高/残余 class
-    await mode.locator('label', { hasText: '自由写作' }).click();
-    await page.waitForTimeout(45);
-    await mode.locator('label', { hasText: '计划写作 · 20 章' }).click();
-    await page.waitForTimeout(45);
-    await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
+    // 快速连点：从当前视觉边界接续；淡入 class 不被最后一次切换清掉，透明度平滑续播不跳成 1
+    await page.evaluate(() => {
+      window.__rapidSnaps = [];
+      const snap = (tag) => {
+        const node = document.getElementById('dialog');
+        const premise = node.querySelector('.premise-block');
+        const ext = node.querySelector('.create-ext');
+        window.__rapidSnaps.push({
+          tag, cls: node.className, layout: node.dataset.creationLayout,
+          op: Number(getComputedStyle(premise).opacity), extOp: Number(getComputedStyle(ext).opacity),
+          anims: node.getAnimations().map(a => ({ state: a.playState, dur: a.effect.getTiming().duration, easing: a.effect.getTiming().easing })),
+        });
+      };
+      const pick = (value) => document.querySelector('#dialog input[name="mode"][value="' + value + '"]').click();
+      pick('manual');
+      setTimeout(() => { pick('formal20'); snap('after20'); }, 30);
+      setTimeout(() => { snap('before60'); pick('formal60'); snap('after60'); }, 55);
+      setTimeout(() => snap('later'), 145);
+    });
+    await page.waitForTimeout(230);
+    const rapidSnaps = Object.fromEntries((await page.evaluate(() => window.__rapidSnaps)).map(item => [item.tag, item]));
+    assert.match(rapidSnaps.after20.cls, /is-entering/u, '进入计划写作应开始淡入');
+    assert.equal(rapidSnaps.after20.layout, 'wide');
+    assert.match(rapidSnaps.after60.cls, /is-entering/u, '连点到 60 章后淡入 class 仍应保留：' + JSON.stringify(rapidSnaps.after60));
+    assert.ok(rapidSnaps.after60.op >= 0 && rapidSnaps.after60.op < 0.98, JSON.stringify(rapidSnaps.after60));
+    assert.ok(rapidSnaps.after60.extOp >= 0 && rapidSnaps.after60.extOp < 0.98, JSON.stringify(rapidSnaps.after60));
+    assert.ok(rapidSnaps.after60.op >= rapidSnaps.before60.op - 0.02, JSON.stringify({ before60: rapidSnaps.before60, after60: rapidSnaps.after60 }));
+    if (rapidSnaps.after60.cls.includes('is-resizing')) {
+      assert.ok(rapidSnaps.after60.anims.some(a => a.dur === 300 && ['running', 'pending'].includes(a.state)), JSON.stringify(rapidSnaps.after60.anims));
+    }
+    assert.ok(rapidSnaps.later.op >= rapidSnaps.after60.op - 0.02 && rapidSnaps.later.op <= 1, JSON.stringify({ after60: rapidSnaps.after60, later: rapidSnaps.later }));
     await settle();
+    await page.waitForFunction(() => document.getElementById('dialog').classList.contains('is-entering') === false);
     rect = await rectOf();
     assert.equal(await mode.getByRole('radio', { name: '计划写作 · 60 章' }).isChecked(), true);
     assert.ok(Math.abs(rect.w - 840) <= 1 && Math.abs(rect.cx - 712) <= 1, JSON.stringify(rect));
     assert.equal(await dialog.evaluate(node => [node.style.width, node.style.height, node.classList.contains('is-resizing'), node.classList.contains('is-entering'), node.getAnimations().length].join('|')), '||false|false|0');
+    assert.equal(await dialog.evaluate(node => [Number(getComputedStyle(node.querySelector('.premise-block')).opacity), Number(getComputedStyle(node.querySelector('.create-ext')).opacity)].join('|')), '1|1');
     assert.deepEqual(await visibleFields(), ['title', 'genre', 'premise', 'guide']);
 
     // 草稿在切回自由写作时隐藏且不采集，切回计划写作恢复
@@ -671,7 +706,148 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     assert.equal(saved.production.defaultGoal, 2500);
     assert.equal(saved.production.callLimit, 90);
 
-    console.log('创建作品居中布局、推荐预设、宽高动效、reduce/快速切换、窄窗与默认值：通过');
+    // 编辑作品窗口未被带偏：宽度仍 544、无固定页脚占位，校验错误仍在 .dialog-body 内
+    await page.locator('.page-rail-item[data-value="basics"]').click();
+    await page.locator('[data-action="edit-project"]').first().click();
+    const editDialog = page.getByRole('dialog', { name: '编辑作品' });
+    await editDialog.waitFor();
+    const editInfo = await editDialog.evaluate((node) => {
+      const r = node.getBoundingClientRect();
+      return {
+        width: Math.round(r.width), height: Math.round(r.height),
+        foot: node.querySelectorAll('.dialog-foot').length,
+        errorParent: node.querySelector('.form-error')?.parentElement?.className,
+        createGrid: node.querySelectorAll('.create-grid').length,
+        intro: !!node.querySelector('[name="intro"]'),
+        guide: !!node.querySelector('[name="guide"]'),
+        details: node.querySelectorAll('details, summary').length,
+        body: node.querySelector('.dialog-body').scrollHeight,
+      };
+    });
+    assert.ok(Math.abs(editInfo.width - 544) <= 1, JSON.stringify(editInfo));
+    assert.equal(editInfo.foot, 0, '编辑窗口不渲染固定页脚');
+    assert.equal(editInfo.errorParent, 'dialog-body', '编辑校验错误仍在正文区');
+    assert.equal(editInfo.createGrid, 0);
+    assert.equal(editInfo.details, 0);
+    assert.ok(editInfo.intro && editInfo.guide);
+    // 无错误时正文区底部不留空页脚：显示错误前后高度差只来自错误文本本身，不在动作栏外额外常驻 12px
+    const beforeErrHeight = editInfo.height;
+    await editDialog.locator('[name="title"]').fill('   ');
+    await editDialog.locator('button[type="submit"]').click();
+    await editDialog.getByRole('alert').waitFor();
+    const editErr = await editDialog.evaluate((node) => {
+      const err = node.querySelector('.form-error');
+      const body = node.querySelector('.dialog-body');
+      return { foot: node.querySelectorAll('.dialog-foot').length, parent: err.parentElement.className, inBody: body.contains(err), visible: !err.hidden && err.getClientRects().length > 0, height: Math.round(node.getBoundingClientRect().height), width: Math.round(node.getBoundingClientRect().width) };
+    });
+    assert.deepEqual({ foot: editErr.foot, parent: editErr.parent, inBody: editErr.inBody, visible: editErr.visible }, { foot: 0, parent: 'dialog-body', inBody: true, visible: true });
+    assert.ok(Math.abs(editErr.width - 544) <= 1);
+    assert.ok(editErr.height >= beforeErrHeight, JSON.stringify({ beforeErrHeight, editErr }));
+    await editDialog.getByRole('button', { name: '取消', exact: true }).click();
+
+    console.log('创建作品居中布局、推荐预设、宽高动效、reduce/快速切换连点淡入、窄窗、默认值与编辑窗口隔离：通过');
+  } finally {
+    await stopApp(app);
+  }
+});
+
+test('创建作品：矮屏滚动条、主线校验错误与最小视口下无横向溢出', timeout, async () => {
+  const dir = join(run, 'project-responsive');
+  mkdirSync(dir);
+  const launched = await launchDesktop({
+    root,
+    profile: dir,
+    mode: 'app',
+    env: cleanEnv({ INKSTONE_UPDATE_BASE_URL: 'http://127.0.0.1:1' }),
+    beforePage: async (app) => {
+      assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir);
+    },
+  });
+  const { app, page } = launched;
+  page.setDefaultTimeout(8000);
+  try {
+    await page.locator('.home [data-action="new-project"]').click();
+    const dialog = page.getByRole('dialog', { name: '创建作品' });
+    await dialog.waitFor();
+    await dialog.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.waitForFunction(() => {
+      const node = document.getElementById('dialog');
+      return node && !node.classList.contains('is-resizing') && !node.classList.contains('is-entering') && node.dataset.creationLayout === 'wide';
+    });
+    await dialog.getByRole('textbox', { name: '书名' }).fill('矮屏校验');
+    await dialog.getByRole('textbox', { name: '题材' }).fill('悬疑');
+    await dialog.getByRole('button', { name: '创建作品' }).click();
+    const error = dialog.getByRole('alert');
+    await error.waitFor();
+    assert.equal(await error.innerText(), '请填写这是个什么故事？');
+    const win = await app.browserWindow(page);
+    const probe = () => dialog.evaluate((node) => {
+      const body = node.querySelector('.dialog-body');
+      const grid = node.querySelector('.create-grid');
+      const main = node.querySelector('.create-main');
+      const ext = node.querySelector('.create-ext');
+      const actions = node.querySelector('.dialog-actions');
+      const err = node.querySelector('.form-error');
+      const r = node.getBoundingClientRect();
+      const nodes = [node, body, grid, main, ext, actions, node.querySelector('.dialog-foot'), ...node.querySelectorAll('[name="title"], [name="genre"], [name="premise"], [name="guide"], .premise-preset')].filter(Boolean);
+      return {
+        win: [innerWidth, innerHeight],
+        rect: [r.left, r.right, r.width, r.height],
+        doc: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+        dialogScroll: [node.scrollWidth, node.clientWidth],
+        body: [body.scrollWidth, body.clientWidth, body.scrollHeight, body.clientHeight],
+        cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        mainW: Math.round(main.getBoundingClientRect().width), extW: Math.round(ext.getBoundingClientRect().width),
+        overflow: nodes.filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.name || el.id || el.tagName),
+        errorVisible: !err.hidden && err.getClientRects().length > 0,
+        actionsBottom: actions.getBoundingClientRect().bottom,
+        actionsInside: actions.getBoundingClientRect().bottom <= innerHeight + 1,
+        bodyTop: body.scrollTop,
+      };
+    });
+    const checkNoX = (info, label) => {
+      assert.equal(info.overflow.length, 0, label + ' 节点横向溢出: ' + JSON.stringify(info));
+      assert.ok(info.doc[0] <= info.doc[1], label + ' 文档横向溢出: ' + JSON.stringify(info.doc));
+      assert.ok(info.dialogScroll[0] <= info.dialogScroll[1], label + ' 弹窗横向溢出: ' + JSON.stringify(info.dialogScroll));
+      assert.ok(info.body[0] <= info.body[1], label + ' 内容区横向溢出: ' + JSON.stringify(info.body));
+      assert.ok(info.rect[0] >= -1 && info.rect[1] <= info.win[0] + 1, label + ' 弹窗超出视口: ' + JSON.stringify(info.rect));
+      assert.ok(Math.abs((info.rect[0] + info.rect[1]) / 2 - info.win[0] / 2) <= 1, label + ' 未居中: ' + JSON.stringify({ rect: info.rect, win: info.win }));
+      assert.equal(info.errorVisible, true, label + ' 错误提示应可见');
+      assert.ok(info.actionsInside, label + ' 操作栏超出视口: ' + JSON.stringify({ win: info.win, actionsBottom: info.actionsBottom }));
+    };
+
+    // 900×740、900×600、1424×600：错误提示 + 自然内容高于可用高度，触发纵向滚动条，不得再挤出横向滚动条
+    for (const [w, h] of [[900, 740], [900, 600], [1424, 600]]) {
+      await win.evaluate((win, size) => win.setContentSize(size.w, size.h), { w, h });
+      await page.waitForFunction((size) => innerWidth === size.w && innerHeight === size.h, { w, h });
+      await page.waitForTimeout(120);
+      const info = await probe();
+      const label = w + 'x' + h;
+      checkNoX(info, label);
+      assert.ok(info.body[2] > info.body[3], label + ' 应出现纵向滚动条场景: ' + JSON.stringify(info.body));
+      assert.equal(info.cols, 2, label + ' 应保持双栏');
+      assert.ok(info.mainW >= 300 && info.extW === 248, label + ' 双栏比例/右栏宽度异常: ' + JSON.stringify({ mainW: info.mainW, extW: info.extW }));
+      assert.ok(info.mainW + info.extW + 22 <= info.body[1], label + ' 两栏超出可用内宽: ' + JSON.stringify({ mainW: info.mainW, extW: info.extW, body: info.body }));
+      if (h === 600 && w === 900) await page.screenshot({ path: join(artifacts, 'project-premise-error-900x600.png'), animations: 'disabled' });
+    }
+
+    // 最小窗口（490×480 外框）与 490×740：单列堆叠、错误提示可见、无横向溢出
+    for (const [mode, w, h] of [['size', 490, 480], ['content', 490, 740]]) {
+      await win.evaluate((win, size) => {
+        if (size.mode === 'size') win.setSize(size.w, size.h);
+        else win.setContentSize(size.w, size.h);
+      }, { mode, w, h });
+      await page.waitForFunction((size) => innerWidth <= size.w && innerHeight <= size.h, { w, h });
+      await page.waitForTimeout(120);
+      const info = await probe();
+      const label = mode + '-' + info.win.join('x');
+      checkNoX(info, label);
+      assert.equal(info.cols, 1, label + ' 应堆叠为单列');
+      assert.ok(info.body[2] > info.body[3], label + ' 应可纵向滚动: ' + JSON.stringify(info.body));
+      assert.ok(info.extW > 0 && info.extW <= info.body[1], label + ' 右栏应适配单列宽度: ' + JSON.stringify(info));
+      if (w === 490 && h === 480) await page.screenshot({ path: join(artifacts, 'project-premise-error-min-490x480.png'), animations: 'disabled' });
+    }
+    console.log('矮屏/纵向滚动条/错误提示/最小视口无横向溢出：通过');
   } finally {
     await stopApp(app);
   }

@@ -205,13 +205,13 @@ dialog::backdrop { background: #312c4654; }
 #dialog[data-dialog-kind][data-creating][data-creation-layout="compact"] { width: min(570px, calc(100% - 30px)); }
 #dialog[data-dialog-kind][data-creating][open] { display: flex; flex-direction: column; }
 #dialog[data-creating] .dialog-form { flex: 1 1 auto; min-height: 0; }
-#dialog[data-creating] .dialog-body { flex: 1 1 auto; min-height: 0; }
+#dialog[data-creating] .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; }
 #dialog[data-creating] .dialog-foot { padding: 0 20px; }
 #dialog[data-creating] .dialog-foot:has(.form-error:not([hidden])) { padding-bottom: 10px; }
 #dialog[data-creating].is-resizing .dialog-body { overflow-y: hidden; overflow-x: hidden; }
 #dialog[data-creating].is-entering [data-formal] { animation: creation-formal-in 240ms ease-out both; }
 @keyframes creation-formal-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.create-grid { display: grid; grid-template-columns: 528px 248px; gap: 22px; align-items: stretch; }
+.create-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 22px; align-items: stretch; min-width: 0; }
 #dialog[data-creating][data-creation-layout="compact"] .create-grid { grid-template-columns: minmax(0, 1fr); }
 .create-main { display: grid; gap: 11px; min-width: 0; max-width: 528px; align-content: start; }
 .premise-block { display: grid; gap: 8px; min-width: 0; }
@@ -231,6 +231,9 @@ dialog::backdrop { background: #312c4654; }
 .ext-title { margin: 0 0 10px; color: var(--muted); font-size: var(--size-small); font-weight: 700; line-height: 1.5; }
 .dialog-body .ext-field { display: grid; gap: 5px; font-size: var(--size-small); }
 .dialog-body .ext-field textarea { min-height: 130px; }
+@media (min-width: 881px) {
+  #dialog[data-dialog-kind][data-creating].is-resizing:not([data-creation-layout="compact"]) .create-grid { grid-template-columns: 528px 248px; }
+}
 @media (max-width: 880px) {
   .create-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .create-ext { border-left: 0; border-top: 1px solid var(--rule); padding-left: 0; padding-top: 10px; }

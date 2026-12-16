@@ -182,6 +182,7 @@ function refreshFormalProgress(book) {
 }
 let modalSubmit;
 let creationResizeAnim = null;
+let creationEnterTimer = null;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
 let roleSettings = null;        // 岗位与线路目录，来自主进程；改岗位后直接换成新返回的目录
@@ -727,12 +728,27 @@ function showDialog(title, contents, submit = null, submitLabel = title, foot = 
 }
 
 function stopCreationResize() {
-  dialog.classList.remove('is-entering');
   if (!creationResizeAnim) return;
   const old = creationResizeAnim;
   creationResizeAnim = null;
   old.cancel();
   dialog.classList.remove('is-resizing');
+}
+
+function stopCreationFade() {
+  if (creationEnterTimer) { clearTimeout(creationEnterTimer); creationEnterTimer = null; }
+  dialog.classList.remove('is-entering');
+}
+
+function startCreationFade() {
+  if (creationEnterTimer) { clearTimeout(creationEnterTimer); creationEnterTimer = null; }
+  dialog.classList.remove('is-entering');
+  void dialog.offsetWidth;
+  dialog.classList.add('is-entering');
+  creationEnterTimer = setTimeout(() => {
+    creationEnterTimer = null;
+    dialog.classList.remove('is-entering');
+  }, 250);
 }
 
 function showProjectEditor(book) {
@@ -776,18 +792,17 @@ function showProjectEditor(book) {
     const wasWide = dialog.dataset.creationLayout === 'wide';
     if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       stopCreationResize();
+      stopCreationFade();
       applyLayout(formal);
       return;
     }
     const from = dialog.getBoundingClientRect();
     stopCreationResize();
-    if (!wasWide && formal) dialog.classList.add('is-entering');
+    if (formal && !wasWide) startCreationFade();
+    else if (!formal) stopCreationFade();
     applyLayout(formal);
     const to = dialog.getBoundingClientRect();
-    if (Math.abs(to.width - from.width) < 0.5 && Math.abs(to.height - from.height) < 0.5) {
-      dialog.classList.remove('is-entering');
-      return;
-    }
+    if (Math.abs(to.width - from.width) < 0.5 && Math.abs(to.height - from.height) < 0.5) return;
     dialog.classList.add('is-resizing');
     const anim = dialog.animate([
       { width: from.width + 'px', height: from.height + 'px' },
@@ -798,7 +813,6 @@ function showProjectEditor(book) {
       if (creationResizeAnim !== anim) return;
       creationResizeAnim = null;
       dialog.classList.remove('is-resizing');
-      dialog.classList.remove('is-entering');
     };
     anim.addEventListener('finish', cleanup, { once: true });
     anim.addEventListener('cancel', cleanup, { once: true });
@@ -3164,6 +3178,7 @@ document.addEventListener('keydown', (event) => {
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
   stopCreationResize();
+  stopCreationFade();
   delete dialog.dataset.creating;
   delete dialog.dataset.creationLayout;
   dialog.replaceChildren();
