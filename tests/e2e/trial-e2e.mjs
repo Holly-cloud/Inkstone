@@ -5,7 +5,7 @@
 //   启动器：自己先校验，不合格不启动；合格则真的把应用跑起来。
 // 所有目录都建在工作区里；每个进程都带 --user-data-dir=<工作区兜底目录>，默认落点永远是工作区内的假 profile。
 // 正式数据目录只作为「无效路径」参数出现一次（保护在碰文件系统之前就拒绝），本文件从不读、写或检查它。
-import { _electron as electron } from 'playwright-core';
+import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,9 @@ import { fileURLToPath } from 'node:url';
 import { trialBinary } from '../../tools/trial-launch.mjs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { importDesktopFixture, openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
-import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
+import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath } from '../../src/desktop/trial/paths.mjs';
+import { trialCount, trialDirectory } from '../../src/project/trial-production.js';
+import { launchDesktop, readSnapshot, stopApp } from './helpers/desktop-session.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = trialBinary(ROOT);
@@ -110,17 +112,16 @@ async function plainLaunch() {
   console.log(`\n[${step}]`);
   const base = trialDir('trial-e2e-plain-');
   const data = path.join(base, 'data');
-  const app = await electron.launch({ executablePath: ELECTRON, args: [ROOT, `--user-data-dir=${data}`], cwd: ROOT, timeout: 90000 });
+  const launched = await launchDesktop({ root: ROOT, profile: data, mode: 'app', executablePath: ELECTRON, timeout: 90000, consoleErrors });
+  const app = launched.app;
   try {
-    const page = await app.firstWindow();
-    page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
-    page.on('pageerror', (error) => consoleErrors.push(String(error)));
+    const page = launched.page;
     await page.waitForSelector('.home', { timeout: 30000 });
     check('照常启动并渲染首次使用首页', await page.locator('.home').getByText('首次使用').isVisible() && (await page.locator('button.home-card').count()) === 0);
     check('数据落在启动参数指定的目录', fs.existsSync(path.join(data, 'writing.sqlite')));
     check('没有试用标记（保护没有介入）', !fs.existsSync(path.join(data, MARKER_FILE)));
   } finally {
-    await app.close();
+    await stopApp(app);
   }
 }
 
@@ -130,14 +131,13 @@ async function normalTrial() {
   const base = trialDir('trial-e2e-ok-');
   const profile = path.join(base, 'profile');
   const fallback = path.join(base, 'fallback');
-  const options = { executablePath: ELECTRON, args: trialArgs({ root: ROOT, profile, fallback }), cwd: ROOT, env: trialEnv(process.env, fallback), timeout: 90000 };
   const rulesButton = (page) => page.locator('.page-shell [data-action="dock"][data-value="rules"]');
+  const launchNormal = () => launchDesktop({ root: ROOT, profile, mode: 'trial', fallback, executablePath: ELECTRON, timeout: 90000, consoleErrors });
   seedDesktopFixture(profile);
-  let app = await electron.launch(options);
+  let launched = await launchNormal();
+  let app = launched.app;
   try {
-    let page = await app.firstWindow();
-    page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
-    page.on('pageerror', (error) => consoleErrors.push(String(error)));
+    let page = launched.page;
     await openHomeProject(page, '雾港来信');
     await page.locator('.nav [data-value=write]').click();
     check('试用启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
@@ -162,20 +162,19 @@ async function normalTrial() {
     await page.click('[data-action="rule-cancel"]');
     check('润色失败后作品没有变化：仍只有原来一条规则', (await page.locator('.rules-card').count()) === 1 && (await page.textContent('.rules-card .rules-text')) === '备份中的旧规则');
     await page.screenshot({ path: path.join(ARTIFACTS, 'trial-01-normal.png') });
-    await app.close();
+    await stopApp(app);
     app = null;
     await wait(1500);
-    app = await electron.launch(options);
-    page = await app.firstWindow();
-    page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
-    page.on('pageerror', (error) => consoleErrors.push(String(error)));
+    launched = await launchNormal();
+    app = launched.app;
+    page = launched.page;
     await openHomeProject(page, '桌面验收 · 潮汐档案');
     await rulesButton(page).click();
     await page.waitForSelector('#rules-dialog[open]', { state: 'visible', timeout: 8000 });
     const texts = await page.locator('.rules-card .rules-text').allTextContents();
     check('重启后规则仍在（数据确实落在隔离目录）', texts.join('|') === '备份中的旧规则', texts.join(' | '));
   } finally {
-    if (app) await app.close();
+    if (app) await stopApp(app);
   }
 }
 
@@ -222,11 +221,125 @@ async function launcherChecks() {
   await wait(1000);
 }
 
+// 合并自 trial-production-e2e：试用中断恢复、足量待审稿审批与取消仅保留整章。
+async function runTrialProduction() {
+  step = '试用生产';
+  console.log(`\n[${step}]`);
+  const { dir, cleanup } = trialTemp(ROOT, 'trial-production-e2e-');
+  const profile = path.join(dir, 'Inkstone');
+  let app;
+  let page;
+  async function start() {
+    const launched = await launchDesktop({ root: ROOT, profile, mode: 'transport', blockFetch: '试用不允许联网', executablePath: ELECTRON, timeout: 90000, consoleErrors });
+    app = launched.app;
+    page = launched.page;
+    page.setDefaultTimeout(5000);
+    await page.waitForSelector('.home');
+  }
+  const action = (name) => page.locator('[data-action="' + name + '"]');
+  const load = (scope) => readSnapshot(profile, scope);
+  const traces = () => page.evaluate(async () => (await window.zhijianDesktop.modelTraces()).value);
+  async function create(title) {
+    await action('switcher').click();
+    await action('new-project').click();
+    await page.locator('#dialog [name="title"]').fill(title);
+    await page.locator('#dialog [name="mode"][value="' + trialDirectory + '"]').check();
+    await page.locator('#dialog [type="submit"]').click();
+    await page.locator('.nav [data-value=write]').click();
+    await action('trial-cancel').waitFor();
+  }
+  async function saved() {
+    await page.waitForFunction(() => !document.querySelector('[data-saved]').textContent.includes('正在保存'));
+    assert.match(await page.locator('[data-saved]').innerText(), /已保存到本地/);
+  }
+  try {
+  seedDesktopFixture(profile);
+  await start();
+  await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
+  const normalBefore = load();
+  await action('model-settings').click();
+  await page.locator('#developer-mode').check();
+  await action('model-traces').waitFor();
+  await page.locator('.dialog-head [data-action="close-dialog"]').click();
+  await create('断点试用');
+  await page.waitForFunction(() => document.querySelectorAll('.chapter-nav [data-state="已生成 · 待审阅"]').length >= 2, null, { polling: 15 });
+  await stopApp(app, { force: true });
+  app = null;
+  await start();
+  assert.equal(await page.locator('.home button.home-card', { hasText: '断点试用' }).count(), 0);
+  assert.deepEqual(load(), normalBefore);
+  await openHomeProject(page, '雾港来信');
+  await page.locator('.nav [data-value=write]').click();
+  const normalAfterOpen = load();
+  await action('switcher').click();
+  await action('pick-project').filter({ hasText: '断点试用' }).click();
+  await page.locator('.nav [data-value=write]').click();
+  await action('trial-resume').waitFor();
+  const before = (await load(trialDirectory)).projects[0];
+  assert.ok(before.production.next >= 2 && before.production.next < trialCount);
+  assert.ok(before.chapters.slice(before.production.next).every((chapter) => !chapter.pendingDraft && !chapter.body));
+  assert.deepEqual(load(), normalAfterOpen);
+  assert.ok(fs.existsSync(path.join(profile, trialDirectory, 'writing.sqlite')));
+  console.log('✓ 真实进程中断，隔离库恢复已保存检查点，无半章');
+  check('试用生产：真实进程中断后恢复已保存检查点，无半章', true);
+  await action('trial-resume').click();
+  await page.getByText('已生成完毕，请逐章审阅', { exact: true }).waitFor();
+  const book = (await load(trialDirectory)).projects[0];
+  assert.equal(book.chapters.length, trialCount);
+  assert.ok(book.chapters.every((chapter) => chapter.pendingDraft?.after.length >= 100 && !chapter.body));
+  const completed = (await traces()).filter((row) => row.task === 'trial-chapter' && row.status === 'ok').map((row) => JSON.parse(row.user).chapterId);
+  assert.deepEqual(new Set(completed), new Set(book.chapters.map((chapter) => chapter.id)));
+  for (const chapter of before.chapters.slice(0, before.production.next)) assert.equal(completed.filter((id) => id === chapter.id).length, 1);
+  await action('model-settings').click();
+  await action('model-traces').click();
+  await page.locator('.trace-list summary').first().waitFor();
+  assert.match(await page.locator('.trace-list').innerText(), /trial20-stub|trial-chapter/);
+  await page.locator('.dialog-head [data-action="close-dialog"]').click();
+  console.log('✓ 足量待审稿与固定线路记录；已落盘章未重复请求');
+  check('试用生产：固定线路记录与已落盘章不重复请求', true);
+  for (let i = 0; i < trialCount; i++) {
+    const row = page.locator('.chapter-nav .chapter-tab').nth(i);
+    await row.click();
+    assert.match(await page.locator('.candidate-copy').innerText(), /许灯/);
+    const approve = action('approve-chapter');
+    assert.ok(await approve.isEnabled(), '第 ' + (i + 1) + ' 章审批按钮不可用');
+    await approve.click();
+    assert.match(await row.innerText(), /已完成/);
+  }
+  await saved();
+  assert.ok((await load(trialDirectory)).projects[0].chapters.every((chapter) => chapter.body && chapter.version === 1 && chapter.history[0].body === '' && !chapter.pendingDraft));
+  console.log('✓ 二十章均可打开并逐章审批，保存原正文历史');
+  check('试用生产：二十章待审稿与逐章审批保留原正文历史', true);
+  await create('取消试用');
+  await page.waitForFunction(() => Boolean(document.querySelector('.chapter-nav [data-state="已生成 · 待审阅"]')), null, { polling: 15 });
+  await action('trial-cancel').click();
+  await action('trial-resume').waitFor();
+  await saved();
+  const cancelled = (await load(trialDirectory)).projects.find((item) => item.title === '取消试用');
+  assert.equal(cancelled.production.sessionState, 'paused');
+  assert.ok(cancelled.production.next > 0 && cancelled.production.next < trialCount);
+  assert.ok(cancelled.chapters.slice(0, cancelled.production.next).every((chapter) => chapter.pendingDraft?.after.length >= 100 && !chapter.body));
+  assert.ok(cancelled.chapters.slice(cancelled.production.next).every((chapter) => !chapter.pendingDraft && !chapter.body));
+  console.log('✓ 取消仅保留先前存好的整章，没有残留半章');
+  check('试用生产：取消仅保留先前存好的整章，没有残留半章', true);
+  await stopApp(app);
+  app = null;
+
+  } catch (error) {
+    check('试用生产：场景执行完成', false, String(error?.message ?? error).split('\n')[0]);
+  } finally {
+    if (app) { try { await stopApp(app, { force: true }); } catch {} }
+    cleanup();
+  }
+}
+
 const negatives = [];
 for (const item of CASES) negatives.push(await runNegative(item));
 await plainLaunch();
 await normalTrial();
 await launcherChecks();
+await runTrialProduction();
 
 step = '控制台';
 check('运行期间没有控制台报错', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));

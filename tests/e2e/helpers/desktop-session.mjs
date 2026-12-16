@@ -1,4 +1,5 @@
 // 桌面 E2E 共享辅助：统一隔离 profile 启动、环境清洗与禁网、轮询读库、停止与页面报错收集。
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
@@ -130,7 +131,7 @@ export async function stopApp(app, { force = false, viaExit = false } = {}) {
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(10000) });
     if (process.platform === 'win32') {
       const killed = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { encoding: 'utf8' });
-      if (killed.status !== 0) throw new Error(killed.stderr || 'taskkill 失败');
+      assert.equal(killed.status, 0, killed.stderr);
     } else child.kill('SIGKILL');
     await exited;
     return;
