@@ -1,15 +1,22 @@
 // 桌面冒烟：用试用入口的双重隔离（工作区内假 profile + 试用标记）启动纸间，检查渲染、隐藏入口、审阅视图、导入导出往返与重启持久化。
 // 不读写真实数据目录，不调用真实模型（隔离目录里没有密钥，模型状态是演示模式）。
-import { _electron as electron } from 'playwright-core';
-import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import fs, { mkdirSync } from 'node:fs';
+import path, { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
-import { MARKER_FILE, trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { MARKER_FILE } from '../../src/desktop/trial/paths.mjs';
+import { seed } from '../../src/project/example-project.js';
+import { queueDraft, stageDraft } from '../../src/manuscript/draft-workflow.js';
+import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask } from '../../src/project/formal-production.js';
+import { formalTransport } from '../../src/model-access/formal-stub.mjs';
+import { runModel } from '../../src/model-access/service.mjs';
+import { launchDesktop, stopApp } from './helpers/desktop-session.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const ELECTRON = (await import('electron')).default;
 // 双重隔离：兜底目录与隔离目录都建在工作区里，并带试用标记；启动前保护会把应用数据切到 PROFILE。
 const { dir: BASE, cleanup } = trialTemp(ROOT, 'trial-smoke-');
 const WORK = path.join(BASE, 'files');
@@ -28,16 +35,14 @@ function check(name, ok, detail) {
 }
 
 async function launch() {
-  const app = await electron.launch({
-    executablePath: ELECTRON,
-    args: trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }),
-    cwd: ROOT,
-    env: trialEnv(process.env, FALLBACK),
-    timeout: 90000
+  const { app, page } = await launchDesktop({
+    root: ROOT,
+    profile: PROFILE,
+    mode: 'trial',
+    fallback: FALLBACK,
+    timeout: 90000,
+    consoleErrors,
   });
-  const page = await app.firstWindow();
-  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
-  page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.home', { timeout: 30000 });
   await openHomeProject(page, '雾港来信');
   // 点导航后等正文视图真的挂上，别让重渲染插进 mousedown/mouseup 之间把点击吞掉。
@@ -45,6 +50,139 @@ async function launch() {
   await page.locator('#chapter-heading').waitFor();
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   return { app, page };
+}
+
+// 合并自 dialogs-e2e：七个真实弹窗入口、确认/表单/结果、键盘与滚动检查。
+async function runDialogs() {
+  const evidence = join(ROOT, '.tmp', 'dialogs');
+  const { dir, cleanup } = trialTemp(ROOT, 'dialogs-e2e-');
+  const profile = join(dir, 'Inkstone');
+  const book = formalProject({ title: '雾港长篇', genre: '悬疑', premise: '选择的代价' }, 'formal60');
+  const p = book.production;
+  p.pendingPlan = { id: 'dialog-candidate', status: 'draft', basePlanVersion: 0, basis: formalBasis(book) };
+  for (let batch; (batch = nextFormalBatch(book));) {
+    const { result } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, formalInput(book, batch), undefined, undefined, formalTransport));
+    p.usedCalls++;
+    p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
+  }
+  p.pendingPlan.status = 'review';
+  const draftBook = structuredClone(seed.projects[0]);
+  draftBook.id = 'dialog-draft-book';
+  draftBook.title = '海风待审稿';
+  const chapter = draftBook.chapters[0];
+  queueDraft(draftBook, chapter, stageDraft(draftBook, chapter, '石阶上有一道还没干的水痕。'));
+  seedDesktopFixture(profile, [book, draftBook]);
+  mkdirSync(evidence, { recursive: true });
+  let app, page;
+  const server = createServer();
+  const dialog = () => page.locator('#dialog[open]');
+  const action = (name, scope = page) => scope.locator('[data-action="' + name + '"]').first();
+  const footer = () => dialog().locator('.dialog-actions');
+
+  async function proof(file, title, kind, focus, danger = false) {
+    await dialog().getByRole('heading', { name: title, exact: true }).waitFor();
+    assert.equal(await dialog().getAttribute('data-dialog-kind'), kind);
+    assert.match(await dialog().innerText(), new RegExp(title));
+    assert.doesNotMatch(await dialog().innerText(), /作品编号|章节编号|计划 vd|正文 vd|[da-f]{8}-[da-f]{4}-/iu);
+    assert.ok(await dialog().locator('.dialog-summary li').count() <= 3);
+    assert.equal(await dialog().locator('details[open]').count(), 0);
+    if (kind === 'result') assert.deepEqual(await footer().getByRole('button').allTextContents(), [title === '未能迁移作品' ? '重试' : '关闭']);
+    else assert.deepEqual(await footer().getByRole('button').allTextContents(), ['取消', title]);
+    assert.equal(await dialog().evaluate((node, selector) => node.querySelector(selector) === document.activeElement, focus), true);
+    const visual = await dialog().evaluate(node => ({ width: node.offsetWidth, bg: getComputedStyle(node).backgroundColor, ink: getComputedStyle(node.querySelector('h2')).color, button: getComputedStyle(node.querySelector('.dialog-actions .primary')).backgroundColor }));
+    assert.deepEqual(visual, { width: 544, bg: 'rgb(255, 255, 255)', ink: danger ? 'rgb(180, 50, 42)' : 'rgb(31, 27, 24)', button: danger ? 'rgb(180, 50, 42)' : 'rgb(31, 27, 24)' });
+    await page.screenshot({ path: join(evidence, file + '.png'), animations: 'disabled' });
+    check('弹窗：' + title + '（' + file + '）', true);
+  }
+  async function escapeDialog() {
+    await page.keyboard.press('Escape');
+    await dialog().waitFor({ state: 'hidden' });
+  }
+  async function migration(port) {
+    await action('switcher').click();
+    await action('import', dialog()).click();
+    await action('migrate', dialog()).click();
+    await dialog().locator('[name="port"]').fill(String(port));
+    await footer().getByRole('button', { name: '在浏览器中打开' }).click();
+  }
+
+  try {
+      try {
+        const launched = await launchDesktop({
+          root: ROOT,
+          profile,
+          mode: 'transport',
+          blockFetch: '弹窗专项禁止外网',
+          consoleErrors,
+        });
+        app = launched.app;
+        page = launched.page;
+        assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
+        await app.evaluate(({ shell }) => { shell.openExternal = async () => {}; });
+        page.setDefaultTimeout(7000);
+        await page.locator('.home-grid li').filter({ hasText: '雾港长篇' }).getByRole('button', { name: '删除作品', exact: true }).click();
+        await proof('03-delete', '删除作品', 'danger', '.dialog-actions button', true);
+        await escapeDialog();
+        check('弹窗：删除确认可用 Esc 关闭', true);
+
+        await openHomeProject(page, book.title);
+        await page.locator('.page-rail-item[data-value="results"]').click();
+        await action('production-release').click();
+        await proof('02-release', '发布并放行', 'confirm', '.dialog-actions button');
+        await footer().getByRole('button', { name: '发布并放行' }).click();
+        await page.getByRole('button', { name: '前往正文' }).click();
+        await action('production-single').click();
+        await proof('01-generate', '生成本章', 'confirm', '.dialog-actions button');
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await dialog().locator('summary').evaluate(node => document.activeElement === node && getComputedStyle(node).outlineStyle !== 'none'), true);
+        await page.keyboard.press('Enter');
+        assert.match(await dialog().innerText(), /作品：.*计划 v1/su);
+        await escapeDialog();
+        check('弹窗：摘要可用键盘聚焦', true);
+
+        await action('production-all').click();
+        await dialog().locator('summary').click();
+        const before = await footer().boundingBox();
+        const body = dialog().locator('.dialog-body');
+        assert.ok(await body.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }) > 0);
+        assert.deepEqual(await footer().boundingBox(), before);
+        await escapeDialog();
+        check('弹窗：表单滚动时底部操作区固定', true);
+
+        await page.getByRole('button', { name: '返回首页' }).click();
+        await openHomeProject(page, draftBook.title);
+        await page.locator('.nav [data-value=write]').click();
+        await action('return-draft').click();
+        await proof('04-rewrite', '退回 AI 重写', 'form', '[name="brief"]');
+        await escapeDialog();
+        await action('model-settings').click();
+        await dialog().getByRole('button', { name: '清除整个数据', exact: true }).click();
+        await proof('05-clear-data', '清除整个数据', 'danger-form', '[name="clear-confirmation"]', true);
+        assert.ok(await footer().getByRole('button', { name: '清除整个数据' }).isDisabled());
+        await escapeDialog();
+
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        const port = server.address().port;
+        await migration(port);
+        await proof('06-failure', '未能迁移作品', 'result', '.dialog-actions button');
+        await escapeDialog();
+        await new Promise((done, fail) => server.close(error => error ? fail(error) : done()));
+        await migration(port);
+        await proof('07-waiting', '等待浏览器确认', 'result', '.dialog-actions button');
+        await escapeDialog();
+        // Esc 沿原 IPC 取消迁移；同一地址随即可以再次进入等待态。
+        await migration(port);
+        await dialog().getByRole('heading', { name: '等待浏览器确认', exact: true }).waitFor();
+        check('弹窗：Esc 取消迁移后可再次进入等待态', true);
+        await footer().getByRole('button', { name: '关闭' }).click();
+      } finally {
+        if (server.listening) server.close();
+        try { await stopApp(app); } finally { cleanup(); }
+      }
+  } catch (error) {
+    check('弹窗场景执行完成', false, String(error?.message ?? error).split('\n')[0]);
+  }
 }
 
 seedDesktopFixture(PROFILE);
@@ -209,7 +347,7 @@ try {
   await page.locator('[data-action="model-traces"]').waitFor({ state: 'detached' });
   check('关闭即时移除诊断 DOM、状态栏提示与保持三栏宽度', !(await page.locator('[data-action="latest-trace"], [data-action="developer-runtime"], [data-trace-warning], .trace-list, .statusbar [data-action="dev-mode"]').count()) && JSON.stringify(await columns()) === JSON.stringify(baseline));
   await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
-  await first.app.close();
+  await stopApp(first.app);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   first = await launch();
   page = first.page;
@@ -232,9 +370,13 @@ try {
     fs.writeFileSync(path.join(ARTIFACTS, 'smoke-fail.html'), await page.content(), 'utf8');
   } catch {}
 } finally {
-  try { await first.app.close(); } finally {
+  try { await stopApp(first.app); } finally {
     cleanup();
   }
+}
+
+try { await runDialogs(); } catch (error) {
+  check('弹窗场景执行完成', false, String(error?.message ?? error).split('\n')[0]);
 }
 
 check('运行期间没有控制台报错', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
