@@ -69,6 +69,16 @@ test('正式资料在空闲时可编辑、活动任务时仍拒绝编辑', () =>
   assert.equal(capabilityPolicy('edit-thread', { ...state, activeTask: true }, 'context').feedback, 'notice');
 });
 
+test('筹备运行中可浏览同作品页面与内容标签，编辑依据资料仍被拒绝', () => {
+  const busy = { formal: true, activeTask: true };
+  for (const name of ['navigate', 'prep-group', 'prep-result-tab', 'preparation-details', 'task-center', 'task-pause']) {
+    assert.equal(capabilityPolicy(name, busy).allowed, true, name);
+  }
+  for (const name of ['edit-project', 'edit-entry', 'edit-thread', 'edit-chapter', 'save-manuscript', 'prompt']) {
+    assert.equal(capabilityPolicy(name, busy).allowed, false, name);
+  }
+});
+
 test('版本与硬冲突不把显示和执行的旧差别抹掉', () => {
   const base = { formal: true, desktop: true, draftable: true, hasChapter: true };
   const decide = (name, flags) => capabilityPolicy('production-' + name, { ...base, ...flags }, 'formal');

@@ -14,27 +14,30 @@ import { formalWritingInput, writingFingerprint } from '../../src/project/formal
 import { lineConfig, lineFor } from '../../src/model-access/routes.js';
 
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
+// 横向标签与真实批次一一对应：每个标签直接显示候选内容或空态。
 const results = [
-  ['故事骨架', /命题.*冲突.*代价.*开局.*转折.*高潮.*结局/su, '命题', /承担|代价/u],
-  ['人物与世界观', /组.*设定.*关系/su, '关系', /许灯.*宁舟/su],
-  ['时间线', /件事件.*第 1–/u, '按故事时间', /发现半枚印章.*完成返港交接/su],
-  ['伏笔', /条安排回收/u, '查看埋设与回收对照', /埋设.*印痕只剩半边.*回收.*航标员保留了另一半/su],
-  ['叙事段', /卷.*段/su, '疑案开局', /第 1–20 章.*落点/su],
-  ['逐章章纲', /章已有章纲/u, '第 1 章 – 第 20 章', /第 1 章.*核验第 1 份港务记录/su],
+  ['story', /7\/7 项/u, '命题', /承担|代价/u],
+  ['world', /条设定.*条关系/u, '关系', /许灯.*宁舟/su],
+  ['timeline', /件事件.*条伏笔/u, '按故事时间', /发现半枚印章.*完成返港交接/su],
+  ['volumes', /\d+ 卷/u, '潮门开局', /开篇.*推进证据链|全书收束/su],
+  ['segments', /卷.*段/u, '疑案开局', /第 1–20 章/su],
+  ['outlines', /章已有章纲/u, '第 1 章', /核验第 1 份港务记录/su],
 ];
 async function checkResults(page, badge, empty = false) {
   await page.locator('.page-rail-item[data-value="results"]').click();
-  for (const [label, summary, detail, body] of results) {
-    const row = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: label }) });
-    await row.locator('summary .badge').getByText(badge, { exact: true }).waitFor();
-    assert.equal(await row.evaluate(el => el.open), false, label + '：默认收起');
-    await row.locator('summary').click();
-    assert.equal(await row.locator('details').count(), 0, label + '：展开后内部不再折叠');
-    if (empty) await row.getByText('暂无可阅读的筹备结果。').waitFor();
-    else {
-      assert.match(await row.innerText(), summary);
-      await row.locator('.result-item-head').filter({ hasText: detail }).first().waitFor();
-      assert.match(await row.innerText(), body);
+  for (const [kind, summary, detail, body] of results) {
+    await page.locator('.prep-tab[data-value="' + kind + '"]').click();
+    const panel = page.locator('#formal-results-card .prep-content');
+    await panel.waitFor();
+    if (empty) {
+      await page.locator('.prep-tab[data-value="' + kind + '"]').getByText('未开始').waitFor();
+      await panel.getByText('这一批还没开始，完成后会立即出现在这里。').waitFor();
+    } else {
+      await panel.locator('.badge').filter({ hasText: badge }).waitFor();
+      assert.match(await panel.innerText(), summary);
+      await panel.locator('.result-item-head').filter({ hasText: detail }).first().waitFor();
+      assert.match(await panel.innerText(), body);
+      assert.equal(await panel.locator('details').count(), 0, '内容直接可读，内部不再折叠');
     }
   }
   // 看完产出回到筹备组，后面的筹备操作都在那张卡上。
@@ -133,9 +136,9 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     }
     if (count === 60) {
       await page.locator('.page-rail-item[data-value="results"]').click();
-      const story = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '故事骨架' }) });
-      await story.locator('summary').click();
-      assert.match(await story.innerText(), /开局[\s\S]*从 第 1 章 到 未知条目：第 12 号记账册失踪。/u);
+      await page.locator('.prep-tab[data-value="story"]').click();
+      const storyPanel = page.locator('#formal-results-card .prep-content');
+      assert.match(await storyPanel.innerText(), /开局[\s\S]*从 第 1 章 到 未知条目：第 12 号记账册失踪。/u);
       await page.locator('.page-rail-item[data-value="prep"]').click();
       await page.locator('.preparation-blocker').filter({ hasText: '含内部 ID，需重写' }).waitFor();
       const shown = await page.locator('.page-shell').innerText();
@@ -180,9 +183,8 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
         await openHomeProject(page, title);
         await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
         await page.locator('.page-rail-item[data-value="results"]').click();
-        const outlineRow = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '逐章章纲' }) });
-        await outlineRow.locator('summary').click();
-        await outlineRow.locator('.prep-result-note').filter({ hasText: /^5\//u }).waitFor();
+        await page.locator('.prep-tab[data-value="outlines"]').click();
+        await page.locator('#formal-results-card .prep-content').getByText(/5\/\d+ 章已有章纲/u).waitFor();
         await page.locator('.page-rail-item[data-value="prep"]').click();
       }
       const book=await load();
@@ -216,11 +218,11 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const pending = await exportBook(pendingPath);
     assert.deepEqual(pending.production.pendingPlan, load().production.pendingPlan);
     const beforeReading = load().production;
-    await checkResults(page, '本项候选已保存');
+    await checkResults(page, '候选 · 待发布');
     assert.deepEqual(load().production, beforeReading, '读取候选不写库、不增加调用');
     if (count === 60) {
       await page.locator('.page-rail-item[data-value="results"]').click();
-      await page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: '故事骨架' }) }).locator('summary').click();
+      await page.locator('.prep-tab[data-value="story"]').click();
       mkdirSync(join(root, '.tmp', 'preparation-evidence'), { recursive: true });
       await page.screenshot({ path: join(root, '.tmp', 'preparation-evidence', 'page-shell.png'), fullPage: true });
       await page.locator('.page-rail-item[data-value="prep"]').click();
@@ -229,11 +231,15 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
       assert.equal(await card.locator('.preparation-state').innerText(), '筹备完成，待放行');
       assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/45');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);
-      assert.equal(await card.locator('.button.primary').count(), 1);
-      assert.equal(await card.locator('.button.primary').innerText(), '发布并放行');
+      assert.equal(await card.locator('.button.primary').count(), 0, '发布主按钮只在产出与发布页');
+      await page.locator('.page-rail-item[data-value="results"]').click();
+      const resultCard = page.locator('#formal-results-card');
+      assert.equal(await resultCard.locator('.prep-footer .button.primary').count(), 1);
+      assert.equal(await resultCard.locator('.prep-footer .button.primary').innerText(), '发布并放行');
       mkdirSync(join(root, '.tmp', 'formal-chain-evidence'), { recursive: true });
       await page.screenshot({ path: join(root, '.tmp', 'formal-chain-evidence', '05-ready-to-release.png') });
     }
+    await page.locator('.page-rail-item[data-value="results"]').click();
     await page.click('[data-action="production-release"]');
     await page.locator('#dialog').getByRole('button',{name:'发布并放行',exact:true}).click();
     await page.getByRole('button', { name: '前往正文', exact: true }).click();
@@ -250,7 +256,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(book.production.plan.segments.length,count/20);
     assert.ok(book.chapters.every(c=>c.goal===2600&&c.writingBrief&&!c.body));
     await page.locator('.nav [data-value="project"]').click();
-    await checkResults(page, '已发布');
+    await checkResults(page, '已发布计划 v1');
     assert.deepEqual(load().production, book.production, '读取已发布计划不写库、不增加调用');
     const ready = await exportBook(readyPath);
     assert.deepEqual(ready.production.plan, book.production.plan);
@@ -258,6 +264,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.notEqual(fresh.id, pending.id);
     assert.equal(fresh.production.planVersion, 0);
     assert.deepEqual({ ...fresh.production.pendingPlan, basis: pending.production.pendingPlan.basis }, pending.production.pendingPlan);
+    await page.locator('.page-rail-item[data-value="results"]').click();
     assert.equal(await page.locator('[data-action="production-release"]').isEnabled(), true);
 
     writeFileSync(stalePath, JSON.stringify({ ...pending, premise: pending.premise + '（作者修改）' }), 'utf8');
@@ -265,6 +272,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.deepEqual(stale.production.pendingPlan, pending.production.pendingPlan);
     assert.equal(stale.production.planVersion, 0);
     await page.locator('.preparation-blocker').filter({ hasText: '候选依据已变化，旧候选不可发布。' }).waitFor();
+    await page.locator('.page-rail-item[data-value="results"]').click();
     assert.equal(await page.locator('[data-action="production-release"]').isDisabled(), true);
     assert.ok(stale.chapters.every(chapter => !chapter.body && !chapter.beat));
 

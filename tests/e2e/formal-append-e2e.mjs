@@ -76,6 +76,7 @@ try {
 
   await page.getByRole('button', { name: '启动筹备', exact: true }).click();
   const released = await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  await page.locator('.page-rail-item[data-value="results"]').click();
   await page.getByRole('button', { name: '前往正文', exact: true }).click();
   const originalIds = released.chapters.map((chapter) => chapter.id);
 

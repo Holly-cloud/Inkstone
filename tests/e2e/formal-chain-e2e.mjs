@@ -59,10 +59,20 @@ async function checkCard(page, status, calls, action, blocker = null) {
   assert.match(await line.innerText(), calls);
   assert.equal(await card.locator('.preparation-state').count(), 1);
   assert.equal(await line.count(), 1);
-  const primary = card.locator('.button.primary');
-  assert.equal(await primary.count(), 1);
-  assert.equal(await primary.innerText(), action);
-  assert.equal(await primary.isEnabled(), true);
+  if (action === '前往正文') {
+    assert.equal(await card.locator('.button.primary').count(), 0, '已放行后筹备进度卡不重复主操作');
+    await page.locator('.page-rail-item[data-value="results"]').click();
+    const release = page.locator('#formal-results-card .prep-footer .button.primary');
+    assert.equal(await release.count(), 1);
+    assert.equal(await release.innerText(), action);
+    assert.equal(await release.isEnabled(), true);
+    await page.locator('.page-rail-item[data-value="prep"]').click();
+  } else {
+    const primary = card.locator('.button.primary');
+    assert.equal(await primary.count(), 1);
+    assert.equal(await primary.innerText(), action);
+    assert.equal(await primary.isEnabled(), true);
+  }
   const blocked = card.locator('.preparation-blocker');
   assert.equal(await blocked.count(), blocker ? 1 : 0);
   if (blocker) assert.match(await blocked.innerText(), blocker);
@@ -283,7 +293,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.screenshot({ path: join(shots, '11-narrow.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424);
-    await page.locator('.page-rail-item[data-value="prep"]').click();
+    await page.locator('.page-rail-item[data-value="results"]').click();
     await page.getByRole('button', { name: '前往正文', exact: true }).click();
     assert.equal(await page.locator('.writing-control [data-action=production-all]').isEnabled(), true);
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
@@ -492,11 +502,17 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await checkCard(page, /等待重试/u, /^调用：3\/45 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
     const overview = page.getByRole('region', { name: '正式档筹备进度' });
     await page.locator('.page-rail-item[data-value="results"]').click();
-    for (const label of ['故事骨架', '人物与世界观', '时间线', '伏笔', '叙事段', '逐章章纲']) {
-      const row = page.locator('.prep-result').filter({ has: page.locator('.prep-result-name', { hasText: label }) });
-      await row.locator('summary .badge').getByText(
-        ['故事骨架', '人物与世界观'].includes(label) ? '本项候选已保存' : '暂无结果', { exact: true },
-      ).waitFor();
+    const panel = page.locator('#formal-results-card .prep-content');
+    await panel.getByText('等待模型返回时，本机超时').waitFor();
+    assert.match(await panel.innerText(), /这一批还没有保存内容/u);
+    assert.equal(await panel.locator('[data-action="production-run"]').count(), 1, '失败标签保留重试入口');
+    for (const kind of ['story', 'world']) {
+      await page.locator('.prep-tab[data-value="' + kind + '"]').click();
+      await panel.getByText('候选 · 待发布').waitFor();
+      assert.match(await panel.innerText(), kind === 'story' ? /命题/u : /共同值守/u);
+    }
+    for (const kind of ['volumes', 'segments', 'outlines']) {
+      assert.match(await page.locator('.prep-tab[data-value="' + kind + '"]').innerText(), /未开始/u);
     }
     assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
     await page.locator('.page-rail-item[data-value="prep"]').click();
@@ -804,4 +820,82 @@ test('筹备 invalid-response 自动重试后仍格式失败：只再试 1 次�
     const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value.filter((row) => row.task === 'formal-prepare');
     assert.equal(traces.length, 2, '两次调用都进入追踪');
   } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+
+test('筹备运行中可切页阅读与后台继续：任务面板与回筹备接上进度', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-background-');
+  let app;
+  try {
+    const seeded = formalProject({ title: '后台筹备阅读', genre: '悬疑', premise: '选择的代价' }, 'formal60');
+    const p = seeded.production;
+    p.pendingPlan = { id: 'seeded-background', status: 'draft', basePlanVersion: 0, basis: formalBasis(seeded) };
+    const { result } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, formalInput(seeded, { kind: 'story' }), undefined, undefined, formalTransport));
+    p.pendingPlan.story = result;
+    p.usedCalls = 1;
+    seedDesktopFixture(join(dir, 'Inkstone'), [seeded]);
+    const view = await launch(dir);
+    ({ app } = view);
+    const { page, load, until } = view;
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
+    await openHomeProject(page, seeded.title);
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    const railText = await page.locator('.page-rail').innerText();
+    assert.match(railText, /作品与规则[\s\S]*故事资料[\s\S]*筹备进度[\s\S]*产出与发布/u, '左栏保留顺序并改名为筹备进度 / 产出与发布');
+    await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
+    await page.locator('#dialog').getByRole('button', { name: '继续筹备', exact: true }).click();
+    await until(() => load().production.usedCalls >= 2, '继续筹备没有进入下一批');
+
+    // 启动后切到正文：不被策略拦下，任务入口保留进行中计数与面板。
+    await page.locator('.nav [data-value="write"]').click();
+    await page.waitForFunction(() => document.querySelector('.main-scroll')?.dataset.viewKey?.includes(':write:'));
+    assert.equal(await page.locator('.task-trigger .task-count').innerText(), '1');
+    await page.locator('.task-trigger').click();
+    const runningTask = page.locator('.task-panel .task-view[data-task-state="running"]').filter({ hasText: '筹备基础资料' }).first();
+    await runningTask.waitFor();
+    assert.match(await runningTask.innerText(), /第 \d+\/19 批[\s\S]*本批已用/u);
+    await page.locator('.task-panel [data-action="close-task-panel"]').click();
+
+    // 在正文页停留期间后台批次继续完成，且完成后不自动跳回筹备页。
+    await until(() => load().production.pendingPlan?.world, '切页后批次没有继续完成');
+    assert.ok((await page.locator('.main-scroll').getAttribute('data-view-key')).includes(':write:'), '批次结束不强制拉回筹备页');
+    assert.equal(await page.locator('#formal-preparation-card').count(), 0);
+
+    // 回到写作准备的产出与发布组：横向标签 + 运行中 AI 过程 + 已完成候选可读。
+    await page.locator('.nav [data-value="project"]').click();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await page.locator('.page-rail-item[data-value="results"]').click();
+    await page.locator('#formal-results-card .prep-tabs').waitFor();
+    assert.equal(await page.locator('.prep-tab').count(), 6, '六个横向标签');
+    assert.equal(await page.locator('.prep-tab[aria-selected="true"]').getAttribute('data-state'), 'running', '运行中默认选中当前批次');
+    const livePanel = page.locator('#formal-results-card .prep-content');
+    await livePanel.locator('.prep-live').waitFor();
+    const liveText = await livePanel.innerText();
+    assert.match(liveText, /正在调用模型|解析校验中|写入候选/u);
+    assert.match(liveText, /解析校验中|写入候选|本批已用/u);
+    assert.match(liveText, /本批已用/u);
+
+    await page.locator('.prep-tab[data-value="story"]').click();
+    await page.locator('#formal-results-card .prep-content').getByText('候选 · 待发布').waitFor();
+    assert.match(await page.locator('#formal-results-card .prep-content').innerText(), /命题|冲突/u);
+    await page.locator('.prep-tab[data-value="world"]').click();
+    await page.locator('#formal-results-card .prep-content').getByText('候选 · 待发布').waitFor();
+    assert.match(await page.locator('#formal-results-card .prep-content').innerText(), /共同值守/u);
+    await page.waitForTimeout(250);
+    assert.equal(await page.locator('.prep-reader').getAttribute('data-selected'), 'world', '手动选中的标签不会随后台阶段推进跳走');
+
+    // 在产出页打开任务面板暂停：停在本批，仍留在产出页；任务面板「查看筹备」再回进度接上现场。
+    await page.locator('.task-trigger').click();
+    await page.locator('.task-panel').waitFor();
+    await page.locator('.task-panel .task-view[data-task-state="running"] [data-action="task-pause"]').click();
+    await until(() => load().production.preparation, '暂停后没有留下现场');
+    assert.equal(load().production.preparation.state, 'paused');
+    assert.equal(await page.locator('.page-rail-item[aria-current="true"]').getAttribute('data-value'), 'results', '暂停后保留用户所在页面');
+    const pausedTask = page.locator('.task-panel .task-view[data-task-state="paused"]').filter({ hasText: '筹备基础资料' }).first();
+    await pausedTask.locator('[data-action="task-jump"]').click();
+    await page.locator('#formal-preparation-card').waitFor();
+    assert.equal(await page.locator('.page-rail-item[aria-current="true"]').getAttribute('data-value'), 'prep');
+    await page.locator('#formal-preparation-card').getByText('等待继续').waitFor();
+    await page.locator('#formal-preparation-card').getByRole('button', { name: '继续筹备', exact: true }).first().waitFor();
+  } catch (error) { console.error(error.message); throw error; }
+  finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });

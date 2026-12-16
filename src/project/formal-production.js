@@ -82,11 +82,11 @@ export function formalProgress(book) {
   return { done, total: rows.length, remaining: rows.length - done };
 }
 // 批次链视图：只从现有 production 数据派生，视图不重算批次规则。
-export function formalBatchView(book, { running = false } = {}) {
+export function formalBatchView(book, { running = false, batch } = {}) {
   const p = book.production, pending = p.pendingPlan ?? p.plan ?? {};
   const rows = formalBatchRows(formalCount(book));
   const stop = !running && p.preparation && ['failed', 'paused', 'blocked'].includes(p.preparation.state) ? p.preparation : null;
-  const current = running ? p.attempt?.batch ?? nextFormalRequest(book) : null;
+  const current = running ? batch ?? p.attempt?.batch ?? nextFormalRequest(book) : null;
   const same = (a, b) => Boolean(a && b && a.kind === b.kind && (a.start ?? 0) === (b.start ?? 0));
   const batches = rows.map(batch => {
     const skipped = batch.kind === 'volumes' && !pending.volumes && Boolean(pending.segments);

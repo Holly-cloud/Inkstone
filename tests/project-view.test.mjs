@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editProject, genreOptions, premiseOptions, modeHint } from '../src/project/project-view.js';
+import { editProject, genreOptions, premiseOptions, modeHint, projectPage } from '../src/project/project-view.js';
+import { formalProject } from '../src/project/formal-production.js';
 
 test('创建作品：题材候选、建项方式按钮、主线新标题与参考候选、无勾选项', () => {
   let form, submit, created;
@@ -25,6 +26,25 @@ test('创建作品：题材候选、建项方式按钮、主线新标题与参�
   assert.equal(created.premise, '寻找真相');
   assert.equal(created.production.mode, 'formal60');
   assert.equal(modeHint('manual'), '直接建一本空书，章节随时加，AI 帮你写正文。');
+});
+
+test('写作准备左栏按操作顺序命名，正式档放行前不把伏笔与章纲算作缺失', () => {
+  const formal = formalProject({ title: '潮门', intro: '简介', premise: '主线', guide: '指导', genre: '悬疑' }, 'formal60');
+  formal.entries.push({ id: 'e1', group: '人物', name: '许灯', description: '抄写员' });
+  const formalUi = { prep: { note: '没开始', todo: true, html: '<p>进度</p>' }, results: { note: '还没有内容', todo: true, html: '<p>产出</p>' } };
+  const rail = projectPage(formal, { formal: formalUi, group: 'library' });
+  assert.match(rail, /data-value="basics"[^>]*>.*作品与规则.*data-value="library"[^>]*>.*故事资料.*data-value="prep"[^>]*>.*筹备进度.*data-value="results"[^>]*>.*产出与发布/su);
+  assert.match(rail, /1 条设定 · 0 条关系。伏笔与章纲筹备放行后生成。/u);
+  assert.match(rail, /<dt>伏笔<\/dt><dd>筹备放行后生成<\/dd>/u);
+  assert.match(rail, /<dt>剧情大纲<\/dt><dd>筹备放行后生成<\/dd>/u);
+  assert.doesNotMatch(rail, /还缺/u);
+  assert.match(rail, /<span class="rail-name"><span class="rail-dot" data-todo="false"><\/span>故事资料<\/span><span class="rail-note">齐了<\/span>/u);
+  const emptyFormal = formalProject({ title: '空档', intro: '简介', premise: '主线', guide: '指导', genre: '悬疑' }, 'formal60');
+  const emptyRail = projectPage(emptyFormal, { formal: formalUi, group: 'library' });
+  assert.match(emptyRail, /还缺故事设定。/u);
+  assert.doesNotMatch(emptyRail, /<p class="prep-summary">[^<]*还缺[^<]*(伏笔|章纲)/u);
+  const free = { id: 'f1', title: '自由', intro: '简介', premise: '主线', guide: '指导', chapters: [], entries: [], relations: [], threads: [], production: null };
+  assert.match(projectPage(free, { formal: null, group: 'library' }), /还缺故事设定、伏笔、章纲。/u);
 });
 
 test('编辑作品沿用新的主线标题', () => {

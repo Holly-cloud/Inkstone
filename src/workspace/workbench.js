@@ -114,10 +114,12 @@ function tickTaskClock() {
   const panel = document.querySelector('[data-task-stale-after]');
   const prepLives = document.querySelectorAll('[data-prep-live]');
   const elapsedNodes = document.querySelectorAll('[data-task-elapsed]');
-  if (!clocks.length && !panel && !prepLives.length && !elapsedNodes.length) { clearInterval(taskClockTimer); taskClockTimer = null; return; }
+  const tabElapsedNodes = document.querySelectorAll('[data-tab-elapsed]');
+  if (!clocks.length && !panel && !prepLives.length && !elapsedNodes.length && !tabElapsedNodes.length) { clearInterval(taskClockTimer); taskClockTimer = null; return; }
   const now = Date.now();
   for (const clock of clocks) clock.textContent = relativeTime(clock.dataset.taskClock, now);
   for (const node of elapsedNodes) node.textContent = elapsedText(node.dataset.taskElapsed, now);
+  for (const node of tabElapsedNodes) node.textContent = elapsedText(node.dataset.tabElapsed, now);
   for (const live of prepLives) {
     const from = live.dataset.prepStarted, started = Date.parse(from);
     const time = live.querySelector('[data-prep-elapsed]');
@@ -134,6 +136,24 @@ function tickTaskClock() {
 }
 function startTaskClock() {
   taskClockTimer ??= setInterval(tickTaskClock, 1000);
+}
+// 不整页重绘时也要刷新任务入口与已打开的任务面板，保住面板滚动位置。
+function syncFormalChrome() {
+  const panel = document.querySelector('.task-panel');
+  if (panel) {
+    const top = panel.querySelector('.task-scroll')?.scrollTop ?? 0;
+    panel.outerHTML = taskPanel(taskEntries, Date.now());
+    const next = document.querySelector('.task-panel .task-scroll');
+    if (next) next.scrollTop = top;
+  }
+  const trigger = document.querySelector('.task-trigger');
+  if (trigger) trigger.outerHTML = taskTrigger(taskEntries, taskPanelOpen);
+  if (document.querySelector('[data-tab-elapsed], [data-task-elapsed], [data-task-clock], [data-prep-live], [data-task-stale-after]')) startTaskClock();
+}
+// 筹备运行中：在筹备页整页刷新；在其他页面只更新任务面板与计时，不打断当前页面。
+function refreshFormalProgress(book) {
+  if (view === 'project' && project() === book) { render(); return; }
+  syncFormalChrome();
 }
 let modalSubmit;
 let editorMemory;
@@ -579,7 +599,7 @@ function render({ restoreFocus = false } = {}) {
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
   const taskOffset = document.querySelector('.task-panel .task-scroll')?.scrollTop ?? 0;
   app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(taskEntries, Date.now()) : ''}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
-  if (document.querySelector('[data-task-clock], [data-prep-live], [data-task-elapsed], [data-task-stale-after]')) startTaskClock();
+  if (document.querySelector('[data-task-clock], [data-prep-live], [data-task-elapsed], [data-tab-elapsed], [data-task-stale-after]')) startTaskClock();
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
   const continuation = document.getElementById('writing-continuation');
@@ -835,7 +855,6 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     if (restart || !p.pendingPlan) p.pendingPlan = { id: id(), basePlanVersion: p.planVersion, basis, status: 'draft' };
     if (p.pendingPlan.basis !== basis) stop('failed', 'stale');
     p.phase = 'plan';
-    view = 'project';
     let batchErrors = [], retried = false, retryKind = '', batchStartedAt = started, lastCompletedLabel = '';
     const finishDone = (summary, message) => {
       state.task = endTask(state.task, { at: now(), outcome: 'done' });
@@ -862,7 +881,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         p.attempt = { id: id(), batch: request, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
         charged = p.attempt;
         syncPrep(phase, index, formalProgress(book).done, batchStartedAt, stage);
-        render();
+        refreshFormalProgress(book);
         await save(() => { p.usedCalls = spent; delete p.attempt; });
         snapshot = context();
         try {
@@ -881,7 +900,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       const checkPhase = label + ' · ' + checkStage;
       state.task = taskNote(state.task, { at: now(), phase: checkPhase });
       syncPrep(checkPhase, index, formalProgress(book).done, batchStartedAt, checkStage);
-      render();
+      refreshFormalProgress(book);
       if (project() !== book || context() !== snapshot) stop('failed', 'stale');
       const inspected = inspectFormalReply(book, request, response);
       let { result, errors, failureCode: replyFailure, authorDetail, detail: replyDetail } = inspected;
@@ -899,7 +918,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       const savePhase = label + ' · ' + saveStage;
       state.task = taskNote(state.task, { at: now(), phase: savePhase });
       syncPrep(savePhase, index, formalProgress(book).done, batchStartedAt, saveStage);
-      render();
+      refreshFormalProgress(book);
       if (segment) {
         result = [...(candidate.segmentDraft ?? []), ...result];
         if (request.end < book.chapters.length) {
@@ -969,12 +988,19 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     notice(kind === 'paused' ? '已暂停筹备：停在第 ' + failure + '/' + total + ' 批。' : '筹备停在第 ' + failure + '/' + total + ' 批：本批没有保存，可查看原因后重试。');
   } finally {
     formalJob = null;
-    view = 'project';
-    // 连续筹备停下后，收起助手，让筹备结果可见。
-    if (chain) dock = '';
-    // 放行后整页内容换了，回到页首，别把标题和主操作切掉。
-    resetScroll = ['ready', 'writing'].includes(book.production.phase);
-    render();
+    if (view === 'project') {
+      // 连续筹备停下后，收起助手，让筹备结果可见。
+      if (chain) dock = '';
+      // 放行后整页内容换了，回到页首，别把标题和主操作切掉。
+      resetScroll = ['ready', 'writing'].includes(book.production.phase);
+      render();
+    } else if (view === 'models') {
+      // 模型线路页可能有正在输入的密钥或下拉，只刷新任务入口与面板。
+      syncFormalChrome();
+    } else {
+      // 放行前正文页为锁定态，资料/大纲/伏笔页只读；结束时就地刷新状态，不强制跳回筹备页。
+      render();
+    }
   }
 }function confirmFormalChain() {
   const book = project(), p = book.production;
@@ -1032,7 +1058,11 @@ function confirmFormal(action) {
       resetScroll = true;
       notice('已发布并放行 · 计划 v' + p.planVersion);
     } catch (error) { notice(error.message); }
-    finally { formalJob = null; view = 'project'; render(); }
+    finally {
+      formalJob = null;
+      if (view === 'models') syncFormalChrome();
+      else render();
+    }
     return false;
   }, undefined, '', 'confirm');
   dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
@@ -2333,6 +2363,12 @@ const actions = {
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
   'prep-group': (key) => { prepGroup = key; render(); },
+  'prep-result-tab': (key) => {
+    if (!key) return;
+    resultTab = key;
+    render();
+    app.querySelector('[data-action="prep-result-tab"][aria-selected="true"]')?.focus();
+  },
   'model-group': (key) => { modelGroup = key; render(); },
   'reorder-up': (key) => reorder(key, -1),
   'reorder-down': (key) => reorder(key, 1),
@@ -2885,12 +2921,6 @@ async function dispatchAssistantAction(name, value) {
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
-  if (target.dataset.action === 'preparation-result' && target.closest('.page-shell')) {
-    resultTab = target.dataset.value;
-    render();
-    app.querySelector('[data-action="preparation-result"][aria-pressed="true"]')?.focus();
-    return;
-  }
   if (view === 'home' && target.closest('.assistant-floating, .assistant-ball')) {
     void dispatchAssistantAction(target.dataset.action, target.dataset.value);
   } else dispatchAction(target.dataset.action, target.dataset.value, target.dataset);

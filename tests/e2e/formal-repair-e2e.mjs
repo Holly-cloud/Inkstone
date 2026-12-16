@@ -68,6 +68,7 @@ try {
   await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
   await page.getByRole('button', { name: '启动筹备', exact: true }).click();
   await until('准备放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  await page.locator('.page-rail-item[data-value="results"]').click();
   await page.getByRole('button', { name: '前往正文', exact: true }).click();
 
   // 1) 命中两条形态规则 → 一次定向修复 → 整章复验通过 → 写入正本。

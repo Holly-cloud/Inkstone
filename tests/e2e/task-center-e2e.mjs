@@ -101,6 +101,7 @@ try {
   await prepDone.waitFor();
   assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已准备并放行/);
   await closePanel();
+  await page.locator('.page-rail-item[data-value="results"]').click();
   await page.getByRole('button', { name: '前往正文', exact: true }).click();
   await page.locator('.task-trigger').waitFor();
   assert.equal(await page.locator('.task-trigger .task-count, .task-trigger .task-pip').count(), 0, '已读完成后顶栏入口保持静默');

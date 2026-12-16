@@ -123,6 +123,7 @@ try {
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+  await page.locator('.page-rail-item[data-value="results"]').click();
   await page.getByRole('button', { name: '前往正文', exact: true }).click();
 
   const published = load();

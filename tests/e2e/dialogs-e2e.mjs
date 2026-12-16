@@ -82,6 +82,7 @@ test('桌面确认、表单、结果弹窗：七个真实入口及键盘、滚�
     await escapeDialog();
 
     await openHomeProject(page, book.title);
+    await page.locator('.page-rail-item[data-value="results"]').click();
     await action('production-release').click();
     await proof('02-release', '发布并放行', 'confirm', '.dialog-actions button');
     await footer().getByRole('button', { name: '发布并放行' }).click();

@@ -2,7 +2,7 @@ import { escape, button } from '../shared/ui/dom.js';
 import { field, memo, requireText } from '../shared/ui/fields.js';
 import { enabledRuleTexts, ruleItems } from '../writing-rules/rules-model.mjs';
 import { trialCount, trialDirectory, trialProject } from './trial-production.js';
-import { formalProject, formalModes, formalCallLimits, formalPreparationCalls } from './formal-production.js';
+import { formalProject, formalModes, formalCallLimits, formalPreparationCalls, isFormal } from './formal-production.js';
 import { canBootstrap } from './project-model.js';
 import { id } from '../chapters/chapter-model.js';
 
@@ -36,7 +36,9 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
     + (actions ? '<div class="prep-footer">' + actions + '</div>' : '') + '</article>';
 
   const basicsMissing = [...(!intro ? ['简介'] : []), ...(!premise ? ['主线与结局'] : []), ...(!guide ? ['创作指导'] : [])];
-  const libraryMissing = [...(!entries ? ['故事设定'] : []), ...(!threads ? ['伏笔'] : []), ...(!outline ? ['章纲'] : [])];
+  // 正式档放行前伏笔与章纲由筹备生成，不算作者手填缺口。
+  const prepPending = isFormal(book) && !['ready', 'writing'].includes(book.production.phase);
+  const libraryMissing = [...(!entries ? ['故事设定'] : []), ...(!prepPending && !threads ? ['伏笔'] : []), ...(!prepPending && !outline ? ['章纲'] : [])];
   // 索引每行直接答「行了没有」：缺就逐项列出，齐了写齐了。
   const missingNote = (labels, done) => !labels.length ? done : '缺' + labels.join('、');
   const hasPlan = Boolean(formal);
@@ -58,20 +60,22 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
       intro && !bootstrap && !hasPlan ? button('前往正文', 'navigate', { value: 'write', style: 'primary' }) : '',
     ].join(''));
 
-  const libraryCard = card('故事资料',
-    libraryMissing.length ? '还缺' + libraryMissing.join('、') + '。'
-      : entries + ' 条设定 · ' + threads + ' 条伏笔 · ' + outline + ' 章章纲。',
+  const generated = '筹备放行后生成';
+  const librarySummary = libraryMissing.length ? '还缺' + libraryMissing.join('、') + '。'
+    : prepPending ? entries + ' 条设定 · ' + relations + ' 条关系。伏笔与章纲' + generated + '。'
+      : entries + ' 条设定 · ' + threads + ' 条伏笔 · ' + outline + ' 章章纲。';
+  const libraryCard = card('故事资料', librarySummary,
     [entries ? row('故事设定', entries + ' 条设定 · ' + relations + ' 条关系') : '',
-      threads ? row('伏笔', threads + ' 条') : '',
-      outline ? row('剧情大纲', outline + ' 章已有章纲') : ''].join(''),
+      threads ? row('伏笔', threads + ' 条') : prepPending ? row('伏笔', generated) : '',
+      outline ? row('剧情大纲', outline + ' 章已有章纲') : prepPending ? row('剧情大纲', generated) : ''].join(''),
     [entry('打开资料', 'library'), entry('打开伏笔', 'threads'), entry('打开大纲', 'outline')].join(''));
 
   const groups = [
     { id: 'basics', label: '作品与规则', note: missingNote(basicsMissing, '齐了'), todo: basicsMissing.length > 0, html: basicsCard },
     { id: 'library', label: '故事资料', note: missingNote(libraryMissing, '齐了'), todo: libraryMissing.length > 0, html: libraryCard },
     ...(hasPlan ? [
-      { id: 'prep', label: '筹备', ...formal.prep },
-      { id: 'results', label: '筹备产出', ...formal.results },
+      { id: 'prep', label: '筹备进度', ...formal.prep },
+      { id: 'results', label: '产出与发布', ...formal.results },
     ] : []),
   ];
   // 没选过就按作品类型给个起点：正式档先看筹备，自由档先看作品与规则。
