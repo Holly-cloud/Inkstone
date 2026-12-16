@@ -95,7 +95,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const genreField = `<div class="genre-field"><label>题材<input name="genre" value="${escape(book?.genre ?? '')}" maxlength="60"></label><div class="genre-options" data-genre-options hidden>${genreOptions.map((item) => `<button type="button" class="genre-option" data-genre-option="${escape(item)}">${escape(item)}</button>`).join('')}</div></div>`;
   const modeItems = !book && (allowFormal || allowTrial) ? [
     ['manual', '自由写作'],
-    ...(allowFormal ? [['formal60', '计划写作 · 60 章'], ['formal80', '计划写作 · 80 章']] : []),
+    ...(allowFormal ? [['formal20', '计划写作 · 20 章'], ['formal60', '计划写作 · 60 章'], ['formal80', '计划写作 · 80 章']] : []),
     ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : []),
   ] : [];
   const modeField = modeItems.length ? `<fieldset class="mode-options"><legend>建项方式</legend>${modeItems.map(([value, label]) => `<label class="mode-option"><input type="radio" name="mode" value="${escape(value)}"${value === 'manual' ? ' checked' : ''}><span>${escape(label)}</span></label>`).join('')}</fieldset><p class="dialog-hint" data-mode-hint>${escape(modeHint('manual'))}</p>` : '';

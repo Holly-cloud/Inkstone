@@ -448,7 +448,8 @@ test('创建作品：建项方式按钮、题材候选、主线引导与必填�
     assert.equal(await dialog.locator('select[name="mode"]').count(), 0, '建项方式不再使用下拉框');
     assert.equal(await mode.getByRole('radio', { name: '自由写作', exact: true }).isChecked(), true);
     assert.equal(await dialog.getByText('自由写作（章节自己加）').count(), 0);
-    assert.equal(await mode.getByRole('radio').count(), 3);
+    assert.equal(await mode.getByRole('radio').count(), 4);
+    assert.equal(await mode.getByRole('radio', { name: '计划写作 · 20 章' }).count(), 1);
     const genre = dialog.getByRole('textbox', { name: '题材' });
     await genre.focus();
     const genreOption = dialog.locator('[data-genre-option]');

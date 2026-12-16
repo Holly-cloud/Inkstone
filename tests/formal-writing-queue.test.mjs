@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
 import { formalWritingInput, replaceFormalManually, writingFingerprint, PROSE_REPAIR_ROUNDS } from '../src/project/formal-writing.js';
-import { formalProject, formalCallLimits } from '../src/project/formal-production.js';
+import { formalProject, formalCallLimits, formalModes, formalPreparationCalls } from '../src/project/formal-production.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
 
 const extract = async () => ({ handoffs: [], facts: [] });
@@ -363,10 +363,19 @@ test('保存检查点失败：不发模型、不写正文', async () => {
   assert.equal(chapters[0].body, '');
 });
 
-test('额度上限翻倍：正式档 90/84，单章与批次派生上限和改写轮次同步翻倍', () => {
-  assert.deepEqual(formalCallLimits, { formal60: 90, formal80: 84 });
+test('正式档额度：20/60/80 章上限 30/90/84，批次派生上限与改写轮次同步翻倍', () => {
+  assert.deepEqual(formalCallLimits, { formal20: 30, formal60: 90, formal80: 84 });
+  assert.equal(formalCallLimits.formal20, formalCallLimits.formal60 / formalModes.formal60 * formalModes.formal20, '20 章沿用 60 章每章 1.5 次口径');
+  assert.equal(formalPreparationCalls('formal20'), 9);
+  assert.ok(formalCallLimits.formal20 >= formalPreparationCalls('formal20') * 3, '覆盖每批最多 3 次调用');
+  const twenty = formalProject({ title: '二十章' }, 'formal20');
+  assert.equal(twenty.chapters.length, 20);
+  assert.equal(twenty.production.callLimit, 30);
   assert.equal(formalProject({ title: '六十章' }, 'formal60').production.callLimit, 90);
   assert.equal(formalProject({ title: '八十章' }, 'formal80').production.callLimit, 84);
+  assert.deepEqual(rangeBudget(twenty, null, 'all'), {
+    chapterIds: twenty.chapters.map(chapter => chapter.id), skippedIds: [], estimated: 60, perChapterLimit: 10, callLimit: 200,
+  });
   assert.equal(PROSE_REPAIR_ROUNDS, 4);
   const { book } = fixture(2500, 1000);
   assert.deepEqual(rangeBudget(book, null, 'all'), {

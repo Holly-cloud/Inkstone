@@ -92,6 +92,60 @@ async function checkCard(page, status, calls, action, blocker = null) {
   assert.equal(await page.locator('.page-title, .page-head').count(), 0);
 }
 
+test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-chain-20-');
+  let app;
+  try {
+    const view = await launch(dir);
+    ({ app } = view);
+    const { page, load, until } = view;
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setMinimumSize(460, 480); w.setContentSize(1424, 921); });
+    await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
+    await page.click('.home [data-action="new-project"]');
+    const dialog = page.getByRole('dialog', { name: '创建作品' });
+    await dialog.getByRole('radio', { name: '计划写作 · 20 章' }).check();
+    await dialog.locator('details.dialog-more > summary').click();
+    assert.equal(await dialog.locator('[name="callLimit"]').inputValue(), '30');
+    assert.equal(await dialog.locator('[name="callLimit"]').getAttribute('max'), '30');
+    assert.match(await dialog.locator('[data-call-hint]').innerText(), /20 章大约需要 9 次准备，当前上限 30 次/u);
+    await dialog.locator('[name="title"]').fill('潮门 · 二十章筹备');
+    await dialog.locator('[name="genre"]').fill('悬疑');
+    await dialog.locator('[name="premise"]').fill('选择的代价');
+    await dialog.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await page.locator('#formal-preparation-card').waitFor();
+    await checkCard(page, /尚未启动筹备/u, /调用：0\/30 · 预计剩余：跑完两批再估算/u, '启动筹备');
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: '已开始：筹备第 1/9 批 · 故事骨架' }).waitFor();
+    await until(() => load().production.usedCalls >= 1, '20 章筹备没有开始');
+    await page.locator('.prep-live').waitFor();
+    assert.match(await page.locator('#formal-preparation-card').innerText(), /第 \d+\/9 批/u);
+    assert.match(await page.locator('#formal-preparation-card').innerText(), /调用：\d+\/30/u);
+    await page.screenshot({ path: join(shots, '20-running-1424x921.png') });
+    await until(() => load().production.phase === 'ready', '20 章连续筹备没有跑到放行');
+    await page.locator('#toast').filter({ hasText: '全部基础内容已准备并放行' }).waitFor();
+    const book = load(), state = book.production;
+    assert.equal(state.mode, 'formal20');
+    assert.equal(state.targetCount, 20);
+    assert.equal(state.callLimit, 30);
+    assert.equal(state.usedCalls, 9, '20 章共 9 批：4 项基础 + 1 段 + 4 批章纲');
+    assert.equal(state.plan.volumes.length, 1);
+    assert.equal(state.plan.segments.length, 1);
+    assert.equal(state.plan.outlines.length, 20);
+    assert.deepEqual(validateReleasedPlan(book, state.plan), []);
+    assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1));
+    await checkCard(page, /已放行/u, /^调用：9\/30$/u, '前往正文');
+    await page.screenshot({ path: join(shots, '20-released-1424x921.png') });
+    await page.locator('.page-rail-item[data-value="results"]').click();
+    await page.locator('.prep-tab[data-value="outlines"]').click();
+    assert.match(await page.locator('#formal-results-card').innerText(), /20\/20 章已有章纲/u);
+    await page.getByRole('button', { name: '前往正文', exact: true }).click();
+    await page.locator('.writing-control').getByText('全书 0/20 章').waitFor();
+  } catch (error) { console.error(error.message); throw error; }
+  finally { try { await stopApp(app); } finally { cleanup(); } }
+});
+
 test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 180000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-');
   let app;

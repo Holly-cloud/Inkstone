@@ -113,7 +113,7 @@ for (const kind of ['world', 'timeline', 'segments']) test('筹备定位诊断�
 });
 
 test('非正式档没有准备批次',()=>{assert.equal(formalPreparationCalls('manual'),0);});
-for (const count of [60,80]) test('正式 '+count+' 章：批次候选至放行',async()=>{
+for (const count of [20,60,80]) test('正式 '+count+' 章：批次候选至放行',async()=>{
   const book=await prepare(count), p=book.production, c=p.pendingPlan;
   assert.equal(c.segments.length,count/20);
   assert.equal(p.usedCalls,4+count/20+count/5);

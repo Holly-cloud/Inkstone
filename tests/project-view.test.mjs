@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editProject, genreOptions, premiseOptions, modeHint, projectPage } from '../src/project/project-view.js';
+import { editProject, genreOptions, premiseOptions, modeHint, projectPage, formalCallHint } from '../src/project/project-view.js';
 import { formalProject } from '../src/project/formal-production.js';
 
 test('创建作品：题材候选、建项方式按钮、主线新标题与参考候选、无勾选项', () => {
@@ -10,7 +10,10 @@ test('创建作品：题材候选、建项方式按钮、主线新标题与参�
   assert.match(form, /<span>自由写作<\/span>/u);
   assert.doesNotMatch(form, /自由写作（章节自己加）/u);
   assert.doesNotMatch(form, /<select[^>]*name="mode"/u);
-  assert.match(form, /name="mode" value="manual" checked>.*name="mode" value="formal60".*name="mode" value="formal80"/u);
+  assert.match(form, /name="mode" value="manual" checked>.*name="mode" value="formal20".*name="mode" value="formal60".*name="mode" value="formal80"/u);
+  assert.match(form, /<span>计划写作 · 20 章<\/span>/u);
+  assert.equal(formalCallHint('formal20', 30), '20 章大约需要 9 次准备，当前上限 30 次。');
+  assert.equal(formalCallHint('formal20', 0), '20 章大约需要 9 次准备。');
   assert.match(form, /data-genre-options hidden/u);
   for (const genre of genreOptions) assert.ok(form.includes('data-genre-option="' + genre + '"'), genre);
   assert.match(form, /这是个什么故事？<textarea name="premise"[^>]*aria-describedby="premise-example"><\/textarea>/u);

@@ -43,7 +43,7 @@ async function checkResults(page, badge, empty = false) {
   // 看完产出回到筹备组，后面的筹备操作都在那张卡上。
   await page.locator('.page-rail-item[data-value="prep"]').click();
 }
-for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
+for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放行', {timeout:60000}, async()=>{
   const {dir,cleanup}=trialTemp(root,'formal-e2e-');
   const profile=join(dir,'Inkstone');
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ZHIJIAN_TRIAL_.*|WRITING_AI_.*)$/iu.test(k)));
@@ -92,7 +92,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     assert.equal(await page.locator('[name="formalConsent"]').count(),0);
     await page.click('details.dialog-more > summary');
     assert.equal(await page.inputValue('[name="defaultGoal"]'),'2500');
-    const limit = count === 80 ? '84' : '90';
+    const limit = ({ 20: '30', 60: '90', 80: '84' })[count];
     assert.equal(await page.locator('[name="callLimit"]').getAttribute('max'), limit);
     assert.equal(await page.inputValue('[name="callLimit"]'), limit);
     assert.match(await page.locator('[data-call-hint]').innerText(), new RegExp('当前上限 ' + limit + ' 次'));

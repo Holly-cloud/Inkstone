@@ -51,6 +51,24 @@ test('准备批次先出卷再出段，卷覆盖全部章且段挂在卷下', as
   assert.deepEqual(validateFormalPlan(book), []);
 });
 
+test('20 章档筹备为 1 卷 1 段 9 批，候选与发布结构同 60/80 档', async () => {
+  const { book, kinds } = await prepare(20);
+  assert.deepEqual(kinds, ['story', 'world', 'timeline', 'volumes', 'segments', 'outlines', 'outlines', 'outlines', 'outlines']);
+  const plan = book.production.pendingPlan;
+  assert.equal(book.chapters.length, 20);
+  assert.equal(plan.volumes.length, 1);
+  assert.deepEqual([plan.volumes[0].firstChapterId, plan.volumes[0].lastChapterId], [book.chapters[0].id, book.chapters[19].id]);
+  assert.equal(plan.segments.length, 1);
+  assert.equal(plan.segments[0].volumeId, plan.volumes[0].id);
+  assert.equal(plan.outlines.length, 20);
+  assert.equal(book.production.usedCalls, 9);
+  assert.deepEqual(validateFormalPlan(book), []);
+  releaseFormalPlan(book, JSON.stringify(plan));
+  assert.equal(book.production.phase, 'ready');
+  assert.equal(book.production.planVersion, 1);
+  assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1));
+});
+
 test('拦住：段越出卷区间，并指到段与卷', async () => {
   const { book } = await prepare(60);
   const plan = book.production.pendingPlan;

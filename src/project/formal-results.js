@@ -72,7 +72,7 @@ export function preparationContent(book, display, kind) {
   } else if (kind === 'outlines') {
     const outlines = rows(value).slice().sort((a, b) => num(a.id) - num(b.id));
     summary = outlines.length + '/' + targetCount + ' 章已有章纲';
-    // 按筹备的 20 章段分组，默认不铺开 60/80 个条目。
+    // 按筹备的 20 章段分组，默认不铺开全部条目。
     for (const batch of Map.groupBy(outlines, row => Math.floor((num(row.id) - 1) / 20)).values()) {
       content += card(chapter(batch[0].id) + (batch.length > 1 ? ' – ' + chapter(batch.at(-1).id) : ''), batch.map(row => card(row.title || '未命名章纲', fields([
         ['节拍', row.beat], ['本章兑现', row.mustDeliver], ['暂留', row.hold], ['视角', row.povId && name(row.povId)], ['地点', row.placeId && name(row.placeId)],

@@ -15,6 +15,12 @@ test('批次视图按真实序列展开叙事段与章纲的批次范围', () =>
   assert.deepEqual(ranges(view.stages[5].batches).slice(0, 2), [[0, 5, 'pending'], [5, 10, 'pending']]);
   assert.deepEqual(ranges(view.stages[5].batches).at(-1), [55, 60, 'pending']);
 
+  const short = formalBatchView(bookOf('formal20'));
+  assert.deepEqual(short.progress, { done: 0, remaining: 9, total: 9 });
+  assert.deepEqual(short.stages[4].batches.map(batch => [batch.start, batch.end]), [[0, 20]]);
+  assert.equal(short.stages[5].batches.length, 4);
+  assert.deepEqual(ranges(short.stages[5].batches).at(-1), [15, 20, 'pending']);
+
   const wide = formalBatchView(bookOf('formal80'));
   assert.equal(wide.progress.total, 24);
   assert.equal(wide.stages[4].batches.length, 4);

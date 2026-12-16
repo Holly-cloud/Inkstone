@@ -5,8 +5,9 @@ import { buildPlannedHandoffs } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { parseReplyJson } from '../model-access/reply-json.js';
 
-export const formalModes = Object.freeze({ formal60: 60, formal80: 80 });
-export const formalCallLimits = Object.freeze({ formal60: 90, formal80: 84 });
+export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80 });
+// 20 章沿用 60 章的每章 1.5 次筹备额度（90 / 60 × 20 = 30）；60/80 保持已翻倍值。
+export const formalCallLimits = Object.freeze({ formal20: 30, formal60: 90, formal80: 84 });
 export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
 // 卷级词汇与段级情绪弧线共用：校验与桩都从这里取，不各写一份。
 export const volumeFunctions = Object.freeze(['开篇', '发展', '高潮', '收尾']);
@@ -17,7 +18,7 @@ export function formalCount(book) { return book?.production?.targetCount ?? form
 
 export function formalProject(details, mode = 'formal60') {
   const targetCount = formalModes[mode];
-  if (!Object.hasOwn(formalModes, mode)) throw new Error('正式档必须选择 60 或 80 章。');
+  if (!Object.hasOwn(formalModes, mode)) throw new Error('正式档必须选择 20、60 或 80 章。');
   const chapters = Array.from({ length: targetCount }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), goal: details.defaultGoal ?? 2500 }));
   return { ...details, id: id(), chapters, entries: [], relations: [], threads: [], production: { mode, targetCount, defaultGoal: details.defaultGoal ?? 2500, phase: 'setup', planVersion: 0, sessionState: 'idle', callLimit: details.callLimit ?? formalCallLimits[mode], usedCalls: 0, pendingPlan: null, plan: null } };
 }
