@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
@@ -80,6 +80,7 @@ async function readyBook() {
 
 try {
   seedDesktopFixture(profile, [await readyBook()]);
+  writeFileSync(join(profile, 'app-config.json'), JSON.stringify({ roleLines: { extract: 'deepseek' } }), 'utf8');
   let page = await launch({ ZHIJIAN_FORMAL_STUB: 'prose-repair-handoff-fail-once' });
   await openHomeProject(page, '断点续提取验收');
   await page.locator('.nav [data-value="write"]').click();

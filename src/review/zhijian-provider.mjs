@@ -14,7 +14,6 @@ export class ZhijianRevisionProvider {
   }
 
   async generateRevision(input) {
-    const text = await generate(REVISE_TASK, input);
-    return parsePlan(text);
+    return generate(REVISE_TASK, input, undefined, parsePlan);
   }
 }

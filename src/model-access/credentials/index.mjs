@@ -1,5 +1,6 @@
 import * as local from './local-source.mjs';
 import * as cloud from './cloud-source.mjs';
+import { lineFor, lines } from '../routes.js';
 
 // 凭据边界：来源是配置项 modelSource（本地 app-config.json，默认 local），不再读环境变量。
 // subject 取 local、device 或 account:<id>；来源决定由哪个实现出凭据，本机密钥只在 local 用。
@@ -54,17 +55,24 @@ export function catalog(s) {
   return { ...cloudCatalog, source: 'cloud', service: baseUrl || cloudCatalog.service };
 }
 
-export async function resolve(task, s) {
+export async function resolveLine(line, s) {
   const target = s === undefined ? subject() : checked(s);
-  if (target === 'local') return local.resolve(task, 'local');
+  if (!Object.hasOwn(lines, line)) throw Object.assign(new Error('模型任务无法启动。'), { publicMessage: '模型任务无法启动。' });
+  if (target === 'local') return local.resolveLine(line);
   if (target !== null && target !== subject()) throw unknownSubject();
-  try { return await cloud.resolve(task, target); }
+  try { return await cloud.resolveLine(line, target); }
   catch (error) {
     if (error?.fallbackLocal === true && local.available('local')) {
-      return { ...local.resolve(task, 'local'), fallback: true, fallbackReason: error.publicMessage || '云端线路不可用。' };
+      return { ...local.resolveLine(line), fallback: true, fallbackReason: error.publicMessage || '云端线路不可用。' };
     }
     throw error;
   }
+}
+
+export async function resolve(task, s) {
+  const line = lineFor(task);
+  if (!line) throw Object.assign(new Error('未知的模型任务。'), { publicMessage: '模型任务无法启动。' });
+  return resolveLine(line, s);
 }
 
 export async function clear(s = 'local', gateway = 'pa') {

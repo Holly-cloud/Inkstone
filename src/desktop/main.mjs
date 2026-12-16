@@ -4,7 +4,7 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
-import { gateways, isLineModel, isRoleLine, lineFor, lineLabel, lines, lineConfig, roleCatalog, setLineModels, setRoleLines } from '../model-access/routes.js';
+import { baseLine, gateways, isLineModel, isRoleLine, lineFor, lineLabel, lineModel, lines, lineConfig, roleCatalog, setLineModels, setRoleLines } from '../model-access/routes.js';
 import * as credentials from '../model-access/credentials/index.mjs';
 import { maxBuiltinKeyFileBytes, parseBuiltinKeys, readBuiltinKeys } from '../model-access/credentials/builtin-key.mjs';
 import { createAppConfig } from './config/app-config.mjs';
@@ -51,6 +51,18 @@ const usedWritingAttempts = new Set();
 const completedWritingParts = new Map();
 const repairedWritingAttempts = new Set();
 const usedHandoffAttempts = new Set();
+// 基础岗位回退只允许对已用过一次的同一次尝试再发一次，避免重复计费或绕过检查点。
+const baseFormalAttempts = new Set();
+const baseWritingAttempts = new Set();
+const baseHandoffAttempts = new Set();
+function attemptAvailable(used, retried, id, base) {
+  return base ? used.has(id) && !retried.has(id) : !used.has(id);
+}
+function markAttempt(used, retried, id, base) {
+  const set = base ? retried : used;
+  set.add(id);
+  if (set.size > 1000) set.delete(set.values().next().value);
+}
 let store;
 let appConfig;
 let trialStore;
@@ -91,7 +103,7 @@ function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!win || event.sender !== win.webContents || !event.senderFrame || event.sender.mainFrame !== event.senderFrame || event.senderFrame.url !== home) return { ok: false, error: '无权限执行此操作。' };
     try { return { ok: true, value: await handler(...args) }; }
-    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。', ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode), transportHint: error?.transportHint, ...(error?.authorDetail && { authorDetail: error.authorDetail }), ...(error?.diagnostic && { diagnostic: error.diagnostic }) }) }; }
+    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。', ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode), transportHint: error?.transportHint, ...(error?.authorDetail && { authorDetail: error.authorDetail }), ...(error?.diagnostic && { diagnostic: error.diagnostic }), ...(error?.modelRoute && { modelRoute: error.modelRoute }) }) }; }
   });
 }
 
@@ -110,7 +122,7 @@ function lineDiagnosis(line) {
     available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
 }
 
-function fail(publicMessage, failureCode, transportHint, authorDetail, diagnostic) { throw Object.assign(new Error(publicMessage), { publicMessage, failureCode, transportHint, authorDetail, diagnostic }); }
+function fail(publicMessage, failureCode, transportHint, authorDetail, diagnostic, extra) { throw Object.assign(new Error(publicMessage), { publicMessage, failureCode, transportHint, authorDetail, diagnostic, ...extra }); }
 
 // 这次的数据目录名和上次不同就停下来问作者：状态文件在 appData 根下、数据目录之外，跟着目录走就永远看不出变化。
 // 只提示，不搬家、不切换、不删除——旧目录原样留着，怎么处理由作者决定。提示出现在打开数据库与建窗口之前。
@@ -347,10 +359,14 @@ function registerHandlers() {
       skipped: skipped.map((item) => ({ id: item.id, label: gateways[item.id]?.name ?? item.id, reason: item.reason })),
     };
   });
-  handle('model:generate', async (requestId, task, input) => {
+  handle('model:generate', async (requestId, task, input, options) => {
     if (offlineTrial && task !== trialTask) fail('离线试用不调用真实模型；如需真实使用，请运行 npm run trial -- --live。');
-    const line = lineFor(task);
+    if (options != null && (typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some((key) => !['base', 'withRoute'].includes(key)))) fail('模型任务无法启动。');
+    const baseFallback = options?.base === true;
+    const withRoute = options?.withRoute === true;
+    const line = baseFallback ? baseLine : lineFor(task);
     if (!line || typeof requestId !== 'string' || !/^[a-f\d-]{36}$/u.test(requestId) || requests.has(requestId) || requests.size >= 3) fail('模型任务无法启动。');
+    const route = { line, model: lineModel(line), lineLabel: lineLabel(line), baseLine, baseModel: lineModel(baseLine), baseLabel: lineLabel(baseLine), base: baseFallback };
     const stub = task === trialTask;
     if (stub) {
       if (!isolatedTestProfile) fail('此入口不支持试用生产。');
@@ -375,12 +391,12 @@ function registerHandlers() {
       const attempt = batch?.attempt;
       if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts) || !batch.parts.every(part => typeof part === 'string' && part.trim())) fail('正式正文未到已放行并保存的批次检查点。');
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
-      if (!chapter || chapter.planVersion !== batch.planVersion || !attempt || attempt.id !== input.attemptId || usedWritingAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式正文调用无效或已使用。');
+      if (!chapter || chapter.planVersion !== batch.planVersion || !attempt || attempt.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式正文调用无效或已使用。');
       const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
       if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || attempt.used !== usedCalls || batch.parts.length >= chapterUsed) fail('正式正文没有已预留的调用额度。');
       input = formalWritingInput(book, chapter, batch);
       if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。', 'stale');
-      usedWritingAttempts.add(attempt.id);
+      markAttempt(usedWritingAttempts, baseWritingAttempts, attempt.id, baseFallback);
       if (input.part === input.parts) completedWriting = { book, batch, chapter, attempt };
     }
 
@@ -391,13 +407,13 @@ function registerHandlers() {
       const p = book?.production, batch = p?.writingBatch, repair = batch?.repair;
       if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已放行并保存的批次检查点。');
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
-      if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || usedWritingAttempts.has(repair.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
+      if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
       const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
       if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || repair.used !== usedCalls || batch.parts.length >= chapterUsed || !Number.isSafeInteger(repair.round) || repair.round < 1 || repair.round > PROSE_REPAIR_ROUNDS || typeof repair.body !== 'string') fail('正文修复没有已预留的调用额度。');
       if (completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, repair.body])) fail('正文修复依据已变化，请重新确认后再试。', 'stale');
       input = proseRepairInput(book, chapter, repair.body, repair.round);
       if (writingFingerprint(input) !== repair.fingerprint || repair.revision !== chapter.version) fail('正文修复输入已变化，请重新确认后再试。', 'stale');
-      usedWritingAttempts.add(repair.id);
+      markAttempt(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback);
       completedRepair = { book, batch, chapter, repair };
     }
 
@@ -410,9 +426,8 @@ function registerHandlers() {
       if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
       input = appendBatch ? appendInput(book, appendBatch) : formalInput(book, batch);
       if (!appendBatch) inspectReply = text => inspectFormalReply(book, batch, text);
-      if (usedFormalAttempts.has(attempt.id)) fail('此批次调用已使用。');
-      usedFormalAttempts.add(attempt.id);
-      if (usedFormalAttempts.size > 1000) usedFormalAttempts.delete(usedFormalAttempts.values().next().value);
+      if (!attemptAvailable(usedFormalAttempts, baseFormalAttempts, attempt.id, baseFallback)) fail('此批次调用已使用。');
+      markAttempt(usedFormalAttempts, baseFormalAttempts, attempt.id, baseFallback);
     }
     if (formalHandoff) {
       const fields = ['projectId', 'chapterId', 'attemptId'];
@@ -424,15 +439,17 @@ function registerHandlers() {
       const generating = batch?.state === 'running';
       const attempt = generating ? batch.extraction : chapter?.handoffAttempt;
       if (generating && (!chapter || !attempt || batch.chapterIds?.[batch.cursor] !== chapter?.id || batch.planVersion !== plan?.planVersion || chapter?.planVersion !== batch.planVersion || chapter.state === '已完成' || !Array.isArray(batch.parts) || !batch.attempt || !(completedWritingParts.get(batch.attempt.id) === writingFingerprint([book.id, batch.id, chapter.id, attempt.body]) || (attempt.validated === true && attempt.attemptId === batch.attempt.id)) || attempt.used <= batch.attempt.used || attempt.used !== batch.usedCalls || ![batch.usedCalls,batch.callLimit,batch.chapterUsed,batch.perChapterLimit].every(Number.isSafeInteger) || batch.usedCalls > batch.callLimit || batch.chapterUsed > batch.perChapterLimit || batch.chapterUsed < batch.parts.length + 2 || typeof attempt.body !== 'string' || (!(repairedWritingAttempts.has(batch.attempt.id) || attempt.repaired === true) && batch.parts.length && !attempt.body.startsWith(batch.parts.join('\n\n') + '\n\n')))) fail('正式交接没有已保存的正文调用额度或输入。');
-      if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || !chapter || (!generating && chapter.confirmedHandoff?.revision === chapter.version) || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || usedHandoffAttempts.has(attempt.id) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
+      if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== book.production.planVersion || !chapter || (!generating && chapter.confirmedHandoff?.revision === chapter.version) || chapter.recheck?.some(row => row.hard) || !attempt || attempt.id !== input.attemptId || !attemptAvailable(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接未到已保存的定稿检查点，或本次调用已使用。');
       try { input = formalHandoffInput(book, chapter, generating ? attempt.body : chapter.body); } catch (error) { fail(error.message, error.failureCode); }
       if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。', 'stale');
-      usedHandoffAttempts.add(attempt.id);
+      markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
       if (generating) { completedWritingParts.delete(batch.attempt.id); repairedWritingAttempts.delete(batch.attempt.id); }
     }
     const transport = stub ? testTransports.trialTransport
       : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
-    const connection = transport ? null : await credentials.resolve(task);
+    let connection;
+    try { connection = transport ? null : await credentials.resolveLine(line); }
+    catch (error) { if (withRoute) error.modelRoute = route; throw error; }
     const controller = new AbortController();
     if (stub) controller.trialChapter = input.chapterId;
     if (formal || formalChapter || formalRepair || formalHandoff) controller.formalBook = inputBookId;
@@ -440,6 +457,7 @@ function registerHandlers() {
     const config = stub ? { mode: 'live', model: testTransports.trialModel } : transport ? { mode: 'live', model: testTransports.formalModel, line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
     const trace = stub ? { ...trialTrace, enabled: modelTrace.enabled, warn: () => { trialTrace.warn(); modelTrace.warn(); } } : modelTrace;
+    const routed = result => withRoute ? { __inkstoneModelRoute: true, value: result, route } : result;
     const finish = result => {
       if (completedWriting && typeof result?.text === 'string' && result.text.trim() && !result.report?.trim?.()) {
         const { book, batch, chapter, attempt } = completedWriting;
@@ -454,15 +472,15 @@ function registerHandlers() {
       }
       return result;
     };
-    try { return finish(await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined, inspectReply)); }
+    try { return routed(finish(await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined, inspectReply))); }
     catch (error) {
       let failure = error;
       // 凭据过期或服务端轮换后，换一次新密钥重试，不要求作者重新登录。
       if (connection?.source === 'cloud' && [401, 403].includes(error?.upstreamStatus) && !controller.signal.aborted) {
         try {
           credentials.invalidate();
-          const retry = await credentials.resolve(task);
-          return finish(await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply));
+          const retry = await credentials.resolveLine(line);
+          return routed(finish(await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply)));
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
@@ -471,7 +489,7 @@ function registerHandlers() {
       const lineName = line && Object.hasOwn(lines, line) ? lineLabel(line) : name;
       const diagnostic = failure.diagnostic && lineName && !failure.diagnostic.lineLabel
         ? { ...failure.diagnostic, lineLabel: lineName } : failure.diagnostic;
-      fail(name ? `${name}：${message}` : message, failure.failureCode, failure.transportHint, detail, diagnostic);
+      fail(name ? `${name}：${message}` : message, failure.failureCode, failure.transportHint, detail, diagnostic, withRoute ? { modelRoute: route } : undefined);
     }
     finally { requests.delete(requestId); }
   });

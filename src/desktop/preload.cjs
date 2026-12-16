@@ -66,7 +66,7 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   cloudLogout: () => ipcRenderer.invoke('model:logout'),
   configure: (action, key, gateway) => ipcRenderer.invoke('model:configure', action, key, gateway),
   importModelKeys: () => ipcRenderer.invoke('model:import-keys'),
-  generate: (requestId, task, input) => ipcRenderer.invoke('model:generate', requestId, task, input),
+  generate: (requestId, task, input, options) => ipcRenderer.invoke('model:generate', requestId, task, input, options),
   cancel: (requestId) => ipcRenderer.invoke('model:cancel', requestId),
   exportFile: (format, title, text) => ipcRenderer.invoke('workspace:export', format, title, text),
   importFile: () => ipcRenderer.invoke('workspace:import'),

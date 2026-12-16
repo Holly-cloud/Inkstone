@@ -52,7 +52,8 @@ const replyFormatCodes = new Set(['syntax', 'structure', 'semantic']);
 export function failureText(code, context, detail = '', transportHint) {
   // 筹备回包的格式/契约错误是给模型看的校验指令，不能直接当作者主文案；技术细节留在诊断里。
   if (context === 'prepare' && replyFormatCodes.has(code) && detail) {
-    return '模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 ' +
+    const fallback = detail.includes('基础岗位') ? '已尝试基础岗位重试仍失败，' : '已自动重试 2 次仍未通过，';
+    return '模型返回的格式不符合本批要求（不是你的操作问题）。' + fallback + '本批候选未保存。 ' +
       retained[context] + ' 可以点「重试本批」重新生成这一批。';
   }
   const [happened, next] = transportFailureCopy(code, transportHint);
@@ -97,6 +98,12 @@ export function diagnosticText(diagnostic) {
   if (diagnostic.parseError && typeof diagnostic.parseError === 'object') {
     const parts = [diagnostic.parseError.reason, diagnostic.parseError.at || diagnostic.parseError.detail].filter(Boolean);
     add('解析位置与原因', parts.join(' · ') || diagnostic.parseError.message);
+  }
+  add('重试情况', diagnostic.retryNotice);
+  if (Array.isArray(diagnostic.attempts)) for (const attempt of diagnostic.attempts) {
+    const label = (attempt?.role === 'base' ? '基础岗位尝试' : '原模型尝试');
+    const parts = [attempt?.lineLabel || attempt?.line, attempt?.model, attempt?.failureCode && ('错误码 ' + attempt.failureCode + (attempt.httpStatus ? ' · HTTP ' + attempt.httpStatus : '')), attempt?.message].filter(Boolean);
+    if (parts.length) add(label, parts.join(' · '));
   }
   if (diagnostic.preview) {
     lines.push('响应预览' + (diagnostic.previewTruncated ? '（已截断）' : '') + '：');

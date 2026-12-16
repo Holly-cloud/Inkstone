@@ -24,7 +24,7 @@ import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter } 
 import { recordBodyWrite, replaceChapterBody, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
-import { modelStatus, modelCatalog, modelRoles, setRoleLine, setLineModel, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout } from '../model-access/client.js';
+import { modelStatus, modelCatalog, modelRoles, setRoleLine, setLineModel, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout, onModelFallbackNotice } from '../model-access/client.js';
 import { diagnosisBody, modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
@@ -49,6 +49,7 @@ const dialog = document.getElementById('dialog');
 const rulesDialog = document.getElementById('rules-dialog');
 const toast = document.getElementById('toast');
 const storageKey = legacyStorageKey;
+onModelFallbackNotice(message => notice(message));
 const desktop = globalThis.zhijianDesktop;
 let workspaceInitialized = false;
 const canClearData = (await desktop?.canClearData?.())?.value === true;
@@ -880,6 +881,18 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     if (p.pendingPlan.basis !== basis) stop('failed', 'stale');
     p.phase = 'plan';
     let batchErrors = [], retried = 0, retryKind = '', batchStartedAt = started, lastCompletedLabel = '';
+    const parseFormalReply = (request, text) => {
+      const inspected = inspectFormalReply(book, request, text);
+      if (inspected.errors?.length) {
+        const detail = inspected.detail ?? inspected.authorDetail ?? inspected.errors.join(' ');
+        const error = failureError(inspected.failureCode || 'structure', detail);
+        error.authorDetail = detail;
+        error.inspection = inspected;
+        error.rawReply = text;
+        throw error;
+      }
+      return { inspected, raw: text };
+    };
     const finishDone = (summary, message) => {
       state.task = endTask(state.task, { at: now(), outcome: 'done' });
       if (prepTask) settleTask(prepTask.id, { status: 'done', result: { summary } });
@@ -892,7 +905,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       const index = formalProgress(book).done + 1;
       const label = '第 ' + index + '/' + total + ' 批 · ' + formalBatchLabel(request);
       if (formalJob) { formalJob.batch = request; formalJob.batchStartedAt = batchStartedAt; }
-      let response, spent, charged, snapshot;
+      let response, inspectedReply, spent, charged, snapshot;
       for (;;) {
         if (controller.signal.aborted) stop('paused', 'cancelled');
         if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
@@ -909,10 +922,18 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         await save(() => { p.usedCalls = spent; delete p.attempt; });
         snapshot = context();
         try {
-          response = await generate(formalTask, { projectId: book.id, attemptId: charged.id }, controller.signal);
+          const parsed = await generate(formalTask, { projectId: book.id, attemptId: charged.id }, controller.signal, text => parseFormalReply(request, text));
+          response = parsed.raw;
+          inspectedReply = parsed.inspected;
           break;
         } catch (error) {
           if (controller.signal.aborted) throw error;
+          if (error.fallbackAttempted) throw error;
+          if (error.inspection && error.rawReply !== undefined) {
+            inspectedReply = error.inspection;
+            response = error.rawReply;
+            break;
+          }
           if (isInvalidResponseFailure(error)) {
             if (retried < 2 && p.usedCalls < p.callLimit) { retried += 1; retryKind = 'invalid'; batchErrors = []; continue; }
             if (retried > 0) error.authorDetail = [error.authorDetail, '已自动重试 ' + retried + ' 次仍失败。'].filter(Boolean).join('；');
@@ -926,7 +947,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       syncPrep(checkPhase, index, formalProgress(book).done, batchStartedAt, checkStage);
       refreshFormalProgress(book);
       if (project() !== book || context() !== snapshot) stop('failed', 'stale');
-      const inspected = inspectFormalReply(book, request, response);
+      const inspected = inspectedReply;
       let { result, errors, failureCode: replyFailure, authorDetail, detail: replyDetail } = inspected;
       batchErrors = errors;
       if (batchErrors.length) {
@@ -1132,7 +1153,19 @@ function confirmAppend(action, key, data) {
         let batch, errors = [], formatRetries = 0;
         while ((batch = nextAppendBatch(book))) {
           if (p.usedCalls >= p.callLimit) throw failureError('budget');
-          let response;
+          let parsedReply, skipBatch = false;
+          const parseAppend = text => {
+            const parsed = parsePlan(text);
+            const copyErrors = formalCopyErrors({ [batch.kind]: parsed?.result });
+            if (copyErrors.length) {
+              const detail = copyErrors.join(' ');
+              const error = failureError('semantic', detail);
+              error.authorDetail = detail;
+              error.copyErrors = copyErrors;
+              throw error;
+            }
+            return parsed;
+          };
           for (let responseTry = 1;; responseTry++) {
             if (controller.signal.aborted) throw failureError('cancelled');
             if (p.usedCalls >= p.callLimit) throw failureError('budget');
@@ -1140,10 +1173,18 @@ function confirmAppend(action, key, data) {
             p.attempt = attempt;
             await save(() => {});
             try {
-              response = await generate(formalTask, { projectId: book.id, attemptId: attempt.id }, controller.signal);
+              parsedReply = await generate(formalTask, { projectId: book.id, attemptId: attempt.id }, controller.signal, parseAppend);
               break;
             } catch (error) {
               if (controller.signal.aborted) throw error;
+              if (error.fallbackAttempted) throw error;
+              if (error.copyErrors) {
+                if (formatRetries >= 2) throw failureError('semantic');
+                formatRetries += 1;
+                errors = error.copyErrors;
+                skipBatch = true;
+                break;
+              }
               if (isInvalidResponseFailure(error) && responseTry <= 2 && p.usedCalls < p.callLimit) continue;
               if (isInvalidResponseFailure(error) && responseTry > 1) {
                 error.authorDetail = [error.authorDetail, '已自动重试 ' + (responseTry - 1) + ' 次仍失败。'].filter(Boolean).join('；');
@@ -1151,15 +1192,9 @@ function confirmAppend(action, key, data) {
               throw error;
             }
           }
-          const { result } = parsePlan(response);
+          if (skipBatch) continue;
+          const { result } = parsedReply;
           if (project() !== book || closing) throw failureError('stale');
-          const copyErrors = formalCopyErrors({ [batch.kind]: result });
-          if (copyErrors.length) {
-            if (formatRetries >= 2) throw failureError('semantic');
-            formatRetries += 1;
-            errors = copyErrors;
-            continue;
-          }
           formatRetries = 0;
           errors = [];
           stageAppendBatch(book, batch, result);
@@ -1169,7 +1204,7 @@ function confirmAppend(action, key, data) {
         notice('追加章纲候选已保存，请检查后发布新计划版。');
       } catch (error) {
         if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
-        notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare', '', error.transportHint));
+        notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare', error.authorDetail ?? '', error.transportHint));
       } finally { formalJob = null; view = 'write'; render(); }
       return false;
     });
@@ -1717,11 +1752,14 @@ function startModel(book, label, text, task, targetId = '', kind = 'assistant') 
       } else appendMessage(state, 'system', result.message);
     } catch (error) {
       if (state.job !== job) return;
-      const message = error?.failureCode || !targetId ? failureText(job.controller.signal.aborted ? 'cancelled' : error?.failureCode, 'assistant', '', error?.transportHint) : error.message;
+      const code = job.controller.signal.aborted ? 'cancelled' : error?.failureCode;
+      const detail = error?.fallbackAttempted ? (error.authorDetail ?? '') : '';
+      const message = error?.failureCode || !targetId ? failureText(code, 'assistant', detail, error?.transportHint) : error.message;
       if (targetId) state.chapterFeedback.set(targetId, message);
       // 失败单独记一步，步骤列表里不和成功的混在一起。
       state.task = taskStep(state.task, { at: new Date().toISOString(), label: '这一步没有完成', detail: message, status: 'fail' });
-      settle('failed', { error: { code: error?.failureCode || (job.controller.signal.aborted ? 'cancelled' : 'operation'), message } });
+      settle('failed', { error: { code: error?.failureCode || (job.controller.signal.aborted ? 'cancelled' : 'operation'), message,
+        ...(error?.transportHint && { transportHint: error.transportHint }), ...(error?.diagnostic && { diagnostic: error.diagnostic }) } });
       appendMessage(state, 'system', message);
     } finally {
       if (state.job === job) {
@@ -1756,9 +1794,19 @@ function projectAi(task) {
   const input = projectInput(book);
   const instruction = task === 'intro' ? '润色简介' : '生成起步方案';
   startModel(book, instruction, instruction, async (signal) => {
-    const text = await generate(task, input, signal);
+    const parseBootstrap = text => {
+      const plan = parsePlan(text);
+      const proposal = stageBootstrap(book, plan);
+      if (!proposal) {
+        const error = failureError('semantic', '模型未返回符合要求的新方案，作品没有改动。');
+        error.authorDetail = '模型返回的起步方案字段或数量不符合要求。';
+        throw error;
+      }
+      return proposal;
+    };
+    const parsed = await generate(task, input, signal, task === 'bootstrap' ? parseBootstrap : undefined);
     requireUnchanged(book, snapshot);
-    const proposal = task === 'intro' ? stageBatch(book, [{ action: 'intro', text }]) : stageBootstrap(book, parsePlan(text));
+    const proposal = task === 'intro' ? stageBatch(book, [{ action: 'intro', text: parsed }]) : parsed;
     if (!proposal) throw new Error('模型未返回符合要求的新方案，作品没有改动。');
     if (task === 'intro') proposal.closeOnApply = true;
     return { artifact: preparePlanArtifact(book, proposal) };
@@ -1799,14 +1847,26 @@ function runSpecialist(task) {
     : task === 'dialogue' ? context : { ...brief, ...(previous ? { previous: { title: previous.title, beat: previous.beat } } : {}),
       ...(task === 'outline' ? { nextBeat: redact(book.chapters[context.chapter]?.beat ?? '').slice(0, 850) } : {}) };
   startModel(book, label, label, async (signal) => {
-    const text = await generate(task, input, signal);
+    const parseOutline = text => {
+      if (secrets.some((secret) => text.includes(secret))) {
+        const error = failureError('semantic', '章纲包含尚不能揭晓的伏笔，请调整要求后重试。');
+        error.authorDetail = error.message;
+        throw error;
+      }
+      const proposal = stageBatch(book, [{ action: 'outline', chapterId: current.id, text }]);
+      if (!proposal) {
+        const error = failureError('semantic', '没有生成可审阅的章纲变更。');
+        error.authorDetail = error.message;
+        throw error;
+      }
+      return { text, proposal };
+    };
+    const parsed = await generate(task, input, signal, task === 'outline' ? parseOutline : undefined);
     if (task === 'outline') {
       requireUnchanged(book, snapshot);
-      if (secrets.some((secret) => text.includes(secret))) throw new Error('章纲包含尚不能揭晓的伏笔，请调整要求后重试。');
-      const proposal = stageBatch(book, [{ action: 'outline', chapterId: current.id, text }]);
-      if (!proposal) throw new Error('没有生成可审阅的章纲变更。');
-      return { artifact: preparePlanArtifact(book, proposal) };
+      return { artifact: preparePlanArtifact(book, parsed.proposal) };
     }
+    const text = parsed;
     if (task === 'dialogue') {
       if (current.version !== version || JSON.stringify(draftContext(book, current)) !== JSON.stringify(context) || text.length > 8000) throw new Error('台词依据已变更或内容过长，请重试。');
       return { artifact: textArtifact('台词草稿 · ' + current.title, '台词草稿', redact(text)) };
@@ -1824,7 +1884,7 @@ function extractFacts(chapterId) {
   const secrets = protectedSecrets(book, source);
   const excerpt = secrets.reduce((text, secret) => text.replaceAll(secret, '［未揭晓］'), source.body).slice(0, 12000);
   startModel(book, '提取事实候选', 'GPT 提取候选', async (signal) => {
-    const result = parsePlan(await generate('facts', { chapter: source.title, excerpt }, signal));
+    const result = await generate('facts', { chapter: source.title, excerpt }, signal, parsePlan);
     if (source.state !== '已完成' || source.version !== revision || JSON.stringify(protectedSecrets(book, source)) !== JSON.stringify(secrets)) throw new Error('提取期间来源已更新，请重新提取。');
     const items = factCandidates(result, excerpt).filter((item) => source.body.includes(item.quote) && !secrets.some((secret) => item.claim.includes(secret))).map((item) => ({ ...item, key: id() }));
     return { factBatch: { chapterId, revision, items }, message: '提取完成，请在事实账本核对候选。未写入任何事实。' };
@@ -1881,29 +1941,43 @@ function assistantSend(text, mode = '') {
       }
       const request = items.length ? { ...input, assistantToolItems: items }
         : feeds.length ? { ...input, sessionHistory: [...(input.sessionHistory ?? []), ...feeds] } : input;
-      const reply = await generate('assistant', request, signal);
-      signal.throwIfAborted();
-      let plan;
-      if (reply?.call) {
-        requireUnchanged(book, snapshot);
-        // 无效调用也占一次尝试，避免无限纠错；进度只记录真实取数。
-        if (items.length / 2 >= maxSteps) return { message: failureText('budget', 'assistant', budgetText(maxSteps, maxSteps)) };
-        try { plan = nativeReadPlan(reply.call, { db, book, chapter: current }); }
-        catch (error) {
-          items.push(reply.call, { type: 'function_call_output', call_id: reply.call.call_id,
-            output: JSON.stringify({ tool: reply.call.name, ok: false, summary: error.message }) });
-          continue;
+      const parseAssistant = reply => {
+        if (reply?.call) {
+          // 无效调用也占一次尝试，避免无限纠错；进度只记录真实取数。
+          if (items.length / 2 >= maxSteps) return { reply, plan: null, budget: true };
+          try { return { reply, plan: nativeReadPlan(reply.call, { db, book, chapter: current }) }; }
+          catch (error) {
+            const failure = failureError('structure', error.message || '原生工具参数无效。');
+            failure.authorDetail = error.message || '原生工具参数无效。';
+            failure.assistantCall = reply.call;
+            throw failure;
+          }
         }
-      } else if (typeof reply === 'string') plan = parsePlan(reply);
-      else {
+        if (typeof reply === 'string') return { reply, plan: parsePlan(reply) };
         const raw = typeof reply?.text === 'string' ? reply.text.trim() : '';
-        try { plan = parsePlan(raw); }
+        try { return { reply, plan: parsePlan(raw) }; }
         catch (error) {
           // Responses 允许直接写正文；但坏掉的 JSON 不能原样贴给作者。
           if (/^[\[{]/u.test(raw)) throw error;
-          plan = { kind: 'message', text: raw };
+          return { reply, plan: { kind: 'message', text: raw } };
         }
+      };
+      let reply, plan;
+      try {
+        const parsed = await generate('assistant', request, signal, parseAssistant);
+        reply = parsed.reply; plan = parsed.plan;
+        if (parsed.budget) return { message: failureText('budget', 'assistant', budgetText(maxSteps, maxSteps)) };
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error?.assistantCall && !error.fallbackAttempted) {
+          items.push(error.assistantCall, { type: 'function_call_output', call_id: error.assistantCall.call_id,
+            output: JSON.stringify({ tool: error.assistantCall.name, ok: false, summary: error.message }) });
+          continue;
+        }
+        throw error;
       }
+      signal.throwIfAborted();
+      if (reply?.call) requireUnchanged(book, snapshot);
       const action = nextAction(plan, { used, formal: isFormal(book) });
       if (action.kind === 'message') return { message: action.text };
       if (action.kind === 'artifact') return { artifact: textArtifact(action.title, action.type, action.text) };

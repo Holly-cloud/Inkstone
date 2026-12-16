@@ -5,8 +5,16 @@ import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 
 let invalidThenBadUsed = false;
 let handoffFailedOnce = false;
+let complianceFallbackUsed = false;
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
+  if (mode === 'compliance-fallback-once' && !complianceFallbackUsed) {
+    complianceFallbackUsed = true;
+    return Response.json({ choices: [{ message: { content: '好的，先说明一下这次故事骨架的思路，稍后再给正式结果。' }, finish_reason: 'stop' }] });
+  }
+  if (mode === 'compliance-fallback-fail') {
+    return Response.json({ choices: [{ message: { content: '模型回答了聊天文本，没有按约定输出 JSON。' }, finish_reason: 'stop' }] });
+  }
   if (mode === 'invalid-response' || mode === 'invalid-response-once') {
     if (mode === 'invalid-response-once') process.env.ZHIJIAN_FORMAL_STUB = '';
     return new Response('<html><body>Bad Gateway</body></html>', { status: 200, headers: { 'content-type': 'text/html' } });

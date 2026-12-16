@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +11,8 @@ import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mj
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
+import { diagnosticText } from '../../src/model-access/failures.js';
+import { fallbackFailedNotice, fallbackSuccessNotice } from '../../src/model-access/compliance-retry.js';
 
 // 连续筹备的验收：隔离 userData + 主进程合成桩，不读 .env、不连真实模型、不碰 %APPDATA%\Inkstone。
 // 桩的 ZHIJIAN_FORMAL_STUB 与正文桩同一套：slow 每批 1.5 秒（看得见进度），429 让这一批直接失败。
@@ -27,8 +29,10 @@ const stopApp = async (app) => {
   await exit;
 };
 
-async function launch(dir) {
+async function launch(dir, { roleLines = { plan: 'deepseek' } } = {}) {
   const profile = join(dir, 'Inkstone');
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(join(profile, 'app-config.json'), JSON.stringify({ roleLines }), 'utf8');
   const app = await electron.launch({ executablePath: (await import('electron')).default, args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir=' + profile], env: cleanEnv(), cwd: root });
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile, '数据库与用户数据都在隔离目录里');
   await app.evaluate(() => { globalThis.fetch = () => { throw new Error('专项验收禁止联网'); }; });
@@ -968,6 +972,96 @@ test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中�
     assert.equal(switched.keep, 'local', '切换内容标签也不能整页重绘');
     assert.equal(switched.selected, 'story');
     assert.equal(switched.focus, 'prep-tab-story');
+  } catch (error) { console.error(error.message); throw error; }
+  finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+test('筹备主线路不合规时临时用基础岗位模型重试成功，后续批次仍走原线路', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-compliance-fallback-');
+  let app;
+  try {
+    const view = await launch(dir, { roleLines: {} });
+    ({ app } = view);
+    const { page, load, until } = view;
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'compliance-fallback-once'; });
+    await page.evaluate(() => {
+      window.__notices = [];
+      const node = document.getElementById('toast');
+      const record = () => {
+        const text = node.textContent.trim();
+        if (text && window.__notices.at(-1) !== text) window.__notices.push(text);
+      };
+      record();
+      new MutationObserver(record).observe(node, { childList: true, subtree: true, characterData: true, attributes: true });
+    });
+    await page.click('.home [data-action="new-project"]');
+    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.fill('[name="title"]', '潮门 · 基础回退');
+    await page.fill('[name="genre"]', '悬疑');
+    await page.fill('[name="premise"]', '选择的代价');
+    await page.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await until(() => load().production.phase === 'ready', '基础岗位重试后没有跑到放行');
+    const state = load().production;
+    assert.equal(state.usedCalls, 19, '回退只算原任务一次调用，后续批次正常各计一次');
+    assert.equal(state.pendingPlan, null);
+    assert.equal(state.plan.story.closed, true);
+    const notices = await page.evaluate(() => window.__notices);
+    assert.ok(notices.includes(fallbackSuccessNotice), '成功后界面要有克制说明：' + JSON.stringify(notices));
+    const rows = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value
+      .filter((row) => row.task === 'formal-prepare').reverse();
+    assert.equal(rows.length, 20, '19 批加一次基础岗位重试');
+    assert.equal(rows[0].line, 'bl');
+    assert.equal(rows[0].replyCheck?.failure, 'syntax');
+    assert.equal(rows[1].line, 'deepseek');
+    assert.equal(rows[1].replyCheck?.failure ?? 'accepted', 'accepted');
+    assert.ok(rows.slice(2).every((row) => row.line === 'bl' && (row.replyCheck?.failure ?? 'accepted') === 'accepted'), '后续任务仍走原岗位线路');
+    assert.equal(rows.slice(2).length, 18);
+  } catch (error) { console.error(error.message); throw error; }
+  finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+
+test('筹备主线路与基础岗位都失败时保留首次失败并记录双方脱敏尝试', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-compliance-fail-');
+  let app;
+  try {
+    const view = await launch(dir, { roleLines: {} });
+    ({ app } = view);
+    const { page, load, until } = view;
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'compliance-fallback-fail'; });
+    await page.click('.home [data-action="new-project"]');
+    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.fill('[name="title"]', '潮门 · 回退失败');
+    await page.fill('[name="genre"]', '悬疑');
+    await page.fill('[name="premise"]', '选择的代价');
+    await page.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await until(() => load().production.preparation, '没有留下失败现场');
+    const state = load().production;
+    assert.equal(state.usedCalls, 1, '两个模型都失败后停止，不叠加旧重试额度');
+    assert.equal(state.preparation.state, 'failed');
+    assert.equal(state.preparation.failureCode, 'syntax');
+    assert.match(state.preparation.reason, /已尝试基础岗位重试仍失败/u);
+    assert.equal(state.preparation.diagnostic.retryNotice, fallbackFailedNotice);
+    assert.deepEqual(state.preparation.diagnostic.attempts.map((item) => [item.role, item.line]), [['primary', 'bl'], ['base', 'deepseek']]);
+    const diagnostic = diagnosticText(state.preparation.diagnostic);
+    assert.match(diagnostic, /原模型尝试：BL 线路 · GPT · gpt-6\.3-astra/u);
+    assert.match(diagnostic, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash/u);
+    const card = page.locator('#formal-preparation-card');
+    await card.getByText('错误码：syntax', { exact: true }).waitFor();
+    await card.locator('details.failure-diagnostic summary').click();
+    const detail = await card.locator('details.failure-diagnostic pre').innerText();
+    assert.match(detail, /重试情况：模型未按要求返回，已尝试基础岗位重试仍失败/u);
+    assert.match(detail, /原模型尝试：BL 线路/u);
+    assert.match(detail, /基础岗位尝试：Pa 线路/u);
+    await page.locator('.task-trigger').click();
+    await page.locator('.task-panel').waitFor();
+    const failedTask = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '筹备基础资料' }).first();
+    await failedTask.waitFor();
+    assert.match(await failedTask.innerText(), /基础岗位/u);
+    const rows = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value
+      .filter((row) => row.task === 'formal-prepare').reverse();
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows.map((row) => row.line), ['bl', 'deepseek']);
   } catch (error) { console.error(error.message); throw error; }
   finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });

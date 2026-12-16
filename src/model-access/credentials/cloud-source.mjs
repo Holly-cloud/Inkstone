@@ -247,9 +247,8 @@ async function ensureCredential() {
   return record;
 }
 
-export async function resolve(task, s) {
-  const line = lineFor(task);
-  if (!line) throw unknownTask();
+export async function resolveLine(line, s) {
+  if (!Object.hasOwn(lines, line)) throw unknownTask();
   const target = s ?? subject();
   if (target?.startsWith('account:') && target !== 'account:' + (state?.account?.id ?? '')) throw unknownSubject();
   if (target === 'device' && !state?.device) throw unknownSubject();
@@ -261,6 +260,12 @@ export async function resolve(task, s) {
     source: 'cloud',
     expiresAt: credential.expiresAt,
   };
+}
+
+export async function resolve(task, s) {
+  const line = lineFor(task);
+  if (!line) throw unknownTask();
+  return resolveLine(line, s);
 }
 
 export function invalidate() {

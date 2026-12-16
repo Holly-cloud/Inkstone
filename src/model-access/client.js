@@ -1,4 +1,5 @@
 import { failureCode, failureError } from './failures.js';
+import { isModelComplianceFailure, canUseBaseFallback, baseRouteFrom, createComplianceFailure, fallbackSuccessNotice } from './compliance-retry.js';
 import { isFormal, nextFormalBatch } from '../project/formal-production.js';
 import { parseReplyJson, repairReplyQuotes } from './reply-json.js';
 
@@ -56,17 +57,29 @@ export async function cloudLogout() {
   return globalThis.zhijianDesktop.cloudLogout();
 }
 
-export async function generate(task, input, signal) {
+let fallbackNoticeHandler = null;
+
+export function onModelFallbackNotice(handler) {
+  fallbackNoticeHandler = typeof handler === 'function' ? handler : null;
+}
+
+function announceFallback(message) {
+  try { fallbackNoticeHandler?.(message); } catch {}
+}
+
+async function callModel(task, input, signal, { base = false } = {}) {
   if (globalThis.zhijianDesktop) {
     signal?.throwIfAborted();
     const requestId = crypto.randomUUID();
     const cancel = () => { void globalThis.zhijianDesktop.cancel(requestId).catch(() => {}); };
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const result = await globalThis.zhijianDesktop.generate(requestId, task, input);
+      const result = await globalThis.zhijianDesktop.generate(requestId, task, input, { base, withRoute: true });
       signal?.throwIfAborted();
-      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint, authorDetail: result.authorDetail, diagnostic: result.diagnostic });
-      return result.value;
+      if (!result.ok) throw Object.assign(failureError(failureCode(result.failureCode), result.error), { transportHint: result.transportHint, authorDetail: result.authorDetail, diagnostic: result.diagnostic, ...(result.modelRoute && { modelRoute: result.modelRoute }) });
+      const raw = result.value;
+      if (raw && typeof raw === 'object' && raw.__inkstoneModelRoute === true) return { value: raw.value, route: raw.route };
+      return { value: raw, route: null };
     } finally { signal?.removeEventListener('abort', cancel); }
   }
   const response = await fetch('/api/ai/generate', {
@@ -74,9 +87,39 @@ export async function generate(task, input, signal) {
   }).catch(error => { throw failureError(signal?.aborted ? 'cancelled' : 'network', error.message); });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw Object.assign(failureError(failureCode(result?.failureCode), result?.error), { transportHint: result?.transportHint, authorDetail: result?.authorDetail, diagnostic: result?.diagnostic });
-  if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return result.text;
+  if (task === 'assistant' && (result?.text?.call?.type === 'function_call' || typeof result?.text?.text === 'string')) return { value: result.text, route: null };
   if (typeof result?.text !== 'string' || !result.text.trim()) throw failureError('incomplete');
-  return result.text;
+  return { value: result.text, route: null };
+}
+
+async function retryWithBase(task, input, signal, error, route, parse) {
+  if (!isModelComplianceFailure(error) || error.fallbackAttempted || !canUseBaseFallback(route)) throw error;
+  let baseRoute = baseRouteFrom(route);
+  try {
+    const retry = await callModel(task, input, signal, { base: true });
+    if (retry.route) baseRoute = { ...retry.route, lineLabel: retry.route.lineLabel || route.baseLabel };
+    const value = parse ? await parse(retry.value) : retry.value;
+    announceFallback(fallbackSuccessNotice);
+    return value;
+  } catch (baseError) {
+    if (signal?.aborted || baseError?.failureCode === 'cancelled') throw baseError;
+    throw createComplianceFailure(error, baseError, route, baseError?.modelRoute ?? baseRoute, task);
+  }
+}
+
+async function runGenerate(task, input, signal, parse) {
+  let primaryRoute = null;
+  try {
+    const first = await callModel(task, input, signal, { base: false });
+    primaryRoute = first.route;
+    return parse ? await parse(first.value) : first.value;
+  } catch (error) {
+    return retryWithBase(task, input, signal, error, error?.modelRoute ?? primaryRoute, parse);
+  }
+}
+
+export async function generate(task, input, signal, parse) {
+  return runGenerate(task, input, signal, parse);
 }
 
 // 模型偶尔把 JSON 引号写成全角「」；只把紧跟结构分隔的引号当作 JSON 引号，正文里的「」保留。

@@ -45,6 +45,11 @@ const lineOfRole = (role) => roleLines[role] ?? roles[role].line;
 
 const currentModel = (line) => pickedLineModels[line] ?? lines[line].model;
 
+// 基础岗位沿用默认承担初稿/常规任务的那一档，不随岗位线路覆盖而变，仅用于临时合规重试。
+export const baseRole = 'draft';
+export const baseLine = roles[baseRole].line;
+export const lineModel = (line) => currentModel(line);
+
 export const lineLabel = (line) => `${gateways[lines[line].gateway].name} · ${lines[line].name} · ${currentModel(line)}`;
 
 export function lineFor(task) {

@@ -29,6 +29,7 @@ const files = new Map([
     'manuscript/chapter-context-view.js',
     'manuscript/manuscript-view.js',
     'model-access/client.js',
+    'model-access/compliance-retry.js',
     'model-access/failures.js',
     'model-access/reply-json.js',
     'model-access/model-view.js',

@@ -69,6 +69,8 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const boundary = count === 80 ? formalProject({title:'80 章预算边界', genre:'悬疑', premise:'选择的代价'}, 'formal80') : null;
     if (boundary) boundary.production.usedCalls = 83;
     seedDesktopFixture(profile, boundary ? [seed, boundary] : [seed]);
+    // 60 章场景验证校验回灌，固定岗位与基础岗位同线路以保留原有同线修订流程。
+    if (count === 60) writeFileSync(join(profile, 'app-config.json'), JSON.stringify({ roleLines: { plan: 'deepseek' } }), 'utf8');
     let page=await launch();
     // preload.load resets the renderer's CAS baseline; observe the isolated database independently.
     const load = () => {
@@ -283,7 +285,7 @@ for (const count of [60,80]) test('桌面正式档 '+count+' 章准备到放行'
     const planFields = ({ beat, writingBrief, segmentId, planVersion, planMeta }) => ({ beat, writingBrief, segmentId, planVersion, planMeta });
     assert.deepEqual(restored.chapters.map(planFields), ready.chapters.map(planFields));
     const traces=await page.evaluate(async()=>(await window.zhijianDesktop.modelTraces()).value);
-    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line==='bl'&&t.model==='formal-stub'));
+    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line===(count===60?'deepseek':'bl')&&t.model==='formal-stub'));
   } catch (error) { console.error(error.message); throw error; }
   finally {
     try {

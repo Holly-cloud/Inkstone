@@ -204,6 +204,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
 
       if (failure) {
         const { error } = failure;
+        if (error?.fallbackAttempted) return await pause(error?.failureCode, error?.authorDetail, error?.transportHint, error?.diagnostic);
         if (isInvalidResponseFailure(error)) {
           if (invalidRetries >= INVALID_RESPONSE_RETRIES) {
             const detail = [error?.authorDetail, '已自动重试 ' + INVALID_RESPONSE_RETRIES + ' 次仍失败。'].filter(Boolean).join('；');
