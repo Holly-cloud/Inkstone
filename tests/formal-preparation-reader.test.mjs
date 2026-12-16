@@ -24,6 +24,7 @@ const bookWith = () => {
 
 test('六个横向标签按真实批次排序，运行中默认选中当前批并展示执行过程，已完成候选立即可读', () => {
   const b = bookWith();
+  b.production.usedCalls = 4;
   b.production.pendingPlan.timeline = { events: [{ chapterId: b.chapters[0].id, day: 1, event: '发现半枚印章', subjectIds: ['lead'] }], threads: [{ id: 'stamp', title: '缺失的第二枚印章', setupId: b.chapters[0].id, payoffId: b.chapters[0].id, clue: '印痕只剩半边', secret: '航标员保留了另一半', closureIntent: 'close' }] };
   const ui = {
     running: true, batch: { kind: 'segments', start: 0, end: 20 }, stage: '正在调用模型',
@@ -34,7 +35,7 @@ test('六个横向标签按真实批次排序，运行中默认选中当前批�
   const html = formalView(b, ui).results.html;
   const order = [...html.matchAll(/data-action="prep-result-tab" data-value="([^"]+)"/gu)].map(match => match[1]);
   assert.deepEqual(order, formalPreparationKinds);
-  for (const label of ['故事骨架', '人物、关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']) assert.match(html, new RegExp(label, 'u'));
+  for (const label of ['故事骨架', '人物关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']) assert.match(html, new RegExp(label, 'u'));
   assert.match(html, /class="prep-tab[^"]*" id="prep-tab-segments"[^>]*aria-selected="true"/u, '运行中默认选中当前批次');
   assert.match(html, /id="prep-tab-story"[^>]*data-state="done"/u);
   assert.match(html, /id="prep-tab-segments"[^>]*data-state="running"/u);
@@ -43,6 +44,7 @@ test('六个横向标签按真实批次排序，运行中默认选中当前批�
   assert.match(html, /正在调用模型.*解析校验中.*写入候选/su);
   assert.match(html, /prep-step is-current">正在调用模型/u);
   assert.match(html, /本批已用 <time data-prep-elapsed=/u);
+  assert.match(html, /已完成 3\/19 批 · 调用：4\/45/u, '运行过程显示调用数');
   assert.match(html, /自动重试（已计入调用）/u);
   assert.match(html, /进行中 · 本批已用 <time data-tab-elapsed=/u);
 
@@ -105,6 +107,14 @@ test('叙事段只完成部分时展示已保存段并标注，全部完成且�
   assert.doesNotMatch(view.prep.html, /data-action="production-release"|发布并放行/u, '筹备进度卡不重复发布按钮');
   assert.match(view.results.html, /id="prep-tab-outlines"[^>]*data-state="done"/u);
   assert.match(formalView(b, { running: false, resultTab: 'outlines' }).results.html, /60\/60 章已有章纲/u);
+
+  // 收尾整套校验阻塞：kind 为空也要有明确提示与重试入口。
+  p.preparation = { state: 'blocked', index: 19, total: 19, kind: '', failureCode: 'semantic', reason: '第 19/19 批：整套计划未通过收尾校验。', at: new Date().toISOString() };
+  const blocked = formalView(b, { running: false, resultTab: 'story' });
+  assert.match(blocked.results.html, /收尾校验未通过/u);
+  assert.match(blocked.results.html, /整套计划未通过收尾校验/u);
+  assert.match(blocked.results.html, /data-action="production-restart"[^>]*><span>按当前资料重建候选/u);
+  assert.match(blocked.prep.html, /整套候选未通过收尾校验，可按当前资料重建候选/u);
 });
 
 test('发布后统一读取正式计划，来源标为已发布计划并改为前往正文；候选未覆盖的类型回退正式计划并明确标注', () => {

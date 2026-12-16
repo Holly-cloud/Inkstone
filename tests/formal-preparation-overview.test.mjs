@@ -92,8 +92,8 @@ test('已成功批次的旧失败不再挂在底部，格式失败主文案是�
     diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } }, at: stamp(9),
   };
   const task = { label: formalChainLabel, outcome: 'failed', lastAt: stamp(9), steps: [
-    { label: '第 2/19 批 · 人物、关系与世界规则', status: 'fail', detail: '旧回包语法错误' },
-    { label: '第 2/19 批 · 人物、关系与世界规则', status: 'ok', at: stamp(8), startedAt: stamp(6) },
+    { label: '第 2/19 批 · 人物关系与世界规则', status: 'fail', detail: '旧回包语法错误' },
+    { label: '第 2/19 批 · 人物关系与世界规则', status: 'ok', at: stamp(8), startedAt: stamp(6) },
     { label: '第 3/19 批 · 时间线与伏笔', status: 'fail', detail: '中间尝试失败' },
   ] };
   const overview = preparationOverview(b, { task });

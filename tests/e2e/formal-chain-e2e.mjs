@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
-import { formalProject, formalBasis, formalInput, formalTask, validateReleasedPlan } from '../../src/project/formal-production.js';
+import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
 
@@ -210,7 +210,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await overview.getByText(/成功完成 19\/19 批/).waitFor();
     assert.match(await overview.innerText(), /成功完成 19\/19 批.*总耗时/su);
     const chain = await overview.innerText();
-    for (const label of ['故事骨架', '人物、关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']) assert.ok(chain.includes(label), '批次链缺少阶段：' + label);
+    for (const label of ['故事骨架', '人物关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']) assert.ok(chain.includes(label), '批次链缺少阶段：' + label);
     assert.equal(await overview.locator('.batch-radio[value="outlines"]').isChecked(), true, '完成态默认展示最后一个多批阶段');
     assert.match(chain, /章纲与短简报[\s\S]*第 1–5 章[\s\S]*第 6–10 章/u, '右侧按批列出章纲范围');
     assert.match(chain, /第 56–60 章/u);
@@ -896,6 +896,74 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
     assert.equal(await page.locator('.page-rail-item[aria-current="true"]').getAttribute('data-value'), 'prep');
     await page.locator('#formal-preparation-card').getByText('等待继续').waitFor();
     await page.locator('#formal-preparation-card').getByRole('button', { name: '继续筹备', exact: true }).first().waitFor();
+  } catch (error) { console.error(error.message); throw error; }
+  finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
+});
+
+test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中标签与滚动保持', { timeout: 120000 }, async () => {
+  const { dir, cleanup } = trialTemp(root, 'formal-reader-local-');
+  let app;
+  try {
+    const seeded = formalProject({ title: '产出阅读局部刷新', genre: '悬疑', premise: '选择的代价' }, 'formal60');
+    const p = seeded.production;
+    p.pendingPlan = { id: 'seeded-reader', status: 'draft', basePlanVersion: 0, basis: formalBasis(seeded) };
+    for (const kind of ['story', 'world', 'timeline', 'volumes']) {
+      const { result } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, formalInput(seeded, { kind }), undefined, undefined, formalTransport));
+      p.pendingPlan[kind] = result;
+      p.usedCalls++;
+    }
+    const segReq = nextFormalRequest(seeded);
+    const { result: segDraft } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, formalInput(seeded, segReq), undefined, undefined, formalTransport));
+    p.pendingPlan.segmentDraft = segDraft;
+    p.usedCalls++;
+    seedDesktopFixture(join(dir, 'Inkstone'), [seeded]);
+    const view = await launch(dir);
+    ({ app } = view);
+    const { page } = view;
+    await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
+    await openHomeProject(page, seeded.title);
+    await page.locator('#formal-preparation-card .button.primary').click();
+    await page.locator('#dialog').getByRole('button', { name: '继续筹备', exact: true }).click();
+    await page.locator('.page-rail-item[data-value="results"]').click();
+    await page.locator('#formal-results-card .prep-live-reader').waitFor();
+    assert.equal(await page.locator('.prep-tab[aria-selected="true"]').getAttribute('data-value'), 'segments', '默认选中运行中的叙事段');
+    const liveText = await page.locator('#formal-results-card .prep-live').innerText();
+    assert.match(liveText, /调用：\d+\/45/u, '运行过程显示调用数');
+
+    // 在当前阅读区滚动并打标记；下一次阶段推进后标记还在、滚动与选中标签不变。
+    await page.waitForFunction(() => { const el = document.querySelector('.main-scroll'); return el.scrollHeight - el.clientHeight >= 40; });
+    const before = await page.evaluate(() => {
+      const el = document.querySelector('.main-scroll');
+      const top = Math.min(60, el.scrollHeight - el.clientHeight);
+      el.scrollTop = top;
+      el.__noFullRender = 'local';
+      return { top: el.scrollTop, selected: document.querySelector('.prep-tab[aria-selected="true"]')?.dataset.value, stage: document.querySelector('.prep-live-stage')?.textContent };
+    });
+    assert.equal(before.selected, 'segments');
+    await page.waitForFunction((stage) => { const node = document.querySelector('.prep-live-stage'); return node && node.textContent !== stage; }, before.stage, { timeout: 10000 });
+    const after = await page.evaluate(() => {
+      const el = document.querySelector('.main-scroll');
+      return { keep: el.__noFullRender, top: el.scrollTop, selected: document.querySelector('.prep-tab[aria-selected="true"]')?.dataset.value, live: Boolean(document.querySelector('#formal-results-card .prep-live-reader')), tables: document.querySelectorAll('#formal-results-card').length };
+    });
+    assert.equal(after.keep, 'local', '阶段推进不能整页重绘');
+    assert.equal(after.top, before.top, '阶段推进保持主滚动位置');
+    assert.equal(after.selected, 'segments', '阶段推进保持选中的内容标签');
+    assert.equal(after.live, true);
+    assert.equal(after.tables, 1);
+    assert.match(await page.locator('#formal-results-card .prep-live').innerText(), /调用：\d+\/45/u);
+
+    // 手动切到已完成的故事骨架：卡片局部替换，不整页重绘，焦点落到新标签。
+    await page.evaluate(() => { document.querySelector('.main-scroll').scrollTop = 0; });
+    await page.locator('.prep-tab[data-value="story"]').click();
+    await page.locator('#formal-results-card .prep-content').getByText('候选 · 待发布').waitFor();
+    const switched = await page.evaluate(() => ({
+      keep: document.querySelector('.main-scroll').__noFullRender,
+      selected: document.querySelector('.prep-tab[aria-selected="true"]')?.dataset.value,
+      focus: document.activeElement?.id,
+    }));
+    assert.equal(switched.keep, 'local', '切换内容标签也不能整页重绘');
+    assert.equal(switched.selected, 'story');
+    assert.equal(switched.focus, 'prep-tab-story');
   } catch (error) { console.error(error.message); throw error; }
   finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });

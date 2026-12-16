@@ -150,10 +150,33 @@ function syncFormalChrome() {
   if (trigger) trigger.outerHTML = taskTrigger(taskEntries, taskPanelOpen);
   if (document.querySelector('[data-tab-elapsed], [data-task-elapsed], [data-task-clock], [data-prep-live], [data-task-stale-after]')) startTaskClock();
 }
-// 筹备运行中：在筹备页整页刷新；在其他页面只更新任务面板与计时，不打断当前页面。
+function formalUiState() {
+  return { running: Boolean(formalJob), task: session().task, resultTab, batch: formalJob?.batch, stage: formalJob?.stage, batchStartedAt: formalJob?.batchStartedAt };
+}
+function showsPreparationProgress(book) {
+  return view === 'project' && project() === book && isFormal(book) && (!prepGroup || prepGroup === 'prep');
+}
+// 产出与发布组就地换卡：保住主滚动位置和键盘焦点，不重建整页。
+function refreshResultsReader(book) {
+  const card = document.getElementById('formal-results-card');
+  if (!card || project() !== book || !isFormal(book)) return;
+  const scroller = document.querySelector('.main-scroll');
+  const top = scroller?.scrollTop ?? 0;
+  const active = document.activeElement;
+  const tabFocused = Boolean(active && card.contains(active) && active.matches?.('[data-action="prep-result-tab"]'));
+  const holder = document.createElement('div');
+  holder.innerHTML = formalView(book, formalUiState()).results.html;
+  const next = holder.firstElementChild;
+  if (!next) return;
+  card.replaceWith(next);
+  if (scroller) scroller.scrollTop = top;
+  if (tabFocused) next.querySelector('[data-action="prep-result-tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+}
+// 筹备运行中：只在筹备进度组整页刷新；其他分组与其他页面只做任务面板/计时/产出阅读区的局部刷新。
 function refreshFormalProgress(book) {
-  if (view === 'project' && project() === book) { render(); return; }
+  if (showsPreparationProgress(book)) { render(); return; }
   syncFormalChrome();
+  if (view === 'project' && project() === book && prepGroup === 'results') refreshResultsReader(book);
 }
 let modalSubmit;
 let editorMemory;
@@ -570,7 +593,7 @@ function render({ restoreFocus = false } = {}) {
   const inlineAssistant = view === 'write' && current && capabilityPolicy('workspace-write', capabilityState(book)).visible && dock === 'assistant';
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, { running: !!formalJob, task: session().task, resultTab, batch: formalJob?.batch, stage: formalJob?.stage, batchStartedAt: formalJob?.batchStartedAt }) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
+    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState()) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
     outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
     threads: () => threadsPage(book),
@@ -988,18 +1011,20 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     notice(kind === 'paused' ? '已暂停筹备：停在第 ' + failure + '/' + total + ' 批。' : '筹备停在第 ' + failure + '/' + total + ' 批：本批没有保存，可查看原因后重试。');
   } finally {
     formalJob = null;
-    if (view === 'project') {
+    if (showsPreparationProgress(book)) {
       // 连续筹备停下后，收起助手，让筹备结果可见。
       if (chain) dock = '';
       // 放行后整页内容换了，回到页首，别把标题和主操作切掉。
       resetScroll = ['ready', 'writing'].includes(book.production.phase);
       render();
-    } else if (view === 'models') {
-      // 模型线路页可能有正在输入的密钥或下拉，只刷新任务入口与面板。
+    } else if (view === 'project' && project() === book && prepGroup === 'results') {
       syncFormalChrome();
-    } else {
-      // 放行前正文页为锁定态，资料/大纲/伏笔页只读；结束时就地刷新状态，不强制跳回筹备页。
+      refreshResultsReader(book);
+    } else if (view === 'write' && ['ready', 'writing'].includes(book.production.phase)) {
+      // 放行解锁正文时才整页刷新；其余页面只刷新任务入口与面板，不打断当前查看或输入。
       render();
+    } else {
+      syncFormalChrome();
     }
   }
 }function confirmFormalChain() {
@@ -1055,13 +1080,17 @@ function confirmFormal(action) {
       releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
       persist(() => { Object.assign(book,previous); db.chapterId = previousChapter; });
       if (!await latestSave) throw new Error('未能保存发布结果，请重试。');
-      resetScroll = true;
+      if (showsPreparationProgress(book)) resetScroll = true;
       notice('已发布并放行 · 计划 v' + p.planVersion);
     } catch (error) { notice(error.message); }
     finally {
       formalJob = null;
-      if (view === 'models') syncFormalChrome();
-      else render();
+      if (showsPreparationProgress(book)) render();
+      else if (view === 'project' && project() === book && prepGroup === 'results') {
+        syncFormalChrome();
+        refreshResultsReader(book);
+      } else if (view === 'write' && ['ready', 'writing'].includes(book.production.phase)) render();
+      else syncFormalChrome();
     }
     return false;
   }, undefined, '', 'confirm');
@@ -2366,6 +2395,11 @@ const actions = {
   'prep-result-tab': (key) => {
     if (!key) return;
     resultTab = key;
+    if (view === 'project' && prepGroup === 'results' && isFormal(project())) {
+      refreshResultsReader(project());
+      document.getElementById('prep-tab-' + key)?.focus({ preventScroll: true });
+      return;
+    }
     render();
     app.querySelector('[data-action="prep-result-tab"][aria-selected="true"]')?.focus();
   },

@@ -37,7 +37,7 @@ test('准备批次推进后建议随之变化', async () => {
   p.pendingPlan[batch.kind] = result;
   const next = step(book);
   assert.equal(next.key, 'batch:world:');
-  assert.match(next.text, /人物、关系与世界规则/);
+  assert.match(next.text, /人物关系与世界规则/);
   assert.notEqual(next.text, '现在先做：准备「故事骨架」。');
 });
 
@@ -106,7 +106,7 @@ test('同一状态只念一次，状态变了才更新', () => {
   assert.match(announceGuide(session, first), /故事骨架/);
   assert.equal(announceGuide(session, step(book)), '');
   book.production.pendingPlan = { story: {} };
-  assert.match(announceGuide(session, step(book)), /人物、关系与世界规则/);
+  assert.match(announceGuide(session, step(book)), /人物关系与世界规则/);
   assert.equal(announceGuide(session, step(book)), '');
 });
 

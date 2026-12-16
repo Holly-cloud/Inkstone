@@ -48,7 +48,7 @@ function liveProcessHtml(book, ui, kind) {
     + '<span class="prep-live-elapsed">本批已用 <time data-prep-elapsed="' + escape(startedAt) + '">' + escape(elapsedText(startedAt)) + '</time></span></div>'
     + (waiting ? '<p class="prep-live-wait">' + escape(waiting) + '</p>' : '')
     + '<ol class="prep-live-steps" aria-label="执行阶段">' + steps + '</ol>'
-    + '<span class="prep-live-done">已完成 ' + done + '/' + total + ' 批</span>'
+    + '<span class="prep-live-done">已完成 ' + done + '/' + total + ' 批 · 调用：' + book.production.usedCalls + '/' + book.production.callLimit + '</span>'
     + '<p class="prep-live-hint" data-prep-live-hint' + (elapsed >= 60000 ? '' : ' hidden') + '>通常每批需要 1–3 分钟，模型正在生成这一批，请耐心等待；也可以先到「筹备进度」暂停。</p>'
     + '</div>';
 }
@@ -74,10 +74,18 @@ function contentReader(book, ui, { display, action, view, released, batch, stop,
   }).join('');
   const info = preparationContent(book, display, selectedKind);
   const stage = stageByKind.get(selectedKind);
-  const selectedStop = stop && stop.kind === selectedKind ? stop : null;
+  const selectedStop = stop && stop.kind && stop.kind === selectedKind ? stop : null;
+  const generalStop = stop && !contentTabs.includes(stop.kind) ? stop : null;
   const isLive = ui.running && selectedKind === liveKind;
   const sourceLabel = info.hasContent ? (info.candidate ? '候选 · 待发布' : '已发布计划 v' + p.planVersion + (p.pendingPlan ? ' · 候选未更新' : '')) : '';
   let body = '';
+  if (generalStop) {
+    const buttons = action('production-restart', '按当前资料重建候选', 'primary');
+    body += '<div class="prep-result-stop" role="status"><strong>收尾校验未通过</strong>'
+      + '<p>' + escape(formalDisplayText(book)(generalStop.reason || '候选已保存，但整套计划未通过收尾校验。')) + '</p>'
+      + '<p>六项候选都还在本地；可按当前资料重建候选后再发布。</p>'
+      + (buttons ? '<div class="prep-stop-actions">' + buttons + '</div>' : '') + '</div>';
+  }
   if (isLive) body += liveProcessHtml(book, ui, selectedKind);
   if (info.hasContent) {
     body += '<div class="prep-content-head"><strong>' + escape(batchLabels[selectedKind] ?? selectedKind) + '</strong>'
@@ -157,7 +165,8 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
       : spent ? '调用额度已用尽，不能再补后续批次。'
         : stop?.state === 'failed' ? '这一批没有保存，重试就能接着跑。'
           : stop?.state === 'paused' ? '已停在这一批，继续就接着跑。'
-            : !batch ? '六项都到了，到「产出与发布」核对后发布放行。'
+            : stop?.state === 'blocked' ? '整套候选未通过收尾校验，可按当前资料重建候选。'
+              : !batch ? '六项都到了，到「产出与发布」核对后发布放行。'
               : isFirstPreparation(p) ? '点「' + startPreparationLabel + '」生成六项基础资料，校验通过后自动放行。'
                 : position + '，还没开始。';
   return '<p class="prep-summary"><strong class="preparation-state" role="status">' + escape(status) + '</strong>' + escape(tail) + '</p>'
@@ -273,8 +282,9 @@ export function formalView(book, ui) {
   const p = book.production, candidate = p.pendingPlan, plan = p.plan;
   const released = ['ready', 'writing'].includes(p.phase);
   const batch = released ? null : nextFormalBatch(book), errors = released ? [] : validateFormalPlan(book);
+  const wrapBlocked = !ui.running && p.preparation?.state === 'blocked' && !p.preparation.kind;
   const state = capabilityState(book, null, { activeTask: ui.running, hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors,
-    showRestart: candidate && errors.some(e => e.includes('依据已变化') || e.startsWith(internalIdNotice)) });
+    showRestart: candidate && (errors.some(e => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked) });
   const action = (name, label, style = 'toolbar') => {
     const decision = capabilityPolicy(name, state, 'formal');
     return decision.visible ? button(label, name, { style, disabled: !decision.clickable }) : '';

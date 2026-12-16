@@ -25,7 +25,7 @@ export function formalProject(details, mode = 'formal60') {
 export const formalTask = 'formal-prepare';
 // 连续筹备在助手任务视图里的名字：界面与执行侧共用一处，不各写一份。
 export const formalChainLabel = '全书基础筹备';
-export const batchLabels = { story: '故事骨架', world: '人物、关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
+export const batchLabels = { story: '故事骨架', world: '人物关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
 export const sendingScope = '书名、题材、创作意图、目标字数、当前手填资料、本批章号与必需的前序候选；不含正文、其他作品或密钥。';
 const outlineBatchSize = 5;
 const segmentSize = 20;
