@@ -152,6 +152,13 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .task-step-detail { grid-column: 2 / -1; color: var(--quiet); }
 .failure-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
 .failure-code { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid currentColor; border-radius: var(--radius-control); font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); overflow-wrap: anywhere; }
+.failure-fallback { margin: 6px 0 0; font-size: var(--size-small); color: var(--muted); }
+.failure-attempts { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; font-size: var(--size-small); }
+.failure-attempts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; overflow-wrap: anywhere; }
+.failure-attempts strong { flex: none; color: var(--ink); }
+.failure-attempt-line { min-width: 0; }
+.failure-attempt-code { font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); color: var(--color-danger); }
+.failure-attempt-reason { color: var(--muted); overflow-wrap: anywhere; }
 .failure-diagnostic { margin-top: 4px; font-size: var(--size-small); }
 .failure-diagnostic summary { cursor: pointer; color: var(--muted); }
 .failure-diagnostic pre { max-height: 180px; margin: 4px 0 0; padding: 6px 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius-control); }

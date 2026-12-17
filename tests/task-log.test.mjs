@@ -148,6 +148,23 @@ test('筹备任务在面板显示当前批次、已完成数、计时与诊断�
   assert.match(failedHtml, /查看诊断详情/u);
   assert.match(failedHtml, /查看筹备/u);
   assert.match(failedHtml, /data-action="task-jump"/);
+  assert.doesNotMatch(failedHtml, /failure-attempts|降级提示/u, '旧任务没有 attempts 时不新增区块');
+});
+
+test('任务面板的两次尝试与降级提示在旧诊断上不出现、新版同时显示', () => {
+  const failed = createTask({ id: 'mixed', kind: 'formal-prepare', action: '筹备基础资料', projectId: 'p', projectTitle: '潮门', status: 'failed',
+    error: { code: 'syntax', message: '第 5/9 批「叙事段」：模型返回的格式不符合本批要求。',
+      diagnostic: { code: 'syntax', fallbackNotice: 'AI刚才流口水了，正在让deepseek接手。',
+        attempts: [
+          { role: 'primary', lineLabel: 'BL 线路 · GPT · gpt-6.2-sol', failureCode: 'syntax', message: '主岗位回了 Markdown 细纲。' },
+          { role: 'base', lineLabel: 'Pa 线路 · DeepSeek · deepseek-flash', failureCode: 'structure', message: '基础岗位把章节 UUID 填进 setupIds。' },
+        ] } }, at: at(0), endedAt: at(2) });
+  const html = taskPanel([failed], Date.parse(at(3)));
+  assert.match(html, /错误码：syntax/u);
+  assert.match(html, /aria-label="降级提示">AI刚才流口水了，正在让deepseek接手。</u);
+  assert.match(html, /data-attempt="primary"[\s\S]*主岗位[\s\S]*BL 线路 · GPT · gpt-6\.2-sol[\s\S]*→ syntax[\s\S]*主岗位回了 Markdown 细纲。/u);
+  assert.match(html, /data-attempt="base"[\s\S]*基础岗位[\s\S]*Pa 线路 · DeepSeek · deepseek-flash[\s\S]*→ structure[\s\S]*基础岗位把章节 UUID 填进 setupIds。/u);
+  assert.match(html, /降级提示：AI刚才流口水了，正在让deepseek接手。/u);
 });
 
 test('重启派生筹备失败或暂停任务，保留批次与诊断', () => {

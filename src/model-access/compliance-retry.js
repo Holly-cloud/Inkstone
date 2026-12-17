@@ -3,6 +3,15 @@ import { failureCode, redactDiagnosticText } from './failures.js';
 export const fallbackSuccessNotice = '模型未按要求返回，已临时用基础岗位模型重试成功。';
 export const fallbackFailedNotice = '模型未按要求返回，已尝试基础岗位重试仍失败。';
 
+function fallbackBaseName(route) {
+  const line = route?.baseLine ?? route?.line;
+  const model = route?.baseModel ?? route?.model;
+  if (line === 'deepseek' || model === 'deepseek-flash') return 'deepseek';
+  return model || line || 'deepseek';
+}
+
+export const fallbackStartNotice = (route) => 'AI刚才流口水了，正在让' + fallbackBaseName(route) + '接手。';
+
 const complianceCodes = new Set(['syntax', 'structure', 'semantic']);
 
 // 只重试模型不按要求返回的回包；网络、限流、超时、取消、鉴权等传输失败不触发。
@@ -42,7 +51,7 @@ function attemptRecord(role, route, error) {
   };
 }
 
-export function createComplianceFailure(primary, base, primaryRoute, baseRoute, task) {
+export function createComplianceFailure(primary, base, primaryRoute, baseRoute, task, fallbackNotice) {
   const primaryCode = failureCode(primary?.failureCode);
   const baseCode = failureCode(base?.failureCode);
   const primaryAttempt = attemptRecord('primary', primaryRoute, primary);
@@ -59,6 +68,7 @@ export function createComplianceFailure(primary, base, primaryRoute, baseRoute, 
     ...(primary?.diagnostic?.task ? {} : { task }),
     ...(primaryRoute?.lineLabel ? { lineLabel: primaryRoute.lineLabel } : {}),
     retryNotice: fallbackFailedNotice,
+    ...(fallbackNotice && { fallbackNotice }),
     attempts: [primaryAttempt, baseAttempt],
   };
   return Object.assign(new Error(detail), {

@@ -75,6 +75,18 @@ export function redactDiagnosticText(value) {
     .replace(/([?&](?:amp;)?)([^?&#=\s"'<>]+)=([^&#\s"'<>]*)/giu, (match, prefix, name) => sensitiveName(name) ? prefix + name + '=［已隐藏］' : match);
 }
 
+// 两次尝试的线路、模型、失败码与说明；旧诊断没有 attempts 时返回空数组，界面按旧方式只显示主错误。
+export function failureAttempts(diagnostic) {
+  if (!Array.isArray(diagnostic?.attempts)) return [];
+  return diagnostic.attempts.filter((attempt) => attempt && typeof attempt === 'object').map((attempt) => ({
+    role: attempt.role === 'base' ? 'base' : 'primary',
+    roleLabel: attempt.role === 'base' ? '基础岗位' : '主岗位',
+    line: attempt.lineLabel || attempt.line || '原模型',
+    code: attempt.failureCode || 'operation',
+    message: attempt.message || '',
+  }));
+}
+
 export function diagnosticText(diagnostic) {
   if (!diagnostic || typeof diagnostic !== 'object') return '';
   const lines = [];
@@ -100,6 +112,7 @@ export function diagnosticText(diagnostic) {
     add('解析位置与原因', parts.join(' · ') || diagnostic.parseError.message);
   }
   add('重试情况', diagnostic.retryNotice);
+  add('降级提示', diagnostic.fallbackNotice);
   if (Array.isArray(diagnostic.attempts)) for (const attempt of diagnostic.attempts) {
     const label = (attempt?.role === 'base' ? '基础岗位尝试' : '原模型尝试');
     const parts = [attempt?.lineLabel || attempt?.line, attempt?.model, attempt?.failureCode && ('错误码 ' + attempt.failureCode + (attempt.httpStatus ? ' · HTTP ' + attempt.httpStatus : '')), attempt?.message].filter(Boolean);

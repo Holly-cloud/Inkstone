@@ -2,7 +2,7 @@ import { icon } from '../shared/ui/icons.js';
 import { escape, button } from '../shared/ui/dom.js';
 import { relativeTime, elapsedText } from '../assistant/task-model.js';
 import { displayState, taskStatusText } from './task-log.js';
-import { diagnosticText } from '../model-access/failures.js';
+import { failureAttempts, diagnosticText } from '../model-access/failures.js';
 
 const clockText = (at) => {
   const time = Date.parse(at);
@@ -38,12 +38,24 @@ function actionFor(task, state) {
   return button(label, 'task-jump', { value: task.id, style: task.unread ? 'toolbar' : 'ghost subtle' });
 }
 
+function failureAttemptList(diagnostic) {
+  const attempts = failureAttempts(diagnostic);
+  if (!attempts.length) return '';
+  return '<ul class="failure-attempts" aria-label="模型尝试">' + attempts.map((attempt) =>
+    '<li data-attempt="' + attempt.role + '"><strong>' + escape(attempt.roleLabel) + '</strong>'
+    + '<span class="failure-attempt-line">' + escape(attempt.line) + '</span>'
+    + '<span class="failure-attempt-code">→ ' + escape(attempt.code) + '</span>'
+    + (attempt.message ? '<span class="failure-attempt-reason">' + escape(attempt.message) + '</span>' : '') + '</li>').join('') + '</ul>';
+}
+
 function failurePanel(task) {
   const diagnostic = task.error?.diagnostic;
   const code = diagnostic?.code || task.error?.transportHint || task.error?.code || '';
   if (!diagnostic && !code) return '';
   return '<div class="failure-meta"><span class="failure-code">错误码：' + escape(code || '未知') + '</span>' +
     button('复制诊断', 'copy-failure-diagnostic', { value: 'task:' + task.id, style: 'ghost' }) + '</div>' +
+    (diagnostic?.fallbackNotice ? '<p class="failure-fallback" aria-label="降级提示">' + escape(diagnostic.fallbackNotice) + '</p>' : '') +
+    failureAttemptList(diagnostic) +
     (diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(diagnostic)) + '</pre></details>' : '');
 }
 

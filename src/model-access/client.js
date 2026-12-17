@@ -1,5 +1,5 @@
 import { failureCode, failureError } from './failures.js';
-import { isModelComplianceFailure, canUseBaseFallback, baseRouteFrom, createComplianceFailure, fallbackSuccessNotice } from './compliance-retry.js';
+import { isModelComplianceFailure, canUseBaseFallback, baseRouteFrom, createComplianceFailure, fallbackFailedNotice, fallbackStartNotice, fallbackSuccessNotice } from './compliance-retry.js';
 import { isFormal, nextFormalBatch } from '../project/formal-production.js';
 import { parseReplyJson, repairReplyQuotes } from './reply-json.js';
 
@@ -95,6 +95,8 @@ async function callModel(task, input, signal, { base = false } = {}) {
 async function retryWithBase(task, input, signal, error, route, parse) {
   if (!isModelComplianceFailure(error) || error.fallbackAttempted || !canUseBaseFallback(route)) throw error;
   let baseRoute = baseRouteFrom(route);
+  const fallbackNotice = fallbackStartNotice(baseRoute);
+  announceFallback(fallbackNotice);
   try {
     const retry = await callModel(task, input, signal, { base: true });
     if (retry.route) baseRoute = { ...retry.route, lineLabel: retry.route.lineLabel || route.baseLabel };
@@ -103,7 +105,8 @@ async function retryWithBase(task, input, signal, error, route, parse) {
     return value;
   } catch (baseError) {
     if (signal?.aborted || baseError?.failureCode === 'cancelled') throw baseError;
-    throw createComplianceFailure(error, baseError, route, baseError?.modelRoute ?? baseRoute, task);
+    announceFallback(fallbackFailedNotice);
+    throw createComplianceFailure(error, baseError, route, baseError?.modelRoute ?? baseRoute, task, fallbackNotice);
   }
 }
 

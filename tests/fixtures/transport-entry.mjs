@@ -6,14 +6,22 @@ import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 let invalidThenBadUsed = false;
 let handoffFailedOnce = false;
 let complianceFallbackUsed = false;
+let complianceMixedMode = '', complianceMixedCalls = 0;
 globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
+  // 主岗位回不合规文本（syntax），基础岗位回合法 JSON 但字段不全（structure）；slow 版本拖慢基础岗位以便看到降级进行中的提示。
+  if (mode === 'compliance-fallback-mixed' || mode === 'compliance-fallback-mixed-slow') {
+    if (complianceMixedMode !== mode) { complianceMixedMode = mode; complianceMixedCalls = 0; }
+    complianceMixedCalls += 1;
+    if (complianceMixedCalls === 1) {
+      return Response.json({ choices: [{ message: { content: '好的，先说明一下这次叙事段的思路，稍后再给正式结果。' }, finish_reason: 'stop' }] });
+    }
+    if (mode === 'compliance-fallback-mixed-slow') await new Promise((resolve) => setTimeout(resolve, 1800));
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ result: [{ id: 'segment-missing', title: '缺字段' }] }) }, finish_reason: 'stop' }] });
+  }
   if (mode === 'compliance-fallback-once' && !complianceFallbackUsed) {
     complianceFallbackUsed = true;
     return Response.json({ choices: [{ message: { content: '好的，先说明一下这次故事骨架的思路，稍后再给正式结果。' }, finish_reason: 'stop' }] });
-  }
-  if (mode === 'compliance-fallback-fail') {
-    return Response.json({ choices: [{ message: { content: '模型回答了聊天文本，没有按约定输出 JSON。' }, finish_reason: 'stop' }] });
   }
   if (mode === 'invalid-response' || mode === 'invalid-response-once') {
     if (mode === 'invalid-response-once') process.env.ZHIJIAN_FORMAL_STUB = '';

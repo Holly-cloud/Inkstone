@@ -6,7 +6,7 @@ import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationContent } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
 import { durationText, relativeTime, elapsedText } from '../assistant/task-model.js';
-import { diagnosticText } from '../model-access/failures.js';
+import { failureAttempts, diagnosticText } from '../model-access/failures.js';
 
 export const isFirstPreparation = p => p.phase === 'setup' && p.planVersion === 0 && p.usedCalls === 0 && !p.pendingPlan && !p.preparation;
 
@@ -113,6 +113,16 @@ function contentReader(book, ui, { display, action, view, released, batch, stop,
     + '</div>';
 }
 
+function failureAttemptList(diagnostic) {
+  const attempts = failureAttempts(diagnostic);
+  if (!attempts.length) return '';
+  return '<ul class="failure-attempts" aria-label="模型尝试">' + attempts.map((attempt) =>
+    '<li data-attempt="' + attempt.role + '"><strong>' + escape(attempt.roleLabel) + '</strong>'
+    + '<span class="failure-attempt-line">' + escape(attempt.line) + '</span>'
+    + '<span class="failure-attempt-code">→ ' + escape(attempt.code) + '</span>'
+    + (attempt.message ? '<span class="failure-attempt-reason">' + escape(attempt.message) + '</span>' : '') + '</li>').join('') + '</ul>';
+}
+
 function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const p = book.production, stop = ui.running || released ? null : p.preparation;
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
@@ -156,6 +166,8 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const diagnosticPanel = stop && errorCode && ['failed', 'blocked'].includes(stop.state)
     ? '<div class="failure-meta"><span class="failure-code">错误码：' + escape(errorCode) + '</span>' +
       button('复制诊断', 'copy-failure-diagnostic', { value: 'preparation', style: 'ghost' }) + '</div>' +
+      (stop.diagnostic?.fallbackNotice ? '<p class="failure-fallback" aria-label="降级提示">' + escape(stop.diagnostic.fallbackNotice) + '</p>' : '') +
+      failureAttemptList(stop.diagnostic) +
       (stop.diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(stop.diagnostic)) + '</pre></details>' : '')
     : '';
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;

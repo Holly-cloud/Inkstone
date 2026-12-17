@@ -103,5 +103,29 @@ test('已成功批次的旧失败不再挂在底部，格式失败主文案是�
   assert.match(html, /模型返回的格式不符合本批要求（不是你的操作问题）/u);
   assert.match(html, /错误码：structure/u);
   assert.match(html, /查看诊断详情/u);
+  assert.doesNotMatch(html, /failure-attempts|降级提示/u, '旧记录没有 attempts 时保持原样');
   assert.match(html, /请将 result 改为本批契约要求的非空对象/u, '技术校验错误保留在可展开诊断里');
+});
+
+test('主岗位与基础岗位都失败时同时展示两次尝试与降级提示，并保留主错误码', () => {
+  const b = book(), p = b.production;
+  p.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(b), story: {}, world: {} };
+  p.preparation = {
+    state: 'failed', index: 5, total: 9, kind: 'segments', failureCode: 'syntax', reason: '模型返回的格式不符合本批要求。', at: stamp(9),
+    diagnostic: { code: 'syntax', failureCode: 'syntax', task: 'formal-prepare', retryNotice: '模型未按要求返回，已尝试基础岗位重试仍失败。',
+      fallbackNotice: 'AI刚才流口水了，正在让deepseek接手。',
+      attempts: [
+        { role: 'primary', line: 'bl', lineLabel: 'BL 线路 · GPT · gpt-6.2-sol', model: 'gpt-6.2-sol', failureCode: 'syntax', message: '主岗位回了 Markdown 细纲。' },
+        { role: 'base', line: 'deepseek', lineLabel: 'Pa 线路 · DeepSeek · deepseek-flash', model: 'deepseek-flash', failureCode: 'structure', message: '基础岗位把章节 UUID 填进 setupIds。' },
+      ] },
+  };
+  const html = formalView(b, { resultTab: '' }).prep.html;
+  assert.match(html, /错误码：syntax/u, '主错误码仍是首次失败');
+  assert.match(html, /aria-label="降级提示">AI刚才流口水了，正在让deepseek接手。</u);
+  assert.match(html, /data-attempt="primary"[\s\S]*主岗位[\s\S]*BL 线路 · GPT · gpt-6\.2-sol[\s\S]*→ syntax[\s\S]*主岗位回了 Markdown 细纲。/u);
+  assert.match(html, /data-attempt="base"[\s\S]*基础岗位[\s\S]*Pa 线路 · DeepSeek · deepseek-flash[\s\S]*→ structure[\s\S]*基础岗位把章节 UUID 填进 setupIds。/u);
+  assert.match(html, /查看诊断详情/u);
+  assert.match(html, /降级提示：AI刚才流口水了，正在让deepseek接手。/u);
+  assert.match(html, /原模型尝试：BL 线路 · GPT · gpt-6\.2-sol[\s\S]*错误码 syntax/u);
+  assert.match(html, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash[\s\S]*错误码 structure/u);
 });
