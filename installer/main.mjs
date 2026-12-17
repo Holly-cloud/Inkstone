@@ -36,7 +36,7 @@ function readMeta() {
 }
 
 function version() {
-  return typeof meta.version === 'string' && meta.version ? meta.version : '0.3.13';
+  return typeof meta.version === 'string' && meta.version ? meta.version : '0.3.14';
 }
 
 function installSizeBytes() {
