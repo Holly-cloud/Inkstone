@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isAllowedFetchUrl } from './config.mjs';
-import { createGithubFetcher, headerValue, normalizeError, shouldFallbackCode, updateErrorReason, UpdateFetchError } from './github-fetch.mjs';
+import { createUpdateFetcher, headerValue, normalizeError, shouldFallbackCode, updateErrorReason, UpdateFetchError } from './fetcher.mjs';
 import { compareVersions, readManifest } from './manifest.mjs';
 
 const downloadTimeout = 5 * 60 * 1000;
@@ -18,7 +18,7 @@ export function createUpdateManager({
   fetchImpl = globalThis.fetch, openPath, log = (line) => console.error(line), notify = () => {},
   httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts,
 }) {
-  const fetcher = createGithubFetcher({ fetchImpl, httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts, allowLoopback });
+  const fetcher = createUpdateFetcher({ fetchImpl, httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts, allowLoopback });
   let available = null;
   let knownCloudVersion = null;
   let state = { state: 'idle' };

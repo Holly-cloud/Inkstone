@@ -10,7 +10,7 @@ const digest = /^[a-f\d]{64}$/u;
 
 export function buildLatestManifest({
   version, size, sha256, notes = '', publishedAt = new Date().toISOString(),
-  repo = 'Holly-cloud/Inkstone', channel = 'stable',
+  repo = 'Holly-Cloud/Inkstone', channel = 'stable',
 } = {}) {
   if (channel !== 'stable') throw new Error('只生成 stable 正式版清单。');
   if (typeof version !== 'string' || !stableVersion.test(version)) throw new Error('版本号必须是 x.y.z 正式版本。');
@@ -23,7 +23,7 @@ export function buildLatestManifest({
   return {
     channel,
     version,
-    url: 'https://github.com/' + repo + '/releases/download/v' + version + '/' + fileName,
+    url: 'https://cnb.cool/' + repo + '/-/releases/download/v' + version + '/' + fileName,
     size,
     sha256: hash,
     publishedAt,
@@ -64,7 +64,8 @@ async function main() {
   if (!existsSync(file)) throw new Error('没有找到安装包：' + file + '。先运行 npm run dist:win。');
   const notes = options.notesFile ? await readFile(path.resolve(options.notesFile), 'utf8') : (options.notes ?? '');
   const manifest = await manifestForFile({ file, version, notes, publishedAt: options.publishedAt ?? new Date().toISOString() });
-  const out = path.resolve(options.out ?? path.join(root, 'update', 'latest.json'));
+  // update/latest.json 是源码仓库冻结的旧 GitHub 清单；新清单默认写到不进 git 的暂存目录。
+  const out = path.resolve(options.out ?? path.join(root, '.tmp', 'cnb-release', 'update', 'latest.json'));
   await mkdir(path.dirname(out), { recursive: true });
   await writeFile(out, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   console.log('已生成更新清单：' + out);
@@ -72,7 +73,7 @@ async function main() {
   console.log('  资产：' + manifest.url);
   console.log('  大小：' + manifest.size + ' 字节');
   console.log('  SHA-256：' + manifest.sha256);
-  console.log('接下来由作者决定：把安装包上传为该 tag 的 GitHub Release 资产，再提交并推送清单。脚本不上传、不提交、不推送。');
+  console.log('接下来：用 tools/release/publish-cnb.mjs 把安装包上传为 CNB Release 附件并更新 CNB 仓库 update/latest.json。本脚本只生成清单，不上传、不提交、不推送。');
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';

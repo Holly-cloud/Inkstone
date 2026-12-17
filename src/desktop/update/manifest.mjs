@@ -39,7 +39,7 @@ export function readManifest(payload, { channel, currentVersion, allowLoopback =
   let url = null;
   try { url = new URL(String(payload.url)); } catch {}
   if (!url || url.protocol !== 'https:' && !allowLoopback) return invalid('下载地址必须使用 HTTPS');
-  if (!isAllowedAssetUrl(url?.href, { version: payload.version, fileName, allowLoopback })) return invalid('下载地址不是允许的 GitHub 发布资产');
+  if (!isAllowedAssetUrl(url?.href, { version: payload.version, fileName, allowLoopback })) return invalid('下载地址不是允许的更新服务发布地址');
   if (typeof payload.sha256 !== 'string' || !digest.test(payload.sha256.toLowerCase())) return invalid('清单缺少有效的 SHA-256');
   if (!Number.isSafeInteger(payload.size) || payload.size <= 0) return invalid('安装包大小无效');
   if (payload.publishedAt != null && (typeof payload.publishedAt !== 'string' || Number.isNaN(Date.parse(payload.publishedAt)))) return invalid('发布时间格式无效');

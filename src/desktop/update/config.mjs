@@ -1,10 +1,10 @@
-// 更新源固定为公开仓库 Holly-cloud/Inkstone 的清理清单；环境变量仅用于本机测试与诊断。
+// 更新源固定为公开仓库 Holly-Cloud/Inkstone（CNB）的更新清单；环境变量仅用于本机测试与诊断。
 export const updateChannel = 'stable';
-export const updateRepo = 'Holly-cloud/Inkstone';
+export const updateRepo = 'Holly-Cloud/Inkstone';
 export const updateBranch = 'main';
-export const defaultUpdateBaseUrl = 'https://raw.githubusercontent.com/Holly-cloud/Inkstone/main';
+export const defaultUpdateBaseUrl = 'https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main';
 export const manifestPath = '/update/latest.json';
-export const githubHosts = new Set(['raw.githubusercontent.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'api.github.com']);
+export const updateHosts = new Set(['cnb.cool', 'asset.cnb.cool']);
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
 export function isLoopbackHost(hostname) {
@@ -19,19 +19,19 @@ export function resolveUpdateSource(env = process.env) {
   return { manifestUrl, allowLoopback };
 }
 
-// 清单请求与重定向：只允许 GitHub 主机上的 HTTPS；回环 HTTP 仅在测试覆盖源时放行。
+// 清单请求与重定向：只允许更新服务主机（cnb.cool 与 asset.cnb.cool）上的 HTTPS；回环 HTTP 仅在测试覆盖源时放行。
 export function isAllowedFetchUrl(value, { allowLoopback = false } = {}) {
   let url;
   try { url = value instanceof URL ? value : new URL(String(value ?? '')); } catch { return false; }
   if (url.username || url.password) return false;
   if (url.protocol === 'https:') {
-    return githubHosts.has(url.hostname.toLowerCase()) && (url.port === '' || url.port === '443');
+    return updateHosts.has(url.hostname.toLowerCase()) && (url.port === '' || url.port === '443');
   }
   if (allowLoopback && url.protocol === 'http:' && isLoopbackHost(url.hostname)) return true;
   return false;
 }
 
-// 安装包地址必须是 Holly-cloud/Inkstone 对应版本的 GitHub Release 资产路径。
+// 安装包地址必须是 Holly-Cloud/Inkstone 对应版本的更新服务 Release 附件路径。
 export function isAllowedAssetUrl(value, { version, fileName, allowLoopback = false } = {}) {
   let url;
   try { url = value instanceof URL ? value : new URL(String(value ?? '')); } catch { return false; }
@@ -39,8 +39,8 @@ export function isAllowedAssetUrl(value, { version, fileName, allowLoopback = fa
   if (url.search || url.hash) return false;
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return false; }
-  const expected = '/Holly-cloud/Inkstone/releases/download/v' + version + '/' + fileName;
+  const expected = '/' + updateRepo + '/-/releases/download/v' + version + '/' + fileName;
   if (pathname !== expected) return false;
-  if (url.protocol === 'https:') return url.hostname.toLowerCase() === 'github.com' && (url.port === '' || url.port === '443');
+  if (url.protocol === 'https:') return url.hostname.toLowerCase() === 'cnb.cool' && (url.port === '' || url.port === '443');
   return allowLoopback && url.protocol === 'http:' && isLoopbackHost(url.hostname);
 }

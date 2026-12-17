@@ -544,15 +544,15 @@ function applyUpdateState(next) {
 function updateConnectionLine(info = updateState ?? {}) {
   const connected = info?.connected === true || ['available', 'ready', 'downloading', 'failed'].includes(info?.state);
   if (!connected) return '';
-  return '<p class="update-connection" data-update-connection="connected" role="status">已连接 GitHub'
+  return '<p class="update-connection" data-update-connection="connected" role="status">已连接更新服务'
     + (info.viaFallback ? ' · 已通过备用连接' : '') + '</p>';
 }
 
 function updateVersionLine(info = updateState ?? {}) {
   if (!info) return '';
   const connected = info.connected === true || ['available', 'ready', 'downloading', 'failed'].includes(info.state);
-  const connection = connected ? '已连接 GitHub' + (info.viaFallback ? ' · 已通过备用连接' : '')
-    : info.state === 'error' ? '未能连接 GitHub' + (info.reason ? ' · ' + info.reason : '') : '';
+  const connection = connected ? '已连接更新服务' + (info.viaFallback ? ' · 已通过备用连接' : '')
+    : info.state === 'error' ? '未能连接更新服务' + (info.reason ? ' · ' + info.reason : '') : '';
   if (info.state === 'none') {
     if (info.empty) return connection ? connection + ' · 云端暂无更新信息' : '云端暂无更新信息';
     const cloud = info.cloudVersion ?? info.version;
@@ -566,7 +566,7 @@ function updateVersionLine(info = updateState ?? {}) {
     const summary = '云端版本 v' + cloud + ' · 当前 v' + (info.currentVersion ?? '') + (info.state === 'available' ? ' · 有新版本' : '');
     return connection ? connection + ' · ' + summary : summary;
   }
-  if (info.state === 'checking' || info.state === 'fallback') return '正在连接 GitHub 检查更新…';
+  if (info.state === 'checking' || info.state === 'fallback') return '正在连接更新服务检查更新…';
   if (info.state === 'error') return connection;
   return '';
 }
@@ -576,26 +576,26 @@ function showUpdatePanel() {
   const { state, version, size, notes, reason, progress, currentVersion, fileName, attempt, attempts } = info;
   const current = escape(currentVersion ?? '');
   const connectedLine = updateConnectionLine(info);
-  const failedLine = '<p class="update-connection is-error" data-update-connection="failed" role="status">未能连接 GitHub</p>';
+  const failedLine = '<p class="update-connection is-error" data-update-connection="failed" role="status">未能连接更新服务</p>';
   let body = '';
   let actions = '';
   if (state === 'checking') {
-    body = '<p>当前版本 ' + current + '</p><p role="status">正在连接 GitHub 检查更新…</p>';
+    body = '<p>当前版本 ' + current + '</p><p role="status">正在连接更新服务检查更新…</p>';
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'fallback') {
     const tried = attempt > 0 && attempts ? '（第 ' + escape(String(attempt)) + '/' + escape(String(attempts)) + ' 个地址）' : '';
-    body = '<p>当前版本 ' + current + '</p><p role="status">直连 GitHub 较慢，正在尝试备用连接…' + tried + '</p>';
+    body = '<p>当前版本 ' + current + '</p><p role="status">直连更新服务较慢，正在尝试备用连接…' + tried + '</p>';
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'none') {
     if (info.empty) {
-      body = connectedLine + '<p role="status">云端暂无更新信息。</p><p class="update-notes">已收到 GitHub 的 404 响应：云端还没有发布更新清单，当前版本可以继续使用。</p>';
+      body = connectedLine + '<p role="status">云端暂无更新信息。</p><p class="update-notes">已收到更新服务的 404 响应：云端还没有发布更新清单，当前版本可以继续使用。</p>';
     } else {
       const cloud = escape(String(info.cloudVersion ?? version ?? ''));
       body = connectedLine + '<p>云端版本 v' + cloud + ' · 当前 v' + current + ' · ' + (info.older ? '云端版本较旧，已是最新' : '已是最新') + '</p>';
     }
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'error') {
-    body = (connectedLine || failedLine) + '<p>当前版本 ' + current + '</p><p class="form-error">' + escape(reason || '暂时连不上 GitHub，更新没有检查。') + '</p>'
+    body = (connectedLine || failedLine) + '<p>当前版本 ' + current + '</p><p class="form-error">' + escape(reason || '暂时连不上更新服务，更新没有检查。') + '</p>'
       + (info.fallbackTried ? '<p class="update-notes">直连失败后已尝试系统 DNS 与备用解析，仍未连上。可先检查网络或系统代理后再试。</p>' : '');
     actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('重试', 'update-check', { style: 'primary' });
   } else if (state === 'available' || state === 'ready' || state === 'downloading' || state === 'failed') {
@@ -2486,7 +2486,7 @@ const actions = {
       if (!result.ok) applyUpdateState({ ...(updateState ?? {}), state: 'error', reason: result.error || '未能检查更新。' });
       else if (result.value) applyUpdateState(result.value);
     } catch {
-      applyUpdateState({ ...(updateState ?? {}), state: 'error', reason: '暂时连不上 GitHub，更新没有检查。' });
+      applyUpdateState({ ...(updateState ?? {}), state: 'error', reason: '暂时连不上更新服务，更新没有检查。' });
     }
   },
   'update-panel': () => showUpdatePanel(),

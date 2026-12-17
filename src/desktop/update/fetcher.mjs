@@ -36,11 +36,11 @@ export function updateErrorReason(code) {
   if (code === 'E_HTTP_403' || code === 'E_HTTP_429') return '更新服务暂时限制访问，请稍后再试。';
   if (code === 'E_HTTP_5XX') return '更新服务暂时不可用，稍后再试。';
   if (code === 'E_HTTP_OTHER') return '更新服务返回了异常状态，请稍后再试。';
-  if (code === 'E_TLS') return '连接 GitHub 时证书校验没有通过。';
+  if (code === 'E_TLS') return '连接更新服务时证书校验没有通过。';
   if (code === 'E_REDIRECT_HOST' || code === 'E_REDIRECT') return '更新地址被重定向到了不允许的位置。';
   if (code === 'E_MANIFEST_INVALID' || code === 'E_RESPONSE_TOO_LARGE') return '更新服务返回了不可用的信息。';
   if (code === 'E_SOURCE_URL') return '更新地址必须使用 HTTPS。';
-  return '暂时连不上 GitHub，更新没有检查。';
+  return '暂时连不上更新服务，更新没有检查。';
 }
 
 export function shouldFallbackCode(code) {
@@ -258,7 +258,7 @@ function createDohResolver({ fetchImpl, endpoints, timeouts }) {
   };
 }
 
-export function createGithubFetcher({
+export function createUpdateFetcher({
   fetchImpl = globalThis.fetch,
   httpsImpl,
   resolveSystem = (host) => lookup(host, { all: true, verbatim: true }),

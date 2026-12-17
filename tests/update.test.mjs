@@ -21,12 +21,12 @@ async function serve({ version = '0.3.4', hash = sha, size = installer.length, d
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
         channel: 'stable', version,
-        url: 'http://127.0.0.1:' + server.address().port + '/Holly-cloud/Inkstone/releases/download/v' + version + '/' + fileName,
+        url: 'http://127.0.0.1:' + server.address().port + '/Holly-Cloud/Inkstone/-/releases/download/v' + version + '/' + fileName,
         size, sha256: hash, publishedAt: '2026-12-11T00:00:00.000Z', notes: '示例更新说明',
       }));
       return;
     }
-    if (req.url.startsWith('/Holly-cloud/Inkstone/releases/download/')) {
+    if (req.url.startsWith('/Holly-Cloud/Inkstone/-/releases/download/')) {
       hits.downloads += 1;
       if (downloadRedirect) {
         res.writeHead(302, { Location: downloadRedirect }).end();
@@ -162,7 +162,7 @@ test('不是 HTTPS 的公网地址不请求；版本比较拒绝预发布后缀'
   assert.equal(compareVersions('next', '0.3.3'), null);
 });
 
-test('下载重定向到非 GitHub 白名单地址被拒绝并清理临时文件', async () => {
+test('下载重定向到白名单外地址被拒绝并清理临时文件', async () => {
   const { base, hits, close } = await serve({ downloadRedirect: 'https://evil.example/Inkstone-Setup-0.3.4-x64.exe' });
   const { directory, done } = await scratch();
   try {

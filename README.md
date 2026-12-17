@@ -16,7 +16,7 @@ Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html
 
 ## 更新检查与发布
 
-桌面版从公开仓库 `Holly-cloud/Inkstone` 读取 `update/latest.json`（`https://raw.githubusercontent.com/Holly-cloud/Inkstone/main/update/latest.json`），安装包放 GitHub Release 资产、不进 Git。启动后静默直连检查一次，有更新只在界面提示，不自动下载或安装；下载、SHA-256 校验和打开安装包都由作者点击触发。手动检查在「高级设置 → 检查更新」；直连超时或失败时按系统 DNS / 公共 DoH 与最多 4 个地址逐一重试（每个约 4 秒、总预算约 20 秒），全程保持 HTTPS 证书校验与重定向白名单，不使用第三方镜像。生成清单与上传 Release 的步骤见 [docs/发布更新说明.md](docs/发布更新说明.md)。
+桌面版从公开更新仓库 `Holly-Cloud/Inkstone`（CNB）读取 `update/latest.json`（`https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main/update/latest.json`），安装包放该仓库 Release 附件、不进 Git。启动后静默直连检查一次，有更新只在界面提示，不自动下载或安装；下载、SHA-256 校验和打开安装包都由作者点击触发。手动检查在「高级设置 → 检查更新」；直连超时或失败时按系统 DNS / 公共 DoH 与最多 4 个地址逐一重试（每个约 4 秒、总预算约 20 秒），全程保持 HTTPS 证书校验与重定向白名单，不使用第三方镜像。生成清单与上传 Release 的步骤见 [docs/发布更新说明.md](docs/发布更新说明.md)。
 
 ## 本地开发
 

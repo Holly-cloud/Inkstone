@@ -570,7 +570,7 @@ else {
         },
       });
       modelTrace = createModelTrace(directory);
-      // 更新管理器：清单来自公开 GitHub 仓库（环境变量仅用于测试覆盖），离线试用不查。只检查，下载与安装由作者点击触发。
+      // 更新管理器：清单来自公开更新仓库（环境变量仅用于测试覆盖），离线试用不查。只检查，下载与安装由作者点击触发。
       const updateSource = resolveUpdateSource(process.env);
       updates = offlineTrial ? null : createUpdateManager({
         version: app.getVersion(), manifestUrl: updateSource.manifestUrl, allowLoopback: updateSource.allowLoopback,

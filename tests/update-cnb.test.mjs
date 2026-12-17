@@ -7,12 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compareVersions, readManifest } from '../src/desktop/update/manifest.mjs';
 import { defaultUpdateBaseUrl, isAllowedFetchUrl } from '../src/desktop/update/config.mjs';
-import { buildHttpsOptions } from '../src/desktop/update/github-fetch.mjs';
+import { buildHttpsOptions } from '../src/desktop/update/fetcher.mjs';
 import { createUpdateManager } from '../src/desktop/update/manager.mjs';
 
 const manifestUrl = defaultUpdateBaseUrl + '/update/latest.json';
 const nextVersion = '0.3.12';
-const assetUrl = (version) => 'https://github.com/Holly-cloud/Inkstone/releases/download/v' + version + '/Inkstone-Setup-' + version + '-x64.exe';
+const assetUrl = (version) => 'https://cnb.cool/Holly-Cloud/Inkstone/-/releases/download/v' + version + '/Inkstone-Setup-' + version + '-x64.exe';
 const manifest = (overrides = {}) => ({
   channel: 'stable', version: nextVersion, url: assetUrl(nextVersion), size: 123456789,
   sha256: 'a'.repeat(64), publishedAt: '2026-12-16T12:00:00.000Z', notes: '修复问题',
@@ -43,7 +43,7 @@ test('版本比较：严格正式版，预发布与构建元数据不参与比�
   assert.equal(compareVersions('next', '0.3.11'), null);
 });
 
-test('清单校验：只接受 stable 正式版、GitHub Release 资产路径、固定文件名、sha256 与正整数大小', () => {
+test('清单校验：只接受 stable 正式版、更新服务 Release 附件路径、固定文件名、sha256 与正整数大小', () => {
   const valid = readManifest(manifest(), { channel: 'stable', currentVersion: '0.3.11' });
   assert.equal(valid.state, 'available');
   assert.equal(valid.version, nextVersion);
@@ -61,10 +61,14 @@ test('清单校验：只接受 stable 正式版、GitHub Release 资产路径、
     ['构建后缀版本', manifest({ version: '0.4.0+meta' })],
     ['带 v 前缀的清单版本', manifest({ version: 'v0.4.0' })],
     ['非 HTTPS 下载地址', manifest({ url: manifest().url.replace('https:', 'http:') })],
-    ['非 GitHub 主机', manifest({ url: 'https://evil.example/Holly-cloud/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
-    ['非本仓库路径', manifest({ url: 'https://github.com/Other/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
-    ['tag 与版本不一致', manifest({ url: 'https://github.com/Holly-cloud/Inkstone/releases/download/v0.3.13/Inkstone-Setup-0.3.12-x64.exe' })],
-    ['文件名缺少 x64', manifest({ url: 'https://github.com/Holly-cloud/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12.exe' })],
+    ['非更新服务主机', manifest({ url: 'https://evil.example/Holly-Cloud/Inkstone/-/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['旧 GitHub 主机', manifest({ url: 'https://github.com/Holly-cloud/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['非本仓库路径', manifest({ url: 'https://cnb.cool/Other/Inkstone/-/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['仓库路径大小写不符', manifest({ url: 'https://cnb.cool/holly-cloud/inkstone/-/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['缺少 /-/ 路径段', manifest({ url: 'https://cnb.cool/Holly-Cloud/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['asset.cnb.cool 不能直接写进清单', manifest({ url: 'https://asset.cnb.cool/Holly-Cloud/Inkstone/-/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['tag 与版本不一致', manifest({ url: 'https://cnb.cool/Holly-Cloud/Inkstone/-/releases/download/v0.3.13/Inkstone-Setup-0.3.12-x64.exe' })],
+    ['文件名缺少 x64', manifest({ url: 'https://cnb.cool/Holly-Cloud/Inkstone/-/releases/download/v0.3.12/Inkstone-Setup-0.3.12.exe' })],
     ['URL 带查询参数', manifest({ url: manifest().url + '?download=1' })],
     ['sha256 长度错误', manifest({ sha256: 'abc' })],
     ['sha256 含非十六进制', manifest({ sha256: 'g'.repeat(64) })],
@@ -82,14 +86,14 @@ test('清单校验：只接受 stable 正式版、GitHub Release 资产路径、
     assert.equal(result.state, 'invalid', name);
     assert.equal(result.code, 'E_MANIFEST_INVALID', name);
   }
-  const loopback = 'http://127.0.0.1:4321/Holly-cloud/Inkstone/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe';
+  const loopback = 'http://127.0.0.1:4321/Holly-Cloud/Inkstone/-/releases/download/v0.3.12/Inkstone-Setup-0.3.12-x64.exe';
   assert.equal(readManifest(manifest({ url: loopback }), { channel: 'stable', currentVersion: '0.3.11' }).state, 'invalid');
   assert.equal(readManifest(manifest({ url: loopback }), { channel: 'stable', currentVersion: '0.3.11', allowLoopback: true }).state, 'available');
 });
 
 test('版本不高于当前时也先校验完整清单，非法旧清单报无效而非 none', () => {
   const cases = [
-    ['旧版本 URL 非白名单', manifest({ version: '0.3.10', url: 'https://evil.example/Holly-cloud/Inkstone/releases/download/v0.3.10/Inkstone-Setup-0.3.10-x64.exe' })],
+    ['旧版本 URL 非白名单', manifest({ version: '0.3.10', url: 'https://evil.example/Holly-Cloud/Inkstone/-/releases/download/v0.3.10/Inkstone-Setup-0.3.10-x64.exe' })],
     ['旧版本哈希非法', manifest({ version: '0.3.10', url: assetUrl('0.3.10'), sha256: 'abc' })],
     ['旧版本大小非法', manifest({ version: '0.3.10', url: assetUrl('0.3.10'), size: 0 })],
     ['同版本说明非法', manifest({ version: '0.3.11', url: assetUrl('0.3.11'), notes: 123 })],
@@ -116,7 +120,7 @@ test('启动静默检查只直连一次：超时不进入备用连接、不解�
   assert.equal(status.state, 'error');
   assert.equal(status.code, 'E_TIMEOUT');
   assert.equal(status.fallbackTried, undefined);
-  assert.match(status.reason, /连不上 GitHub/u);
+  assert.match(status.reason, /连不上更新服务/u);
   assert.equal(lines.length, 1);
 });
 
@@ -143,7 +147,7 @@ test('手动检查直连超时后走系统 DNS 多 IP，跳过失败地址并标
   const status = await createManager({
     fetchImpl: abortingFetch(() => { fetchCalls += 1; }),
     resolveSystem: async (host) => {
-      assert.equal(host, 'raw.githubusercontent.com');
+      assert.equal(host, 'cnb.cool');
       return [{ address: '10.0.0.1', family: 4 }, { address: '10.0.0.2', family: 4 }];
     },
     resolveDoh: async () => { throw new Error('不应调用 DoH'); },
@@ -166,9 +170,9 @@ test('手动检查直连超时后走系统 DNS 多 IP，跳过失败地址并标
   assert.ok(events.some((event) => event.state === 'fallback' && event.attempt === 1 && event.attempts === 4));
   assert.ok(events.some((event) => event.state === 'fallback' && event.attempt === 2 && event.attempts === 4));
   for (const options of optionsSeen) {
-    assert.equal(options.servername, 'raw.githubusercontent.com');
-    assert.equal(options.headers.host, 'raw.githubusercontent.com');
-    assert.equal(options.path, '/Holly-cloud/Inkstone/main/update/latest.json');
+    assert.equal(options.servername, 'cnb.cool');
+    assert.equal(options.headers.host, 'cnb.cool');
+    assert.equal(options.path, '/Holly-Cloud/Inkstone/-/git/raw/main/update/latest.json');
     assert.equal(options.rejectUnauthorized, undefined);
     assert.equal('checkServerIdentity' in options, false);
     assert.equal(options.agent, false);
@@ -180,13 +184,13 @@ test('系统 DNS 失败后使用公共 DoH 解析，结果在短 TTL 内复用�
   const dohFetch = async (url) => {
     dohCalls += 1;
     assert.match(url, /^https:\/\/dns\.alidns\.com\/resolve\?/u);
-    assert.match(url, /name=raw\.githubusercontent\.com/u);
+    assert.match(url, /name=cnb\.cool/u);
     assert.match(url, /type=A/u);
-    return jsonResponse({ Status: 0, Answer: [{ name: 'raw.githubusercontent.com', type: 1, ttl: 60, data: '185.199.108.133' }] });
+    return jsonResponse({ Status: 0, Answer: [{ name: 'cnb.cool', type: 1, ttl: 60, data: '185.199.108.133' }] });
   };
   const httpsImpl = async (options) => {
     assert.equal(options.host, '185.199.108.133');
-    assert.equal(options.servername, 'raw.githubusercontent.com');
+    assert.equal(options.servername, 'cnb.cool');
     return { status: 200, headers: {}, body: JSON.stringify(manifest()) };
   };
   const manager = createManager({
@@ -238,7 +242,7 @@ test('系统 DNS 与 DoH 都失败：分类为 DNS 错误且不发起 IP 连接'
   assert.equal(status.code, 'E_DNS');
   assert.equal(status.fallbackTried, true);
   assert.equal(httpsCalls, 0);
-  assert.match(status.reason, /连不上 GitHub/u);
+  assert.match(status.reason, /连不上更新服务/u);
 });
 
 test('备用连接最多尝试 4 个去重 IP，失败后停止且不循环', async () => {
@@ -280,7 +284,7 @@ test('单 IP 超时与总预算限制：不会无限等待', async () => {
   assert.ok(elapsed < 800, '总预算约 100ms，不应无限等待：' + elapsed);
 });
 
-test('直连重定向逐跳校验白名单：非 GitHub 主机立即拒绝', async () => {
+test('直连重定向逐跳校验白名单：非白名单主机立即拒绝', async () => {
   const calls = [];
   const status = await createManager({
     fetchImpl: async (url) => {
@@ -300,15 +304,15 @@ test('白名单内重定向继续请求并成功读取清单', async () => {
   const status = await createManager({
     fetchImpl: async (url) => {
       calls.push(url);
-      if (calls.length === 1) return new Response(null, { status: 302, headers: { location: 'https://github.com/Holly-cloud/Inkstone/raw/main/update/latest.json' } });
+      if (calls.length === 1) return new Response(null, { status: 302, headers: { location: 'https://asset.cnb.cool/assets/t/example' } });
       return jsonResponse(manifest());
     },
     log: () => {},
   }).check({ manual: false });
   assert.equal(status.state, 'available');
   assert.deepEqual(calls, [
-    'https://raw.githubusercontent.com/Holly-cloud/Inkstone/main/update/latest.json',
-    'https://github.com/Holly-cloud/Inkstone/raw/main/update/latest.json',
+    'https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main/update/latest.json',
+    'https://asset.cnb.cool/assets/t/example',
   ]);
 });
 
@@ -433,7 +437,7 @@ test('HTTP 错误分类：404 为云端暂无更新的信息态，403/429 不进
 test('直连网络错误按 cause 分类为 DNS 与 TLS 错误', async () => {
   const dns = await createManager({
     fetchImpl: async () => {
-      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND raw.githubusercontent.com'), { code: 'ENOTFOUND' }) });
+      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND cnb.cool'), { code: 'ENOTFOUND' }) });
     },
     log: () => {},
   }).check({ manual: false });
@@ -520,26 +524,30 @@ test('启动检查进行中触发手动检查：等待并复用直连请求，�
 test('HTTPS 连接参数保持 SNI、Host 与默认证书校验，未关闭校验', () => {
   const options = buildHttpsOptions(new URL(manifestUrl), '185.199.108.133');
   assert.equal(options.host, '185.199.108.133');
-  assert.equal(options.servername, 'raw.githubusercontent.com');
-  assert.equal(options.headers.host, 'raw.githubusercontent.com');
+  assert.equal(options.servername, 'cnb.cool');
+  assert.equal(options.headers.host, 'cnb.cool');
   assert.equal(options.rejectUnauthorized, undefined);
   assert.equal('checkServerIdentity' in options, false);
   assert.equal(options.agent, false);
-  const source = readFileSync(new URL('../src/desktop/update/github-fetch.mjs', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/desktop/update/fetcher.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /rejectUnauthorized\s*:\s*false/u);
   assert.doesNotMatch(source, /checkServerIdentity\s*:/u);
 });
 
-test('Release 资产下载放行官方 release-assets.githubusercontent.com 重定向，非白名单主机仍拒绝', async () => {
-  assert.equal(isAllowedFetchUrl('https://release-assets.githubusercontent.com/github-production-release-asset/123'), true);
-  assert.equal(isAllowedFetchUrl('https://release-assets.githubusercontent.com.evil.example/github-production-release-asset/123'), false);
+test('Release 附件下载放行 asset.cnb.cool 重定向，非白名单主机仍拒绝', async () => {
+  assert.equal(isAllowedFetchUrl('https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main/update/latest.json'), true);
+  assert.equal(isAllowedFetchUrl('https://asset.cnb.cool/assets/t/123'), true);
+  assert.equal(isAllowedFetchUrl('https://asset.cnb.cool.evil.example/assets/t/123'), false);
+  assert.equal(isAllowedFetchUrl('https://github.com/Holly-cloud/Inkstone/releases/download/v0.3.12/x.exe'), false);
+  assert.equal(isAllowedFetchUrl('https://raw.githubusercontent.com/Holly-cloud/Inkstone/main/update/latest.json'), false);
+  assert.equal(isAllowedFetchUrl('https://evil.example/x'), false);
   const content = Buffer.from('synthetic release asset bytes');
   const hash = createHash('sha256').update(content).digest('hex');
   const version = '0.3.12';
   const fileName = 'Inkstone-Setup-0.3.12-x64.exe';
   const asset = assetUrl(version);
   const payload = manifest({ version, url: asset, size: content.length, sha256: hash });
-  const releaseAsset = 'https://release-assets.githubusercontent.com/github-production-release-asset/123/456?token=abc';
+  const releaseAsset = 'https://asset.cnb.cool/assets/t/example-token';
   async function runDownload(redirectTo) {
     const directory = await mkdtemp(join(tmpdir(), 'inkstone-update-redirect-'));
     const calls = [];
@@ -569,7 +577,7 @@ test('Release 资产下载放行官方 release-assets.githubusercontent.com 重�
   assert.equal(positive.saved.equals(content), true);
   assert.deepEqual(positive.calls, [manifestUrl, asset, releaseAsset]);
 
-  const negative = await runDownload('https://release-assets.githubusercontent.com.evil.example/github-production-release-asset/123');
+  const negative = await runDownload('https://asset.cnb.cool.evil.example/assets/t/example-token');
   assert.ok(negative.error);
   assert.match(negative.error.publicMessage, /不允许的位置/u);
   assert.deepEqual(negative.calls, [manifestUrl, asset]);
@@ -627,7 +635,7 @@ test('备用总预算同样约束慢系统 DNS：耗尽后不再查 DoH 或连�
   assert.ok(elapsed >= 70 && elapsed < 350, 'DNS 超时后不继续消耗总预算：' + elapsed);
 });
 
-test('备用连接收到 404 也标注已连接 GitHub 且经过备用连接', async () => {
+test('备用连接收到 404 也标注已连接更新服务且经过备用连接', async () => {
   const result = await createManager({
     fetchImpl: async () => new Response('', { status: 503 }),
     resolveSystem: async () => ['10.0.0.2'],
