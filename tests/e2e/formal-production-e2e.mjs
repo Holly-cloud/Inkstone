@@ -57,7 +57,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
     return page;
   };
   try {
-    // 首次启动由 formal-chain-e2e 覆盖：这里先验新建对话框，
+    // 首次启动由 formal-chain-start-e2e 覆盖：这里先验新建对话框，
     // 再用隔离库里同款作品验证逐批按钮与手动放行的退路。
     const title = '潮门 ' + count + (count === 60 ? ' · 文案回归' : '');
     const seed = formalProject({title,genre:'悬疑',premise:'选择的代价',defaultGoal:2600},'formal'+count);

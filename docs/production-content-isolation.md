@@ -4,8 +4,8 @@
 
 | 来源 | 原触发与用户可见位置 | 改后隔离 | 验证 |
 |---|---|---|---|
-| 正式筹备、续篇章纲、正文、交接桩 | src/desktop/main.mjs:258–310 通过检查点后固定进本地桩；src/model-access/service.mjs:47–48 拒绝真传输；formal-stub.mjs:4–92 生成存根句、港务计划和交接数据。可见于准备度、章纲、正文待审、交接和模型记录。 | 保留检查点，默认按岗位解析凭据，不回退。仅测试启动器 tests/fixtures/transport-entry.mjs 注入，并要求开发版、隔离 profile 与 --inkstone-test-transports；ZHIJIAN_FORMAL_STUB 只影响已加载桩的行为；安装包排除桩。 | 正常桌面负例、显式注入的 formal-production/chain/writing/append 回归；无配置预览 HTTP 测试。 |
-| 试用生产与种子 | main.mjs:139、159–172、243–255；workbench.js:64–67、524、995–1004、1888；trial-production.js、trial-stub.mjs:3 起。普通桌面以前读取试用库，选试用档自动产候选。 | 普通宿主返回空试用读取，拒绝试用写入和生成；新建隐藏试用档。显式隔离测试可开启。 | 正常桌面负例、trial-production-e2e。 |
+| 正式筹备、续篇章纲、正文、交接桩 | src/desktop/main.mjs:258–310 通过检查点后固定进本地桩；src/model-access/service.mjs:47–48 拒绝真传输；formal-stub.mjs:4–92 生成存根句、港务计划和交接数据。可见于准备度、章纲、正文待审、交接和模型记录。 | 保留检查点，默认按岗位解析凭据，不回退。仅测试启动器 tests/fixtures/transport-entry.mjs 注入，并要求开发版、隔离 profile 与 --inkstone-test-transports；ZHIJIAN_FORMAL_STUB 只影响已加载桩的行为；安装包排除桩。 | 正常桌面负例、显式注入的 formal-production/formal-chain-*/formal-writing/formal-append 回归；无配置预览 HTTP 测试。 |
+| 试用生产与种子 | main.mjs:139、159–172、243–255；workbench.js:64–67、524、995–1004、1888；trial-production.js、trial-stub.mjs:3 起。普通桌面以前读取试用库，选试用档自动产候选。 | 普通宿主返回空试用读取，拒绝试用写入和生成；新建隐藏试用档。显式隔离测试可开启。 | 正常桌面负例、tests/e2e/trial-e2e.mjs。 |
 | 受保护的试用启动、fallback | src/desktop/trial/paths.mjs:13–18、155–160 与 guard.mjs；tools/trial.mjs。--zhijian-trial 才启用；--zhijian-trial-live 可用真实线路，ZHIJIAN_TRIAL_FALLBACK 单独不启用。运行环境对话框显示离线或在线试用。 | 仍需显式启动及隔离目录；离线状态不再触发 demo；并非试用生产的开启条件。 | trial 单测、smoke、test:trial。 |
 | 无配置 demo、示例续写和静默回退 | local-source.mjs:29、tools/preview/model-http.mjs:5；workbench.js:413、1124–1153、1487、1607–1611、1629–1635。助手拼答、续写或审阅会呈现为聊天、待审稿或检查清单。draft-workflow.js:8–19 在 fog/arrive 提供固定段落，其他章拼接伏笔。 | 宿主、预览和客户端不再提供 demo；无线路请求失败，无正文回包。已保存的 demo 审阅加来源标签。已删除旧生成分支；无线路时助手隐藏续写、桌面提供「模型线路」入口。云端到已配置本机或内置密钥的回退是真实线路，不是桩。 | 单测、正常启动负例、审阅/规则端到端。 |
 | 段落定点修订与写作规则假实现 | src/review/core/provider.mjs:33–69、engine.mjs:26、42、473；src/writing-rules/rules-provider.mjs:19–63、bridge.mjs:15–26。下拉选择、旧设置或未知 provider 可产生待审修订或规则补全。 | 工作台适配层正常入口只解析纸间线路；隐藏假实现选项；存量 fake 修订按 providerId 标记，拒绝采纳。测试可显式开启。 | test:e2e、test:e2e:rules、全量单测。 |
