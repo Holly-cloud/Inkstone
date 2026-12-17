@@ -17,6 +17,7 @@
     "test:e2e": "node tests/e2e/review-e2e.mjs",
     "test:e2e:rules": "node tests/e2e/rules-e2e.mjs",
     "test:e2e:data": "node tests/e2e/desktop-data-e2e.mjs",
+    "test:e2e:paste": "node --test --test-concurrency=1 tests/e2e/paste-e2e.mjs",
     "test:live": "node tests/live/run.mjs",
     "test:e2e:data-dir": "node tests/e2e/data-dir-change-e2e.mjs",
     "test:e2e:home": "node tests/e2e/home-e2e.mjs",

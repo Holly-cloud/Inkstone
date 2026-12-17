@@ -1,5 +1,5 @@
 import { failureCode, transportFailureCopy } from '../model-access/failures.js';
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell, clipboard } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, clipboard } from 'electron';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,7 @@ import { DATA_DIR_NAME, LIVE_TRIAL_FLAG, PRODUCT_DISPLAY_NAME, PRODUCT_NAME, off
 import { checkDataLocation, writeLocation } from './storage/data-location.mjs';
 import { resolveUpdateSource, updateChannel } from './update/config.mjs';
 import { createUpdateManager } from './update/manager.mjs';
+import { editContextMenuTemplate } from './edit-menu.mjs';
 
 // 受保护的试用启动：在任何数据、配置、数据库初始化之前核对隔离目录；正常启动（没有 --zhijian-trial）不受影响。
 const trial = applyTrialGuard({ app });
@@ -172,10 +173,10 @@ function registerHandlers() {
   handle('workspace:data-path', () => join(app.getPath('userData'), 'writing.sqlite'));
   handle('developer:status', () => ({ enabled: modelTrace.enabled(), limits: traceLimits, writeFailed: (modelTrace.writeFailed() || trialTrace?.writeFailed() === true) }));
   handle('developer:set', (enabled) => { if (typeof enabled !== 'boolean') fail('开发者模式设置无效。'); return modelTrace.setEnabled(enabled); });
-  handle('developer:copy-trace', (id) => {
+  handle('developer:copy-trace', async (id) => {
     const row = modelTrace.enabled() && traceRows().find((entry) => entry.id === id);
     if (!row) return false;
-    clipboard.writeText(JSON.stringify(row, null, 2));
+    await clipboard.writeText(JSON.stringify(row, null, 2));
     return true;
   });
   handle('developer:runtime', () => modelTrace.enabled() ? { directory: app.getPath('userData'), version: app.getVersion(), electron: process.versions.electron, trial: Boolean(trial), offline: Boolean(offlineTrial) } : null);
@@ -262,14 +263,14 @@ function registerHandlers() {
       return lineDiagnosis(line);
     } finally { checkingLine = false; }
   });
-  handle('model:copy-diagnostic-text', (text) => {
+  handle('model:copy-diagnostic-text', async (text) => {
     if (typeof text !== 'string' || Buffer.byteLength(text) > 32 * 1024) fail('诊断内容格式无效。');
-    clipboard.writeText(text);
+    await clipboard.writeText(text);
     return true;
   });
-  handle('model:copy-diagnosis', (line) => {
+  handle('model:copy-diagnosis', async (line) => {
     const { label, model, endpoint, protocol, source, state, last, successAt } = lineDiagnosis(line);
-    clipboard.writeText([
+    await clipboard.writeText([
       label, '请求端点：' + endpoint, '协议：' + protocol, '密钥来源：' + source, '当前状态：' + state,
       '最近调用：' + (last ? last.at + ' · ' + (last.ok ? '成功' : '失败') : '尚无调用记录'),
       ...(last && !last.ok ? ['错误：' + (last.httpStatus ? 'HTTP ' + last.httpStatus + ' · ' : '') + last.reason] : []),
@@ -524,6 +525,10 @@ function createWindow() {
     }) !== 1) return;
     closeApproved = true;
     current.close();
+  });
+  current.webContents.on('context-menu', (_event, params) => {
+    const template = editContextMenuTemplate(params);
+    if (template.length) Menu.buildFromTemplate(template).popup({ window: current });
   });
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', (event, url) => { if (url !== home) event.preventDefault(); });

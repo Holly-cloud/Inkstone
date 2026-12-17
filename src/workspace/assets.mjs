@@ -17,6 +17,7 @@ const files = new Map([
   ...[
     'workspace/workbench.js',
     'workspace/capability-policy.js',
+    'workspace/clipboard-text.js',
     'workspace/home-view.js',
     'assistant/assistant-view.js',
     'assistant/tools.js',

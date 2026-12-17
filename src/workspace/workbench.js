@@ -1,6 +1,7 @@
 import { dialogCopy } from '../shared/ui/dialog.js';
 import { failureCode, failureError, failureText, failureDiagnosticText, isInvalidResponseFailure, redactDiagnosticText } from '../model-access/failures.js';
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
+import { htmlToPlainText, nativePlainText, normalizePastedText } from './clipboard-text.js';
 import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText } from '../project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
@@ -3531,6 +3532,59 @@ app.addEventListener('toggle', async (event) => {
 
 app.addEventListener('compositionend', (event) => {
   if (event.target.id === 'manuscript') saveManuscript(event.target);
+});
+
+function manuscriptReadOnlyHint() {
+  const book = project();
+  if (book && isFormal(book)) return chapter()?.body?.trim() ? '正式档正文只读：请在写作控制台点「编辑正文」后粘贴。' : '本章还没有正文。';
+  if (trialJob?.book === book) return '正文正在生成，完成后才能编辑和粘贴。';
+  return '正文当前只读：请先点「手动微调」，再粘贴到正文。';
+}
+
+const pasteTextInputTypes = new Set(['text', 'search', 'url', 'tel', 'email']);
+function editableTextControl(target) {
+  if (!(target instanceof HTMLElement)) return null;
+  if (target instanceof HTMLTextAreaElement) return target.readOnly || target.disabled ? null : target;
+  if (target instanceof HTMLInputElement && pasteTextInputTypes.has(target.type) && !target.readOnly && !target.disabled) return target;
+  return null;
+}
+
+app.addEventListener('contextmenu', (event) => {
+  if (event.target instanceof HTMLElement && event.target.id === 'manuscript' && event.target.readOnly) notice(manuscriptReadOnlyHint());
+});
+
+// 普通文本继续走 Chromium 原生粘贴；只有带不可见格式或剪贴板仅有 HTML 时才自行清理并插入，保留选区与撤销。
+window.addEventListener('paste', (event) => {
+  const target = event.target;
+  if (target instanceof HTMLElement && target.id === 'manuscript' && target.readOnly) {
+    event.preventDefault();
+    notice(manuscriptReadOnlyHint());
+    return;
+  }
+  const control = editableTextControl(target);
+  if (!control) return;
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const singleLine = control instanceof HTMLInputElement;
+  const plain = clipboard.getData('text/plain');
+  let raw = plain;
+  if (!raw) {
+    const html = clipboard.getData('text/html');
+    if (!html) return;
+    raw = htmlToPlainText(html);
+    if (!raw) { event.preventDefault(); return; }
+  }
+  const clean = normalizePastedText(raw, singleLine);
+  if (plain && clean === nativePlainText(plain, singleLine)) return;
+  event.preventDefault();
+  if (!clean) return;
+  if (document.activeElement !== control) control.focus({ preventScroll: true });
+  if (!document.execCommand('insertText', false, clean)) {
+    const start = control.selectionStart ?? control.value.length;
+    const end = control.selectionEnd ?? start;
+    control.setRangeText(clean, start, end, 'end');
+    control.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: clean }));
+  }
 });
 
 window.addEventListener('resize', () => {
