@@ -11,6 +11,8 @@ import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
 import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
 import { splitParagraphs } from '../review/core/text.mjs';
 import { checkCandidateBody, currentMigrationCheck, isMigrationProject } from '../book-migration/migration-model.mjs';
+import { techniquePromptInput, techniqueUsage } from '../techniques/model.mjs';
+import { chapterOriginalityReport, originalityBlocked, originalityHardFindings } from '../techniques/originality.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
 export const PROSE_REPAIR_ROUNDS = 4;
@@ -175,7 +177,12 @@ export function formalWritingInput(book, chapter, batch) {
     ...(currentLibrary && { currentLibrary }), writingRules: enabledRuleTexts(book).map(scrub), inputs,
     '计划假设，未确认实现': inputs.filter(row => row.source === 'plan').map(({key,value}) => ({key,value})),
     ...(batch.parts.length ? { continuation: scrub(batch.parts.at(-1).slice(-800)) } : {}) };
-  if (new TextEncoder().encode(JSON.stringify(input)).length > 192 * 1024) throw failureError('budget', '本章必需依据过长，请先缩减相关资料。');
+  const techniques = techniquePromptInput(book, chapter);
+  if (techniques) input.techniques = techniques;
+  let bytes = new TextEncoder().encode(JSON.stringify(input)).length;
+  // 超预算时先舍弃技法，绝不挤掉正文依据。
+  if (bytes > 192 * 1024 && input.techniques) { delete input.techniques; bytes = new TextEncoder().encode(JSON.stringify(input)).length; }
+  if (bytes > 192 * 1024) throw failureError('budget', '本章必需依据过长，请先缩减相关资料。');
   return input;
 }
 
@@ -188,7 +195,9 @@ export function migrationCheckFor(book, chapter, body, guard = null) {
 export function stageFormalDraft(book, chapter, batch, text, inputs, guard = null) {
   validateFormalText(book, chapter, text);
   const migrationCheck = migrationCheckFor(book, chapter, text, guard);
-  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, ...(batch.rewrite ? { rewrite: true } : {}), after: text, body: text, proseCheck: checkChapter(text), ...(migrationCheck ? { migrationCheck } : {}) };
+  const usage = techniqueUsage(book, chapter);
+  const originality = chapterOriginalityReport(book, chapter, text);
+  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, ...(batch.rewrite ? { rewrite: true } : {}), ...(usage.length ? { techniquesUsed: usage } : {}), after: text, body: text, proseCheck: checkChapter(text), ...(originality.findings.length ? { originality } : {}), ...(migrationCheck ? { migrationCheck } : {}) };
 }
 
 export function validateFormalText(book, chapter, text) {
@@ -258,6 +267,7 @@ export function canAdoptFormal(book, chapter) {
   if (blockPlaceholder(placeholderBody(draft.body))) return false;
   if (!draft.edited && proseCheckBlocked(draft.proseCheck)) return false;
   if (draft.migrationCheck?.hard) return false;
+  if (originalityBlocked(draft.originality)) return false;
   try { validateFormalText(book, chapter, draft.body); return true; } catch { return false; }
 }
 
@@ -267,7 +277,7 @@ export const replacesFormalBody = (book, chapter) => chapter.pendingDraft?.rewri
 export function adoptFormal(book, chapters, lock) {
   if (JSON.stringify(chapters.map(chapter => chapter.pendingDraft)) !== lock || !chapters.length || chapters.some(chapter => !canAdoptFormal(book, chapter))) throw new Error('候选已变化或存在阻塞，请重新预览。');
   for (const chapter of chapters) {
-    const { body, batchId, inputs } = chapter.pendingDraft;
+    const { body, batchId, inputs, techniquesUsed, originality } = chapter.pendingDraft;
     if (replacesFormalBody(book, chapter)) {
       replaceChapterBody(book, chapter, body, true);
       chapter.adoption = { revision: chapter.version, batchId };
@@ -277,6 +287,8 @@ export function adoptFormal(book, chapters, lock) {
       chapter.adoption = { revision: chapter.version, snapshotId: chapter.history[0].id, batchId };
     }
     chapter.writingInputs = inputs;
+    if (techniquesUsed?.length) chapter.techniquesUsed = techniquesUsed; else delete chapter.techniquesUsed;
+    if (originality?.findings?.length) chapter.originality = { ...originality, revision: chapter.version }; else delete chapter.originality;
     delete chapter.pendingDraft;
     delete chapter.handoffReview;
   }
@@ -426,11 +438,12 @@ export function finalizeFormal(book, chapter, rows = []) {
 
 const findingProblem = finding => '正文第 ' + finding.paragraph + ' 段「' + finding.excerpt + '」命中「' + (PROSE_LEVEL_LABELS[finding.level] ?? finding.level) + '」项：' + finding.message;
 
-export function generatedBodyProblem(book, chapter, body, findings = unresolvedFindings(checkChapter(body))) {
+export function generatedBodyProblem(book, chapter, body, findings = unresolvedFindings(checkChapter(body)), originality = originalityHardFindings(chapterOriginalityReport(book, chapter, body))) {
   if (chapter.recheck?.some(row => row.hard)) return '本章还有未处理的硬冲突，需先复核。';
   if (blockPlaceholder(placeholderBody(body))) return '正文仍含占位、拒绝语或缺少收尾。';
-  if (!findings.length) return '';
-  return findings.map(finding => findingProblem(finding).replace(/。$/u, '')).join('；') + '。';
+  const all = [...findings, ...originality];
+  if (!all.length) return '';
+  return all.map(finding => findingProblem(finding).replace(/。$/u, '')).join('；') + '。';
 }
 
 export function migrationBodyProblem(book, chapter, body, guard = null) {
@@ -447,8 +460,9 @@ export function validateGeneratedBody(book, chapter, body, guard = null) {
   const migration = migrationBodyProblem(book, chapter, body, guard);
   if (migration.problem) throw Object.assign(failureError('semantic', migration.problem), { authorDetail: migration.problem, migrationFindings: migration.check?.findings ?? [] });
   const findings = unresolvedFindings(checkChapter(body));
-  const problem = generatedBodyProblem(book, chapter, body, findings);
-  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem, ...(findings.length && !chapter.recheck?.some(row => row.hard) && !blockPlaceholder(placeholderBody(body)) ? { proseFindings: findings } : {}) });
+  const originality = originalityHardFindings(chapterOriginalityReport(book, chapter, body));
+  const problem = generatedBodyProblem(book, chapter, body, findings, originality);
+  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem, ...((findings.length || originality.length) && !chapter.recheck?.some(row => row.hard) && !blockPlaceholder(placeholderBody(body)) ? { proseFindings: [...findings, ...originality] } : {}) });
 }
 
 // 只把命中段落及对应规则交给模型，避免重写整章；作者写作规则一并带上，仍然优先。
@@ -457,7 +471,8 @@ export function proseRepairInput(book, chapter, body, round) {
   const secrets = protectedSecrets(book, chapter);
   const scrub = text => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text);
   const targets = new Map();
-  for (const finding of unresolvedFindings(checkChapter(body))) {
+  const repairFindings = [...unresolvedFindings(checkChapter(body)), ...originalityHardFindings(chapterOriginalityReport(book, chapter, body))];
+  for (const finding of repairFindings) {
     const row = targets.get(finding.paragraph) ?? { paragraph: finding.paragraph, text: scrub(paragraphs[finding.paragraph - 1] ?? ''), findings: [] };
     row.findings.push({ rule: finding.rule, level: finding.level, label: PROSE_LEVEL_LABELS[finding.level] ?? finding.level, message: scrub(finding.message), excerpt: scrub(finding.excerpt) });
     targets.set(finding.paragraph, row);
@@ -466,9 +481,10 @@ export function proseRepairInput(book, chapter, body, round) {
 }
 
 // 只替换命中段落的正文，未命中的段落保持原样，原分隔符不动。
-export function applyProseRepair(body, result) {
+export function applyProseRepair(body, result, book = null, chapter = null) {
   if (!Array.isArray(result?.paragraphs)) throw failureError('structure', '正文修复结果缺少段落改写列表。');
   const allowed = new Set(unresolvedFindings(checkChapter(body)).map(item => item.paragraph));
+  if (book && chapter) for (const finding of originalityHardFindings(chapterOriginalityReport(book, chapter, body))) allowed.add(finding.paragraph);
   const replacements = new Map();
   for (const row of result.paragraphs) {
     if (!row || !Number.isSafeInteger(row.paragraph) || typeof row.text !== 'string' || !row.text.trim() || /[\r\n]/u.test(row.text)) continue;
@@ -496,6 +512,10 @@ export function applyProseRepair(body, result) {
 export function writeFormalBody(book, chapter, body, inputs) {
   replaceChapterBody(book, chapter, body, true);
   chapter.writingInputs = inputs;
+  const usage = techniqueUsage(book, chapter);
+  if (usage.length) chapter.techniquesUsed = usage; else delete chapter.techniquesUsed;
+  const report = chapterOriginalityReport(book, chapter, body);
+  if (report.findings.length) chapter.originality = { ...report, revision: chapter.version }; else delete chapter.originality;
 }
 
 export function applyFormalHandoff(book, chapter, review) {

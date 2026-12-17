@@ -261,7 +261,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
               if (signal?.aborted) return await pause(stopped);
               if (!unchanged() || batch.usedCalls !== item.used) return await pause(stale);
               if (repairFailure) throw repairFailure.error;
-              body = applyProseRepair(body, result);
+              body = applyProseRepair(body, result, book, chapter);
               delete batch.repair;
             }
           }

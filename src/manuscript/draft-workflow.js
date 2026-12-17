@@ -5,12 +5,20 @@ import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
 import { checkChapter, proseCheckBlocked } from './prose-check/index.mjs';
+import { techniqueDigestOf, techniqueUsage } from '../techniques/model.mjs';
+import { chapterOriginalityReport, originalityBlocked } from '../techniques/originality.mjs';
 
-export function stageDraft(project, chapter, text, contextVersion = 2) {
-  const separator = chapter.body.trim() ? '\n\n' : '';
+export function stageDraft(project, chapter, text, contextVersion = 2, options = {}) {
+  const rewrite = options.rewrite === true;
+  const separator = rewrite ? '' : chapter.body.trim() ? '\n\n' : '';
+  const digest = techniqueDigestOf(project, chapter);
+  const usage = techniqueUsage(project, chapter);
   return { kind: 'draft', projectId: project.id, chapterId: chapter.id, revision: chapter.version, contextVersion,
-    context: JSON.stringify(draftContext(project, chapter, false, contextVersion === 3)), after: text,
-    body: chapter.body + separator + text };
+    context: JSON.stringify(draftContext(project, chapter, false, contextVersion === 3)),
+    ...(digest ? { techniqueDigest: digest } : {}),
+    ...(rewrite ? { rewrite: true } : {}),
+    ...(usage.length ? { techniquesUsed: usage } : {}),
+    after: text, body: rewrite ? text : chapter.body + separator + text };
 }
 
 export function draftContext(project, chapter, legacy = false, plannedOnly = false, libraryIds) {
@@ -37,21 +45,29 @@ export function draftContext(project, chapter, legacy = false, plannedOnly = fal
 export function draftIsCurrent(project, chapter, proposal) {
   return Boolean(proposal?.kind === 'draft' && proposal.projectId === project.id && proposal.chapterId === chapter.id &&
     chapter.version === proposal.revision && JSON.stringify(draftContext(project, chapter, ![2, 3].includes(proposal.contextVersion), proposal.contextVersion === 3)) === proposal.context &&
+    (proposal.techniqueDigest ?? null) === (techniqueDigestOf(project, chapter) ?? null) &&
     !protectedSecrets(project, chapter).some((secret) => proposal.after.includes(secret)));
 }
 
 export function queueDraft(project, chapter, proposal) {
   if (chapter.pendingDraft || !proposal?.after?.trim() || !draftIsCurrent(project, chapter, proposal)) return false;
   // 形态预检落在「候选进待审区」这一步：只标注，不改正文、不生成提案，命中也不丢候选。
-  chapter.pendingDraft = { ...proposal, proseCheck: checkChapter(proposal.after) };
+  const originality = chapterOriginalityReport(project, chapter, proposal.body);
+  chapter.pendingDraft = { ...proposal, proseCheck: checkChapter(proposal.after), ...(originality.findings.length ? { originality } : {}) };
   return true;
 }
 
 export function approveChapter(project, chapter) {
   if (chapter.pendingDraft) {
+    const pending = chapter.pendingDraft;
+    // 原创性检查在采纳前重跑；作者编辑过也不豁免，只有硬项阻断，较轻提示带保留理由照常通过。
+    const report = chapterOriginalityReport(project, chapter, pending.body);
+    const merged = { ...report, acks: { ...(pending.originality?.acks ?? {}) } };
+    if (originalityBlocked(report)) { chapter.pendingDraft = { ...pending, originality: merged }; return false; }
+    const checked = report.findings.length ? { ...pending, originality: merged } : pending;
     // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能通过审阅。
-    if (!chapter.pendingDraft.edited && proseCheckBlocked(chapter.pendingDraft.proseCheck)) return false;
-    if (!applyDraft(project, chapter.pendingDraft)) return false;
+    if (!checked.edited && proseCheckBlocked(checked.proseCheck)) return false;
+    if (!applyDraft(project, checked)) return false;
     delete chapter.pendingDraft;
   }
   if (!chapter.body.trim()) return false;

@@ -2,7 +2,7 @@ import { isFormal, formalCanDraft } from '../project/formal-production.js';
 import { currentMigrationCheck, migrationReadyFor } from '../book-migration/migration-model.mjs';
 
 // 任务运行只锁所属作品的写入与破坏性工作区操作；窗口、导航、设置与只读浏览不受限。
-const writeLocked = new Set(['edit-project','edit-entry','edit-thread','edit-chapter','add-chapter','reorder-up','reorder-down','edit-fact','add-fact','edit-character-state','edit-character-mention','manual-edit','save-manuscript','restore','snapshot','revert-change','approve-chapter','tweak-draft','return-draft']);
+const writeLocked = new Set(['edit-project','edit-entry','edit-thread','edit-chapter','add-chapter','reorder-up','reorder-down','edit-fact','add-fact','edit-character-state','edit-character-mention','manual-edit','save-manuscript','restore','snapshot','revert-change','approve-chapter','tweak-draft','return-draft','originality-ack','rewrite-chapter','technique-source-save','technique-source-delete','technique-card-save','technique-card-delete','technique-card-toggle','technique-switch','technique-extract','technique-chapter-card','technique-chapter-disable','technique-chapter-inherit']);
 const workspaceLocked = new Set(['import','import-file','migrate','clear-data']);
 const otherTaskRunningText = '另一作品的任务正在运行，请等它结束或先切回暂停。';
 const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-ai','apply-plan','apply-proposal','specialist','edit-thread']);
@@ -32,6 +32,7 @@ export function capabilityState(book, chapter, flags) {
     (!batch.extraction && (batch.usedCalls + 1 >= batch.callLimit || batch.chapterUsed + 1 >= batch.perChapterLimit)));
   return {
     formal: isFormal(book), phase: p?.phase, released: Boolean(p?.plan), draftable: formalCanDraft(book), migrationReady: migrationReadyFor(book), migrationBook: Boolean(book?.migration),
+    techniquesEnabled: Boolean(book?.techniques?.enabled),
     hasProduction: Boolean(p), batchState: batch?.state, batchVersionMatches: batch?.planVersion === p?.planVersion,
     hasChapter: Boolean(chapter), finalized: chapter?.state === '已完成', pending: Boolean(chapter?.pendingDraft),
     hasBody: Boolean(chapter?.body?.trim()),
