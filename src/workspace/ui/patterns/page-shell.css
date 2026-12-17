@@ -16,12 +16,17 @@
   box-shadow: var(--shadow);
 }
 .brand, .project-switch, .nav button { display: inline-flex; border: 0; background: transparent; align-items: center; }
+.brand-slot { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .brand { gap: 10px; justify-self: start; padding: 0 6px 0 0; border-radius: var(--control-radius); white-space: nowrap; }
 .brand strong { font-size: var(--size-medium); letter-spacing: .13em; }
+.brand .brand-home-icon { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-left: -4px; border-radius: 8px; color: var(--muted); transition: background-color 150ms ease, color 150ms ease; }
+.brand .brand-home-icon svg { width: 17px; height: 17px; }
+.brand:hover { background: #ffffff80; }
+.brand:hover .brand-home-icon, .brand:focus-visible .brand-home-icon { color: var(--accent-strong); background: #ece6f6; }
 /* 英文副名：跟在中文名后面，只作次要层级，不参与品牌主词的字距。 */
 .brand-alt { font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--quiet); }
-/* 工作台顶栏变窄时英文副名先让位：品牌与导航不能互相压住。 */
-@media (max-width: 899px) {
+/* 顶栏含作品选择后，英文副名在更宽处先让位：品牌与导航、作品名不能互相压住。 */
+@media (max-width: 999px) {
   .topbar .brand-alt { display: none; }
 }
 .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ffffffb5; border-radius: 11px; color: #413663; background: #e6deed; }
@@ -64,6 +69,10 @@
 }
 @media (max-width: 620px) {
   .topbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; padding: 6px 8px; border-radius: 17px; }
+  .brand-slot { gap: 4px; }
+  .brand { gap: 6px; padding-right: 0; }
+  .brand .brand-home-icon { margin-left: 0; }
+  .brand strong { letter-spacing: .05em; }
   .nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; gap: 1px; }
   .nav button { flex: 1; min-height: 35px; padding-inline: 4px; gap: 3px; }
   .nav svg { width: 13px; height: 13px; }

@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import test from 'node:test';
 import { assetFor } from '../src/workspace/assets.mjs';
 import { seed } from '../src/project/example-project.js';
-import { outlinePage, directoryRows } from '../src/chapters/chapter-views.js';
+import { outlinePage, directoryRows, chapterDirectory } from '../src/chapters/chapter-views.js';
 import { libraryPage } from '../src/story-library/library-view.js';
 import { threadsPage } from '../src/foreshadowing/thread-view.js';
 import { projectPage } from '../src/project/project-view.js';
@@ -69,10 +69,11 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   assert.match(manuscript, /data-action="review-toggle"/);
   assert.ok(manuscript.includes('title="对正文提出修改意见或批注" aria-label="对正文提出修改意见或批注"'));
   assert.ok(manuscript.includes('<span>我要修改</span>'));
-  assert.match(manuscript, /data-value="assistant" aria-expanded="false" aria-controls="assistant-region"/);
-  assert.ok(manuscript.includes('title="AI 助手仍处于实验阶段，行为可能变化"'));
-  assert.ok(manuscript.includes('<span>AI 助手</span><span class="badge ">实验性</span></button>'));
+  assert.doesNotMatch(manuscript, /data-value="assistant"|ai-button|assistant-region|AI 助手|实验性/);
+  assert.doesNotMatch(manuscript, /data-action="focus"|专注模式|focus-mode/);
   assert.doesNotMatch(manuscript, /specialist-tools|tool-launcher/);
+  assert.doesNotMatch(chapterDirectory(book, current, ''), /<h2>章节目录<\/h2>/);
+  assert.match(chapterDirectory(book, current, ''), /共 \d+ 章/);
 });
 
 test('章节目录只在事实与角色状态未重新提取的正式档章节标出需重新提取', () => {

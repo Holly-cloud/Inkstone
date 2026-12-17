@@ -191,21 +191,36 @@ let page = first.page;
 
 try {
   check('启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
-  check('写作台不显示全局悬浮球', (await page.locator('.assistant-ball').count()) === 0);
+  check('写作台默认显示全局悬浮球', (await page.locator('.assistant-ball').count()) === 1);
   check('载入的是合成工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+  check('顶栏：首页换图标且作品选择组件在品牌旁，高级设置用齿轮图标', await page.evaluate(() => {
+    const brand = document.querySelector('.topbar .brand-slot .brand');
+    const switcher = document.querySelector('.topbar .brand-slot .project-switch');
+    const actions = document.querySelector('.topbar .top-actions');
+    const settings = actions?.querySelector('[data-action="model-settings"]');
+    const homeIcon = brand?.querySelector('.brand-home-icon svg');
+    const gear = settings?.querySelector('svg circle');
+    return Boolean(brand && switcher && settings && homeIcon && gear) && !brand.textContent.includes('首页') && actions.querySelector('.project-switch') === null && brand.getAttribute('aria-label') === '返回首页';
+  }));
+  check('章节目录只留章节数、搜索与列表，无标题', await page.evaluate(() => {
+    const dir = document.querySelector('.chapter-directory');
+    return Boolean(dir && dir.querySelector('.strip-heading p')?.textContent.includes('共 ') && dir.querySelector('#directory-search') && dir.querySelector('.chapter-nav')) && !dir.querySelector('h2') && !dir.textContent.includes('章节目录');
+  }));
+  check('正文页无专注模式按钮与内联 AI 助手入口', (await page.locator('[data-action="focus"], .focus-mode, .ai-control .ai-button, .ai-control [data-value="assistant"], .assistant-region').count()) === 0);
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    const launcher = page.locator('.ai-control').getByRole('button', { name: /^AI 助手\s*实验性$/ });
-    const panel = page.locator('.ai-control [data-dock="assistant"]');
+    const launcher = page.locator('.assistant-ball');
+    const panel = page.locator('.assistant-floating');
     const measure = () => page.evaluate(() => {
       const bounds = (element) => element?.getBoundingClientRect().toJSON() ?? null;
       const columns = ['.chapter-directory', '.editor-pane', '.ai-control'].map((selector) => bounds(document.querySelector(selector)));
-      const assistant = bounds(document.querySelector('.assistant-inline'));
+      const assistant = bounds(document.querySelector('.assistant-floating'));
       const overflow = ['.main-scroll', '.chapter-nav', '.paper-content', '.ai-control', '.assistant-scroll'].map((selector) => document.querySelector(selector)).filter(Boolean).map((element) => element.scrollWidth - element.clientWidth);
       return { columns, assistant, overflow };
     });
     const before = await measure();
     const visible = await launcher.isVisible();
+    const titleHint = (await launcher.getAttribute('title')) === '打开 AI 助手' && (await launcher.getAttribute('aria-label')) === 'AI 助手';
     let focusVisible = true;
     if (width === 1440) await launcher.click();
     else {
@@ -215,25 +230,25 @@ try {
       focusVisible = await launcher.evaluate((button) => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid');
       await page.keyboard.press('Enter');
     }
-    const opened = await panel.isVisible() && await launcher.getAttribute('aria-expanded') === 'true' && await panel.locator('button:focus').count() === 1;
-    const launcherBadge = launcher.getByText('实验性', { exact: true });
-    const panelBadge = panel.getByRole('heading', { name: /^AI 助手\s*实验性$/ }).getByText('实验性', { exact: true });
-    const badgesVisible = await launcherBadge.isVisible() && await panelBadge.isVisible();
-    const titleHint = (await launcher.getAttribute('title')) === 'AI 助手仍处于实验阶段，行为可能变化';
-    const fits = await launcher.evaluate((button) => button.scrollWidth <= button.clientWidth && Array.from(button.children).every((child) => child.getBoundingClientRect().right <= button.getBoundingClientRect().right));
+    await panel.waitFor();
+    const opened = await panel.isVisible() && (await page.locator('.assistant-ball').count()) === 0 && await panel.locator('#assistant-input').evaluate((input) => input === document.activeElement);
+    const box = await panel.boundingBox();
+    const fits = Math.abs(box.width - 376) <= 1 && Math.abs(box.height - 500) <= 1;
     const during = await measure();
-    await page.screenshot({ path: path.join(ROOT, '.tmp', 'preview', `assistant-${width}.png`), scale: 'css' });
+    await page.screenshot({ path: path.join(ROOT, '.tmp', 'preview', 'assistant-' + width + '.png'), scale: 'css' });
     if (width === 1440) await panel.getByRole('button', { name: '关闭面板' }).click();
     else await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    await launcher.waitFor();
     const after = await measure();
-    const restored = !(await panel.isVisible()) && await launcher.getAttribute('aria-expanded') === 'false' && await launcher.evaluate((element) => element === document.activeElement);
-    const [left, paper, right] = during.columns;
-    const assistant = during.assistant;
-    // 左栏固定 204px，其余两栏按 60:25 分，除不尽时会有零点几像素的取整差。
-    const aligned = [paper, right].every((column) => Math.abs(column.top - left.top) <= 1 && Math.abs(column.bottom - left.bottom) <= 1) && Math.abs(left.left - 16) <= 1 && Math.abs(right.right - (width - 16)) <= 1 && Math.abs(paper.left - left.right - 16) <= 1 && Math.abs(right.left - paper.right - 16) <= 1;
-    const contained = assistant && assistant.left >= right.left && assistant.right <= right.right && assistant.top >= right.top && assistant.bottom <= right.bottom;
-    check(`助手徽标可见且可读、打开不抢正文、关闭复位（${width}px）`, visible && badgesVisible && titleHint && fits && focusVisible && opened && restored && aligned && contained && [before, during, after].every(({ columns, overflow }) => JSON.stringify(columns) === JSON.stringify(before.columns) && overflow.every((extra) => extra <= 1)));
-    console.log(`  布局实测 ${width}px：${JSON.stringify(during)}`);
+    const restored = !(await panel.isVisible()) && await launcher.evaluate((element) => element === document.activeElement);
+    const aligned = (columns, rightEdge) => {
+      const [left, paper, right] = columns;
+      return [paper, right].every((column) => Math.abs(column.top - left.top) <= 1 && Math.abs(column.bottom - left.bottom) <= 1) && Math.abs(left.left - 16) <= 1 && Math.abs(right.right - rightEdge) <= 2 && Math.abs(paper.left - left.right - 16) <= 1 && Math.abs(right.left - paper.right - 16) <= 1;
+    };
+    const clearOfConsole = during.assistant && during.columns[2] && during.assistant.left >= during.columns[2].right - 1;
+    check('悬浮球打开 376×500 浮窗、不遮写作控制台、关闭回到悬浮球（' + width + 'px）', visible && titleHint && focusVisible && opened && fits && restored && aligned(before.columns, width - 16) && aligned(during.columns, width - 416) && aligned(after.columns, width - 16) && clearOfConsole && [before, during, after].every(({ overflow }) => overflow.every((extra) => extra <= 1)) && JSON.stringify(after.columns) === JSON.stringify(before.columns), JSON.stringify(during));
+    console.log('  布局实测 ' + width + 'px：' + JSON.stringify(during));
   }
   check('专项模型工具入口已隐藏', (await page.locator('.specialist-tools').count()) === 0);
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-01-writing.png') });
@@ -334,9 +349,11 @@ try {
   const focused = await page.locator('.project-switch').evaluate((el) => el === document.activeElement);
   const closedColumns = await columns();
   check('弹窗覆盖式：打开不改三栏宽度与正文滚动位置，Esc 关闭后焦点回到触发按钮', scrollBefore > 0 && JSON.stringify(openedColumns) === JSON.stringify(baseline) && JSON.stringify(closedColumns) === JSON.stringify(baseline) && scrollDuring === scrollBefore && (await paperTop()) === scrollBefore && focused, `打开 ${JSON.stringify(openedColumns)} / 关闭 ${JSON.stringify(closedColumns)} / 滚动 ${scrollBefore}→${scrollDuring}→${await paperTop()} / 焦点 ${focused}`);
-  await page.locator('.ai-button').click();
+  await page.locator('.assistant-ball').click();
+  await page.locator('.assistant-floating').waitFor();
+  const columnsWithAssistant = await columns();
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
-  check('默认开启：开关已勾选、状态栏有提示、诊断入口在 DOM', (await page.locator('#developer-mode').isChecked()) && (await page.locator('[data-action="model-traces"]').count()) === 1 && (await page.locator('.dock-bar [data-action="latest-trace"]').count()) === 1 && (await page.locator('.statusbar [data-action="dev-mode"]').count()) === 1 && JSON.stringify(await columns()) === JSON.stringify(baseline));
+  check('默认开启：开关已勾选、状态栏有提示、诊断入口在 DOM', (await page.locator('#developer-mode').isChecked()) && (await page.locator('[data-action="model-traces"]').count()) === 1 && (await page.locator('.dock-bar [data-action="latest-trace"]').count()) === 1 && (await page.locator('.statusbar [data-action="dev-mode"]').count()) === 1 && JSON.stringify(await columns()) === JSON.stringify(columnsWithAssistant));
   await page.locator('[data-action="model-traces"]').click();
   await page.locator('.trace-list').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
@@ -345,7 +362,7 @@ try {
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
   await page.locator('#developer-mode').uncheck();
   await page.locator('[data-action="model-traces"]').waitFor({ state: 'detached' });
-  check('关闭即时移除诊断 DOM、状态栏提示与保持三栏宽度', !(await page.locator('[data-action="latest-trace"], [data-action="developer-runtime"], [data-trace-warning], .trace-list, .statusbar [data-action="dev-mode"]').count()) && JSON.stringify(await columns()) === JSON.stringify(baseline));
+  check('关闭即时移除诊断 DOM、状态栏提示与保持三栏宽度', !(await page.locator('[data-action="latest-trace"], [data-action="developer-runtime"], [data-trace-warning], .trace-list, .statusbar [data-action="dev-mode"]').count()) && JSON.stringify(await columns()) === JSON.stringify(columnsWithAssistant));
   await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   await stopApp(first.app);
   await new Promise((resolve) => setTimeout(resolve, 1500));

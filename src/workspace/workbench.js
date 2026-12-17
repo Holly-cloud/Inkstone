@@ -95,7 +95,6 @@ let pendingContent;
 let dock = '';
 let assistantPosition;
 let homeAssistantBook;
-let focused = false;
 let directoryOpen = false;
 let directoryQuery = '';
 let resultTab = '';
@@ -403,9 +402,12 @@ function handoffSummary(review) {
 function header() {
   const book = project();
   return `<header class="topbar">
-    <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
+    <div class="brand-slot">
+      <button class="brand" data-action="home" aria-label="返回首页" title="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span class="brand-home-icon" aria-hidden="true" title="首页">${icon('home')}</span></button>
+      <button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button>
+    </div>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
-    <div class="top-actions">${taskTrigger(visibleTasks(), taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
+    <div class="top-actions">${taskTrigger(visibleTasks(), taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'settings', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}</div>
   </header>`;
 }
 
@@ -413,10 +415,10 @@ function assistantBall() {
   return `<button class="assistant-ball" type="button" data-action="open-assistant" aria-label="AI 助手" title="打开 AI 助手">${icon('sparkle')}</button>`;
 }
 
-function dockPanel(entering, inlineAssistant = false) {
+function dockPanel(entering) {
   if (!dock) return '';
   const meta = { assistant: ['AI 助手', 'sparkle'], review: ['批注', 'check'], context: ['章节资料', 'book'] }[dock] ?? ['章节资料', 'book'];
-  const floating = dock === 'assistant' && !inlineAssistant;
+  const floating = dock === 'assistant';
   const body = dock === 'context' ? `<div class="dock-scroll">${contextDock(project(), chapter())}</div>` : dock === 'review' ? reviewDock(reviewState, { ...reviewUi, developerMode, formal: isFormal(project()) }, project(), chapter() ? pendingProposals(db, db.chapterId) : null) : assistantDock(project(), session(), desktop, modelConnection, { onHome: view === 'home' });
   // 面板接管 AI 控制区那一列后，「AI 辅助审阅」不能随 AI 列一起消失，移进面板头部。
   const actions = [
@@ -425,7 +427,7 @@ function dockPanel(entering, inlineAssistant = false) {
     developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
     button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })
   ].join('');
-  return `<aside class="dock ${entering && !inlineAssistant && !floating ? 'dock-entering' : ''}${inlineAssistant ? ' assistant-inline' : floating ? ' assistant-floating' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
+  return `<aside class="dock ${entering && !floating ? 'dock-entering' : ''}${floating ? ' assistant-floating' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
 }
 
 function syncAssistantPanel() {
@@ -677,9 +679,8 @@ function render({ restoreFocus = false } = {}) {
   syncGuide(book);
   const reviewPanel = view === 'write' && dock === 'review' && current ? dockPanel(false) : '';
   const flow = workflowState(book, current);
-  const inlineAssistant = view === 'write' && current && capabilityPolicy('workspace-write', capabilityState(book)).visible && dock === 'assistant';
   const pages = {
-    write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { assistantPanel: inlineAssistant ? dockPanel(false, true) : '', reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, focused, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
+    write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
     project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState()) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
     outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
@@ -708,7 +709,7 @@ function render({ restoreFocus = false } = {}) {
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
   const taskOffset = document.querySelector('.task-panel .task-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(visibleTasks(), Date.now()) : ''}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
+  app.innerHTML = `<div class="workspace">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(visibleTasks(), Date.now()) : ''}${reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${dock === '' ? assistantBall() : ''}</div>`;
   if (document.querySelector('[data-task-clock], [data-prep-live], [data-task-elapsed], [data-tab-elapsed], [data-task-stale-after]')) startTaskClock();
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
@@ -1603,7 +1604,6 @@ function selectProject(key) {
   editorMemory = bookmark?.editor?.chapterId === db.chapterId ? bookmark.editor : null;
   group = '人物';
   prepGroup = '';
-  focused = false;
   reviewMode = false;
   reviewState = null;
   resetReviewUi(reviewUi);
@@ -2374,15 +2374,14 @@ const actions = {
       db = normalDb;
       committedContent = undefined;
       if (!homeAssistantBook) dock = '';
-      focused = false;
       view = 'home';
       render();
     } finally { switching = false; }
   },
   'open-project': (key) => openProject(key, normalDb),
-  navigate: (key) => { view = key; focused = false; if (dock === 'context' && view !== 'write') dock = ''; render(); },
+  navigate: (key) => { view = key; if (dock === 'context' && view !== 'write') dock = ''; render(); },
   write: (key) => { openChapter(key); saveAndRender(); document.getElementById('chapter-heading')?.focus({ preventScroll: true }); },
-  'search-chapters': (query) => { if (!chapter()) return; view = 'write'; focused = false; directoryOpen = true; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
+  'search-chapters': (query) => { if (!chapter()) return; view = 'write'; directoryOpen = true; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
   'chapter-context': () => { if (chapter()) { view = 'write'; dock = 'context'; render(); } },
   'rules-open': () => rulesEditor.show(),
   'save-manuscript': async (_key, { body }) => {
@@ -2428,7 +2427,6 @@ const actions = {
   },
   'review-ai': requestReview,
   specialist: runSpecialist,
-  focus: () => { focused = !focused; dock = ''; render({ restoreFocus: true }); },
   'open-assistant': () => {
     if (!project()) { notice('先新建或打开作品，再使用 AI 助手。'); return; }
     if (view === 'home') homeAssistantBook = project();
@@ -2449,14 +2447,12 @@ const actions = {
     app.querySelector('.assistant-ball, .nav [aria-current="page"]')?.focus({ preventScroll: true });
   },
   'close-dock': () => {
-    const inline = Boolean(app.querySelector('.assistant-inline'));
-    const floating = dock === 'assistant' && !inline;
-    const assistantTrigger = dock === 'assistant' && (inline ? '[data-action="dock"][data-value="assistant"]' : view === 'write' ? '.nav [aria-current="page"]' : '');
-    const trigger = assistantTrigger ? assistantTrigger : dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
+    const floating = dock === 'assistant';
+    const trigger = dock === 'context' ? '.context-button' : dock === 'review' ? '[data-action="review-toggle"]' : '';
     dock = '';
-    render({ restoreFocus: !assistantTrigger && !floating });
-    if (floating && view !== 'write') app.querySelector('.assistant-ball')?.focus({ preventScroll: true });
-    else if (trigger && (assistantTrigger || !editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
+    render({ restoreFocus: !floating && !trigger });
+    if (floating) app.querySelector('.assistant-ball')?.focus({ preventScroll: true });
+    else if (trigger && (!editorMemory?.active || view !== 'write')) document.querySelector(trigger)?.focus({ preventScroll: true });
   },
   'add-chapter': () => showChapterEditor(),
   'edit-chapter': (key) => showChapterEditor(project().chapters.find((item) => item.id === key)),
@@ -3219,7 +3215,6 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !dialog.open && !rulesEditor.open) {
     if (switching || view === 'home' && dock !== 'assistant') return;
     if (dock) actions['close-dock']();
-    else if (focused) actions.focus();
     else if (directoryOpen) actions.directory();
   }
   if (event.key === 'Enter' && !event.isComposing && event.target.id === 'directory-search') {

@@ -32,7 +32,7 @@ try {
   const errors = launched.errors;
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value=write]').click();
-  await page.waitForSelector('.ai-button');
+  await page.waitForSelector('.assistant-ball');
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
   // 合成夹具：桩模型与下面断言用的正文都是测试假数据，只在隔离试用容器里跑，不代表真实模型行为。
   await app.evaluate(({ ipcMain }) => {
@@ -89,7 +89,7 @@ try {
   // 重载回首页：view 是模块级状态，刷新后不会自动回到刚才的作品，要重新打开。
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value=write]').click();
-  await page.click('.ai-button');
+  await page.click('.assistant-ball');
   await page.getByText('已配置 · 四条任务线路').waitFor();
   const send = async (value) => {
     await page.fill('#assistant-input', value);
@@ -130,15 +130,15 @@ try {
   const requestsBeforeReturn = (await calls()).length;
   assert.equal(await floating.locator('#assistant-input').inputValue(), draft);
   await navigate('write');
-  const inline = page.locator('.ai-control .assistant-inline');
-  await inline.waitFor();
-  assert.equal(await floating.count(), 0);
-  assert.equal(await inline.locator('#assistant-input').inputValue(), draft);
-  assert.ok(await inline.getByText(replyText, { exact: true }).isVisible());
-  assert.deepEqual(await inline.locator('.messages .message').allTextContents(), history);
+  await floating.waitFor();
+  assert.equal(await page.locator('.assistant-ball').count(), 0, '浮窗打开时悬浮球隐藏');
+  assert.equal(await page.locator('.assistant-inline, .assistant-region, .ai-control .ai-button').count(), 0, '正文页无内联助手');
+  assert.equal(await floating.locator('#assistant-input').inputValue(), draft);
+  assert.ok(await floating.getByText(replyText, { exact: true }).isVisible());
+  assert.deepEqual(await floating.locator('.messages .message').allTextContents(), history);
   assert.equal((await calls()).length, requestsBeforeReturn, '往返没有发送草稿');
-  if (normal) await page.screenshot({ path: path.join(root, 'tests', 'artifacts', 'assistant-inline-return-normal.png') });
-  console.log('✓ 写作台 → 模型 → 写作台：恢复内联；草稿「未发送的指令」和完整对话仍在，未新增请求');
+  if (normal) await page.screenshot({ path: path.join(root, 'tests', 'artifacts', 'assistant-floating-write-normal.png') });
+  console.log('✓ 写作台 → 模型 → 写作台：保持浮窗；草稿「未发送的指令」和完整对话仍在，未新增请求');
   await navigate('models');
   const pageBounds = await page.locator('.main-scroll').boundingBox();
   const model = await floating.boundingBox();
@@ -185,9 +185,9 @@ try {
   await openHomeProject(page, '雾港来信');
   await page.locator('.nav [data-value=write]').click();
   await navigate('write');
-  await page.locator('.ai-control .assistant-inline').waitFor();
+  await floating.waitFor();
   assert.equal(await input.inputValue(), draft);
-  assert.ok(await page.locator('.assistant-inline .messages').getByText('第 2 步取到：雾抵达之前，章纲提到三号栈桥', { exact: true }).isVisible());
+  assert.ok(await floating.locator('.messages').getByText('第 2 步取到：雾抵达之前，章纲提到三号栈桥', { exact: true }).isVisible());
   await navigate('models');
   await floating.getByRole('button', { name: '关闭面板' }).press('Escape');
   await floating.waitFor({ state: 'hidden' });
@@ -216,10 +216,11 @@ try {
   assert.deepEqual(await page.locator('.assistant-ball').boundingBox(), ballMoved, '返回作品后位置保持');
   await navigate('models');
   await navigate('write');
-  assert.equal(await page.locator('.assistant-ball').count(), 0, '写作台不显示悬浮球');
-  await page.click('.ai-button');
+  assert.equal(await page.locator('.assistant-ball').count(), 1, '写作台常驻悬浮球');
+  await page.click('.assistant-ball');
+  await floating.waitFor();
   assert.equal(await input.inputValue(), draft, '关闭后再打开仍保留草稿');
-  console.log('✓ 悬浮球：非写作台常驻、可拖动保留位置，收起/关闭回到悬浮球；切页不丢对话或草稿');
+  console.log('✓ 悬浮球：各页常驻、可拖动保留位置，收起/关闭回到悬浮球；切页不丢对话或草稿');
 
   await page.click('.brand[data-action="home"]');
   await page.locator('.home').waitFor();
@@ -337,7 +338,7 @@ try {
   // 正式档（截图里的形态）：作者说「你来安排」，模型若回 changes，要给可执行下一步，不能只给兜底句。
   await page.reload();
   await openHomeProject(page, '合成正式档');
-  // 正式档准备度页的助手入口是全局悬浮球，不是写作台的 .ai-button。
+  // 正式档准备度页的助手入口是全局悬浮球。
   if (!(await page.locator('#assistant-input').isVisible())) await page.click('.assistant-ball');
   await page.locator('#assistant-input').waitFor();
   const beforeFormal = await snapshot();
@@ -385,7 +386,7 @@ async function runAssistantPaused() {
     const errors = launched.errors;
     await openHomeProject(page, '合成正式档暂停');
     await page.locator('.nav [data-value=write]').click();
-    await page.waitForSelector('.ai-button');
+    await page.waitForSelector('.assistant-ball');
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('model:status');
       ipcMain.handle('model:status', () => ({ ok: true, value: { mode: 'live' } }));
@@ -398,7 +399,7 @@ async function runAssistantPaused() {
     await page.reload();
     await openHomeProject(page, '合成正式档暂停');
     await page.locator('.nav [data-value=write]').click();
-    if (!(await page.locator('#assistant-input').isVisible())) await page.click('.ai-button');
+    if (!(await page.locator('#assistant-input').isVisible())) await page.click('.assistant-ball');
     await page.locator('#assistant-input').waitFor();
     const before = await page.evaluate(async () => (await window.zhijianDesktop.load()).value);
     await page.fill('#assistant-input', '开第一章');
@@ -462,7 +463,7 @@ async function runAssistantResponses() {
     await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
     await page.locator('[data-gateway="bl"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
     await page.locator('.nav [data-value="write"]').click();
-    await page.click('.ai-button');
+    await page.click('.assistant-ball');
     await page.getByText('已配置 · 四条任务线路').waitFor();
     await page.fill('#assistant-input', prompt);
     await page.locator('#composer [type=submit]').click();

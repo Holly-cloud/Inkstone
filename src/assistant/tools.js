@@ -32,7 +32,6 @@ const definitions = {
   history: ['read', '查看章节版本历史', '当前章节 ID', current],
   'rules-open': ['read', '打开写作规则'],
   switcher: ['read', '打开作品选择器'],
-  focus: ['read', '切换专注模式'],
   'production-status': ['read', '查看正式档准备与正文进度', '当前作品 ID', formal],
   'production-check': ['read', '查看正式档缺项、阻塞与重核', '当前作品 ID', formal],
   'production-prepare': ['write', '生成下一批准备资料候选', '当前作品 ID', (id, ctx) => formal(id,ctx) && nextFormalBatch(ctx.book)?.kind !== 'outlines' && !!nextFormalBatch(ctx.book)],

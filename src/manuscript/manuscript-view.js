@@ -23,7 +23,7 @@ export function lockedManuscript(book, current, { directoryOpen, directoryQuery 
   </div>`;
 }
 
-export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, dock, focused, state, review, proposals, assistantPanel, reviewPanel, trialRunning, handoff, busy }) {
+export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, dock, state, review, proposals, reviewPanel, trialRunning, handoff, busy }) {
   if (!current) return page(button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
   const context = chapterContext(book, current);
   const active = chapterNumber(book, current.id);
@@ -38,7 +38,7 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
     <div class="editor-pane" data-chapter="${escape(current.id)}">
       <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
       <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : pending ? 'files' : 'pen')}<span>${reviewMode ? '审阅' : pending ? '待审稿' : '当前手稿'}</span></div>
-        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${!capabilityPolicy('review-toggle', capabilityState(book, current), 'manuscript').visible ? '' : button('我要修改', 'review-toggle', { graphic: 'pen', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '对正文提出修改意见或批注', pressed: reviewMode })}${formal ? (current.previousBody ? button('查看旧稿', 'previous-body', { style: 'ghost labeled-tool' }) : '') : button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}${button('', 'focus', { graphic: 'focus', style: 'icon-button', title: focused ? '退出专注模式' : '专注模式', pressed: focused })}</div>
+        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${!capabilityPolicy('review-toggle', capabilityState(book, current), 'manuscript').visible ? '' : button('我要修改', 'review-toggle', { graphic: 'pen', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '对正文提出修改意见或批注', pressed: reviewMode })}${formal ? (current.previousBody ? button('查看旧稿', 'previous-body', { style: 'ghost labeled-tool' }) : '') : button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}</div>
       </div>
       <div class="paper-content">
         <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(formal ? formalChapterStatus(book, current) : chapterStatus(current), 'chapter-state')}</div>
@@ -54,8 +54,8 @@ ${escape(current.body)}</textarea>`}
       </article>
     </div>
     <aside class="ai-control writing-control" aria-label="写作控制台">
-      <div class="ai-control-head"><h2>写作控制台</h2><div class="paper-tools"><button class="button compact ghost labeled-tool ai-button" type="button" data-action="dock" data-value="assistant" aria-expanded="${Boolean(assistantPanel)}" aria-controls="assistant-region" title="AI 助手仍处于实验阶段，行为可能变化"><span>AI 助手</span>${badge('实验性')}</button>}</div></div>
-      <div class="ai-control-body"><div class="ai-control-scroll"${assistantPanel ? ' inert' : ''}>${writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning, handoff: activeHandoff, busy })}${formal ? '' : changeLogCard(current)}</div><div class="assistant-region" id="assistant-region"${assistantPanel ? '' : ' hidden'}>${assistantPanel ?? ''}</div></div>
+      <div class="ai-control-head"><h2>写作控制台</h2></div>
+      <div class="ai-control-body"><div class="ai-control-scroll">${writingWorkflow(book, current, { state, review, proposals, reviewUi, trialRunning, handoff: activeHandoff, busy })}${formal ? '' : changeLogCard(current)}</div></div>
     </aside>
     ${reviewPanel ?? ''}
   </div>`;
@@ -111,22 +111,22 @@ function formalWorkflow(book, current, feedback, flags = {}) {
   const busy = Boolean(flags.busy);
   const handoff = flags.handoff || null;
   const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart), activeTask: busy });
-  const action = (label, name, style = 'compact console-text', value = current.id) => productionButton(state, name, label, value, style, busy && name !== 'write-pause');
+  const action = (label, name, style = 'console-action', value = current.id) => productionButton(state, name, label, value, style, busy && name !== 'write-pause');
   const running = batch?.state === 'running';
   const status = state.generatingChapter ? '生成中' : state.finalized ? '已定稿' : state.hasBody ? '已生成' : '未生成';
   const primary = running ? action('暂停正文生成', 'write-pause', 'console-main', book.id)
     : state.resumable ? (state.budgetSpent ? action('收口本批生成', 'close', 'console-main', book.id) : action('继续正文生成', 'resume', 'console-main', book.id))
     : state.finalized ? action('重新提取事实', 'handoff', 'console-main') || button('重新提取事实', '', { style: 'console-main', disabled: true })
     : state.hasBody ? action('重写本章', 'rewrite', 'console-main') : action('生成本章', 'single', 'console-main');
-  const strip = (items, type = '') => {
-    const row = items.filter(Boolean).join('<span aria-hidden="true">·</span>');
-    return row ? '<div class="console-links ' + type + '">' + row + '</div>' : '';
+  const group = (items, className, label) => {
+    const row = items.filter(Boolean).join('');
+    return row ? `<div class="${className}" role="group" aria-label="${label}">${row}</div>` : '';
   };
   const checks = current.recheck ?? [];
   const tail = append ? book.chapters.find(chapter => chapter.id === append.baseTailId) : book.chapters.at(-1);
   const continuation = append || tail?.state === '已完成';
   const appendState = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
-  const appendAction = (label, name) => productionButton(appendState, name, label, book.id, 'compact console-text');
+  const appendAction = (label, name) => productionButton(appendState, name, label, book.id, 'console-action');
   const copyErrors = formalCopyErrors(append);
   return `<div class="writing-console">
     <section class="console-layer" aria-label="本章">
@@ -134,8 +134,8 @@ function formalWorkflow(book, current, feedback, flags = {}) {
       <h3>${escape(chapterLabel(book, current.id))}</h3>
       <p class="console-meta"><span class="console-num">${fmt(countWords(current.body))} / ${fmt(current.goal)}</span> 字</p>
       <div class="console-primary">${primary}</div>
-      ${strip([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), state.resumable && state.budgetSpent ? '' : action('收口本批生成', 'close', 'console-text', book.id)], 'console-chapter-actions')}
-      ${strip([action('从本章起连续生成', 'range'), action('生成全部未生成章', 'all', 'console-text', book.id)], 'console-range')}
+      ${group([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), state.resumable && state.budgetSpent ? '' : action('收口本批生成', 'close', 'console-action', book.id)], 'console-actions console-chapter-actions', '本章操作')}
+      ${group([action('从本章起连续生成', 'range', 'console-action console-batch'), action('生成全部未生成章', 'all', 'console-action console-batch', book.id)], 'console-actions console-range', '批量生成')}
       ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}/${escape(batch.callLimit)}</span></p>` : ''}
       ${batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
       ${handoff ? `<div class="console-job" role="status"><span class="task-dot" aria-hidden="true"></span><span class="console-job-copy"><span>正在重新提取事实与角色状态…</span><span class="console-job-meta">最近活动：<time data-task-clock="${escape(handoff.lastAt)}">${escape(relativeTime(handoff.lastAt, Date.now()))}</time></span></span>${button('取消', 'task-cancel', { value: handoff.taskId, style: 'ghost subtle' })}</div>` : handoffStale(state) ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
@@ -150,7 +150,7 @@ function formalWorkflow(book, current, feedback, flags = {}) {
         ${append ? `<p class="console-meta">已追加 <span class="console-num">${append.requestedCount}</span> 章 · 章纲 <span class="console-num">${append.outlines.length}/${append.requestedCount}</span></p>` : ''}
         ${tail?.pendingDraft || tail?.recheck?.some(item => item.hard) ? '<p class="console-error" role="status">尾章需重核。已保存的正文不变。</p>' : ''}
         ${copyErrors.length ? `<p class="console-error" role="status">${escape(copyErrors[0])} 已发布的计划与正文不变。</p>` : ''}
-        ${strip([appendAction('发布新计划版 v' + (planVersion + 1), 'append-release'), appendAction('取消追加', 'append-cancel'), appendAction('追加章节', 'append')])}
+        ${group([appendAction('发布新计划版 v' + (planVersion + 1), 'append-release'), appendAction('取消追加', 'append-cancel'), appendAction('追加章节', 'append')], 'console-actions console-append-actions', '续篇操作')}
       </details>` : '<div class="console-row"><span>续篇</span><small>尾章定稿后可用</small></div>'}
     </section>
   </div>`;

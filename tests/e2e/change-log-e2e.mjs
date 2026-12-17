@@ -59,7 +59,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await openHomeProject(page, book.title);
   await page.locator('.nav [data-value=write]').click();
-  await page.waitForSelector('.ai-button');
+  await page.waitForSelector('.assistant-ball');
 
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('model:status');
@@ -73,7 +73,7 @@ try {
   await page.reload();
   await openHomeProject(page, book.title);
   await page.locator('.nav [data-value=write]').click();
-  await page.waitForSelector('.ai-button');
+  await page.waitForSelector('.assistant-ball');
 
   const chapter = () => {
     const db = new DatabaseSync(database, { readOnly: true });
@@ -87,7 +87,7 @@ try {
   assert.ok(original.trim(), '第一章要有正文');
 
   const targetId = chapter().chapter.id;
-  await page.click('.ai-button');
+  await page.click('.assistant-ball');
   await page.getByText('已配置 · 四条任务线路').waitFor();
   const confirm = page.getByRole('dialog', { name: '改写草稿 · 雾抵达之前' });
   const propose = async prompt => {
@@ -105,7 +105,6 @@ try {
   await until('重写已保存', () => chapter().chapter.body === '替身');
   assert.equal(chapter().chapter.id, targetId);
   assert.equal(rows().length, 0);
-  await page.click('.ai-button');
   await page.click('#change-log summary');
   const revert = page.locator('#change-log-body [data-action="revert-change"]');
   await revert.waitFor();

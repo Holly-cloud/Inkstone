@@ -15,6 +15,9 @@ test('正文说明只收在正式写作台的问号里，资料浮层默认没�
   assert.match(html, /0 \/ 2,500/u);
   assert.match(html, /尾章定稿后可用/u);
   assert.equal((html.match(/class="button console-main/gu) ?? []).length, 1);
+  assert.match(html, /class="console-actions console-range" role="group" aria-label="批量生成"/u);
+  assert.ok(html.indexOf('console-primary') < html.indexOf('console-actions'), '主操作在次级按钮组之前');
+  assert.doesNotMatch(html, /console-links|console-text/u);
   assert.doesNotMatch(writingWorkflow(free, free.chapters[0], options), hint);
   assert.ok(contextDock(formal, formal.chapters[0]).includes('id="formal-context-action-hint" role="status"></p>'));
   const freeDock = contextDock(free, free.chapters[0]);

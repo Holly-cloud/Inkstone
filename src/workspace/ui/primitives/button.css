@@ -9,7 +9,5 @@
 .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .button.primary:hover { background: var(--accent-strong); }
 .button.subtle { color: var(--muted); }
-.button.ai-button { border-color: #fff; color: var(--accent-strong); font-weight: 700; background: linear-gradient(115deg, #e0d2f8, #eae0fa 52%, #d8e6f9); box-shadow: 0 2px 8px #4d3b7722; padding-inline: 10px; }
-.button.ai-button:hover, .button.ai-button[aria-expanded="true"] { border-color: #bfb0e6; background: linear-gradient(115deg, #d8c4f8, #e2d4fa 52%, #cddff7); }
 .button, .nav button, .project-switch, .chapter-tab, .context-link { transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease; }
 .button:disabled { opacity: .58; cursor: not-allowed; }

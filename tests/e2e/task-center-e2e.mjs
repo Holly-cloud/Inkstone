@@ -266,7 +266,7 @@ async function runAssistantTask() {
     await page.reload();
     await openHomeProject(page, '雾港来信');
     await page.locator('.nav [data-value=write]').click();
-    await page.click('.ai-button');
+    await page.click('.assistant-ball');
     await page.getByText('已配置 · 四条任务线路').waitFor();
     const send = async (value) => {
       await page.fill('#assistant-input', value);

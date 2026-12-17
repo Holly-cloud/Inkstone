@@ -13,6 +13,7 @@ test('助手只接受工作区稳定 ID，并在本地分级', () => {
   assert.equal(call('rule-save', { id: 'rule-a', fields: { text: '保留人物语气' } }).level, 'write');
   for (const id of [0, '0', 'chapter-b']) assert.throws(() => call('write', { id }), /章节 ID/);
   assert.throws(() => call('rule-toggle', { id: 'rule-b' }), /规则 ID/);
+  assert.equal(toolMap.has('focus'), false, '专注模式工具已移除');
 });
 
 test('助手拒绝未知工具、缺参、多参、错类型与伪造档位', () => {
