@@ -349,7 +349,11 @@ export function createGithubFetcher({
           current = next;
           return { redirect: true };
         }
-        if (response.status >= 400 && response.status < 500) throw httpErrorFromStatus(response.status, response.headers);
+        if (response.status >= 400 && response.status < 500) {
+          const error = httpErrorFromStatus(response.status, response.headers);
+          error.viaFallback = true;
+          throw error;
+        }
         if (response.status >= 500) {
           lastError = httpErrorFromStatus(response.status, response.headers);
           continue;

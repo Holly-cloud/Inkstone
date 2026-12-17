@@ -339,6 +339,7 @@ test('无新版本是检查成功：版本相同与较旧都保留云端版本�
   });
   const same = await manager.check({ manual: true });
   assert.equal(same.state, 'none');
+  assert.equal(same.connected, true);
   assert.equal(same.code, undefined);
   assert.equal(same.empty, undefined);
   assert.equal(same.version, '0.3.11');
@@ -379,6 +380,7 @@ test('HTTP 错误分类：404 为云端暂无更新的信息态，403/429 不进
   }).check({ manual: true });
   assert.equal(notFound.state, 'none');
   assert.equal(notFound.empty, true);
+  assert.equal(notFound.connected, true);
   assert.equal(notFound.code, undefined);
   assert.equal(notFound.version, undefined);
   assert.equal(notFound.cloudVersion, undefined);
@@ -389,6 +391,7 @@ test('HTTP 错误分类：404 为云端暂无更新的信息态，403/429 不进
 
   const forbidden = await createManager({ fetchImpl: async () => new Response('', { status: 403 }), log: () => {} }).check({ manual: true });
   assert.equal(forbidden.code, 'E_HTTP_403');
+  assert.equal(forbidden.connected, undefined);
   assert.match(forbidden.reason, /限制访问/u);
 
   const limited = await createManager({
@@ -408,6 +411,7 @@ test('HTTP 错误分类：404 为云端暂无更新的信息态，403/429 不进
     timeouts: { directMs: 20, attemptMs: 100, fallbackBudgetMs: 1000 },
   }).check({ manual: true });
   assert.equal(viaFallback.state, 'available');
+  assert.equal(viaFallback.connected, true);
   assert.equal(viaFallback.viaFallback, true);
   assert.equal(fetchCalls, 1);
   assert.ok(events.some((event) => event.state === 'fallback'));
@@ -454,6 +458,7 @@ test('损坏 JSON 与不合法清单判为不可用，不下载也不回显内�
     log: (line) => lines.push(line),
   }).check({ manual: true });
   assert.equal(broken.state, 'error');
+  assert.equal(broken.connected, true);
   assert.equal(broken.code, 'E_MANIFEST_INVALID');
   assert.equal(broken.reason, '更新服务返回了不可用的信息。');
   assert.equal(lines.length, 1);
@@ -620,4 +625,19 @@ test('备用总预算同样约束慢系统 DNS：耗尽后不再查 DoH 或连�
   assert.equal(dohCalls, 0);
   assert.equal(httpsCalls, 0);
   assert.ok(elapsed >= 70 && elapsed < 350, 'DNS 超时后不继续消耗总预算：' + elapsed);
+});
+
+test('备用连接收到 404 也标注已连接 GitHub 且经过备用连接', async () => {
+  const result = await createManager({
+    fetchImpl: async () => new Response('', { status: 503 }),
+    resolveSystem: async () => ['10.0.0.2'],
+    resolveDoh: async () => [],
+    httpsImpl: async () => ({ status: 404, headers: {}, body: '' }),
+    timeouts: { directMs: 20, attemptMs: 100, fallbackBudgetMs: 1000, maxAttempts: 2 },
+  }).check({ manual: true });
+  assert.equal(result.state, 'none');
+  assert.equal(result.empty, true);
+  assert.equal(result.connected, true);
+  assert.equal(result.viaFallback, true);
+  assert.equal(result.code, undefined);
 });

@@ -607,6 +607,9 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .button.dev-mode-chip:hover { background: var(--accent-fill); }
 .update-chip.is-busy { display: inline-flex; align-items: center; padding: 0 9px; border-radius: 999px; background: #ffffffb8; color: var(--muted); font-size: 11px; }
 .update-notes { white-space: pre-wrap; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
+.update-connection { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 8px; border-radius: 999px; background: var(--color-success-soft); color: var(--color-success-ink); font-size: var(--size-small); font-weight: 600; }
+.update-connection::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.update-connection.is-error { background: var(--color-danger-soft); color: var(--color-danger-ink); }
 .update-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
 .update-settings-row p { margin: 0; }
 .update-settings-copy { display: grid; gap: 3px; min-width: 0; }

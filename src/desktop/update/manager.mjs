@@ -39,10 +39,10 @@ export function createUpdateManager({
     return next;
   }
 
-  function publishEmpty() {
+  function publishEmpty({ viaFallback = false } = {}) {
     available = null;
     knownCloudVersion = null;
-    return publish({ state: 'none', empty: true, reason: '云端暂无更新信息。' });
+    return publish({ state: 'none', empty: true, connected: true, reason: '云端暂无更新信息。', ...(viaFallback ? { viaFallback: true } : {}) });
   }
 
   function settleFailure(error) {
@@ -50,7 +50,7 @@ export function createUpdateManager({
     if (normalized.code === 'E_HTTP_404') {
       // 仓库还没有发布 update/latest.json 是正常状态，不是检查失败。
       log('[update] 云端暂无更新信息（尚未发布清单）。');
-      return publishEmpty();
+      return publishEmpty({ viaFallback: normalized.viaFallback === true });
     }
     const next = failStatus(normalized);
     log('[update] 检查更新失败（' + next.code + '）：' + next.reason);
@@ -62,14 +62,14 @@ export function createUpdateManager({
     try { payload = JSON.parse(text); }
     catch {
       log('[update] 清单不可用：不是有效的 JSON');
-      return { state: 'error', code: 'E_MANIFEST_INVALID', reason: updateErrorReason('E_MANIFEST_INVALID') };
+      return { state: 'error', code: 'E_MANIFEST_INVALID', connected: true, reason: updateErrorReason('E_MANIFEST_INVALID'), ...(viaFallback ? { viaFallback: true } : {}) };
     }
     const manifest = readManifest(payload, { channel, currentVersion: version, allowLoopback });
     if (manifest.state === 'available') {
       available = manifest;
       knownCloudVersion = manifest.version;
       return {
-        state: 'available', version: manifest.version, cloudVersion: manifest.version,
+        state: 'available', connected: true, version: manifest.version, cloudVersion: manifest.version,
         fileName: manifest.fileName, size: manifest.size, notes: manifest.notes, publishedAt: manifest.publishedAt,
         ...(viaFallback ? { viaFallback: true } : {}),
       };
@@ -78,13 +78,13 @@ export function createUpdateManager({
       available = null;
       knownCloudVersion = manifest.version;
       return {
-        state: 'none', version: manifest.version, cloudVersion: manifest.version,
+        state: 'none', connected: true, version: manifest.version, cloudVersion: manifest.version,
         ...(compareVersions(manifest.version, version) < 0 ? { older: true } : {}),
         ...(viaFallback ? { viaFallback: true } : {}),
       };
     }
     log('[update] 清单不可用：' + manifest.reason);
-    return { state: 'error', code: 'E_MANIFEST_INVALID', reason: updateErrorReason('E_MANIFEST_INVALID') };
+    return { state: 'error', code: 'E_MANIFEST_INVALID', connected: true, reason: updateErrorReason('E_MANIFEST_INVALID'), ...(viaFallback ? { viaFallback: true } : {}) };
   }
 
   const fallbackCallbacks = {
