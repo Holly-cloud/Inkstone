@@ -350,7 +350,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       const cacheSet = async (key, value) => { await unwrap(desktop.migrationCacheSet(projectId, sourceId, key, value), '无法保存迁书分析中间体。'); };
       const call = async (task, input) => {
         if (signal.aborted) throw Object.assign(new Error('已暂停'), { migrationStop: true, stopReason: '已暂停；已保存的批次保留，可点「继续分析」。' });
-        if (analysis.usedCalls >= analysis.callLimit) throw Object.assign(new Error('预算'), { migrationStop: true, stopReason: '迁书分析预算已用尽（上限 ' + analysis.callLimit + ' 次），已暂停，不自动扩额。' });
+        if (analysis.usedCalls >= analysis.callLimit) throw Object.assign(new Error('预算'), { migrationStop: true, stopState: 'paused', stopReason: '迁书分析预算已用尽（上限 ' + analysis.callLimit + ' 次），已暂停，不自动扩额。' });
         analysis.usedCalls += 1;
         recordModel(book, task);
         await saveBook(book);
@@ -465,7 +465,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       notice('蓝图候选已生成，请检查并确认蓝图。');
     } catch (error) {
       if (jobs.get(book.id) === job) jobs.delete(book.id);
-      if (error?.migrationStop) await paused(error.stopReason, signal.aborted ? 'paused' : 'failed');
+      if (error?.migrationStop) await paused(error.stopReason, error.stopState === 'paused' || signal.aborted ? 'paused' : 'failed');
       else await paused(genericFailure(error), signal.aborted ? 'paused' : 'failed');
     } finally {
       if (jobs.get(book.id) === job) jobs.delete(book.id);
@@ -641,8 +641,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const locked = planLocked(book);
     switch (name) {
       case 'migration-choose-source': {
-        if (locked) { notice('计划已发布，迁书资料只读。'); return true; }
-        if (!desktop?.migrationChooseSource) { document.getElementById('migration-source-file')?.click(); return true; }
+        if (!desktop?.migrationChooseSource) { notice('浏览器预览不能保存迁书原书；请在桌面版导入或重新导入 TXT。'); return true; }
         try {
           const result = await desktop.migrationChooseSource();
           if (!result.ok) { notice(result.error); return true; }

@@ -61,7 +61,9 @@ function stepOne(vm) {
       '<div class="prep-row"><dt>常驻副本</dt><dd>' + (source.copyState === 'cleared' ? '已清除（不可参考、再次提取或核对重合）' : vm.copyMissing ? '本机副本缺失或损坏，请重新导入同一原书（按 SHA-256 关联）' : '已留存本机迁书资料区，可随时参考与再次提取（不进快照、备份或导出）') + '</dd></div></dl>');
     if (source.copyState === 'cleared' || vm.copyMissing) {
       parts.push('<p class="prep-note">原书不在，重合检查不可用；旧蓝图、新设定与新作正文不受影响。请重新导入同一原书以恢复参考、再次提取与重合检查。</p>');
-      if (!vm.planLocked) parts.push('<div class="prep-footer">' + button('重新导入同一原书', 'migration-choose-source', { style: 'primary', disabled: vm.busy }) + '</div>');
+      parts.push(vm.desktop
+        ? '<div class="prep-footer">' + button('重新导入同一原书', 'migration-choose-source', { style: 'primary', disabled: vm.busy }) + '</div>'
+        : '<p class="prep-note">浏览器预览无法重新导入原书并保存侧车副本；请在桌面版按同一 SHA-256 重新导入。</p>');
     } else {
       parts.push('<div class="prep-footer">' +
         button('查看原书参考', 'migration-reference', { style: 'toolbar' }) +
@@ -83,8 +85,9 @@ function stepOne(vm) {
     '<p class="prep-note">原书会长期保存在本机该作品的迁书资料区，可随时参考与再次提取；不会写入作品备份或导出，也不会修改或删除你的原文件。需要移除时可在导入后用「清除原书与迁书分析资料」显式清除。</p>' +
     '<ul class="mig-warnings"><li>作品由你自行提供，来源与使用请自行把控；纸间只抽取题材无关的叙事结构，不逐章换名、不做同义改写或文风复刻。</li>' +
     '<li>无结局或明显未收束的原书会给出提示，但允许试做。</li></ul>' +
-    '<div class="prep-footer">' + button('选择 TXT 文件', 'migration-choose-source', { style: 'primary', disabled: vm.busy }) +
-    '<span class="prep-hint">' + (vm.desktop ? '通过系统文件选择器读取；原稿不会回传到界面快照。' : '浏览器预览可用文件选择框；桌面版可用系统文件选择器。') + '</span></div></div>');
+    (vm.desktop
+      ? '<div class="prep-footer">' + button('选择 TXT 文件', 'migration-choose-source', { style: 'primary', disabled: vm.busy }) + '<span class="prep-hint">通过系统文件选择器读取；原稿不会回传到界面快照。</span></div>'
+      : '<p class="prep-note">浏览器预览不能保存迁书原书、侧车副本或分析进度；请在桌面版应用里导入 TXT。</p>') + '</div>');
   return parts.join('');
 }
 
