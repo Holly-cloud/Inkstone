@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import * as formal from '../../src/model-access/formal-stub.mjs';
 import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
@@ -8,7 +8,36 @@ let invalidThenBadUsed = false;
 let handoffFailedOnce = false;
 let complianceFallbackUsed = false;
 let complianceMixedMode = '', complianceMixedCalls = 0;
-globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, migrationTransport: migrationStubTransport, async formalTransport(endpoint, options) {
+let techniqueCalls = 0, assistantCalls = 0;
+globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, migrationTransport: migrationStubTransport,
+async techniqueTransport(_endpoint, options) {
+  const input = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
+  techniqueCalls += 1;
+  const item = (quote) => ({ title: '公开验伪反打', scope: 'scene', type: '认知反转', tags: ['逆袭'],
+    logic: { setup: '众人以为主角偷了东西', expectation: '读者等主角拿出证据', pressure: '对手当众加码', emotion: ['受压', '释放'], trigger: '出现可核验凭据', payoff: '主角让对手亲手验证', change: '关系反转', hook: '更大对手出现', rhythm: [25, 25, 30, 20], lengthHint: '800–1500 字', formula: '建立偏见→反向举证→改变关系' },
+    avoid: ['示例禁词'], evidence: [{ paragraph: 1, quote }] });
+  const text = input.paragraphs?.[0]?.text || '';
+  if (process.env.ZHIJIAN_TECHNIQUE_STUB === 'repair-once' && techniqueCalls === 1) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ items: [item('伪造的原文短引没有出现')] }) }, finish_reason: 'stop' }] });
+  }
+  const quote = text.slice(0, Math.min(16, text.length));
+  return Response.json({ choices: [{ message: { content: JSON.stringify({ items: quote ? [item(quote)] : [] }) }, finish_reason: 'stop' }] });
+},
+async draftTransport(_endpoint, options) {
+  const body = JSON.parse(options.body);
+  const input = JSON.parse(body.messages.at(-1).content);
+  if (process.env.ZHIJIAN_DRAFT_PROBE) { try { writeFileSync(process.env.ZHIJIAN_DRAFT_PROBE, JSON.stringify(input)); } catch {} }
+  const text = input.rewrite === true ? '整章重写后的新正文：林岚把旧信放回抽屉，推门走进雨里。' : '她沿着栈桥走到尽头，把信折好放进口袋。';
+  return Response.json({ choices: [{ message: { content: text }, finish_reason: 'stop' }] });
+},
+async assistantTransport(_endpoint, options) {
+  assistantCalls += 1;
+  const text = process.env.ZHIJIAN_ASSISTANT_STUB === 'list-techniques'
+    ? assistantCalls === 1 ? JSON.stringify({ kind: 'tool', tool: 'list-techniques' }) : JSON.stringify({ kind: 'message', text: '本作品技法卡：公开验伪反打（认知反转，已启用）。' })
+    : JSON.stringify({ kind: 'message', text: '好的。' });
+  return Response.json({ choices: [{ message: { content: text }, finish_reason: 'stop' }] });
+},
+async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   // 主岗位回不合规文本（syntax），基础岗位回合法 JSON 但字段不全（structure）；slow 版本拖慢基础岗位以便看到降级进行中的提示。
   if (mode === 'compliance-fallback-mixed' || mode === 'compliance-fallback-mixed-slow') {

@@ -20,12 +20,14 @@ export const premiseOptions = [
   '边陲小镇的守夜人每晚都能看见一列不存在的火车进站。为了找回失踪的妹妹，他登上了那列车，终点却是二十年前的家乡。',
 ];
 
-export function projectPage(book, { formal = null, migration = null, rulesOpen, group = 'basics' } = {}) {
+export function projectPage(book, { formal = null, migration = null, rulesOpen, techniquesOpen = false, group = 'basics' } = {}) {
   const bootstrap = canBootstrap(book);
   const intro = book.intro?.trim(), premise = book.premise?.trim(), guide = book.guide?.trim();
   const outline = book.chapters.filter(chapter => chapter.beat?.trim()).length;
   const entries = book.entries.length, relations = book.relations?.length ?? 0, threads = book.threads.length;
   const rules = ruleItems(book).length, enabled = enabledRuleTexts(book).length;
+  const techniqueCards = book.techniques?.cards?.length ?? 0;
+  const techniquesOn = book.techniques?.enabled === true;
   const full = text => escape(text);
   const row = (label, text) => `<div class="prep-row"><dt>${label}</dt><dd>${text}</dd></div>`;
   const entry = (label, value) => button(label, 'navigate', { value, style: 'toolbar' });
@@ -49,10 +51,12 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
     [intro ? row('内容简介', full(intro)) : '',
       premise ? row(premiseLabel, full(premise)) : '',
       guide ? row('全书创作指导', full(guide)) : '',
-      row('写作规则', rules ? '已启用 ' + enabled + ' / ' + rules + ' 条' : '没有启用的规则')].join(''),
+      row('写作规则', rules ? '已启用 ' + enabled + ' / ' + rules + ' 条' : '没有启用的规则'),
+      row('爽点技法', techniquesOn ? '已开启 · ' + techniqueCards + ' 张技法卡' : '未开启 · ' + techniqueCards + ' 张技法卡')].join(''),
     [
       intro ? button('AI 润色', 'ai-intro', { style: 'toolbar' }) : '',
       button('写作规则', 'dock', { value: 'rules', style: 'toolbar rules-button', pressed: rulesOpen }),
+      button('范本与爽点', 'techniques-open', { style: 'toolbar techniques-button', pressed: techniquesOpen }),
       intro ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : button('编辑作品', 'edit-project', { style: 'primary' }),
       intro && bootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'primary' }) : '',
       intro && !bootstrap && !hasPlan ? button('前往正文', 'navigate', { value: 'write', style: 'primary' }) : '',

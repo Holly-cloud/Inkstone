@@ -868,3 +868,35 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .mode-option-migration input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .mig-panel .prep-footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 
+
+/* ── 范本与爽点 ── */
+#techniques-dialog { width: min(980px, calc(100% - 32px)); height: min(760px, calc(100dvh - 48px)); max-height: calc(100dvh - 32px); overflow: hidden; }
+#techniques-dialog[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+#techniques-dialog::backdrop { background: #312c4642; }
+.techniques-panel { display: contents; }
+.techniques-tabs { display: flex; align-items: center; gap: 8px; padding: 10px clamp(16px, 4vw, 36px); border-bottom: 1px solid var(--rule); }
+.techniques-tabs .form-error { margin-inline-start: auto; color: #b4322a; font-size: var(--size-small); }
+.techniques-scroll { overflow: auto; overscroll-behavior: contain; padding: 18px clamp(16px, 4vw, 36px) 26px; display: grid; gap: 14px; align-content: start; }
+.techniques-intro { display: flex; justify-content: space-between; align-items: start; gap: 14px; flex-wrap: wrap; }
+.techniques-intro p { color: var(--muted); font-size: var(--size-small); line-height: 1.7; max-width: 70ch; }
+.techniques-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); font-size: var(--size-small); }
+.technique-add, .technique-confirm, .technique-progress, .technique-form { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; }
+.technique-confirm { border-color: #cbbbe8; background: #faf8fc; }
+.technique-progress strong { font-size: var(--size-small); }
+.technique-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 12px; }
+.technique-add label, .technique-form label { display: grid; gap: 4px; font-size: var(--size-small); color: var(--muted); }
+.technique-add textarea, .technique-form textarea, .technique-add input, .technique-form input, .technique-form select { width: 100%; min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 9px; background: #fff; color: var(--ink); font: inherit; }
+.technique-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.technique-meta { color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
+.technique-source-card, .technique-card { display: grid; gap: 7px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; }
+.technique-card-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
+.technique-logic { overflow-wrap: anywhere; line-height: 1.65; }
+.technique-evidence { margin: 0; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
+.technique-source-view pre, .technique-source-view pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 11px; border: 1px solid var(--rule); border-radius: 8px; background: #faf8f4; font: inherit; font-size: var(--size-small); line-height: 1.7; }
+.technique-list, .technique-sources { display: grid; gap: 10px; }
+.technique-dock-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.technique-dock-pick { margin-top: 6px; }
+.technique-use { color: var(--muted); font-size: var(--size-small); margin: 4px 0; }
+.originality-check { margin: 6px 0; font-size: var(--size-small); }
+.originality-check ul { margin: 6px 0 0; padding-inline-start: 1.2em; display: grid; gap: 4px; }
+.originality-check li { overflow-wrap: anywhere; }
