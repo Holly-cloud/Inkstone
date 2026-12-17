@@ -5,6 +5,7 @@ import { ackFinding, checkChapter, proseCheckBlocked } from '../src/manuscript/p
 import { approveChapter, queueDraft, stageDraft } from '../src/manuscript/draft-workflow.js';
 import { canAdoptFormal } from '../src/project/formal-writing.js';
 import { parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
+import { editor, writingWorkflow } from '../src/manuscript/manuscript-view.js';
 
 const rules = (text) => checkChapter(text).findings.map((item) => item.rule);
 const levelOf = (text, rule) => checkChapter(text).findings.find((item) => item.rule === rule)?.level;
@@ -67,6 +68,24 @@ test('只闸 AI 新生成候选：edited 为真的候选跳过形态判定', () 
   assert.equal(chapter.body, before, '被拦下时正文不动');
   chapter.pendingDraft = { ...chapter.pendingDraft, edited: true };
   assert.equal(approveChapter(book, chapter), true, '作者改过的候选不再判形态');
+});
+
+test('待审稿形态未处理时禁用通过并说明；人工微调后解除并改提示', () => {
+  const book = structuredClone(seed.projects[0]);
+  const chapter = book.chapters[0];
+  assert.equal(queueDraft(book, chapter, stageDraft(book, chapter, '他关上门。这一夜注定无人入眠。')), true);
+  const options = { state: { chapterFeedback: new Map() }, review: null, proposals: [], reviewUi: {} };
+  const html = writingWorkflow(book, chapter, options);
+  assert.match(html, /data-action="approve-chapter"[^>]*disabled/u);
+  assert.match(html, /形态提示还有未处理项/u);
+  const edited = { ...chapter, pendingDraft: { ...chapter.pendingDraft, edited: true } };
+  const editedHtml = writingWorkflow(book, edited, options);
+  assert.doesNotMatch(editedHtml, /data-action="approve-chapter"[^>]*disabled/u);
+  assert.doesNotMatch(editedHtml, /形态提示还有未处理项/u);
+  const editorArgs = { directoryOpen: false, directoryQuery: '', editingChapter: '', reviewMode: false, reviewState: null, ...options,
+    dock: '', reviewPanel: '', trialRunning: false, handoff: null, busy: false };
+  assert.match(editor(book, chapter, editorArgs), /未处理完，暂不能采纳/u);
+  assert.match(editor(book, edited, editorArgs), /已人工微调，仅作参考/u);
 });
 
 test('正式档：硬项未处理不能采纳，也就不能定稿', () => {
