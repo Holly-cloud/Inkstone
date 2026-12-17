@@ -1,0 +1,9 @@
+{
+  "channel": "stable",
+  "version": "0.3.13",
+  "url": "https://github.com/Holly-cloud/Inkstone/releases/download/v0.3.13/Inkstone-Setup-0.3.13-x64.exe",
+  "size": 221413289,
+  "sha256": "ebb88371b2afefd713ab133accab12da6e0ec9ef81a4a9825beb9a74bdadbd85",
+  "publishedAt": "2026-12-17T06:03:21.093Z",
+  "notes": "本次更新：\n• 更新检查改用 GitHub 更新清单，无新版本时正常显示云端版本号，并明确区分直连与备用连接状态。\n• 正式档新增 20 章（20 集）规格，支持选档、准备度与调用上限。\n• 重做创建作品窗口布局与切换动效，收紧分支隔离与矮屏显示。\n• 任务面板只显示当前作品的任务；BL 线路默认模型调整为 gpt-6.2-sol。\n• 修正章纲与叙事段伏笔 ID 对应；准备降级时提示基础岗位接手并展示两次尝试诊断。"
+}
