@@ -391,6 +391,16 @@ function writingTaskFields(book, batch) {
   };
 }
 
+function appendProgress(book, append) {
+  return { done: append?.outlines?.length ?? 0, total: append?.requestedCount ?? 0, unit: '章', callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0 };
+}
+
+function appendPhase(batch, append) {
+  if (batch.kind === 'volumes') return '正在生成续篇卷';
+  if (batch.kind === 'segments') return '正在规划续篇段';
+  return '正在生成章纲 · 第 ' + (batch.start + 1) + '–' + batch.end + '/' + append.requestedCount + ' 章';
+}
+
 function writingOutcome(batch) {
   if (batch?.state === 'done') {
     return { status: 'done', result: { summary: '已生成本批 ' + batch.chapterIds.length + ' 章正文，并更新事实与角色状态。' } };
@@ -1324,12 +1334,23 @@ function confirmAppend(action, key, data) {
       dialog.close();
       const controller = new AbortController();
       formalJob = { controller, workspace, book, projectId: book.id, kind: 'append' };
+      let task = null;
       try {
-        beginAppend(book, count, purpose);
+        const append = beginAppend(book, count, purpose);
+        const started = new Date().toISOString();
+        task = pushTask({
+          kind: 'formal-append', action: '追加章节', projectId: book.id, projectTitle: book.title,
+          phase: '正在准备追加', progress: appendProgress(book, append),
+          target: { view: 'write', continuation: true }, source: { type: 'append', id: append.id },
+          dedupeKey: 'formal-append:' + book.id, startedAt: started, at: started,
+        });
+        notice('已开始：追加 ' + count + ' 章章纲');
         await save(() => {});
         let batch, errors = [], formatRetries = 0;
         while ((batch = nextAppendBatch(book))) {
           if (p.usedCalls >= p.callLimit) throw failureError('budget');
+          const live = book.production.append;
+          if (task) touchTask(task.id, { phase: appendPhase(batch, live), progress: appendProgress(book, live) });
           let parsedReply, skipBatch = false;
           const parseAppend = text => {
             const parsed = parsePlan(text);
@@ -1375,13 +1396,21 @@ function confirmAppend(action, key, data) {
           formatRetries = 0;
           errors = [];
           stageAppendBatch(book, batch, result);
+          if (task) touchTask(task.id, { progress: appendProgress(book, book.production.append) });
           delete p.attempt;
           await save(() => {});
         }
         notice('追加章纲候选已保存，请检查后发布新计划版。');
+        if (task) settleTask(task.id, { status: 'done', result: { summary: '已生成追加 ' + (book.production.append?.requestedCount ?? count) + ' 章的续篇章纲候选，检查后发布新计划版。' } });
       } catch (error) {
+        const cancelled = controller.signal.aborted;
+        const code = cancelled ? 'cancelled' : (error.failureCode || 'operation');
+        const reason = failureText(cancelled ? 'cancelled' : error.failureCode, 'prepare', error.authorDetail ?? '', error.transportHint);
+        if (task) settleTask(task.id, cancelled
+          ? { status: 'cancelled', result: { summary: '已停止追加；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' } }
+          : { status: 'failed', error: { code, message: reason, ...(error.authorDetail && { authorDetail: error.authorDetail }), ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
         if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
-        notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare', error.authorDetail ?? '', error.transportHint));
+        notice(reason);
       } finally { formalJob = null; if (here()) { view = 'write'; render(); } else syncFormalChrome(); }
       return false;
     });
@@ -2773,6 +2802,11 @@ const actions = {
       if (activeHandoff?.taskId === taskId && formalJob) formalJob.controller.abort();
       return;
     }
+    if (task.kind === 'formal-append') {
+      if (formalJob?.kind === 'append' && formalJob.book?.id === task.projectId) formalJob.controller.abort();
+      else notice('请先打开该作品，再取消追加。');
+      return;
+    }
     const book = normalDb.projects.find((item) => item.id === task.projectId);
     const state = book ? (project() === book ? session() : sessions.get(book)) : null;
     if (state?.job?.taskId === taskId) { cancelModelJob(state, state.job); render(); return; }
@@ -2800,6 +2834,7 @@ const actions = {
     if (target.review) { reviewMode = true; dock = 'review'; }
     else if (target.dock) { dock = target.dock; }
     render();
+    if (target.continuation) { const continuation = document.getElementById('writing-continuation'); if (continuation) continuation.open = true; }
     if (target.annotationId) document.querySelector('.review-card[data-annotation-id="' + CSS.escape(target.annotationId) + '"]')?.scrollIntoView({ block: 'nearest' });
   },
   prompt: assistantSend,

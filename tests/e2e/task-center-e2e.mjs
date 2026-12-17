@@ -201,19 +201,24 @@ async function runTaskCenter() {
       const book = snapshot.projects.find((item) => item.title === '任务聚合验收');
       book.production.writingBatch = { id: 'recovered-batch', planVersion: book.production.planVersion, chapterIds: [book.chapters[0].id, book.chapters[1].id], cursor: 0, state: 'running', usedCalls: 1, callLimit: 4, chapterUsed: 1, perChapterLimit: 4, parts: [] };
       book.chapters[0].handoffAttempt = { id: 'recovered-handoff', revision: book.chapters[0].version, fingerprint: 'stale' };
+      book.production.attempt = { id: 'stale-attempt', errors: ['旧错误'] };
+      book.production.append = { id: 'recovered-append', status: 'draft', requestedCount: 2, chapterIds: [book.chapters[0].id, book.chapters[1].id], outlines: [], volumes: [], segments: [] };
       store.putSnapshot(JSON.stringify(snapshot));
     } finally { store.close(); }
     await launch();
     await openHomeProject(page, '任务聚合验收');
     await page.locator('.task-trigger .task-pip').waitFor();
     await openPanel();
-    await page.waitForFunction(() => document.querySelectorAll('.task-panel .task-view[data-task-state="interrupted"]').length >= 2);
+    await page.waitForFunction(() => document.querySelectorAll('.task-panel .task-view[data-task-state="interrupted"]').length >= 3);
     const panelText = await page.locator('.task-panel').innerText();
     assert.match(panelText, /上次正文生成/);
     assert.match(panelText, /重新提取事实与角色状态/);
     assert.match(panelText, /上次提取中断/);
-    await until('清理已随导航保存', (book) => !book.chapters[0].handoffAttempt && book.production.writingBatch?.state === 'paused');
-    console.log('✓ 重启派生：运行中批次与残留交接显示为中断任务并清理残留');
+    assert.match(panelText, /追加章节/);
+    assert.match(panelText, /上次追加章纲没有完成；已生成的候选仍保留/);
+    assert.match(panelText, /查看续篇/);
+    await until('清理已随导航保存', (book) => !book.chapters[0].handoffAttempt && book.production.writingBatch?.state === 'paused' && !book.production.attempt && book.production.append?.status === 'draft');
+    console.log('✓ 重启派生：运行中批次、残留交接与进行中的追加显示为中断任务并清理残留');
 
     console.log('PASS task-center: formal writing, handoff cancel/summary, review writeback, restart recovery');
   } finally {

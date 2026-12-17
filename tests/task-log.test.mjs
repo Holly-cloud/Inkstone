@@ -183,6 +183,48 @@ test('重启派生筹备失败或暂停任务，保留批次与诊断', () => {
   assert.equal(tasks[0].unread, true);
 });
 
+test('追加章节任务：显示章纲进度、取消操作与查看续篇，长调用不判成没有新动静', () => {
+  const running = createTask({ id: 'append', kind: 'formal-append', action: '追加章节', projectId: 'p', projectTitle: '潮门续篇验收', status: 'running',
+    phase: '正在生成章纲 · 第 6–10/20 章', progress: { done: 5, total: 20, unit: '章', callsUsed: 6, callLimit: 800 },
+    target: { view: 'write', continuation: true }, at: at(0) });
+  assert.equal(displayState(running, Date.parse(at(120))), 'running');
+  assert.match(taskTrigger([running]), /task-count">1</);
+  const runningHtml = taskPanel([running], Date.parse(at(65)));
+  assert.match(runningHtml, /追加章节/u);
+  assert.match(runningHtml, /正在生成章纲 · 第 6–10\/20 章/u);
+  assert.match(runningHtml, /本批 5\/20 章 · 调用 6\/800/u);
+  assert.match(runningHtml, /data-action="task-cancel" data-value="append"/);
+  const done = { ...running, status: 'done', phase: '已完成', result: { summary: '已生成追加 20 章的续篇章纲候选，检查后发布新计划版。' }, endedAt: at(2), lastAt: at(2), unread: false };
+  const doneHtml = taskPanel([done], Date.parse(at(3)));
+  assert.match(doneHtml, /查看续篇/u);
+  assert.match(doneHtml, /已生成追加 20 章的续篇章纲候选，检查后发布新计划版。/u);
+});
+
+test('重启派生进行中的追加候选为中断任务，清掉残留尝试但保留候选', () => {
+  const book = { id: 'p', title: '潮门续篇验收', chapters: [{ id: 'c1', title: '尾章' }, { id: 'c81', title: '第八十一章' }],
+    production: { usedCalls: 7, callLimit: 800, attempt: { id: 'a1', errors: ['旧错误'] },
+      append: { id: 'ap1', status: 'draft', requestedCount: 20, chapterIds: ['c81'], outlines: [], volumes: [], segments: [] } } };
+  const tasks = deriveStartupTasks(book, { at: at(0) });
+  assert.equal(tasks.length, 1);
+  const task = tasks[0];
+  assert.equal(task.kind, 'formal-append');
+  assert.equal(task.action, '追加章节');
+  assert.equal(task.status, 'interrupted');
+  assert.equal(task.phase, '上次追加章纲生成中断');
+  assert.equal(task.chapterId, 'c81');
+  assert.match(task.error.message, /已生成的候选仍保留/u);
+  assert.deepEqual(task.progress, { done: 0, total: 20, unit: '章', callsUsed: 7, callLimit: 800 });
+  assert.deepEqual(task.target, { view: 'write', continuation: true });
+  assert.equal(task.unread, true);
+  assert.equal(book.production.attempt, undefined);
+  assert.equal(book.production.append.status, 'draft');
+  const partial = { ...book, chapters: [{ id: 'c1', title: '尾章' }, { id: 'c81', title: '八十一' }, { id: 'c82', title: '八十二' }],
+    production: { ...book.production, append: { ...book.production.append, outlines: [{ id: 'c81' }], chapterIds: ['c81', 'c82'] } } };
+  assert.equal(deriveStartupTasks(partial, { at: at(0) })[0].chapterId, 'c82');
+  const staged = { ...book, production: { ...book.production, append: { ...book.production.append, status: 'review' } } };
+  assert.deepEqual(deriveStartupTasks(staged, { at: at(0) }), []);
+});
+
 test('任务列表按作品过滤：只显示当前作品，未关联作品的旧任务不串入', () => {
   const all = [
     createTask({ id: 'a', action: '筹备基础资料', projectId: 'p1', projectTitle: '斗破', status: 'running', at: at(0) }),

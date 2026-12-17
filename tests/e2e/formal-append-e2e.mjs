@@ -90,6 +90,36 @@ try {
   const tailBody = tail.chapters[79].body;
   const tailVersion = tail.chapters[79].version;
 
+  // 追加章纲进入任务面板：运行中可见进度与取消，停止后候选保留，取消追加即可重新发起。
+  await app.evaluate((_, value) => { process.env.ZHIJIAN_FORMAL_STUB = value; }, 'slow');
+  await consolePanel().locator('#writing-continuation > summary').click();
+  await consolePanel().locator('#writing-continuation').getByText('追加章节 · 续篇段', { exact: true }).waitFor();
+  await action('production-append').click();
+  await dialog().locator('[name="count"]').fill('1');
+  await dialog().locator('[name="purpose"]').fill('先验证追加任务取消。');
+  await dialog().getByRole('button', { name: '追加章节到原作品', exact: true }).click();
+  await page.locator('.task-trigger .task-count').waitFor();
+  await page.locator('.task-trigger').click();
+  const runningAppend = page.locator('.task-panel .task-view[data-task-state="running"]').filter({ hasText: '追加章节' });
+  await runningAppend.waitFor();
+  assert.match(await runningAppend.innerText(), /本批 0\/1 章/u);
+  await runningAppend.locator('[data-action="task-cancel"]').click();
+  await page.locator('#toast').filter({ hasText: '已按你的操作停止' }).waitFor();
+  const cancelledAppend = page.locator('.task-panel .task-view[data-task-state="cancelled"]').filter({ hasText: '追加章节' });
+  await cancelledAppend.waitFor();
+  assert.match(await cancelledAppend.innerText(), /已停止追加；已生成的候选仍保留/u);
+  await cancelledAppend.locator('[data-action="task-jump"]').click();
+  await page.locator('.task-panel').waitFor({ state: 'detached' });
+  const cancelledContinuation = consolePanel().locator('#writing-continuation');
+  await page.waitForFunction(() => document.querySelector('#writing-continuation')?.open === true);
+  await app.evaluate((_, value) => { if (value) process.env.ZHIJIAN_FORMAL_STUB = value; else delete process.env.ZHIJIAN_FORMAL_STUB; }, '');
+  await until('取消后追加候选保留', (book) => book.production.append?.status === 'draft' && !book.production.attempt && book.chapters.length === 81);
+  await action('production-append-cancel').click();
+  await dialog().locator('button[type="submit"]').click();
+  await until('取消追加清理候选', (book) => !book.production.append && book.chapters.length === 80);
+  await saved();
+  if (await cancelledContinuation.evaluate((el) => el.open)) await cancelledContinuation.locator('summary').first().click();
+
   const continuation = consolePanel().locator('#writing-continuation');
   await continuation.getByText('可追加章节', { exact: true }).waitFor();
   assert.equal(await continuation.evaluate(el => el.open), false);

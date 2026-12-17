@@ -25,12 +25,13 @@ function progressText(task) {
 function actionFor(task, state) {
   if (state === 'running' || state === 'stale') {
     if (['formal-writing', 'formal-prepare'].includes(task.kind)) return button('暂停', 'task-pause', { value: task.id, style: 'toolbar' });
-    if (['handoff', 'assistant', 'draft', 'review-ai', 'facts-extract', 'project-ai'].includes(task.kind)) {
+    if (['handoff', 'assistant', 'draft', 'review-ai', 'facts-extract', 'project-ai', 'formal-append'].includes(task.kind)) {
       return button('取消', 'task-cancel', { value: task.id, style: 'ghost subtle' });
     }
     return '';
   }
   const label = task.kind === 'formal-prepare' ? '查看筹备'
+    : task.kind === 'formal-append' ? '查看续篇'
     : task.kind === 'review-generate' ? '查看批注'
     : task.kind === 'review-apply' ? '查看修订'
       : task.kind === 'handoff' ? '查看角色状态'

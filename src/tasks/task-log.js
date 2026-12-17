@@ -86,8 +86,8 @@ export function findActiveTask(list, dedupeKey) {
 export function displayState(task, now = Date.now()) {
   if (!task) return '';
   if (task.status !== 'running') return task.status;
-  // 筹备单批模型调用通常 1–3 分钟，等待期间以已用时间计时，不按 45 秒判成卡住。
-  if (task.kind === 'formal-prepare') return 'running';
+  // 筹备与追加单批模型调用通常 1–3 分钟，等待期间以已用时间与进度为准，不判成没有新动静。
+  if (['formal-prepare', 'formal-append'].includes(task.kind)) return 'running';
   return now - Date.parse(task.lastAt) > taskLimits.staleMs ? 'stale' : 'running';
 }
 
@@ -116,6 +116,24 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       target: { view: 'write', chapterId },
       unread: recovered, at,
     }));
+  }
+  const append = book?.production?.append;
+  if (append && append.status === 'draft' && Number.isFinite(append.requestedCount) && append.requestedCount > 0) {
+    const done = append.outlines?.length ?? 0;
+    const chapterId = append.chapterIds?.[done] ?? append.chapterIds?.[0] ?? '';
+    tasks.push(createTask({
+      kind: 'formal-append', action: '追加章节',
+      projectId: book.id, projectTitle: book.title, chapterId,
+      chapterLabel: chapterId ? chapterLabel(book, chapterId) : '',
+      status: 'interrupted', phase: '上次追加章纲生成中断',
+      progress: { done, total: append.requestedCount, unit: '章',
+        callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0 },
+      error: { code: 'interrupted', message: '上次追加章纲没有完成；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' },
+      source: { type: 'append', id: append.id || '' },
+      target: { view: 'write', continuation: true },
+      unread: true, at,
+    }));
+    delete book.production.attempt;
   }
   const prep = book?.production?.preparation;
   if (prep && ['failed', 'paused', 'blocked'].includes(prep.state)) {
