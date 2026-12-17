@@ -70,6 +70,7 @@ export function createProjectTransfer({ desktop, dialog, project, workspace, act
     const book = project();
     // 完整 JSON 备份带上改动记录；上限 2000 条，再多要走专门的日志导出（段 3 起才需要）。
     const changes = format === 'json' && desktop ? await loadChanges(book.id) : [];
+    const plain = format === 'txt';
     const text = exportText(book, format, changes);
     if (desktop) {
       dialog.close();
