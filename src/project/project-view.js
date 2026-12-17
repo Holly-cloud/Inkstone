@@ -104,7 +104,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const guideBlock = formal ? `<aside class="create-ext" aria-labelledby="ext-title" data-formal hidden><h3 class="ext-title" id="ext-title">扩展项</h3><label class="ext-field">全书创作指导<textarea name="guide" rows="6"></textarea></label></aside>` : '';
   const basics = `${field('书名', 'title', book?.title ?? '', 'required maxlength="80"')}${genreField}${modeField}`;
   const contents = book
-    ? `${basics}${memo('内容简介', 'intro', book.intro)}${book.premise ? memo(premiseFieldLabel, 'premise', book.premise) : ''}${memo('全书创作指导', 'guide', book.guide)}`
+    ? `${basics}${memo('内容简介', 'intro', book.intro)}${memo(premiseFieldLabel, 'premise', book.premise)}${memo('全书创作指导', 'guide', book.guide)}`
     : `<div class="create-grid"><div class="create-main">${basics}${premiseBlock}</div>${guideBlock}</div>`;
   // 错误提示固定在操作栏上方的 .dialog-foot；这个隐藏占位只用于让 showDialog 渲染该页脚。
   const fixedErrorSlot = '<span hidden></span>';

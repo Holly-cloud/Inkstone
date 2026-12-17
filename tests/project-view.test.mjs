@@ -104,11 +104,12 @@ test('编辑作品保持旧布局与简介/主线/指导编辑', () => {
   assert.doesNotMatch(form, /create-grid|create-ext|推荐预设|data-formal/u);
   assert.equal(submit(new URLSearchParams({ title: '潮门 2', genre: '历史', intro: '新简介', guide: '新指导', premise: '新主线' })), '作品信息已更新');
   assert.deepEqual({ title: book.title, genre: book.genre, intro: book.intro, guide: book.guide, premise: book.premise }, { title: '潮门 2', genre: '历史', intro: '新简介', guide: '新指导', premise: '新主线' });
+  // 自由作品建项时不收集主线；编辑作品必须能补填，否则「作品与规则」会永远标缺主线与结局。
   const legacy = { title: '旧作', genre: '', intro: '旧简介', guide: '旧指导' };
   let legacyForm, legacySubmit;
   editProject(legacy, { showDialog(_, markup, save) { legacyForm = markup; legacySubmit = save; }, addProject: () => assert.fail() });
   assert.match(legacyForm, /内容简介<textarea name="intro"/u);
-  assert.doesNotMatch(legacyForm, /name="premise"/u);
-  legacySubmit(new URLSearchParams({ title: '旧作', genre: '', intro: '旧简介', guide: '旧指导' }));
-  assert.equal(Object.hasOwn(legacy, 'premise'), false);
+  assert.match(legacyForm, /这是个什么故事？<textarea name="premise"[^>]*>\s*<\/textarea>/u);
+  legacySubmit(new URLSearchParams({ title: '旧作', genre: '', intro: '旧简介', guide: '旧指导', premise: ' 补上的主线 ' }));
+  assert.equal(legacy.premise, '补上的主线');
 });
