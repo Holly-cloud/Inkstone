@@ -8,7 +8,7 @@ Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台，两
 
 桌面版分三条线路：Pa 线路（`https://cf.api.fan`，Gemini 与 DeepSeek）、GC 线路（`https://gptcodex.top/v1`，GPT）和 BL 线路（`https://buliangrenai.com`，GPT）。每条线路各存各的密钥，互不覆盖。主进程先按任务认岗位，再看这个岗位选了哪条线路：默认 BL 线路的 GPT 负责大纲规划与资料提取（GC 线路可在岗位里改选），Gemini 负责构思与台词，DeepSeek 负责初稿续写、简介润色、辅助审阅、批注修订、工作台助手与写作规则。顶部「模型」页按线路分组列出模型，可以逐个岗位换线路，同一线路可服务多个岗位，选择记在本机 `app-config.json`；不改就维持这套默认分工。Gemini 使用原生 `generateContent`，GPT 和 DeepSeek 使用 Responses（`POST .../responses`）。辅助审阅不会改稿，AI 台词先进入人工待审区。
 
-Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html) 给出的 Responses 基址是 `https://cf.api.fan/v1`，`deepseek-flash` 走这个地址；GC 线路的 `gpt-6.2-sol` 走 `https://gptcodex.top/v1`；BL 线路默认 `gpt-6.3-astra`（可切换 `gpt-6.2-sol`）走站点公开配置给出的 `https://buliangrenai.com`，请求 `POST /responses`（站点网关同样注册了 `/v1/responses`）。[公开模型目录](https://www.packyapi.ai/api/pricing) 把 `openai-response` 映射为 `POST /v1/responses`。具体可用模型仍受令牌分组限制。请求与回包字段沿用 [OpenAI Responses 规范](https://developers.openai.com/api/docs/guides/migrate-to-responses/)。
+Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html) 给出的 Responses 基址是 `https://cf.api.fan/v1`，`deepseek-flash` 走这个地址；GC 线路的 `gpt-6.2-sol` 走 `https://gptcodex.top/v1`；BL 线路默认 `gpt-6.2-sol`（可切换 `gpt-6.3-astra`）走站点公开配置给出的 `https://buliangrenai.com`，请求 `POST /responses`（站点网关同样注册了 `/v1/responses`）。[公开模型目录](https://www.packyapi.ai/api/pricing) 把 `openai-response` 映射为 `POST /v1/responses`。具体可用模型仍受令牌分组限制。请求与回包字段沿用 [OpenAI Responses 规范](https://developers.openai.com/api/docs/guides/migrate-to-responses/)。
 
 桌面工作区和待审稿保存到 Electron 用户数据目录内的 `writing.sqlite`。点击右上角书名 →「导入作品」，可选择 Inkstone 作品 JSON 或旧工作区 JSON（上限 32 MB）。导入保留设定、正文、快照与待审稿；相同作品跳过，标识冲突保留为副本，不覆盖现有数据。
 
