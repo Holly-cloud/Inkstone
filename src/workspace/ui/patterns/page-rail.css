@@ -5,7 +5,7 @@
 .rail-name { display: flex; align-items: center; gap: 6px; color: var(--prep-ink); font-size: var(--size-small); font-weight: 650; }
 .page-rail-item[aria-current="true"] .rail-name { color: var(--accent-strong); }
 .rail-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.rail-dot[data-todo="true"] { background: var(--color-danger); }
+.rail-dot[data-todo="true"] { background: var(--color-danger-ink); }
 .rail-note { display: block; margin-top: 1px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
 
 @media (max-width: 620px) {
