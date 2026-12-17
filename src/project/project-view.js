@@ -3,6 +3,7 @@ import { field, memo, requireText } from '../shared/ui/fields.js';
 import { enabledRuleTexts, ruleItems } from '../writing-rules/rules-model.mjs';
 import { trialCount, trialDirectory, trialProject } from './trial-production.js';
 import { formalProject, formalModes, isFormal } from './formal-production.js';
+import { MIGRATION_CHOICE_LIST, isMigrationChoice, migrationProject } from '../book-migration/migration-model.mjs';
 import { canBootstrap } from './project-model.js';
 import { id } from '../chapters/chapter-model.js';
 
@@ -19,7 +20,7 @@ export const premiseOptions = [
   '边陲小镇的守夜人每晚都能看见一列不存在的火车进站。为了找回失踪的妹妹，他登上了那列车，终点却是二十年前的家乡。',
 ];
 
-export function projectPage(book, { formal = null, rulesOpen, group = 'basics' } = {}) {
+export function projectPage(book, { formal = null, migration = null, rulesOpen, group = 'basics' } = {}) {
   const bootstrap = canBootstrap(book);
   const intro = book.intro?.trim(), premise = book.premise?.trim(), guide = book.guide?.trim();
   const outline = book.chapters.filter(chapter => chapter.beat?.trim()).length;
@@ -68,6 +69,7 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
     [entry('打开资料', 'library'), entry('打开伏笔', 'threads'), entry('打开大纲', 'outline')].join(''));
 
   const groups = [
+    ...(migration ? [{ id: 'migration', ...migration.group }] : []),
     { id: 'basics', label: '作品与规则', note: missingNote(basicsMissing, '齐了'), todo: basicsMissing.length > 0, html: basicsCard },
     { id: 'library', label: '故事资料', note: missingNote(libraryMissing, '齐了'), todo: libraryMissing.length > 0, html: libraryCard },
     ...(hasPlan ? [
@@ -76,7 +78,8 @@ export function projectPage(book, { formal = null, rulesOpen, group = 'basics' }
     ] : []),
   ];
   // 没选过就按作品类型给个起点：正式档先看筹备，自由档先看作品与规则。
-  const shown = groups.find(item => item.id === group) ?? groups.find(item => item.id === (hasPlan ? 'prep' : 'basics')) ?? groups[0];
+  const preferred = migration?.group?.prefer || migration?.prefer ? 'migration' : hasPlan ? 'prep' : 'basics';
+  const shown = groups.find(item => item.id === group) ?? groups.find(item => item.id === preferred) ?? groups[0];
   // 左栏是骨架：切组只换右侧的卡，主区顶部基线不动。
   return `<div class="page-shell">
     <nav class="page-rail" aria-label="写作准备分组">${groups.map(item => `<button type="button" class="page-rail-item" data-action="prep-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name"><span class="rail-dot" data-todo="${item.todo}"></span>${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
@@ -95,9 +98,14 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
     ...(allowFormal ? [['formal20', '计划写作 · 20 章'], ['formal60', '计划写作 · 60 章'], ['formal80', '计划写作 · 80 章']] : []),
     ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : []),
   ];
+  const migrationModes = allowFormal ? MIGRATION_CHOICE_LIST : [];
+  const migrationOption = ([value, label]) => `<label class="mode-option-migration"><input type="radio" name="mode" value="${escape(value)}"${value === defaultMode ? ' checked' : ''}><span>${escape(label)}</span></label>`;
   const modeOption = ([value, label], extraClass = '') => `<label class="mode-option${extraClass}"><input type="radio" name="mode" value="${escape(value)}"${value === defaultMode ? ' checked' : ''}><span>${escape(label)}</span></label>`;
+  const migrationField = migrationModes.length
+    ? `<div class="mode-migration" data-migration-modes><span class="mode-special-title">迁书写作</span><div class="mode-list">${migrationModes.map((item) => migrationOption([item.value, item.label])).join('')}</div><div class="mig-create-hints" data-migration-hints hidden><span class="mode-special-hint">从外部 TXT 抽取题材无关的叙事结构，再按你确认的新题材与设定重构；不是逐章换名或同义改写。</span><span class="mode-special-hint mode-migration-cost" data-migration-cost-hint>「遵循原书规模」章数随原稿；调用次数、耗时与费用更高（解析原稿后给出估算）。</span></div></div>`
+    : '';
   const modeField = !book && (allowFormal || allowTrial)
-    ? `<fieldset class="mode-options"><legend>建项方式</legend><div class="mode-list">${regularModes.map((item) => modeOption(item)).join('')}</div><div class="mode-special"><span class="mode-special-title">特殊规格</span>${modeOption(['manual', '自由写作'], ' mode-option-special')}<span class="mode-special-hint">不走筹备批次，章节自己加</span></div></fieldset>`
+    ? `<fieldset class="mode-options"><legend>建项方式</legend><div class="mode-list">${regularModes.map((item) => modeOption(item)).join('')}</div><div class="mode-special"><span class="mode-special-title">特殊规格</span>${modeOption(['manual', '自由写作'], ' mode-option-special')}<span class="mode-special-hint">不走筹备批次，章节自己加</span></div>${migrationField}</fieldset>`
     : '';
   const premisePresets = premiseOptions.map((item) => `<button type="button" class="premise-preset" data-premise-option="${escape(item)}"><span class="sr-only">推荐预设：</span><span class="preset-text">${escape(item)}</span><span class="preset-state">已填入</span></button>`).join('');
   const premiseBlock = formal ? `<div class="premise-block" data-formal hidden><label>${premiseFieldLabel}<textarea name="premise" rows="3" aria-describedby="premise-preset-hint"></textarea></label><section class="premise-presets" aria-labelledby="premise-preset-title"><div class="preset-head"><span class="preset-badge" id="premise-preset-title">推荐预设</span><span class="preset-hint" id="premise-preset-hint">点一句填入，可修改</span></div><div class="preset-list" role="group" aria-labelledby="premise-preset-title" aria-describedby="premise-preset-hint">${premisePresets}</div></section></div>` : '';
@@ -119,6 +127,9 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
         return '作品信息已更新';
       }
       const mode = values.get('mode');
+      if (allowFormal && isMigrationChoice(mode)) {
+        return addProject(migrationProject({ title, genre: values.get('genre')?.trim() ?? '', intro: '', guide: '' }, mode));
+      }
       if (allowFormal && Object.hasOwn(formalModes, mode)) {
         const guide = values.get('guide')?.trim() ?? '';
         return addProject(formalProject({

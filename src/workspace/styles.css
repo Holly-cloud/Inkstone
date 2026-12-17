@@ -832,3 +832,35 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
   .task-panel { width: min(392px, calc(100% - 30px)); right: 15px; top: 86px; bottom: 65px; }
 }
 
+/* 迁书：写作准备里的四步卡片与表格 */
+.mig-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 10px; padding: 0; }
+.mig-step { display: flex; }
+.mig-step-button[aria-current="step"] { border-color: var(--accent); color: var(--accent-strong); font-weight: 600; background: var(--accent-fill); }
+.mig-step-no { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; background: #e8e4ef; color: #413663; font-size: 11px; }
+.mig-block { margin-top: 12px; }
+.mig-block h3 { margin: 0 0 6px; font-size: 13px; color: #413663; }
+.mig-block h4 { margin: 10px 0 4px; font-size: 12px; color: #56506a; }
+.mig-table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid #e4e0ea; border-radius: 6px; background: #fff; }
+.mig-table { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.45; }
+.mig-table th, .mig-table td { padding: 4px 6px; border-bottom: 1px solid #efeaf4; text-align: left; vertical-align: top; }
+.mig-table th { background: #f7f4fb; color: #56506a; font-weight: 600; white-space: nowrap; }
+.mig-table td input[type="text"] { width: 100%; min-width: 130px; }
+.mig-table .badge { margin: 1px 2px 1px 0; }
+.mig-row-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 150px; }
+.mig-inline { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.mig-split { display: inline-flex; gap: 4px; align-items: center; }
+.mig-split input { width: 72px; }
+.mig-warnings { margin: 6px 0; padding-left: 18px; color: #7a4a00; font-size: 12px; line-height: 1.6; }
+.mig-form { display: grid; gap: 8px; }
+.mig-cost { color: #8a4b00; font-weight: 600; }
+.mig-chapter-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.mig-review-text { white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.7; background: #f8f6fb; padding: 8px; border-radius: 6px; }
+.mode-migration { margin-top: 6px; padding-top: 6px; border-top: 1px solid #e4e0ea; display: grid; gap: 4px; }
+.mig-create-hints { display: grid; gap: 2px; }
+.mig-create-hints[hidden] { display: none; }
+.dialog-body .mode-option-migration { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); cursor: pointer; }
+.dialog-body .mode-option-migration:has(:checked) { border-color: var(--ink); font-weight: 600; background: #f1eaf9; }
+.dialog-body .mode-option-migration:has(:focus-visible) { outline: 2px solid var(--color-running); outline-offset: 2px; }
+.mode-option-migration input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mig-panel .prep-footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+

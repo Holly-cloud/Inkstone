@@ -21,6 +21,8 @@ const files = new Map([
     'workspace/home-view.js',
     'book-migration/source-parse.mjs',
     'book-migration/migration-model.mjs',
+    'book-migration/migration-view.js',
+    'book-migration/migration-client.js',
     'assistant/assistant-view.js',
     'assistant/tools.js',
     'assistant/agent-loop.js',

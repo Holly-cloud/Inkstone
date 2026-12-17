@@ -485,7 +485,7 @@ test('开书：居中紧凑/完整布局、推荐预设、宽高动效边界、�
     assert.equal(await mode.getByRole('radio', { name: '计划写作 · 60 章', exact: true }).isChecked(), true, '默认回到正式规格默认档');
     assert.equal(await freeRadio.isChecked(), false, '自由写作默认不选中');
     assert.equal(await dialog.getByText('自由写作（章节自己加）').count(), 0);
-    assert.equal(await mode.getByRole('radio').count(), 4);
+    assert.equal(await mode.getByRole('radio').count(), 8, '常规 3 档 + 自由写作 + 迁书 4 档');
     assert.equal(await mode.getByRole('radio', { name: '计划写作 · 20 章' }).count(), 1);
     // 自由写作是特殊规格：独立分区、虚线样式，与正式规格分开
     assert.equal(await mode.locator('.mode-list .mode-option').count(), 3);

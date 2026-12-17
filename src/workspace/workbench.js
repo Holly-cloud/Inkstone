@@ -44,6 +44,9 @@ import { reviewDock } from '../review/review-view.js';
 import { createRulesEditor } from '../writing-rules/rules-editor.js';
 import { rulesPromptInput } from '../writing-rules/bridge.mjs';
 import { traceView } from '../model-access/trace-structure.mjs';
+import { createMigrationController } from '../book-migration/migration-client.js';
+import { isMigrationChoice, isMigrationProject, migrationReadyFor } from '../book-migration/migration-model.mjs';
+import { migrationRailGroup } from '../book-migration/migration-view.js';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
@@ -705,7 +708,7 @@ function render({ restoreFocus = false } = {}) {
   const flow = workflowState(book, current);
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState(book)) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
+    project: () => { const migrationGroup = book.migration ? migrationRailGroup(migrationController.buildVm(book)) : null; return projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState(book)) : null, migration: migrationGroup ? { group: migrationGroup, prefer: migrationGroup.prefer } : null, rulesOpen: rulesEditor.open, group: prepGroup }); },
     outline: () => outlinePage(book),
     library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: ownsFormalJob(book) }),
     threads: () => threadsPage(book),
@@ -800,6 +803,20 @@ function showDialog(title, contents, submit = null, submitLabel = title, foot = 
   (kind === 'confirm' || kind === 'danger' || kind === 'result' ? dialog.querySelector('.dialog-actions button') : firstField ?? dialog.querySelector('.dialog-actions button, .dialog-head button'))?.focus({ preventScroll: true });
 }
 
+const migrationController = createMigrationController({
+  desktop, generate, roleLineLabel, notice: (message) => notice(message), render: () => render(), showDialog, dialog,
+  saveBook: async (book) => {
+    const target = { workspace: db, book, chapterId: db.chapterId };
+    persist(undefined, false, target);
+    const ok = await latestSave;
+    if (!ok) throw new Error('未能保存迁书资料，请重试。');
+    if (view !== 'home' && project() === book) render();
+  },
+  getBook: () => project(),
+  getCurrentChapter: () => chapter(),
+  canDraft: (book) => formalCanDraft(book),
+});
+
 function stopCreationResize() {
   if (!creationResizeAnim) return;
   const old = creationResizeAnim;
@@ -861,7 +878,10 @@ function showProjectEditor(book) {
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
   };
   const syncMode = ({ animate = false } = {}) => {
-    const formal = Object.hasOwn(formalModes, modeValue());
+    const migrationChoice = isMigrationChoice(modeValue());
+    const migrationHints = dialog.querySelector('[data-migration-hints]');
+    if (migrationHints) migrationHints.hidden = !migrationChoice;
+    const formal = Object.hasOwn(formalModes, modeValue()) && !migrationChoice;
     const wasWide = dialog.dataset.creationLayout === 'wide';
     if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       stopCreationResize();
@@ -1590,7 +1610,8 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     notice('已开始：' + actionLabel + (fields.chapterId ? ' · ' + chapterLabel(book, fields.chapterId) : ''));
     await save();
     if (here() && view === 'write') render(); else syncFormalChrome();
-    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),repair:(input,signal) => generate('formal-prose-repair',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); if (here() && view === 'write') render(); else syncFormalChrome(); }});
+    const migrationGuard = isMigrationProject(book) ? await migrationController.guardFor(book) : null;
+    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),repair:(input,signal) => generate('formal-prose-repair',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),migrationGuard,onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); if (here() && view === 'write') render(); else syncFormalChrome(); }});
     if (batch.state === 'done') {
       const first = book.chapters.find(c => c.id === batch.chapterIds[0]);
       if (first) {
@@ -3276,6 +3297,12 @@ function dispatchAction(name, value, data) {
   if (name === 'open-assistant') return actions[name](value);
   if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
   if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-check', 'update-download', 'update-install'].includes(name)) return;
+  if (name.startsWith('migration-')) {
+    if (closing) return;
+    if (formalJob || trialJob) { notice('请先暂停或等当前任务完成。'); return; }
+    if (switching) return;
+    return migrationController.handleAction(name, value, data);
+  }
   const book = project();
   const decision = capabilityPolicy(name, capabilityState(book, chapter(), taskFlags(book)));
   if (!decision.allowed) {
@@ -3346,6 +3373,7 @@ dialog.addEventListener('change', async (event) => {
 });
 
 app.addEventListener('change', async (event) => {
+  if (event.target.closest?.('#migration-card') || event.target.id === 'migration-source-file') { migrationController.handleChange(event); return; }
   if (event.target.id === 'diagnosis-line') { void readLineDiagnosis(); return; }
   if (event.target.name?.startsWith('local-key-source')) {
     const gateway = event.target.closest('.gateway-card')?.dataset.gateway ?? 'pa';

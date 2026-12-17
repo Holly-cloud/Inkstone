@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs';
 import * as formal from '../../src/model-access/formal-stub.mjs';
 import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
+import { migrationTransport as migrationStubTransport } from './migration-stub.mjs';
 
 let invalidThenBadUsed = false;
 let handoffFailedOnce = false;
 let complianceFallbackUsed = false;
 let complianceMixedMode = '', complianceMixedCalls = 0;
-globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, async formalTransport(endpoint, options) {
+globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, migrationTransport: migrationStubTransport, async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   // 主岗位回不合规文本（syntax），基础岗位回合法 JSON 但字段不全（structure）；slow 版本拖慢基础岗位以便看到降级进行中的提示。
   if (mode === 'compliance-fallback-mixed' || mode === 'compliance-fallback-mixed-slow') {
