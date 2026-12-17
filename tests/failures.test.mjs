@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failures, failureText } from '../src/model-access/failures.js';
+import { failures, failureText, errorProbeText } from '../src/model-access/failures.js';
 import { runModel } from '../src/model-access/service.mjs';
 import { failTransport, transportFailureCases } from './fixtures/transport-failures.mjs';
 import { parsePlan } from '../src/model-access/client.js';
@@ -82,4 +82,31 @@ test('筹备格式失败的人话文案不把给模型的校验指令当主文�
   assert.match(structure, /重试本批/u);
   assert.doesNotMatch(structure, /请将 result|字段：/u);
   assert.match(failureText('syntax', 'prepare', '回包 JSON 语法错误：缺少逗号'), /模型返回的格式不符合本批要求/u);
+});
+
+test('真实错误探针集中显示原始错误、校验原因、上游响应与两次尝试，并脱敏密钥', () => {
+  assert.equal(errorProbeText(null), '');
+  assert.equal(errorProbeText({ failureCode: 'budget' }), '', '只有错误码没有真实细节时不显示空探针');
+  const secret = 'Bearer super-secret-token-123';
+  const probe = errorProbeText({
+    failureCode: 'syntax',
+    authorDetail: '第 12 个字符附近缺少引号 ' + secret,
+    diagnostic: {
+      code: 'syntax', httpStatus: 422, responseLabel: '模型回包解析未通过',
+      parseError: { reason: 'events[0].day 必须为正整数' }, preview: '上游原文 ?api_key=query-secret',
+      fallbackNotice: 'AI刚才流口水了，正在让deepseek接手。',
+      attempts: [
+        { role: 'primary', failureCode: 'syntax', message: '主岗位回了 Markdown 细纲。' },
+        { role: 'base', failureCode: 'structure', httpStatus: 200, message: '基础岗位缺少字段。' },
+      ],
+    },
+  });
+  assert.match(probe, /^错误码：syntax/mu);
+  assert.match(probe, /^原始错误：第 12 个字符附近缺少引号 ［已隐藏］/mu);
+  assert.match(probe, /^校验原因：events\[0\]\.day 必须为正整数/mu);
+  assert.match(probe, /^主岗位原始错误：错误码 syntax · 主岗位回了 Markdown 细纲。$/mu);
+  assert.match(probe, /^基础岗位原始错误：错误码 structure · HTTP 200 · 基础岗位缺少字段。$/mu);
+  assert.match(probe, /^上游响应原文：上游原文 \?api_key=［已隐藏］$/mu);
+  assert.match(probe, /^降级提示：AI刚才流口水了，正在让deepseek接手。$/mu);
+  assert.doesNotMatch(probe, /super-secret-token-123|query-secret/u);
 });

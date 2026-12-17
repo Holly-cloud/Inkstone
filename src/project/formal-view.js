@@ -6,7 +6,7 @@ import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationContent } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
 import { durationText, relativeTime, elapsedText } from '../assistant/task-model.js';
-import { failureAttempts, diagnosticText } from '../model-access/failures.js';
+import { failureAttempts, diagnosticText, errorProbeText } from '../model-access/failures.js';
 
 export const isFirstPreparation = p => p.phase === 'setup' && p.planVersion === 0 && p.usedCalls === 0 && !p.pendingPlan && !p.preparation;
 
@@ -163,12 +163,18 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : blockers.length ? '补齐下列缺项后再发布。' : '';
   const block = [...new Set([reason, ...blockers].filter(Boolean))];
   const errorCode = stop ? (stop.diagnostic?.code || stop.transportHint || stop.failureCode || '') : '';
+  const probe = stop ? errorProbeText(stop) : '';
   const diagnosticPanel = stop && errorCode && ['failed', 'blocked'].includes(stop.state)
     ? '<div class="failure-meta"><span class="failure-code">错误码：' + escape(errorCode) + '</span>' +
       button('复制诊断', 'copy-failure-diagnostic', { value: 'preparation', style: 'ghost' }) + '</div>' +
       (stop.diagnostic?.fallbackNotice ? '<p class="failure-fallback" aria-label="降级提示">' + escape(stop.diagnostic.fallbackNotice) + '</p>' : '') +
       failureAttemptList(stop.diagnostic) +
+      (probe ? '<details class="failure-probe" data-error-probe><summary>真实错误探针</summary><pre>' + escape(probe) + '</pre></details>' : '') +
       (stop.diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(stop.diagnostic)) + '</pre></details>' : '')
+    : '';
+  const routeLabel = ui.routes?.prepare || '';
+  const routeHint = routeLabel && (batch || ui.running)
+    ? '<p class="prep-route" data-prep-route="prepare">本批模型线路：<strong>' + escape(routeLabel) + '</strong>（大纲规划岗位，可在「模型线路」按岗位切换）</p>'
     : '';
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
   // 一句结论：当前状态 + 下一步该做什么。
@@ -183,6 +189,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
                 : position + '，还没开始。';
   return '<p class="prep-summary"><strong class="preparation-state" role="status">' + escape(status) + '</strong>' + escape(tail) + '</p>'
     + '<p class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</p>'
+    + routeHint
     + live
     + diagnosticPanel
     + '<dl class="prep-rows"><div class="prep-row"><dt>计划</dt><dd class="formal-plan-summary">' + (p.plan ? '已发布计划 v' + escape(p.planVersion) : '计划尚未放行') + ' · ' + p.targetCount + ' 章 · ' + p.defaultGoal + ' 字/章</dd></div></dl>'

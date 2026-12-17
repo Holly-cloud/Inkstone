@@ -129,3 +129,45 @@ test('主岗位与基础岗位都失败时同时展示两次尝试与降级提�
   assert.match(html, /原模型尝试：BL 线路 · GPT · gpt-6\.2-sol[\s\S]*错误码 syntax/u);
   assert.match(html, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash[\s\S]*错误码 structure/u);
 });
+
+test('筹备开始前显示本批将走的模型线路，放行后不挂过期的线路提示', () => {
+  const b = book();
+  const routes = { prepare: 'BL 线路 · GPT · gpt-6.2-sol', draft: 'Pa 线路 · DeepSeek · deepseek-flash', extract: 'Pa 线路 · DeepSeek · deepseek-flash' };
+  const before = formalView(b, { resultTab: '', routes }).prep.html;
+  assert.match(before, /data-prep-route="prepare">本批模型线路：<strong>BL 线路 · GPT · gpt-6\.2-sol<\/strong>（大纲规划岗位/u);
+  const running = formalView(b, { resultTab: '', routes, running: true, batch: { kind: 'story' } }).prep.html;
+  assert.match(running, /data-prep-route="prepare"/u, '运行中的当前批也标明线路');
+  b.production.phase = 'ready';
+  const released = formalView(b, { resultTab: '', routes }).prep.html;
+  assert.doesNotMatch(released, /data-prep-route/u, '已放行没有下一批，不显示线路提示');
+  assert.doesNotMatch(formalView(b, { resultTab: '' }).prep.html, /data-prep-route/u, '未取到岗位线路时不显示空提示');
+});
+
+test('真实错误探针在筹备失败卡展开真实错误，同时保留诊断详情与降级提示', () => {
+  const b = book(), p = b.production;
+  p.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(b), story: {}, world: {} };
+  p.preparation = {
+    state: 'failed', index: 3, total: 19, kind: 'timeline', failureCode: 'structure',
+    reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。',
+    authorDetail: 'events[0].day 必须为正整数，实际得到 0。', at: stamp(9),
+    diagnostic: {
+      code: 'structure', failureCode: 'structure', task: 'formal-prepare', responseLabel: '模型回包解析未通过',
+      parseError: { reason: 'events[0].day 必须为正整数。' }, preview: 'Bad Gateway 页面内容',
+      fallbackNotice: 'AI刚才流口水了，正在让deepseek接手。',
+      attempts: [
+        { role: 'primary', failureCode: 'structure', lineLabel: 'BL 线路 · GPT · gpt-6.2-sol', message: '主岗位事件日期写成 0。' },
+        { role: 'base', failureCode: 'syntax', lineLabel: 'Pa 线路 · DeepSeek · deepseek-flash', message: '基础岗位回了 Markdown。' },
+      ],
+    },
+  };
+  const html = formalView(b, { resultTab: '' }).prep.html;
+  assert.match(html, /<details class="failure-probe" data-error-probe><summary>真实错误探针<\/summary><pre>/u);
+  assert.match(html, /原始错误：events\[0\]\.day 必须为正整数，实际得到 0。/u);
+  assert.match(html, /校验原因：events\[0\]\.day 必须为正整数。/u);
+  assert.match(html, /主岗位原始错误：错误码 structure · 主岗位事件日期写成 0。/u);
+  assert.match(html, /基础岗位原始错误：错误码 syntax · 基础岗位回了 Markdown。/u);
+  assert.match(html, /上游响应原文：Bad Gateway 页面内容/u);
+  assert.match(html, /降级提示：AI刚才流口水了，正在让deepseek接手。/u);
+  assert.match(html, /查看诊断详情/u, '既有诊断详情入口保留');
+  assert.match(html, /aria-label="降级提示"/u, '既有降级提示保留');
+});

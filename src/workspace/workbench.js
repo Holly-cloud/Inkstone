@@ -159,9 +159,15 @@ function taskFlags(book) {
   const own = ownsFormalJob(book);
   return { activeTask: own, otherTaskRunning: Boolean(formalJob && !own) };
 }
+function roleLineLabel(roleId) {
+  const role = roleSettings?.roles?.find((item) => item.id === roleId);
+  const line = roleSettings?.lines?.find((item) => item.lineId === role?.line);
+  return line?.label ?? '';
+}
 function formalUiState(book) {
   const own = formalJob && formalJob.workspace === db && formalJob.book === book ? formalJob : null;
-  return { running: Boolean(own), otherTaskRunning: Boolean(formalJob && !own), task: session().task, resultTab, batch: own?.batch, stage: own?.stage, batchStartedAt: own?.batchStartedAt };
+  return { running: Boolean(own), otherTaskRunning: Boolean(formalJob && !own), task: session().task, resultTab, batch: own?.batch, stage: own?.stage, batchStartedAt: own?.batchStartedAt,
+    routes: { prepare: roleLineLabel('plan'), draft: roleLineLabel('draft'), extract: roleLineLabel('extract') } };
 }
 function showsPreparationProgress(book) {
   return view === 'project' && project() === book && isFormal(book) && (!prepGroup || prepGroup === 'prep');
@@ -1180,12 +1186,13 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     const reason = '第 ' + failure + '/' + total + ' 批「' + batchName + '」：' + failureText(code, 'prepare', error.authorDetail ?? '', error.transportHint);
     if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
     p.preparation = { state: kind, index: failure, total, kind: stalled?.kind ?? '', start: stalled?.start, end: stalled?.end, failureCode: code,
+      ...(error.authorDetail && { authorDetail: error.authorDetail }),
       ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }), reason, at: now() };
     state.task = taskStep(state.task, { at: now(), label: '第 ' + failure + '/' + total + ' 批 · ' + batchName + ' · 没有完成', detail: reason, status: kind === 'failed' ? 'fail' : kind });
     state.task = endTask(state.task, { at: now(), outcome: kind === 'paused' ? 'cancelled' : 'failed' });
     if (prepTask) {
       if (kind === 'paused') settleTask(prepTask.id, { status: 'paused', error: { code: 'paused', message: reason } });
-      else settleTask(prepTask.id, { status: 'failed', error: { code, message: reason, ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
+      else settleTask(prepTask.id, { status: 'failed', error: { code, message: reason, ...(error.authorDetail && { authorDetail: error.authorDetail }), ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
     }
     await save(() => {}).catch(() => {});
     notice(kind === 'paused' ? '已暂停筹备：停在第 ' + failure + '/' + total + ' 批。' : '筹备停在第 ' + failure + '/' + total + ' 批：本批没有保存，可查看原因后重试。');
@@ -1217,10 +1224,12 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const remaining = formalProgress(book).remaining;
   const context = () => JSON.stringify([formalBasis(book), p]);
   const before = context();
+  const routeLabel = roleLineLabel('plan');
   showDialog('继续筹备', dialogCopy(`会连续保存《${escape(book.title)}》剩余 ${remaining} 批候选。`, [
     `从「${escape(formalBatchLabel(batch))}」做到章纲；全部校验通过后自动发布并放行，可开始写正文。`,
     '不写正文，不改正典。',
     `本次最多 ${Math.min((remaining + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls)} 次；每批或每段校验失败最多重试 2 次。全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次，触顶即停。`,
+    ...(routeLabel ? ['本批模型线路：' + escape(routeLabel) + '（大纲规划岗位；可在「模型线路」切换）'] : []),
   ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope)}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
@@ -1247,9 +1256,11 @@ function confirmFormal(action) {
   const before = context();
   const label = releasing ? '整包 · 发布计划 v' + (p.planVersion + 1) : formalBatchLabel(batch);
   const title = releasing ? '发布并放行' : restarting ? '按当前资料重建候选' : p.preparation?.state === 'failed' ? '重试本批' : '准备下一批';
+  const routeLabel = releasing ? '' : roleLineLabel('plan');
   showDialog(title, dialogCopy(releasing ? `会发布《${escape(book.title)}》的完整计划和章纲。` : restarting ? `会从故事骨架重建《${escape(book.title)}》的候选。` : `会保存《${escape(book.title)}》的「${escape(label)}」候选。`, [
     releasing ? '不写正文，不调用模型。' : restarting ? '不改已发布计划。' : '只保存本批候选，不改正典。',
     `本次最多 ${releasing ? 0 : Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 3, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
+    ...(routeLabel ? ['本批模型线路：' + escape(routeLabel) + '（大纲规划岗位；可在「模型线路」切换）'] : []),
   ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(releasing ? '无' : sendingScope)}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
@@ -1451,7 +1462,11 @@ function confirmWriting(action, key, data) {
         `预计 ${budget.estimated} 次；每章最多 ${budget.perChapterLimit} 次；${resume ? '本批剩余' : '本批最多'} ${budget.callLimit} 次。`,
         '遇到冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费，已保存的内容不丢。',
         `替换正文时只保留上一版旧稿。${skipped.length ? '跳过已有稿或受保护的 ' + skipped.length + ' 章。' : ''}`,
-      ], header + '<ul>' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<p>跳过章节</p><ul>' + skipped.map(target).join('') + '</ul>' : '') + assumptions + '<p>默认由 DeepSeek 起稿并提取事实与角色状态；可在「模型线路」按岗位切换。</p><p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p>'), async () => {
+      ], header + '<ul>' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<p>跳过章节</p><ul>' + skipped.map(target).join('') + '</ul>' : '') + assumptions
+        + (roleLineLabel('draft') || roleLineLabel('extract')
+          ? '<p data-batch-route="writing">本批模型线路：起稿 ' + escape(roleLineLabel('draft') || '未设置') + '；提取事实与角色状态 ' + escape(roleLineLabel('extract') || '未设置') + '。可在「模型线路」按岗位切换。</p>'
+          : '<p>默认由 DeepSeek 起稿并提取事实与角色状态；可在「模型线路」按岗位切换。</p>')
+        + '<p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p>'), async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
@@ -3507,7 +3522,7 @@ if (desktop?.updateStatus) {
 render();
 void modelRoles().then((value) => {
   roleSettings = value;
-  if (view === 'models') render();
+  if (view === 'models' || view === 'project') render();
 });
 void modelStatus().then((status) => {
   modelConnection = status;

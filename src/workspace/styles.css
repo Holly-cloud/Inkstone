@@ -162,7 +162,9 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .failure-attempt-reason { color: var(--muted); overflow-wrap: anywhere; }
 .failure-diagnostic { margin-top: 4px; font-size: var(--size-small); }
 .failure-diagnostic summary { cursor: pointer; color: var(--muted); }
-.failure-diagnostic pre { max-height: 180px; margin: 4px 0 0; padding: 6px 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius-control); }
+.failure-probe { margin-top: 4px; font-size: var(--size-small); }
+.failure-probe summary { cursor: pointer; color: var(--muted); }
+.failure-diagnostic pre, .failure-probe pre { max-height: 180px; margin: 4px 0 0; padding: 6px 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: var(--font-micro); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius-control); }
 .task-step.is-fail .task-step-mark, .task-step.is-fail .task-step-label, .task-step.is-fail .task-step-detail { color: var(--color-danger); }
 .review-item { padding: 7px 8px; margin-top: 8px; border: 1px solid var(--rule); border-radius: 8px; overflow-wrap: anywhere; }
 .review-item p, .review-item dd { font-size: var(--size-small); white-space: pre-wrap; }
@@ -631,6 +633,8 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .preparation-card h2, .preparation-progress, .preparation-card details { color: var(--muted); font-size: var(--size-small); }
 .preparation-state { font-weight: 700; }
 .preparation-progress { font-variant-numeric: tabular-nums; }
+.prep-route { margin: 8px 0 0; color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
+.prep-route strong { color: var(--ink); font-weight: 650; }
 .prep-live { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--radius-control); background: var(--accent-fill); color: var(--prep-ink); font-size: var(--size-small); }
 .prep-live-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .prep-live-batch { font-weight: 650; }

@@ -115,6 +115,9 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await page.locator('#formal-preparation-card').waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/30 · 预计剩余：跑完两批再估算/u, '启动筹备');
+    const routeHint = page.locator('#formal-preparation-card [data-prep-route="prepare"]');
+    await routeHint.waitFor();
+    assert.match(await routeHint.innerText(), /本批模型线路：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位/u, '启动前写明本批将走的线路');
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await page.getByRole('button', { name: '启动筹备', exact: true }).click();
     await page.locator('#toast').filter({ hasText: '已开始：筹备第 1/9 批 · 故事骨架' }).waitFor();
@@ -168,6 +171,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
 
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/90 · 预计剩余：跑完两批再估算/u, '启动筹备');
+    assert.match(await page.locator('#formal-preparation-card [data-prep-route="prepare"]').innerText(), /本批模型线路：Pa 线路 · DeepSeek · deepseek-flash/u);
     // 发送范围不再折叠：进页面就能读到，不用先点开。
     await page.getByText(/不含正文、其他作品或密钥/u).waitFor();
     // 首屏（1424×921）：四组索引都在，产出组现在什么状态不用点开就能看到。
@@ -544,6 +548,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const offer = await dialog.innerText();
     assert.match(offer, /剩余 17 批/u);
     assert.match(offer, /全作 90 次，已用 2 次/u);
+    assert.match(offer, /本批模型线路：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位/u, '继续筹备确认框写明本批线路');
     await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
     await until(() => load().production.preparation, '失败后没有留下现场');
     await page.locator('#toast').filter({ hasText: '筹备停在第 3/19 批' }).waitFor();
@@ -835,6 +840,10 @@ test('筹备 invalid-response 同线路自动重试两次，三次失败保留�
     assert.match(p.preparation.reason, /更换岗位所用线路或检查线路设置/u);
     const card = page.locator('#formal-preparation-card');
     await card.getByText('错误码：invalid-response', { exact: true }).waitFor();
+    await card.locator('details[data-error-probe] summary').click();
+    const probeText = await card.locator('details[data-error-probe] pre').innerText();
+    assert.match(probeText, /原始错误：/u);
+    assert.match(probeText, /上游响应原文：[\s\S]*Bad Gateway/u, '真实错误探针直接给出上游响应原文');
     await card.getByRole('button', { name: '复制诊断', exact: true }).click();
     await page.locator('#toast').filter({ hasText: '已复制诊断信息' }).waitFor();
     await card.locator('details.failure-diagnostic summary').click();
@@ -1127,6 +1136,11 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
     const attemptsText = await card.locator('.failure-attempts').innerText();
     assert.match(attemptsText, /主岗位[\s\S]*BL 线路 · GPT · gpt-6\.2-sol[\s\S]*→ syntax[\s\S]*基础岗位[\s\S]*Pa 线路 · DeepSeek · deepseek-flash[\s\S]*→ structure/u);
     assert.match(await card.locator('.failure-fallback').innerText(), /^AI刚才流口水了，正在让deepseek接手。$/u);
+    await card.locator('details[data-error-probe] summary').click();
+    const probe = await card.locator('details[data-error-probe] pre').innerText();
+    assert.match(probe, /主岗位原始错误：错误码 syntax/u);
+    assert.match(probe, /基础岗位原始错误：错误码 structure/u);
+    assert.match(probe, /降级提示：AI刚才流口水了，正在让deepseek接手。/u, '探针与降级机制并存');
     await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setMinimumSize(460, 480); w.setContentSize(1424, 921); });
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await page.screenshot({ path: join(shots, 'fallback-diagnostic-1424x921.png') });

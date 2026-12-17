@@ -125,6 +125,39 @@ export function diagnosticText(diagnostic) {
   return lines.join('\n');
 }
 
+// 真实错误探针：只读已保存的失败现场，把被主文案收起的原始错误、校验原因、上游响应与两次尝试集中显示；不发起新调用。
+export function errorProbeText(source = {}) {
+  if (!source || typeof source !== 'object') return '';
+  const diagnostic = source.diagnostic && typeof source.diagnostic === 'object' ? source.diagnostic : null;
+  const lines = [];
+  let hasDetail = false;
+  const add = (label, value) => {
+    const text = redactDiagnosticText(value).trim();
+    if (!text) return;
+    if (label !== '错误码') hasDetail = true;
+    lines.push(label + '：' + text);
+  };
+  const code = source.failureCode || source.code || diagnostic?.failureCode || diagnostic?.code;
+  if (code) add('错误码', code);
+  if (typeof source.authorDetail === 'string') add('原始错误', source.authorDetail);
+  if (diagnostic) {
+    if (diagnostic.parseError && typeof diagnostic.parseError === 'object') {
+      const parts = [diagnostic.parseError.reason, diagnostic.parseError.at || diagnostic.parseError.detail].filter(Boolean);
+      if (parts.length) add('校验原因', parts.join(' · '));
+    }
+    if (Array.isArray(diagnostic.attempts)) for (const attempt of diagnostic.attempts) {
+      if (!attempt || typeof attempt !== 'object') continue;
+      const parts = [attempt.failureCode && '错误码 ' + attempt.failureCode, attempt.httpStatus != null && 'HTTP ' + attempt.httpStatus, attempt.message].filter(Boolean);
+      if (parts.length) add(attempt.role === 'base' ? '基础岗位原始错误' : '主岗位原始错误', parts.join(' · '));
+    }
+    if (diagnostic.preview) add('上游响应原文' + (diagnostic.previewTruncated ? '（已截断）' : ''), diagnostic.preview);
+    const evidence = [diagnostic.responseLabel, diagnostic.httpStatus != null && 'HTTP ' + diagnostic.httpStatus, diagnostic.structure].filter(Boolean);
+    if (evidence.length && !diagnostic.parseError && !diagnostic.preview) add('上游证据', evidence.join(' · '));
+    if (diagnostic.fallbackNotice) add('降级提示', diagnostic.fallbackNotice);
+  }
+  return hasDetail ? lines.join('\n') : '';
+}
+
 export function failureDiagnosticText({ code, message = '', diagnostic } = {}) {
   if (diagnostic && typeof diagnostic === 'object') {
     const head = diagnosticText({ ...diagnostic, code: diagnostic.code || code });
