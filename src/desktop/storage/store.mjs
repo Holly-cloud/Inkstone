@@ -35,6 +35,20 @@ CREATE INDEX IF NOT EXISTS change_log_chapter ON change_log (project_id, chapter
 // 每条线路各存一把密钥：旧版只有 credentials 一行（Pa 线路），其余线路另存这张表，互不覆盖。
 const gatewayKeySchema = 'CREATE TABLE IF NOT EXISTS gateway_keys (gateway TEXT PRIMARY KEY, encrypted BLOB NOT NULL) STRICT;';
 
+// 外部范本原文与证据短引只在本机两张独立表，不进作品快照、备份或导出。
+const techniqueSchema = `CREATE TABLE IF NOT EXISTS reference_sources (
+  id TEXT PRIMARY KEY, book_id TEXT NOT NULL, name TEXT NOT NULL, genre TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL, chars INTEGER NOT NULL, hash TEXT NOT NULL, extracted TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS card_evidence (
+  card_id TEXT NOT NULL, book_id TEXT NOT NULL, source_id TEXT NOT NULL, quote TEXT NOT NULL,
+  paragraph INTEGER NOT NULL, position INTEGER NOT NULL,
+  PRIMARY KEY (card_id, source_id, position)
+) STRICT;
+CREATE INDEX IF NOT EXISTS reference_sources_book ON reference_sources (book_id);
+CREATE INDEX IF NOT EXISTS card_evidence_source ON card_evidence (book_id, source_id);`;
+
 function changeFields(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('改动记录格式无效。');
   const text = (value, limit, required = false) => {
@@ -113,6 +127,7 @@ function upgrade(db, path, existing) {
     // 只追加的表用幂等建表，不抬 user_version：旧版纸间打开这个库只会忽略它，不必为一次加表逼所有作品走升级快照。
     db.exec(changeSchema);
     db.exec(gatewayKeySchema);
+    db.exec(techniqueSchema);
     if (existing && db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止打开。');
     let snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
     if (snapshot !== null) {
@@ -246,6 +261,12 @@ export function openStore(path) {
     const excess = db.prepare('SELECT count(*) AS n FROM change_log WHERE project_id=?').get(row.projectId).n - changeLimit;
     if (excess > 0) db.prepare("DELETE FROM change_log WHERE seq IN (SELECT seq FROM change_log WHERE project_id=? AND reverted_by='' ORDER BY seq ASC LIMIT ?)").run(row.projectId, excess);
   };
+  const sourceRow = (row) => {
+    let extracted = [];
+    try { const parsed = JSON.parse(row.extracted); if (Array.isArray(parsed)) extracted = parsed.filter((value) => Number.isSafeInteger(value) && value >= 0); } catch {}
+    return { id: row.id, bookId: row.book_id, name: row.name, genre: row.genre, note: row.note, chars: row.chars, hash: row.hash, extracted,
+      createdAt: row.created_at, updatedAt: row.updated_at };
+  };
   return {
     getSnapshot: () => db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null,
     listChanges,
@@ -293,6 +314,64 @@ export function openStore(path) {
     getCredential: () => db.prepare('SELECT encrypted FROM credentials WHERE id=1').get()?.encrypted ?? null,
     putCredential: (encrypted) => db.prepare('INSERT INTO credentials VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted').run(encrypted),
     removeCredential: () => db.prepare('DELETE FROM credentials WHERE id=1').run(),
+    listReferenceSources(projectId) {
+      return db.prepare('SELECT id, book_id, name, genre, note, chars, hash, extracted, created_at, updated_at FROM reference_sources WHERE book_id=? ORDER BY created_at ASC, id ASC').all(projectId).map(sourceRow);
+    },
+    getReferenceSource(projectId, sourceId) {
+      const row = db.prepare('SELECT id, book_id, name, genre, note, text, chars, hash, extracted, created_at, updated_at FROM reference_sources WHERE book_id=? AND id=?').get(projectId, sourceId);
+      return row ? { ...sourceRow(row), text: row.text } : null;
+    },
+    putReferenceSource(row) {
+      db.prepare('INSERT INTO reference_sources (id, book_id, name, genre, note, text, chars, hash, extracted, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(row.id, row.bookId, row.name, row.genre ?? '', row.note ?? '', row.text, row.chars, row.hash, JSON.stringify(row.extracted ?? []), row.createdAt, row.updatedAt);
+      return this.getReferenceSource(row.bookId, row.id);
+    },
+    markSourceExtracted(projectId, sourceId, chunkIndex) {
+      const row = db.prepare('SELECT extracted FROM reference_sources WHERE book_id=? AND id=?').get(projectId, sourceId);
+      if (!row) return null;
+      let list = []; try { const parsed = JSON.parse(row.extracted); if (Array.isArray(parsed)) list = parsed; } catch {}
+      if (!list.includes(chunkIndex)) list.push(chunkIndex);
+      list = list.filter((value) => Number.isSafeInteger(value) && value >= 0).sort((a, b) => a - b);
+      db.prepare('UPDATE reference_sources SET extracted=?, updated_at=? WHERE book_id=? AND id=?').run(JSON.stringify(list), new Date().toISOString(), projectId, sourceId);
+      return list;
+    },
+    deleteReferenceSource(projectId, sourceId) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM card_evidence WHERE book_id=? AND source_id=?').run(projectId, sourceId);
+        const info = db.prepare('DELETE FROM reference_sources WHERE book_id=? AND id=?').run(projectId, sourceId);
+        db.exec('COMMIT');
+        return info.changes > 0;
+      } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+    },
+    putCardEvidence(projectId, cardId, sourceId, rows) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM card_evidence WHERE book_id=? AND card_id=? AND source_id=?').run(projectId, cardId, sourceId);
+        const insert = db.prepare('INSERT OR REPLACE INTO card_evidence (card_id, book_id, source_id, quote, paragraph, position) VALUES (?,?,?,?,?,?)');
+        for (const row of rows ?? []) insert.run(cardId, projectId, sourceId, row.quote, row.paragraph, row.position);
+        db.exec('COMMIT');
+      } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+    },
+    cardEvidence(projectId, cardIds) {
+      const ids = Array.isArray(cardIds) ? cardIds.filter((id) => typeof id === 'string').slice(0, 200) : [];
+      if (!ids.length) return {};
+      const marks = ids.map(() => '?').join(',');
+      const rows = db.prepare('SELECT card_id, source_id, quote, paragraph, position FROM card_evidence WHERE book_id=? AND card_id IN (' + marks + ') ORDER BY card_id, source_id, position').all(projectId, ...ids);
+      const result = {};
+      for (const row of rows) (result[row.card_id] ??= []).push({ sourceId: row.source_id, quote: row.quote, paragraph: row.paragraph, position: row.position });
+      return result;
+    },
+    deleteCardEvidence(projectId, cardId) {
+      db.prepare('DELETE FROM card_evidence WHERE book_id=? AND card_id=?').run(projectId, cardId);
+    },
+    deleteTechniqueData(projectId) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM card_evidence WHERE book_id=?').run(projectId);
+        db.prepare('DELETE FROM reference_sources WHERE book_id=?').run(projectId);
+        db.exec('COMMIT');
+      } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+    },
     getGatewayCredential: (gateway) => db.prepare('SELECT encrypted FROM gateway_keys WHERE gateway=?').get(gateway)?.encrypted ?? null,
     putGatewayCredential: (gateway, encrypted) => db.prepare('INSERT INTO gateway_keys VALUES (?, ?) ON CONFLICT(gateway) DO UPDATE SET encrypted=excluded.encrypted').run(gateway, encrypted),
     removeGatewayCredential: (gateway) => db.prepare('DELETE FROM gateway_keys WHERE gateway=?').run(gateway),

@@ -1,7 +1,8 @@
 import { failureCode, transportFailureCopy } from '../model-access/failures.js';
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, clipboard } from 'electron';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkModelLine, runModel } from '../model-access/service.mjs';
 import { baseLine, gateways, isLineModel, isRoleLine, lineFor, lineLabel, lineModel, lines, lineConfig, roleCatalog, setLineModels, setRoleLines } from '../model-access/routes.js';
@@ -13,6 +14,10 @@ import { openStore } from './storage/store.mjs';
 import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
 import { cacheGet, cacheSet, clearSourceData, commitStagedSource, discardStaged, migrationRoot, readForbidden, readSourceChapter, readSourceIndex, readSourceRange, readSourceText, removeProjectData, sourceStatus, stageSourceBytes, stageSourceFile, updateSourceIndex, writeForbidden } from './storage/migration-sidecar.mjs';
 import { migrationNeedsMapping } from '../book-migration/migration-model.mjs';
+import { decodeSourceBytes } from '../book-migration/source-parse.mjs';
+import { MAX_SOURCE_CHARS, normalizeTechniqueCard } from '../techniques/model.mjs';
+import { chunkPlan, chunkPromptInput, sourceChunks, validateTechniqueExtraction } from '../techniques/extract.mjs';
+import { setTechniqueSourceTexts } from '../techniques/source-cache.mjs';
 import { createModelTrace, traceLimits } from './storage/model-trace.mjs';
 import { readAssistantSession, removeAssistantSession, writeAssistantSession } from './storage/assistant-session.mjs';
 import { browserMigration } from '../project-transfer/migrate.mjs';
@@ -211,7 +216,7 @@ function registerHandlers() {
     const revision = target.putSnapshot(snapshot, expectedRevision, changes);
     // 作品从保存里消失就一并删掉它的助手会话；保存失败时不动会话文件。
     knownProjects[key] = projectIds(snapshot);
-    for (const id of before) if (!knownProjects[key].has(id)) { removeAssistantSession(app.getPath('userData'), id); if (!isolated) removeProjectData(migrationRoot(app.getPath('userData')), id); }
+    for (const id of before) if (!knownProjects[key].has(id)) { removeAssistantSession(app.getPath('userData'), id); if (!isolated) removeProjectData(migrationRoot(app.getPath('userData')), id); target.deleteTechniqueData(id); }
     return revision;
   });
   handle('workspace:import', async () => {
@@ -323,6 +328,85 @@ function registerHandlers() {
     const text = readSourceText(mRoot(), book.id, source.sourceId);
     if (text === null) return { available: false, sourceText: '', forbidden: [] };
     return { available: true, sourceText: text, forbidden: readForbidden(mRoot(), book.id, source.sourceId) };
+  });
+  // 范本原文与证据短引只走这些本机接口；不进作品快照、导出、备份或助手。
+  const techniqueBook = (projectId) => {
+    if (typeof projectId !== 'string' || !projectId) fail('作品标识无效。');
+    const book = JSON.parse(store?.getSnapshot() ?? 'null')?.projects?.find((item) => item.id === projectId);
+    if (!book) fail('作品不存在或尚未保存。');
+    return book;
+  };
+  const techniqueSourceId = (value) => { if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/u.test(value)) fail('范本标识无效。'); return value; };
+  const countSourceChars = (text) => [...text.replace(/\s/gu, '')].length;
+  // 主进程做形式校验/修复指纹时按作品临时取入范本原文；不落日志、不进输入。
+  const primeTechniqueSources = (projectId) => {
+    try {
+      const book = JSON.parse(store?.getSnapshot() ?? 'null')?.projects?.find((item) => item.id === projectId);
+      const ids = [...new Set((book?.techniques?.cards ?? []).map((card) => card.sourceId).filter(Boolean))];
+      const texts = {};
+      for (const id of ids) { const row = store.getReferenceSource(projectId, id); if (row) texts[id] = row.text; }
+      setTechniqueSourceTexts(projectId, texts);
+    } catch { /* 原文不可用时只做禁用清单检查 */ }
+  };
+  handle('techniques:choose-source-file', async () => {
+    const choice = await dialog.showOpenDialog(win, { title: '选择范本 TXT', filters: [{ name: 'TXT 文本', extensions: ['txt', 'md'] }], properties: ['openFile'] });
+    if (choice.canceled || !choice.filePaths?.length) return null;
+    try {
+      const bytes = await readFile(choice.filePaths[0]);
+      const decoded = decodeSourceBytes(bytes);
+      const text = decoded.text.replace(/^\ufeff/u, '');
+      return { fileName: basename(choice.filePaths[0]).slice(0, 200), encoding: decoded.encoding, text, chars: countSourceChars(text) };
+    } catch (error) { fail('读取范本文件失败：' + (error?.message || '编码无法识别或文件过大。')); }
+  });
+  handle('techniques:save-source', (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('范本内容无效。');
+    techniqueBook(payload.projectId);
+    const name = typeof payload.name === 'string' ? payload.name.trim().slice(0, 80) : '';
+    const genre = typeof payload.genre === 'string' ? payload.genre.trim().slice(0, 40) : '';
+    const note = typeof payload.note === 'string' ? payload.note.trim().slice(0, 500) : '';
+    if (!name) fail('请填写范本名称。');
+    const text = typeof payload.text === 'string' ? payload.text.replace(/^\ufeff/u, '') : '';
+    if (!text.trim()) fail('范本原文为空。');
+    const chars = countSourceChars(text);
+    if (chars > MAX_SOURCE_CHARS) fail('范本超过 ' + MAX_SOURCE_CHARS + ' 字上限，请分片段录入。');
+    const now = new Date().toISOString();
+    return store.putReferenceSource({ id: 'ref-' + randomUUID(), bookId: payload.projectId, name, genre, note, text, chars,
+      hash: createHash('sha256').update(text).digest('hex'), extracted: [], createdAt: now, updatedAt: now });
+  });
+  handle('techniques:list-sources', (projectId) => { techniqueBook(projectId); return store.listReferenceSources(projectId); });
+  handle('techniques:read-source', (projectId, sourceId) => {
+    techniqueBook(projectId);
+    const row = store.getReferenceSource(projectId, techniqueSourceId(sourceId));
+    if (!row) fail('范本原文不存在，可能已删除。');
+    return row;
+  });
+  handle('techniques:delete-source', (projectId, sourceId) => {
+    techniqueBook(projectId);
+    return store.deleteReferenceSource(projectId, techniqueSourceId(sourceId));
+  });
+  handle('techniques:chunk-plan', (projectId, sourceId) => {
+    techniqueBook(projectId);
+    const row = store.getReferenceSource(projectId, techniqueSourceId(sourceId));
+    if (!row) fail('范本原文不存在，可能已删除。');
+    return { chunks: chunkPlan(row.text), extracted: row.extracted };
+  });
+  handle('techniques:evidence', (projectId, cardIds) => { techniqueBook(projectId); return store.cardEvidence(projectId, cardIds); });
+  handle('techniques:delete-card-evidence', (projectId, cardId) => {
+    techniqueBook(projectId);
+    if (typeof cardId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/u.test(cardId)) fail('技法卡标识无效。');
+    store.deleteCardEvidence(projectId, cardId);
+    return true;
+  });
+  handle('techniques:source-texts', (projectId, sourceIds) => {
+    techniqueBook(projectId);
+    if (!Array.isArray(sourceIds) || sourceIds.length > 200) fail('范本标识列表无效。');
+    const texts = {};
+    for (const raw of sourceIds) {
+      if (typeof raw !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/u.test(raw)) continue;
+      const row = store.getReferenceSource(projectId, raw);
+      if (row) texts[raw] = row.text;
+    }
+    return texts;
   });
   handle('update:status', () => updates?.status() ?? { state: 'idle', currentVersion: app.getVersion() });
   handle('update:check', () => updates ? updates.check({ manual: true }) : fail('此入口不检查更新。'));
@@ -463,7 +547,7 @@ function registerHandlers() {
     const formalRepair = task === 'formal-prose-repair';
     const formalHandoff = task === 'formal-handoff';
     const inputBookId = input?.projectId;
-    let inspectReply, completedWriting, completedRepair;
+    let inspectReply, completedWriting, completedRepair, technique = null;
     if (formalChapter) {
       const fields = ['projectId', 'batchId', 'attemptId'];
       if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式正文输入格式无效。');
@@ -492,6 +576,7 @@ function registerHandlers() {
       const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
       if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || repair.used !== usedCalls || batch.parts.length >= chapterUsed || !Number.isSafeInteger(repair.round) || repair.round < 1 || repair.round > PROSE_REPAIR_ROUNDS || typeof repair.body !== 'string') fail('正文修复没有已预留的调用额度。');
       if (completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, repair.body])) fail('正文修复依据已变化，请重新确认后再试。', 'stale');
+      primeTechniqueSources(book.id);
       input = proseRepairInput(book, chapter, repair.body, repair.round);
       if (writingFingerprint(input) !== repair.fingerprint || repair.revision !== chapter.version) fail('正文修复输入已变化，请重新确认后再试。', 'stale');
       markAttempt(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback);
@@ -527,6 +612,22 @@ function registerHandlers() {
       markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
       if (generating) { completedWritingParts.delete(batch.attempt.id); repairedWritingAttempts.delete(batch.attempt.id); }
     }
+    const techniqueTask = task === 'technique-extract';
+    if (techniqueTask) {
+      const fields = ['projectId', 'sourceId', 'chunkIndex'];
+      if (trial || !input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== fields.length
+          || fields.some((key) => !Object.hasOwn(input, key)) || typeof input.projectId !== 'string' || !input.projectId
+          || typeof input.sourceId !== 'string' || !input.sourceId || !Number.isSafeInteger(input.chunkIndex) || input.chunkIndex < 0) fail('范本拆解请求无效。');
+      techniqueBook(input.projectId);
+      if ([...requests.values()].some((item) => item.formalBook || item.technique)) fail('已有正式任务或范本提取正在进行，请稍后再试。');
+      const source = store.getReferenceSource(input.projectId, input.sourceId);
+      if (!source) fail('范本原文不存在，可能已删除；请重新导入范本。');
+      const chunks = sourceChunks(source.text);
+      const chunk = chunks[input.chunkIndex];
+      if (!chunk) fail('要提取的范本分块不存在。');
+      technique = { projectId: input.projectId, sourceId: input.sourceId, chunkIndex: input.chunkIndex, source, chunk, chunks };
+      input = chunkPromptInput(chunk, chunks.length);
+    }
     const migrationTask = typeof task === 'string' && task.startsWith('migration-');
     if (migrationTask) {
       const allowed = ['migration-extract', 'migration-merge', 'migration-abstract', 'migration-map', 'migration-review'];
@@ -537,13 +638,14 @@ function registerHandlers() {
       if (task === 'migration-review' && !book.production?.plan) fail('计划放行后才能评审正文。');
     }
     const transport = stub ? testTransports.trialTransport
-      : migrationTask ? testTransports?.migrationTransport : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
+      : techniqueTask ? testTransports?.techniqueTransport : migrationTask ? testTransports?.migrationTransport : task === 'draft' ? testTransports?.draftTransport : task === 'assistant' ? testTransports?.assistantTransport : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
     let connection;
     try { connection = transport ? null : await credentials.resolveLine(line); }
     catch (error) { if (withRoute) error.modelRoute = route; throw error; }
     const controller = new AbortController();
     if (stub) controller.trialChapter = input.chapterId;
     if (formal || formalChapter || formalRepair || formalHandoff) controller.formalBook = inputBookId;
+    if (techniqueTask) controller.technique = true;
     requests.set(requestId, controller);
     const config = stub ? { mode: 'live', model: testTransports.trialModel } : transport ? { mode: 'live', model: testTransports.formalModel, line } : connection;
     // Same record path; the trial archive is owned by the trial directory.
@@ -557,13 +659,51 @@ function registerHandlers() {
       }
       if (completedRepair && Array.isArray(result?.paragraphs)) {
         const { book, batch, chapter, repair } = completedRepair;
-        const body = applyProseRepair(repair.body, result);
+        primeTechniqueSources(book.id);
+        const body = applyProseRepair(repair.body, result, book, chapter);
         completedWritingParts.set(batch.attempt.id, writingFingerprint([book.id, batch.id, chapter.id, body]));
         repairedWritingAttempts.add(batch.attempt.id);
       }
       return result;
     };
-    try { return routed(finish(await runModel(config, task, input, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (result) => recordDiagnosis(config.line, result) : undefined, inspectReply))); }
+    const finalizeTechnique = (result) => {
+      const check = validateTechniqueExtraction(result, technique.chunk);
+      if (check.errors.length) return { errors: check.errors };
+      const now = new Date().toISOString();
+      const cards = [];
+      for (const item of check.items) {
+        const { evidence, ...fields } = item;
+        const cardId = 'tech-' + randomUUID();
+        const card = normalizeTechniqueCard({ ...fields, id: cardId, revision: 1, status: 'draft', enabled: true, provenance: 'extracted', sourceId: technique.sourceId, createdAt: now, updatedAt: now });
+        if (!card) continue;
+        store.putCardEvidence(technique.projectId, cardId, technique.sourceId, evidence);
+        cards.push(card);
+      }
+      store.markSourceExtracted(technique.projectId, technique.sourceId, technique.chunkIndex);
+      return { value: { items: cards, rejected: check.rejected, chunkIndex: technique.chunkIndex } };
+    };
+    const callModel = (modelInput) => runModel(config, task, modelInput, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (record) => recordDiagnosis(config.line, record) : undefined, inspectReply);
+    try {
+      let result, corrected = false;
+      try { result = await callModel(input); }
+      catch (firstError) {
+        if (!techniqueTask || !['syntax', 'structure'].includes(firstError?.failureCode)) throw firstError;
+        corrected = true;
+        const reason = firstError.failureCode === 'syntax' ? '回包不是合法 JSON，请按契约修正格式后重发完整 JSON' : '回包结构不符合契约，请修正字段后重发完整 JSON';
+        result = await callModel(chunkPromptInput(technique.chunk, technique.chunks.length, [reason]));
+      }
+      if (techniqueTask) {
+        let finalized = finalizeTechnique(result);
+        if (finalized.errors && !corrected) {
+          corrected = true;
+          result = await callModel(chunkPromptInput(technique.chunk, technique.chunks.length, finalized.errors.slice(0, 4)));
+          finalized = finalizeTechnique(result);
+        }
+        if (finalized.errors) fail('范本拆解结果未通过校验：' + finalized.errors.slice(0, 3).join('；') + '。已保留此前完成的块，可重试本块或剩余块。', 'structure');
+        return routed(finalized.value);
+      }
+      return routed(finish(result));
+    }
     catch (error) {
       let failure = error;
       // 凭据过期或服务端轮换后，换一次新密钥重试，不要求作者重新登录。
@@ -571,15 +711,22 @@ function registerHandlers() {
         try {
           credentials.invalidate();
           const retry = await credentials.resolveLine(line);
-          return routed(finish(await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply)));
+          const retried = await runModel(retry, task, input, controller.signal, trace, undefined, retry.source !== 'cloud' ? (result) => recordDiagnosis(retry.line, result) : undefined, inspectReply);
+          if (techniqueTask) {
+            const finalized = finalizeTechnique(retried);
+            if (finalized.errors) fail('范本拆解结果未通过校验：' + finalized.errors.slice(0, 3).join('；'), 'structure');
+            return routed(finalized.value);
+          }
+          return routed(finish(retried));
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
-      if (typeof task === 'string' && task.startsWith('migration-')) {
+      if (typeof task === 'string' && (task.startsWith('migration-') || task === 'technique-extract')) {
         const code = failure.failureCode;
         const reason = failure.transportHint ? transportFailureCopy(code, failure.transportHint)[0] : failure.message;
         const lineName = line && Object.hasOwn(lines, line) ? lineLabel(line) : name;
-        const detailText = ['syntax', 'structure', 'incomplete'].includes(code) ? '模型回包未通过迁书格式校验（去内容化诊断）。' : '';
+        const formatLabel = task === 'technique-extract' ? '范本拆解' : '迁书';
+        const detailText = ['syntax', 'structure', 'incomplete'].includes(code) ? '模型回包未通过' + formatLabel + '格式校验（去内容化诊断）。' : '';
         const cleanDiagnostic = { failureCode: code, code, task, lineLabel: lineName, model: lineModel(line), httpStatus: failure.diagnostic?.httpStatus ?? null, responseBytes: failure.diagnostic?.responseBytes ?? null, redacted: true };
         fail(lineName ? `${lineName}：${reason}` : reason, code, failure.transportHint, detailText, cleanDiagnostic, withRoute ? { modelRoute: route } : undefined);
       }

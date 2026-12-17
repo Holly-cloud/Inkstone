@@ -6,6 +6,7 @@ import { formalBasis, formalModes, isFormal, validateFormalPlan, validateRelease
 import { buildPlannedHandoffs, characterStateFields } from '../project/formal-writing.js';
 import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
 import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, profileHash } from '../book-migration/migration-model.mjs';
+import { normalizeOriginalityReport, normalizeTechniqueUsage, normalizeTechniques } from '../techniques/model.mjs';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -421,13 +422,27 @@ function normalizeProject(raw) {
       const after = text(draft.after, '待审稿新增内容', whole ? 4000000 : 8000, true);
       const revision = integer(draft.revision, '待审稿版本');
       const body = text(draft.body, '待审稿正文', 4010000);
-      if (whole ? body !== after || revision > chapter.version : revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
+      const rewrite = draft.rewrite === true;
+      if (whole ? body !== after || revision > chapter.version : rewrite ? body !== after || revision !== chapter.version : revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
+      if (draft.techniqueDigest !== undefined) text(draft.techniqueDigest, '待审稿技法摘要', 500);
+      const pendingUsage = draft.techniquesUsed === undefined ? [] : normalizeTechniqueUsage(draft.techniquesUsed);
+      const pendingOriginality = draft.originality === undefined ? null : normalizeOriginalityReport(draft.originality);
       chapter.pendingDraft = { kind: 'draft', projectId: book.id, chapterId: row.id, revision,
-        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}), ...(whole && draft.rewrite === true ? { rewrite: true } : {}),
+        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), ...(draft.techniqueDigest !== undefined && typeof draft.techniqueDigest === 'string' ? { techniqueDigest: draft.techniqueDigest } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}), ...(rewrite ? { rewrite: true } : {}),
+        ...(pendingUsage.length ? { techniquesUsed: pendingUsage } : {}),
+        ...(pendingOriginality && pendingOriginality.findings.length ? { originality: pendingOriginality } : {}),
         ...(draft.proseCheck != null ? { proseCheck: normalizeProseCheck(draft.proseCheck, '待审稿形态提示') } : {}),
         ...(draft.migrationCheck != null ? { migrationCheck: normalizeMigrationCheck(draft.migrationCheck, '待审稿迁书检查', revision) } : {}) };
     }
     if (row.migrationCheck !== undefined) chapter.migrationCheck = normalizeMigrationCheck(row.migrationCheck, '迁书检查', chapter.version);
+    if (row.techniquesUsed !== undefined) {
+      const usage = normalizeTechniqueUsage(row.techniquesUsed);
+      if (usage.length) chapter.techniquesUsed = usage;
+    }
+    if (row.originality !== undefined) {
+      const report = normalizeOriginalityReport(row.originality);
+      if (report && report.findings.length) chapter.originality = report;
+    }
     if (row.migrationReview !== undefined) {
       const review = object(row.migrationReview, '迁书评审');
       const revision = integer(review.revision, '迁书评审版本', 0, chapter.version);
@@ -486,6 +501,7 @@ function normalizeProject(raw) {
   }
   if (value.review !== undefined) book.review = normalizeReview(value.review);
   if (value.rules !== undefined) book.rules = normalizeRules(value.rules);
+  if (value.techniques !== undefined) book.techniques = normalizeTechniques(value.techniques, { chapterIds: new Set(book.chapters.map((item) => item.id)) });
   const migration = normalizeMigration(value.migration, book);
   if (migration) book.migration = migration;
   if (isFormal(value)) {

@@ -57,6 +57,13 @@ export const roles = Object.freeze({
     line: 'deepseek',
     tasks: ['assistant'],
   },
+  exemplar: {
+    name: '范本拆解',
+    summary: '把外部范本拆成抽象的爽点技法卡',
+    detail: '逐块读取你提供的范本片段，只抽出期待建立、压力推进、触发、兑现、可见变化与后续钩子的抽象形成逻辑，并附逐字命中的原文短引供你核对。范本原文和短引只存本机范本区，不进作品快照、导出、备份或调用记录；结果先落成草稿卡，由你核对启用后才用于正文。',
+    line: 'deepseek',
+    tasks: ['technique-extract'],
+  },
   migration: {
     name: '迁书分析',
     summary: '抽取外部作品的叙事资产，辅助确认新设定与重构映射',

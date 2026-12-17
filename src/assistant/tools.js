@@ -2,6 +2,7 @@ import { validRuleText, MAX_RULES } from '../writing-rules/rules-model.mjs';
 
 import { isFormal, nextFormalBatch, formalCanDraft } from '../project/formal-production.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
+import { techniquesOf } from '../techniques/model.mjs';
 
 const formal = (id, { book }) => isFormal(book) && id === book.id;
 const released = ({ book }) => isFormal(book) && ['ready', 'writing'].includes(book.production.phase);
@@ -29,6 +30,7 @@ const definitions = {
   'get-thread': ['read', '读取伏笔线索（埋设、回收、现状）', '伏笔 ID', (id, { book }) => member(book.threads, id)],
   'get-entry': ['read', '读取人物卡与设定', '人物卡 ID', (id, { book }) => member(book.entries, id)],
   'search-text': ['read', '在当前作品正文中检索一段文字', '', null, { query: (value) => text(100)(value) && !!value.trim() }],
+  'list-techniques': ['read', '列出爽点技法卡（仅标题、类型与启停）'],
   history: ['read', '查看章节版本历史', '当前章节 ID', current],
   'rules-open': ['read', '打开写作规则'],
   switcher: ['read', '打开作品选择器'],
@@ -100,12 +102,12 @@ export function validateTool(plan, context) {
 }
 
 // 取数型只读工具的摘要：只返回模型能读的一段文字，不含未揭晓的秘密，每条限 800 字。
-export const dataToolNames = new Set(['get-chapter', 'get-thread', 'get-entry', 'search-text']);
+export const dataToolNames = new Set(['get-chapter', 'get-thread', 'get-entry', 'search-text', 'list-techniques']);
 export const responsesTools = Array.from(dataToolNames, (name) => {
-  const key = name === 'search-text' ? 'query' : 'id';
+  const key = name === 'search-text' ? 'query' : name === 'list-techniques' ? '' : 'id';
   return { type: 'function', name, description: definitions[name][1], parameters: {
-    type: 'object', properties: { [key]: { type: 'string', description: definitions[name][2] || '非空检索词，最多 100 字' } },
-    required: [key], additionalProperties: false,
+    type: 'object', properties: key ? { [key]: { type: 'string', description: definitions[name][2] || '非空检索词，最多 100 字' } } : {},
+    required: key ? [key] : [], additionalProperties: false,
   } };
 });
 
@@ -113,9 +115,9 @@ export function nativeReadPlan({ name, arguments: raw }, context) {
   if (!dataToolNames.has(name)) throw new Error('原生工具只允许白名单中的取数操作。');
   let args;
   try { args = JSON.parse(raw); } catch { throw new Error('工具参数不是有效 JSON。'); }
-  const key = name === 'search-text' ? 'query' : 'id';
-  if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(field => field !== key)) throw new Error('工具调用包含未声明参数或无效类型。');
-  const plan = { kind: 'tool', tool: name, ...(key === 'id' ? { id: args.id } : { fields: args }) };
+  const key = name === 'search-text' ? 'query' : name === 'list-techniques' ? '' : 'id';
+  if (!args || typeof args !== 'object' || Array.isArray(args) || (key ? Object.keys(args).some(field => field !== key) : Object.keys(args).length)) throw new Error('工具调用包含未声明参数或无效类型。');
+  const plan = { kind: 'tool', tool: name, ...(key === 'id' ? { id: args.id } : key === 'query' ? { fields: args } : {}) };
   validateTool(plan, context);
   return plan;
 }
@@ -138,6 +140,11 @@ const hide = (value, secrets) => secrets.reduce((result, secret) => result.repla
 export function readData(plan, { book }) {
   const label = definitions[plan.tool][1];
   const secretsOf = (item) => protectedSecrets(book, item);
+  if (plan.tool === 'list-techniques') {
+    const tech = techniquesOf(book);
+    const lines = tech.cards.map((card) => '· 《' + card.title + '》 · ' + card.type + ' · ' + (tech.enabled && card.enabled && card.status === 'ready' ? '已启用' : '未启用'));
+    return { label, text: clipStep((lines.length ? '本作品爽点技法卡（仅标题、类型与启停）：\n' + lines.join('\n') : '本作品还没有爽点技法卡。') + '\n总开关：' + (tech.enabled ? '已开启' : '已关闭')) };
+  }
   if (plan.tool === 'get-chapter') {
     const item = book.chapters.find((one) => one.id === plan.id);
     const opening = hide((item.body ?? '').trim().split(/\n+/u)[0] ?? '', secretsOf(item)).slice(0, 200);

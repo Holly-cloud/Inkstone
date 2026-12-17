@@ -17,6 +17,7 @@ const defaultLines = {
   brainstorm: 'deepseek', dialogue: 'deepseek',
   draft: 'deepseek', 'formal-chapter': 'deepseek', 'formal-prose-repair': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
   revise: 'deepseek', assistant: 'deepseek', 'rule-complete': 'deepseek', 'rule-polish': 'deepseek',
+  'technique-extract': 'deepseek',
   'migration-extract': 'deepseek', 'migration-merge': 'deepseek', 'migration-abstract': 'deepseek', 'migration-map': 'deepseek', 'migration-review': 'deepseek',
 };
 
@@ -27,7 +28,7 @@ test('所有岗位默认线路统一走 deepseek，未知任务仍不路由', ()
   const catalog = roleCatalog();
   assert.deepEqual(catalog.roles.map((role) => [role.id, role.line]), [
     ['plan', 'deepseek'], ['extract', 'deepseek'], ['idea', 'deepseek'], ['draft', 'deepseek'], ['intro', 'deepseek'],
-    ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['migration', 'deepseek'], ['rules', 'deepseek'],
+    ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['exemplar', 'deepseek'], ['migration', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
     ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.2-sol', 'bl'],
@@ -183,7 +184,7 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   assert.match(roleHtml, /data-value="roles" aria-current="true"/);
   assert.doesNotMatch(roleHtml, /gateway-card/);
   assert.match(roleHtml, /<option value="deepseek" selected>Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
-  assert.equal((roleHtml.match(/<option value="deepseek" selected>/g) ?? []).length, 10, '十个岗位默认都选 DeepSeek');
+  assert.equal((roleHtml.match(/<option value="deepseek" selected>/g) ?? []).length, 11, '十一个岗位默认都选 DeepSeek（含范本拆解）');
   assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
   assert.match(roleHtml, /<option value="gc">GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
   assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);

@@ -87,4 +87,13 @@ contextBridge.exposeInMainWorld('zhijianDesktop', {
   migrationCacheSet: (projectId, sourceId, key, value) => ipcRenderer.invoke('migration:cache-set', projectId, sourceId, key, value),
   migrationWriteForbidden: (projectId, sourceId, terms) => ipcRenderer.invoke('migration:forbidden-write', projectId, sourceId, terms),
   migrationGuard: (projectId) => ipcRenderer.invoke('migration:guard', projectId),
+  techniqueChooseSourceFile: () => ipcRenderer.invoke('techniques:choose-source-file'),
+  techniqueSaveSource: (payload) => ipcRenderer.invoke('techniques:save-source', payload),
+  techniqueListSources: (projectId) => ipcRenderer.invoke('techniques:list-sources', projectId),
+  techniqueReadSource: (projectId, sourceId) => ipcRenderer.invoke('techniques:read-source', projectId, sourceId),
+  techniqueDeleteSource: (projectId, sourceId) => ipcRenderer.invoke('techniques:delete-source', projectId, sourceId),
+  techniqueChunkPlan: (projectId, sourceId) => ipcRenderer.invoke('techniques:chunk-plan', projectId, sourceId),
+  techniqueEvidence: (projectId, cardIds) => ipcRenderer.invoke('techniques:evidence', projectId, cardIds),
+  techniqueDeleteCardEvidence: (projectId, cardId) => ipcRenderer.invoke('techniques:delete-card-evidence', projectId, cardId),
+  techniqueSourceTexts: (projectId, sourceIds) => ipcRenderer.invoke('techniques:source-texts', projectId, sourceIds),
 });
