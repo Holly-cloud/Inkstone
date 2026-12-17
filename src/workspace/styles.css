@@ -117,7 +117,8 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .message.system { justify-self: start; border: 1px solid var(--rule); background: #ffffffb8; }
 .assistant-artifact { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--rule); white-space: normal; }
 .assistant-artifact span { color: var(--muted); }
-.assistant-artifact .button { margin-left: auto; }
+.assistant-artifact .artifact-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.assistant-artifact .artifact-actions .button { margin-left: 0; }
 #dialog[data-artifact] { width: min(680px, calc(100% - 30px)); }
 #dialog[data-artifact] .dialog-body { align-content: start; overflow-wrap: anywhere; }
 .proposal-text { white-space: pre-wrap; font: var(--size-medium)/1.65 var(--serif); margin-top: 9px; overflow-wrap: anywhere; }

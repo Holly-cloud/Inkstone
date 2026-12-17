@@ -4,8 +4,9 @@ import { chapterLabel } from '../chapters/chapter-model.js';
 import { toHistory } from './session-model.js';
 import { taskView, taskLimits } from './task-model.js';
 
-function artifactCard(artifact, index) {
-  return '<section class="assistant-artifact"><strong>' + escape(artifact.title) + '</strong><span>' + escape(artifact.type + ' · ' + artifact.summary) + '</span>' + button('查看', 'view-artifact', { value: index, style: 'toolbar', title: '查看 ' + artifact.title }) + '</section>';
+function artifactCard(artifact, index, canApply) {
+  const apply = canApply && artifact.apply ? button('用', 'apply-artifact', { value: index, style: 'primary', title: '确认使用：' + artifact.title }) : '';
+  return '<section class="assistant-artifact"><strong>' + escape(artifact.title) + '</strong><span>' + escape(artifact.type + ' · ' + artifact.summary) + '</span><span class="artifact-actions">' + button('查看', 'view-artifact', { value: index, style: 'toolbar', title: '查看 ' + artifact.title }) + apply + '</span></section>';
 }
 
 export function artifactText(text) {
@@ -61,7 +62,7 @@ export function assistantDock(book, currentSession, desktop, modelConnection, { 
     : null;
   const connection = configured ?? (modelConnection.mode === 'loading' ? '正在检查模型设置' : '没有可用模型线路，无法生成');
   return `<div class="assistant-scroll" id="assistant-scroll"><div class="dock-intro"><span class="assistant-symbol">${icon('sparkle')}</span><p class="eyebrow model-status">${escape(connection)}</p><h3>你的写作助手</h3><p>${modelConnection.mode === 'live' ? '执行 AI 任务时，所需的作品片段会发送给配置的模型服务。所有写入都由你确认。' : '你仍可查看章节资料。'}</p>${!configured && desktop ? button('模型线路', 'model-settings', { style: 'toolbar' }) : ''}</div>
-    ${currentSession.messages.length ? `<div class="assistant-session"><span>已带入最近 ${toHistory(currentSession.messages).turns.length} 轮</span>${button('新会话', 'new-assistant-session', { style: 'ghost' })}</div><div class="messages" aria-live="polite">${currentSession.messages.map(({ role, text, artifact }, index) => `<div class="message ${role}">${escape(text)}${artifact ? artifactCard(artifact, index) : ''}</div>`).join('')}</div>` : `<div class="suggestions">${button('查看章节资料', 'chapter-context', { graphic: 'arrow', style: 'suggestion' })}${configured && !book.production ? button('预览本章续写', 'preview-continuation', { graphic: 'arrow', style: 'suggestion' }) : ''}</div>`}
+    ${currentSession.messages.length ? `<div class="assistant-session"><span>已带入最近 ${toHistory(currentSession.messages).turns.length} 轮</span>${button('新会话', 'new-assistant-session', { style: 'ghost' })}</div><div class="messages" aria-live="polite">${currentSession.messages.map(({ role, text, artifact }, index) => `<div class="message ${role}">${escape(text)}${artifact ? artifactCard(artifact, index, !onHome) : ''}</div>`).join('')}</div>` : `<div class="suggestions">${button('查看章节资料', 'chapter-context', { graphic: 'arrow', style: 'suggestion' })}${configured && !book.production ? button('预览本章续写', 'preview-continuation', { graphic: 'arrow', style: 'suggestion' }) : ''}</div>`}
     ${taskPanel(currentSession)}</div>
     <form class="composer" id="composer"><label class="sr-only" for="assistant-input">给助手的指令</label><textarea rows="2" id="assistant-input" name="prompt" placeholder="给助手一个指令…" required>${escape(currentSession.draft)}</textarea>${button('', '', { graphic: 'send', title: '发送指令', style: 'primary icon-button', type: 'submit' })}</form>${onHome ? `<p class="assistant-home-note">发送指令时会返回《${escape(book.title)}》。</p>` : ''}`;
 }

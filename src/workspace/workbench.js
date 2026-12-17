@@ -29,7 +29,7 @@ import { diagnosisBody, modelPage } from '../model-access/model-view.js';
 import { legacyStorageKey } from '../project-transfer/backup.js';
 import { createProjectTransfer } from '../project-transfer/transfer-ui.js';
 import { localTool, toolMap, validateTool, nativeReadPlan, readData } from '../assistant/tools.js';
-import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText, pausedWritingText } from '../assistant/agent-loop.js';
+import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText, pausedWritingText, assistantFailureMessage } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { beginTask, taskNote, taskStep, endTask, relativeTime, elapsedText } from '../assistant/task-model.js';
 import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deriveStartupTasks, tasksForProject } from '../tasks/task-log.js';
@@ -1926,13 +1926,12 @@ function startModel(book, label, text, task, targetId = '', kind = 'assistant') 
       } else appendMessage(state, 'system', result.message);
     } catch (error) {
       if (state.job !== job) return;
-      const code = job.controller.signal.aborted ? 'cancelled' : error?.failureCode;
-      const detail = error?.fallbackAttempted ? (error.authorDetail ?? '') : '';
-      const message = error?.failureCode || !targetId ? failureText(code, 'assistant', detail, error?.transportHint) : error.message;
+      const aborted = job.controller.signal.aborted;
+      const message = assistantFailureMessage(error, { aborted, targetId });
       if (targetId) state.chapterFeedback.set(targetId, message);
-      // 失败单独记一步，步骤列表里不和成功的混在一起。
+      // 失败单独记一步，步骤列表里不和成功的混在一起；具体校验原因随任务诊断一起保留。
       state.task = taskStep(state.task, { at: new Date().toISOString(), label: '这一步没有完成', detail: message, status: 'fail' });
-      settle('failed', { error: { code: error?.failureCode || (job.controller.signal.aborted ? 'cancelled' : 'operation'), message,
+      settle('failed', { error: { code: error?.failureCode || (aborted ? 'cancelled' : 'operation'), message,
         ...(error?.transportHint && { transportHint: error.transportHint }), ...(error?.diagnostic && { diagnostic: error.diagnostic }) } });
       appendMessage(state, 'system', message);
     } finally {
@@ -2392,6 +2391,13 @@ const { exportProject, importMenu, chooseBackup, migrationOptions, download, imp
   loadChanges: (projectId) => changeRows(projectId, '', 2000),
 });
 
+async function applyArtifact(state, artifact) {
+  await artifact.apply();
+  delete artifact.apply;
+  appendMessage(state, 'system', '已执行所确认的操作。');
+  refreshAi(project());
+}
+
 const actions = {
   home: async () => {
     if (!await beginSwitch()) return;
@@ -2807,15 +2813,23 @@ const actions = {
     cancelModelJob(state, state.job);
     render();
   },
+  'apply-artifact': async (index) => {
+    const state = session();
+    const artifact = state.messages[index]?.artifact;
+    if (!artifact?.apply || view === 'home' || dialog.open) return;
+    try { await applyArtifact(state, artifact); }
+    catch (error) {
+      appendMessage(state, 'system', error.message);
+      notice(error.message);
+      refreshAi(project());
+    }
+  },
   'view-artifact': (index) => {
     const state = session();
     const artifact = state.messages[index]?.artifact;
     if (!artifact || dialog.open) return;
     showDialog(artifact.title, artifact.contents, view !== 'home' && artifact.apply ? async () => {
-      await artifact.apply();
-      delete artifact.apply;
-      appendMessage(state, 'system', '已执行所确认的操作。');
-      refreshAi(project());
+      await applyArtifact(state, artifact);
       return false;
     } : null, '确认使用', '', 'view');
     dialog.dataset.artifact = '';

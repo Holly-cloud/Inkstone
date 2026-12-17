@@ -1,5 +1,6 @@
 // 单轮多步循环的决策层：给模型回包与已用步数，返回下一步做什么；不执行、不碰界面，可脱离界面单测。
 import { dataToolNames, toolMap } from './tools.js';
+import { failureText } from '../model-access/failures.js';
 
 // 本段只开只读多步，步数上限 K=4；写在执行并确认后立即结束本轮，不续跑。
 export const maxSteps = 4;
@@ -34,6 +35,17 @@ export function nextAction(plan, { used = 0, limit = maxSteps, formal = false } 
   if (!dataToolNames.has(plan.tool)) return { kind: 'suggest', tool: plan.tool, label };
   if (used >= limit) return { kind: 'budget', used, limit, text: budgetText(used, limit) };
   return { kind: 'read', tool: plan.tool, label, step: used + 1 };
+}
+
+// 助手失败文案保留校验与传输的具体原因，不只用通用码文案吞掉；任务面板也复用这一句。
+export function assistantFailureMessage(error, { aborted = false, targetId = '' } = {}) {
+  if (aborted) return failureText('cancelled', 'assistant');
+  if (!error?.failureCode && targetId) return error?.message || failureText('operation', 'assistant');
+  const detail = [error?.authorDetail, error?.message]
+    .flatMap((value) => (typeof value === 'string' && value.trim() ? [value.trim()] : []))
+    .filter((value, index, list) => list.indexOf(value) === index)
+    .join('；');
+  return failureText(error?.failureCode, 'assistant', detail, error?.transportHint);
 }
 
 // 用尽不自行续跑：把要不要再来一轮交给作者。

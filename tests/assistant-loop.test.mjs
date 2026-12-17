@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clipStep, readData, toolGuide } from '../src/assistant/tools.js';
-import { budgetText, maxSteps, nextAction, pausedWritingText, stepText, suggestText, toolFeed } from '../src/assistant/agent-loop.js';
+import { assistantFailureMessage, budgetText, maxSteps, nextAction, pausedWritingText, stepText, suggestText, toolFeed } from '../src/assistant/agent-loop.js';
 
 // 合成夹具：章节、人物与伏笔都是单测假数据，不对应任何真实作品。
 const secret = '合成秘密：钥匙能开档案馆。';
@@ -125,6 +125,34 @@ test('暂停或运行中的正文批次拦下新生成时给出下一步', () =>
   assert.match(pausedWritingText({ state: 'running' }), /进行中/);
   assert.equal(pausedWritingText({ state: 'done' }), '');
   assert.equal(pausedWritingText(undefined), '');
+});
+
+test('助手失败文案保留具体校验原因、传输说明与诊断信息', () => {
+  const validation = new Error('普通（自由档）作品不能调用正式档操作：production-release。');
+  const validationText = assistantFailureMessage(validation);
+  assert.match(validationText, /这一步没有完成。/);
+  assert.match(validationText, /普通（自由档）作品不能调用正式档操作：production-release。/);
+  assert.match(validationText, /作品和此前的对话不变。/);
+
+  const semantic = Object.assign(new Error('模型提交的改动没有通过校验：缺少 chapterId。作品没有改动。'), { failureCode: 'semantic', diagnostic: { code: 'semantic', task: 'assistant' } });
+  const semanticText = assistantFailureMessage(semantic);
+  assert.match(semanticText, /模型返回的内容不符合本次写作或计划约束。/);
+  assert.match(semanticText, /缺少 chapterId/);
+  assert.equal(semantic.diagnostic.task, 'assistant', '诊断保留在 error 上');
+
+  const transport = Object.assign(new Error('DeepSeek：模型服务拒绝了本次请求（HTTP 401）。'), { failureCode: 'rejected', authorDetail: '线路拒绝请求（HTTP 401 · invalid_request_error）', transportHint: 'http-error' });
+  const transportText = assistantFailureMessage(transport);
+  assert.match(transportText, /模型服务拒绝了本次请求。/);
+  assert.match(transportText, /线路拒绝请求（HTTP 401 · invalid_request_error）/);
+  assert.match(transportText, /DeepSeek：模型服务拒绝了本次请求（HTTP 401）。/);
+
+  const detail = '已尝试基础岗位重试仍失败。原模型（BL）：syntax 坏 JSON；基础岗位（Pa）：structure 缺字段';
+  const fallback = Object.assign(new Error(detail), { failureCode: 'syntax', authorDetail: detail, fallbackAttempted: true });
+  assert.equal(assistantFailureMessage(fallback).split(detail).length - 1, 1, 'authorDetail 与 message 相同不重复');
+  assert.match(assistantFailureMessage(semantic, { targetId: 'c1' }), /缺少 chapterId/, '有目标章节时也保留原因');
+  assert.equal(assistantFailureMessage(new Error('生成期间正文或相关资料已更新。'), { targetId: 'c1' }), '生成期间正文或相关资料已更新。');
+  assert.match(assistantFailureMessage(validation, { aborted: true }), /已按你的操作停止。/);
+  assert.doesNotMatch(assistantFailureMessage(validation, { aborted: true }), /production-release/, '取消时不附带过期错误');
 });
 
 test('取数工具出现在给模型的工具清单里', () => {

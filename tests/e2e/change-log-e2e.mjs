@@ -93,7 +93,7 @@ try {
   const propose = async prompt => {
     await page.fill('#assistant-input', prompt);
     await page.locator('#composer [type=submit]').click();
-    await page.locator('.assistant-artifact').filter({ hasText: '改写草稿' }).last().getByRole('button').click();
+    await page.locator('.assistant-artifact').filter({ hasText: '改写草稿' }).last().locator('[data-action="view-artifact"]').click();
     await confirm.getByText('采纳后将丢弃本章旧正文与旧候选，无法恢复。').waitFor();
   };
   await propose('把这一章改成新的写法');

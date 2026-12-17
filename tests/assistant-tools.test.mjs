@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toolGuide, toolMap, validateTool } from '../src/assistant/tools.js';
+import { toolGuide, toolGuideFor, toolMap, validateTool } from '../src/assistant/tools.js';
+import { formalProject } from '../src/project/formal-production.js';
 
 const chapter = { id: 'chapter-a' };
 const book = { chapters: [chapter], rules: { items: [{ id: 'rule-a' }] } };
@@ -33,4 +34,18 @@ test('破坏性动作不会出现在对模型的工具清单，也不能越级�
     assert.equal(toolGuide.split('\n').some((line) => line.startsWith(name + ' ·')), false);
     assert.throws(() => call(name, { level: 'read' }), /破坏性/);
   }
+});
+
+test('自由档作品在校验层被拒绝调用 production-*，正式档仍可用准备工具', () => {
+  const free = { ...book, id: 'free-book' };
+  const productionTools = [...toolMap.keys()].filter((name) => name.startsWith('production-'));
+  assert.ok(productionTools.length >= 20, '正式档工具全部纳入校验');
+  for (const tool of productionTools) {
+    assert.throws(() => validateTool({ kind: 'tool', tool, id: free.id }, { book: free, chapter }), /普通（自由档）作品不能调用正式档操作：/u);
+  }
+  assert.doesNotMatch(toolGuideFor(false), /(^|\n)production-/u);
+  assert.match(toolGuideFor(false), /(^|\n)get-chapter ·/u);
+  assert.match(toolGuideFor(true), /(^|\n)production-prepare ·/u);
+  const formal = formalProject({ title: '合成正式档', genre: '悬疑', premise: '合成前提', intro: '', guide: '' });
+  assert.equal(validateTool({ kind: 'tool', tool: 'production-status', id: formal.id }, { book: formal, chapter: formal.chapters[0] }).level, 'read');
 });

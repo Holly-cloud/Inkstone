@@ -77,10 +77,13 @@ export const toolMap = new Map(Object.entries(definitions).filter(([, [level]]) 
 export const toolGuide = Array.from(toolMap, ([name, [level, label, target, , fields]]) =>
   [name, level, label, target && '必需 id：' + target, fields && '必需 fields：' + Object.keys(fields).join('、')].filter(Boolean).join(' · ')).join('\n');
 
+export const toolGuideFor = (formal) => (formal ? toolGuide : toolGuide.split('\n').filter((line) => !line.startsWith('production-')).join('\n'));
+
 export function validateTool(plan, context) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan) || typeof plan.tool !== 'string') throw new Error('工具调用缺少有效工具名。');
   const spec = Object.hasOwn(definitions, plan.tool) && definitions[plan.tool];
   if (!spec) throw new Error('操作不在助手白名单中。');
+  if (plan.tool.startsWith('production-') && !isFormal(context?.book)) throw new Error('普通（自由档）作品不能调用正式档操作：' + plan.tool + '。');
   const [level, label, target, check, schema] = spec;
   if (level === 'destructive') throw new Error('破坏性操作只能由作者在界面执行。');
   if (Object.keys(plan).some((key) => !['kind', 'tool', 'id', 'fields'].includes(key)) || plan.kind !== 'tool') throw new Error('工具调用包含未声明参数或无效类型。');

@@ -38,3 +38,15 @@ test('对话只渲染转义后的产物摘要与查看入口', () => {
   assert.doesNotMatch(view, /完整原文|<img/u);
   assert.equal(contents, '<p class="proposal-text">&lt;img src=x&gt;完整原文</p>');
 });
+
+test('可确认的产物卡提供直接用按钮，仅预览的产物与首页不显示', () => {
+  const artifact = (extra) => ({ title: '章纲 · 雾抵达之前', type: '作品变更', summary: '1 项变更', contents: '<p>合成</p>', ...extra });
+  const message = (extra) => ({ role: 'system', text: '已准备作品变更。要使用这份产物吗？', artifact: artifact(extra) });
+  const view = assistantDock(book, { ...session, messages: [message({ apply: async () => {} })] }, true, { mode: 'live' });
+  assert.match(view, /data-action="apply-artifact"[^>]*><span>用<\/span>/u);
+  assert.match(view, /data-action="view-artifact"/u);
+  assert.doesNotMatch(assistantDock(book, { ...session, messages: [message({})] }, true, { mode: 'live' }), /apply-artifact/u);
+  const home = assistantDock(book, { ...session, messages: [message({ apply: async () => {} })] }, true, { mode: 'live' }, { onHome: true });
+  assert.doesNotMatch(home, /apply-artifact/u, '首页不提供直接确认');
+  assert.match(home, /data-action="view-artifact"/u);
+});

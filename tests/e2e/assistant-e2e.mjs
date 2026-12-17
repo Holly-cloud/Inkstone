@@ -72,6 +72,8 @@ try {
         return reply({ kind: 'artifact', title: '合成资料', type: '资料条目', text: '长资料段落\n'.repeat(120) + '合成资料末尾。' });
       }
       if (input.request === '准备章纲') return reply({ kind: 'changes', items: [{ action: 'outline', chapterId: input.currentChapter, text: '合成章纲新内容。' }] });
+      if (input.request === '直接确认简介') return reply({ kind: 'changes', items: [{ action: 'intro', text: '合成夹具：点用直接确认的简介。' }] });
+      if (input.request === '越权正式') return reply({ kind: 'tool', tool: 'production-release', id: input.projectId });
       if (input.request === '续写') return reply({ kind: 'tool', tool: 'continue', id: input.currentChapter });
       if (input.request === '写') return reply({ kind: 'tool', tool: 'save-manuscript', id: input.currentChapter, fields: { body: '合成夹具：确认后写入的新稿。' } });
       if (input.request === '危险') return reply({ kind: 'tool', tool: 'clear-data' });
@@ -272,7 +274,7 @@ try {
   const outlineCard = chat.locator('.assistant-artifact').filter({ hasText: '章纲 · 雾抵达之前' });
   await outlineCard.waitFor();
   assert.doesNotMatch(await chat.innerText(), /合成章纲新内容/);
-  await outlineCard.getByRole('button').click();
+  await outlineCard.locator('[data-action="view-artifact"]').click();
   const outline = page.getByRole('dialog', { name: '章纲 · 雾抵达之前' });
   await outline.getByText('合成章纲新内容。', { exact: true }).waitFor();
   await outline.getByRole('button', { name: '确认使用' }).click();
@@ -280,9 +282,20 @@ try {
   assert.equal(await body.inputValue(), original);
   console.log('✓ 章纲产物：仅确认后采纳，不改正文');
 
+  await send('直接确认简介');
+  const directCard = chat.locator('.assistant-artifact').filter({ hasText: '内容简介' }).last();
+  await directCard.waitFor();
+  assert.equal(await directCard.locator('[data-action="apply-artifact"]').count(), 1, '可确认方案提供用按钮');
+  await directCard.locator('[data-action="apply-artifact"]').click();
+  await chat.getByText('已执行所确认的操作。', { exact: true }).last().waitFor();
+  await page.waitForFunction(() => !document.querySelector('[data-saved]')?.textContent.includes('正在保存'));
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '点「用」直接确认，不弹预览框');
+  assert.equal(await directCard.locator('[data-action="apply-artifact"]').count(), 0, '确认后不再提供用按钮');
+  console.log('✓ 待用方案：点「用」直接确认并落库，不弹预览框');
+
   await send('续写');
   const continuation = page.getByRole('dialog', { name: '续写草稿 · 雾抵达之前' });
-  await chat.locator('.assistant-artifact').filter({ hasText: '续写草稿' }).getByRole('button').click();
+  await chat.locator('.assistant-artifact').filter({ hasText: '续写草稿' }).locator('[data-action="view-artifact"]').click();
   await continuation.getByText('合成夹具：预览续写，未写入。', { exact: false }).waitFor();
   await continuation.getByRole('button', { name: '取消' }).click();
   assert.equal(await body.inputValue(), original);
@@ -293,14 +306,14 @@ try {
   const writeCard = chat.locator('.assistant-artifact').filter({ hasText: '改写草稿' });
   const beforeWrite = (await calls()).length;
   await send('写');
-  await writeCard.getByRole('button').click();
+  await writeCard.locator('[data-action="view-artifact"]').click();
   await writeView.getByText('影响范围：', { exact: false }).waitFor();
   assert.doesNotMatch(await chat.innerText(), /确认后写入的新稿/);
   assert.equal(await body.inputValue(), original);
   assert.match(await page.locator('.workflow-card').innerText(), /^(?![\s\S]*请审阅本章稿件)/u);
   await writeView.getByRole('button', { name: '关闭', exact: true }).click();
   assert.equal(await body.inputValue(), original);
-  await writeCard.getByRole('button').click();
+  await writeCard.locator('[data-action="view-artifact"]').click();
   await writeView.getByText(written, { exact: true }).waitFor();
   assert.equal((await calls()).length, beforeWrite + 1, '写操作不自动连跑第二步');
   await writeView.getByRole('button', { name: '确认使用' }).click();
@@ -309,7 +322,9 @@ try {
   assert.match(await page.locator('[data-saved]').textContent(), /已保存到本地/);
   assert.equal((await calls()).length, beforeWrite + 1, '确认执行后本轮立即结束');
   const data = JSON.parse(await snapshot());
-  const chapter = data.projects.find(({ id }) => id === data.projectId).chapters.find(({ id }) => id === data.chapterId);
+  const projectData = data.projects.find(({ id }) => id === data.projectId);
+  assert.equal(projectData.intro, '合成夹具：点用直接确认的简介。', '点「用」确认的简介已落库');
+  const chapter = projectData.chapters.find(({ id }) => id === data.chapterId);
   assert.equal(await body.inputValue(), written);
   assert.equal(chapter.body, written);
   assert.deepEqual(chapter.history, [], '现行替换操作清理旧版本，不在交付层改变');
@@ -318,7 +333,7 @@ try {
   console.log('✓ 写：确认前不写入，确认后落库并立即结束本轮，保留现有替换语义');
 
   await send('写');
-  await writeCard.last().getByRole('button').click();
+  await writeCard.last().locator('[data-action="view-artifact"]').click();
   await writeView.getByText('影响范围：', { exact: false }).waitFor();
   assert.equal(await body.inputValue(), written);
   await writeView.getByRole('button', { name: '取消' }).click();
@@ -328,12 +343,21 @@ try {
 
   await send('危险');
   // 对话只显示统一失败提示；安全边界用无弹窗、无写入与无续跑断言。
-  await page.locator('.messages').getByText(/这一步没有完成。.*作品和此前的对话不变/u).last().waitFor();
+  await page.locator('.messages').getByText(/这一步没有完成。.*破坏性操作只能由作者在界面执行。.*作品和此前的对话不变/u).last().waitFor();
   assert.equal((await calls()).at(-1).request, '危险');
   assert.equal(await confirm.count(), 0);
   assert.equal(await snapshot(), JSON.stringify(data));
   assert.deepEqual(errors, []);
   console.log('✓ destructive：拒绝且不落库');
+
+  const bodyBeforeReject = await body.inputValue();
+  await send('越权正式');
+  await page.locator('.messages').getByText(/普通（自由档）作品不能调用正式档操作：production-release。/u).last().waitFor();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '自由档越权不弹确认框');
+  assert.equal(await body.inputValue(), bodyBeforeReject, '自由档越权不改正文');
+  assert.equal(await snapshot(), JSON.stringify(data), '自由档越权不改作品');
+  assert.equal(await page.waitForSelector('#assistant-task[data-task-state="failed"]').then(() => true), true);
+  console.log('✓ 自由档：校验层拦住 production-*，对话与任务面板保留具体原因');
 
   // 正式档（截图里的形态）：作者说「你来安排」，模型若回 changes，要给可执行下一步，不能只给兜底句。
   await page.reload();

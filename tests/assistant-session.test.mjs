@@ -132,6 +132,16 @@ test('正式档的系统说明写明 changes 不可用、该用准备批次', as
   assert.match(system, /production-outline/);
 });
 
+test('自由档系统说明不提供 production-* 工具，并明说不能调用', async () => {
+  const { seen, transport } = stub();
+  await runModel(config, 'assistant', assistantInput(book, null, 'write', '查资料'), undefined, undefined, transport);
+  const system = seen[0].messages[0].content;
+  assert.match(system, /普通自由档作品（输入没有 production）不得使用任何 production- 开头的正式档操作/u);
+  assert.match(system, /这是普通（自由档）作品，不能使用任何 production- 开头的正式档操作/u);
+  assert.doesNotMatch(system, /(^|\n)production-(?:prepare|outline|status|release|single)/u);
+  assert.match(system, /(^|\n)get-chapter ·/u);
+});
+
 test('作品 ID 不合规时不落到目录外', () => {
   const root = mkdtempSync(join(tmpdir(), 'inkstone-assistant-'));
   try {
