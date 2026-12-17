@@ -93,7 +93,7 @@
 
 | 独立维度 | 当前实现 | 目标 |
 |---|---|---|
-| 任务：做什么 | formal-prepare 含 initial/append 各批次；formal-chapter 为分段正文或需裁决的 report；formal-handoff 给待作者核对列表。任务→岗位固定，岗位→线路可配置；默认筹备/交接 GPT，正文 DeepSeek，确认窗说「固定路线」并非锁死。src/model-access/roles.js:3–30；src/model-access/routes.js:5–30；src/model-access/service.mjs:9–11、80–87；src/workspace/workbench.js:898、958 | 按任务和子型声明唯一接收契约；从实际路由生成提示，不改现行岗位映射。 |
+| 任务：做什么 | formal-prepare 含 initial/append 各批次；formal-chapter 为分段正文或需裁决的 report；formal-handoff 给待作者核对列表。任务→岗位固定，岗位→线路可配置；所有岗位默认走 DeepSeek，仍可按岗位切换线路，确认窗与模型记录显示实际线路。src/model-access/roles.js:3–30；src/model-access/routes.js:5–30；src/model-access/service.mjs:9–11、80–87；src/workspace/workbench.js:898、958 | 按任务和子型声明唯一接收契约；从实际路由生成提示，不改现行岗位映射。 |
 | 协议：如何发和读信封 | Responses、Gemini 和默认 chat-completions 分支编解码；正式任务不是 Responses 助手原生工具；完成/截断检查因协议而异。src/model-access/routes.js:40–45；src/model-access/service.mjs:52–61、89–96、115–160；src/model-access/responses.js:1–10 | 协议 adapter 返回统一文本、完成状态、用量；HTTP 成功不等于候选通过。用同一组任务用例覆盖可选协议。 |
 | 执行环境：实际走哪里 | 无注入时解析凭据并默认用 fetch。正式测试运输只接受非打包、非试用、带测试开关和非默认 userData 的注入；试用有自己的分支。注入选 transport 并用测试配置（通常走默认协议），不证明 Responses/Gemini 均已覆盖。src/desktop/main.mjs:37–50、307–375；src/model-access/service.mjs:48–54；tests/fixtures/transport-entry.mjs:1 | 注入不算协议，不是正式失败的回退；打包及默认库保持隔离。诊断注明 live/test、线路、协议和任务种类。缺线路报错，不写占位候选。 |
 

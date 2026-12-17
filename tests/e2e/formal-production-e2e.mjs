@@ -281,7 +281,8 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
     const planFields = ({ beat, writingBrief, segmentId, planVersion, planMeta }) => ({ beat, writingBrief, segmentId, planVersion, planMeta });
     assert.deepEqual(restored.chapters.map(planFields), ready.chapters.map(planFields));
     const traces=await page.evaluate(async()=>(await window.zhijianDesktop.modelTraces()).value);
-    assert.ok(traces.some(t=>t.task==='formal-prepare'&&t.line===(count===60?'deepseek':'bl')&&t.model==='formal-stub'));
+    const prepareTraces = traces.filter(t=>t.task==='formal-prepare');
+    assert.ok(prepareTraces.length > 0 && prepareTraces.every(t=>t.line==='deepseek'&&t.model==='formal-stub'), '所有筹备批次默认走 DeepSeek');
   } catch (error) { console.error(error.message); throw error; }
   finally {
     try {

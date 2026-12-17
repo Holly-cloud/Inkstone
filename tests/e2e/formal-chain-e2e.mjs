@@ -1037,7 +1037,7 @@ test('筹备主线路不合规时临时用基础岗位模型重试成功，后�
   const { dir, cleanup } = trialTemp(root, 'formal-compliance-fallback-');
   let app;
   try {
-    const view = await launch(dir, { roleLines: {} });
+    const view = await launch(dir, { roleLines: { plan: 'bl' } });
     ({ app } = view);
     const { page, load, until } = view;
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'compliance-fallback-once'; });
@@ -1084,7 +1084,7 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
   const { dir, cleanup } = trialTemp(root, 'formal-compliance-fail-');
   let app;
   try {
-    const view = await launch(dir, { roleLines: {} });
+    const view = await launch(dir, { roleLines: { plan: 'bl' } });
     ({ app } = view);
     const { page, load, until } = view;
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'compliance-fallback-mixed'; });

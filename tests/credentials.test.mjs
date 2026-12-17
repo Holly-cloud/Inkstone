@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as credentials from '../src/model-access/credentials/index.mjs';
 import { attach } from '../src/model-access/credentials/local-source.mjs';
-import { gateways } from '../src/model-access/routes.js';
+import { gateways, setRoleLines } from '../src/model-access/routes.js';
 
 const secret = 'synthetic-boundary-key';
 let cipher = null;
@@ -53,11 +53,17 @@ test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原
   assert.equal(Object.hasOwn(deepseek, 'key'), false, '调用方拿不到可打日志的裸值');
   assert.deepEqual(Object.keys(deepseek).sort(), ['endpoint', 'headers', 'line', 'mode', 'model', 'name', 'protocol', 'redaction']);
 
-  const gemini = await credentials.resolve('dialogue');
-  assert.equal(gemini.protocol, 'gemini');
-  assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
-  assert.equal(gemini.headers['x-goog-api-key'], secret);
-  assert.equal(gemini.redaction.redact('Authorization: Bearer ' + secret), 'Authorization: ［已隐藏］');
+  const idea = await credentials.resolve('dialogue');
+  assert.equal(idea.line, 'deepseek', '构思与台词默认也走 DeepSeek');
+  assert.equal(idea.model, 'deepseek-flash');
+  setRoleLines({ idea: 'gemini' });
+  try {
+    const gemini = await credentials.resolve('dialogue');
+    assert.equal(gemini.protocol, 'gemini');
+    assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent('gemini-4-neon') + ':generateContent');
+    assert.equal(gemini.headers['x-goog-api-key'], secret);
+    assert.equal(gemini.redaction.redact('Authorization: Bearer ' + secret), 'Authorization: ［已隐藏］');
+  } finally { setRoleLines({}); }
 
   assert.equal((await credentials.resolve('rule-complete')).line, 'deepseek');
   await assert.rejects(credentials.resolve('nope'), (error) => error.publicMessage === '模型任务无法启动。');
@@ -109,6 +115,7 @@ test('自定义状态仅暴露已存标记，解密错误不回显底层内容',
 test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 Pa 线路', async () => {
   cipher = Buffer.from('pa-cipher');
   gatewayCiphers.clear();
+  setRoleLines({ plan: 'bl' });
   assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
   await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
   await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'BL 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ BL 线路填写。');
@@ -138,4 +145,5 @@ test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 
   assert.equal(gatewayCiphers.has('gc'), false, '清除只删这一条线路的密钥');
   assert.equal(gatewayCiphers.get('bl').toString(), 'bl-cipher', 'BL 线路的密钥不动');
   assert.equal(cipher.toString(), 'pa-cipher', 'Pa 线路的密钥不动');
+  setRoleLines({});
 });

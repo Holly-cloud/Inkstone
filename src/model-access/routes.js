@@ -17,7 +17,7 @@ export const lines = Object.freeze({
 
 const lineModels = (line) => lines[line].models ?? [lines[line].model];
 
-// 任务归哪个岗位是固定的，岗位用哪条线路由作者在「按岗位选模型」里选；默认沿用改造前的分工。
+// 任务归哪个岗位是固定的，岗位用哪条线路由作者在「按岗位选模型」里选；未手动选择时所有岗位默认走 deepseek 线路。
 const taskRole = new Map(Object.entries(roles).flatMap(([role, { tasks }]) => tasks.map((task) => [task, role])));
 let roleLines = {};
 let pickedLineModels = {};

@@ -115,7 +115,7 @@ try {
   await page.evaluate(() => window.zhijianDesktop.setDeveloperMode(false));
   const generated = await page.evaluate(() => window.zhijianDesktop.generate(crypto.randomUUID(), 'outline', { text: '合成测试' }));
   assert.deepEqual(generated, { ok: true, value: 'OK' });
-  await panel().locator('select').selectOption('bl');
+  await panel().locator('select').selectOption('deepseek');
   assert.match(await panel().innerText(), /调用成功/);
   assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 1, '读取诊断不发请求');
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-02-record.png') });
@@ -137,17 +137,17 @@ try {
       if (stream !== undefined) assert.equal(intercepted.body.stream, stream, 'BL 流式，其余 Responses 线路非流式');
     } else assert.equal(intercepted.body.contents[0].parts[0].text, 'Reply OK.');
   };
-  await checkDisplayedRequest('responses', true);
+  await checkDisplayedRequest('responses', false);
   await page.screenshot({ path: path.join(artifacts, 'line-diagnosis-03-failure.png') });
   await app.evaluate(({ clipboard }) => { clipboard.writeText = (text) => { globalThis.diagnosisCopied = text; }; });
   await panel().getByRole('button', { name: '复制诊断信息' }).click();
   await page.getByText('已复制诊断信息。', { exact: true }).waitFor();
   const copied = await app.evaluate(() => globalThis.diagnosisCopied);
-  assert.match(copied, /gpt-6\.2-sol[\s\S]*自定义密钥[\s\S]*HTTP 401/);
+  assert.match(copied, /deepseek-flash[\s\S]*自定义密钥[\s\S]*HTTP 401/);
   assert.match(copied, /协议：responses/);
   for (const [line, protocol, stream] of [['deepseek', 'responses', false], ['gemini', 'gemini', undefined], ['bl', 'responses', true]]) {
     await panel().locator('select').selectOption(line);
-    if (line !== 'bl') await panel().getByText('尚无调用记录', { exact: true }).waitFor();
+    if (line === 'gemini') await panel().getByText('尚无调用记录', { exact: true }).waitFor();
     await panel().getByRole('button', { name: '检查连通性' }).click();
     await panel().getByText('检查成功', { exact: false }).waitFor();
     await checkDisplayedRequest(protocol, stream);
@@ -193,7 +193,7 @@ try {
   const rows = page.locator('.role-row');
   assert.equal(await rows.count(), 9);
   assert.deepEqual(await page.locator('[data-role-line]').evaluateAll((nodes) => nodes.map((node) => [node.dataset.roleLine, node.value])), [
-    ['plan', 'bl'], ['extract', 'bl'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
+    ['plan', 'deepseek'], ['extract', 'deepseek'], ['idea', 'deepseek'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.equal(await page.locator('[data-role-line="draft"] option').count(), 4, '任一岗位都能挑任意一条线路');
@@ -215,7 +215,7 @@ try {
   console.log('✓ 分组：Pa 线路（Gemini、DeepSeek）、GC 线路（GPT）与 BL 线路（GPT）各带网关，岗位下拉按线路分组');
   assert.equal(await page.locator('.role-info-pop:visible').count(), 0, '说明默认收起，不占版面');
   await page.screenshot({ path: path.join(artifacts, 'model-lines-01-custom.png') });
-  console.log('✓ 岗位清单：9 个岗位、原 GC 岗位默认改走 BL，说明默认收起');
+  console.log('✓ 岗位清单：9 个岗位默认全部走 DeepSeek，说明默认收起');
 
   await page.selectOption('[data-role-line="draft"]', 'gemini');
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('已保存'));

@@ -1425,7 +1425,7 @@ function confirmWriting(action, key, data) {
         `预计 ${budget.estimated} 次；每章最多 ${budget.perChapterLimit} 次；${resume ? '本批剩余' : '本批最多'} ${budget.callLimit} 次。`,
         '遇到冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费，已保存的内容不丢。',
         `替换正文时只保留上一版旧稿。${skipped.length ? '跳过已有稿或受保护的 ' + skipped.length + ' 章。' : ''}`,
-      ], header + '<ul>' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<p>跳过章节</p><ul>' + skipped.map(target).join('') + '</ul>' : '') + assumptions + '<p>DeepSeek 起稿，GPT 提取事实与角色状态。</p><p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p>'), async () => {
+      ], header + '<ul>' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<p>跳过章节</p><ul>' + skipped.map(target).join('') + '</ul>' : '') + assumptions + '<p>默认由 DeepSeek 起稿并提取事实与角色状态；可在「模型线路」按岗位切换。</p><p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p>'), async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
@@ -1457,7 +1457,7 @@ function confirmWriting(action, key, data) {
     modal('定稿本章', dialogCopy(`会锁定${chapterName}的当前正本。`, ['需要修改时先重开；不调用模型。'], details), () => { guard(); return save(() => finalizeFormal(book,current)); });
   } else if (action === 'handoff') {
     const input = formalHandoffInput(book,current);
-    modal('重新提取事实', dialogCopy(`提取成功后会自动更新${chapterName}的资料。`, ['调用模型 1 次。'], details + '<p>固定使用 GPT；发送本章正文、计划键、在场角色名单与当前手填资料。</p>'), async () => {
+    modal('重新提取事实', dialogCopy(`提取成功后会自动更新${chapterName}的资料。`, ['调用模型 1 次。'], details + '<p>默认使用 DeepSeek；发送本章正文、计划键、在场角色名单与当前手填资料。</p>'), async () => {
       guard();
       const controller = new AbortController();
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
@@ -1977,7 +1977,7 @@ function runSpecialist(task) {
   const book = project();
   const current = chapter();
   if (!current || !modelAvailable()) return;
-  const labels = { outline: 'GPT 整理章纲', extract: 'GPT 提取信息点', brainstorm: 'Gemini 发散构思', dialogue: 'Gemini 撰写台词' };
+  const labels = { outline: 'DeepSeek 整理章纲', extract: 'DeepSeek 提取信息点', brainstorm: 'DeepSeek 发散构思', dialogue: 'DeepSeek 撰写台词' };
   const label = labels[task];
   if (!label || (task === 'dialogue' && current.pendingDraft)) return;
   const excerpt = current.pendingDraft?.body ?? current.body;
@@ -2029,7 +2029,7 @@ function extractFacts(chapterId) {
   const revision = source.version;
   const secrets = protectedSecrets(book, source);
   const excerpt = secrets.reduce((text, secret) => text.replaceAll(secret, '［未揭晓］'), source.body).slice(0, 12000);
-  startModel(book, '提取事实候选', 'GPT 提取候选', async (signal) => {
+  startModel(book, '提取事实候选', 'DeepSeek 提取候选', async (signal) => {
     const result = await generate('facts', { chapter: source.title, excerpt }, signal, parsePlan);
     if (source.state !== '已完成' || source.version !== revision || JSON.stringify(protectedSecrets(book, source)) !== JSON.stringify(secrets)) throw new Error('提取期间来源已更新，请重新提取。');
     const items = factCandidates(result, excerpt).filter((item) => source.body.includes(item.quote) && !secrets.some((secret) => item.claim.includes(secret))).map((item) => ({ ...item, key: id() }));

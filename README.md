@@ -6,7 +6,7 @@ Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台，两
 
 运行 `dist/Inkstone-Setup-0.3.13-x64.exe`，无需另外安装 Node.js。当前安装包未签名。安装后 Pa 与 BL 线路已带内置密钥，可直接使用；GC 线路点击窗口右上角星形「模型线路」按钮填入自己的 API 密钥（自己的密钥优先于内置密钥），哪类活用哪条线路请在顶部「模型」页按岗位选。未配置时仍可离线写作和体验示例。自己填写的密钥通过 Electron 系统加密存储，不进项目导出，也不会回显。
 
-桌面版分三条线路：Pa 线路（`https://cf.api.fan`，Gemini 与 DeepSeek）、GC 线路（`https://gptcodex.top/v1`，GPT）和 BL 线路（`https://buliangrenai.com`，GPT）。每条线路各存各的密钥，互不覆盖。主进程先按任务认岗位，再看这个岗位选了哪条线路：默认 BL 线路的 GPT 负责大纲规划与资料提取（GC 线路可在岗位里改选），Gemini 负责构思与台词，DeepSeek 负责初稿续写、简介润色、辅助审阅、批注修订、工作台助手与写作规则。顶部「模型」页按线路分组列出模型，可以逐个岗位换线路，同一线路可服务多个岗位，选择记在本机 `app-config.json`；不改就维持这套默认分工。Gemini 使用原生 `generateContent`，GPT 和 DeepSeek 使用 Responses（`POST .../responses`）。辅助审阅不会改稿，AI 台词先进入人工待审区。
+桌面版分三条线路：Pa 线路（`https://cf.api.fan`，Gemini 与 DeepSeek）、GC 线路（`https://gptcodex.top/v1`，GPT）和 BL 线路（`https://buliangrenai.com`，GPT）。每条线路各存各的密钥，互不覆盖。主进程先按任务认岗位，再看这个岗位选了哪条线路：默认所有岗位都走 Pa 线路的 DeepSeek（`deepseek-flash`），涵盖大纲规划、资料提取、构思与台词、初稿续写、简介润色、辅助审阅、批注修订、工作台助手与写作规则。顶部「模型」页按线路分组列出模型，仍可逐个岗位换到其他线路或手动切换 BL 线路的模型，同一线路可服务多个岗位；选择记在本机 `app-config.json`，已保存的手动选择不被默认覆盖。Gemini 使用原生 `generateContent`，GPT 和 DeepSeek 使用 Responses（`POST .../responses`）。辅助审阅不会改稿，AI 台词先进入人工待审区。
 
 Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html) 给出的 Responses 基址是 `https://cf.api.fan/v1`，`deepseek-flash` 走这个地址；GC 线路的 `gpt-6.2-sol` 走 `https://gptcodex.top/v1`；BL 线路默认 `gpt-6.2-sol`（可切换 `gpt-6.3-astra`）走站点公开配置给出的 `https://buliangrenai.com`，请求 `POST /responses`（站点网关同样注册了 `/v1/responses`）。[公开模型目录](https://www.packyapi.ai/api/pricing) 把 `openai-response` 映射为 `POST /v1/responses`。具体可用模型仍受令牌分组限制。请求与回包字段沿用 [OpenAI Responses 规范](https://developers.openai.com/api/docs/guides/migrate-to-responses/)。
 
@@ -57,7 +57,7 @@ Electron 渲染层通过白名单 IPC 访问主进程，桌面不启动 HTTP 服
 ### 长篇一致性
 
 - 在「资料 → 人物」填写长期人设、台词声线和触发变化的条件；在「章节设置」选择本章视角和引用的资料。
-- 在「资料 → 事实账本」选已定稿的来源章，手动入库或请 GPT 从章首最多 12,000 个字符提取候选。候选只供当次核对，不自动入库。每条确认事实保留引文、来源版本、关联资料、可见范围和可选伏笔；默认仅作者可见。改稿、恢复旧版或重新进入写作中之后，旧版本事实标为待复核，不会送入模型。
+- 在「资料 → 事实账本」选已定稿的来源章，手动入库或请 DeepSeek 从章首最多 12,000 个字符提取候选。候选只供当次核对，不自动入库。每条确认事实保留引文、来源版本、关联资料、可见范围和可选伏笔；默认仅作者可见。改稿、恢复旧版或重新进入写作中之后，旧版本事实标为待复核，不会送入模型。
 - 在写作台打开「章节资料 → 场景简报」，查看本次初稿、续写和台词可用的角色、关系以及历史事实。指定视角的事实只进入知情角色的视角；与伏笔关联的账本事实须满足计划回收时点，且实际回收章已在目标章之前定稿。简报不保证语义层面完全无剧透，仍须人工审稿。
 - 旧备份仍可导入；新版 JSON 备份包含事实、人设和视角。模拟接口可验证传输边界，不计作真实模型效果。
 

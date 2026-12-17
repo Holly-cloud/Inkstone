@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { attach, clear, resolve, status } from '../src/model-access/credentials/local-source.mjs';
 import { builtinFileName, readBuiltinKey, readBuiltinKeys } from '../src/model-access/credentials/builtin-key.mjs';
-import { lineConfig } from '../src/model-access/routes.js';
+import { lineConfig, setRoleLines } from '../src/model-access/routes.js';
 import { createRedaction, runModel } from '../src/model-access/service.mjs';
 import { createModelTrace } from '../src/desktop/storage/model-trace.mjs';
 import { clearPendingData, scheduleClearData } from '../src/desktop/storage/clear-data.mjs';
@@ -44,8 +44,14 @@ test('有内置密钥、自己没填过时直接可用，界面与状态拿不�
   assert.equal(chat.line, 'deepseek');
   assert.equal(chat.headers.Authorization, 'Bearer ' + fakeBuiltin);
   assert.equal(Object.hasOwn(chat, 'key'), false);
-  const native = await resolve('dialogue');
-  assert.equal(native.headers['x-goog-api-key'], fakeBuiltin);
+  const ideaDefault = await resolve('dialogue');
+  assert.equal(ideaDefault.line, 'deepseek', '构思与台词默认也走 DeepSeek');
+  assert.equal(ideaDefault.headers.Authorization, 'Bearer ' + fakeBuiltin);
+  setRoleLines({ idea: 'gemini' });
+  try {
+    const native = await resolve('dialogue');
+    assert.equal(native.headers['x-goog-api-key'], fakeBuiltin);
+  } finally { setRoleLines({}); }
   assert.equal(chat.redaction.redact('Authorization: Bearer ' + fakeBuiltin), 'Authorization: ［已隐藏］');
   assert.equal(JSON.stringify(status()).includes(fakeBuiltin), false);
 });
@@ -170,6 +176,7 @@ test('BL 线路内置密钥：未自填时可直接调用，自填优先，清�
     putGatewayCredential: (gateway, value) => { saved = value; },
     removeGatewayCredential: (gateway) => { if (gateway === 'bl') saved = null; },
   };
+  setRoleLines({ plan: 'bl' });
   attach({ store, builtin: { pa: fakeBuiltin, bl: fakeBlBuiltin }, gatewayKeySources: () => ({ bl: source }),
     safeStorage: { isEncryptionAvailable: () => true, decryptString: () => fakeOwn } });
   assert.deepEqual(status('local', 'bl'), { mode: 'live', credential: 'builtin' });
@@ -187,4 +194,5 @@ test('BL 线路内置密钥：未自填时可直接调用，自填优先，清�
   assert.deepEqual(status('local', 'bl'), { mode: 'unavailable' }, '选自定义又清空后不偷偷用内置');
   source = 'auto';
   assert.deepEqual(status('local', 'bl'), { mode: 'live', credential: 'builtin' });
+  setRoleLines({});
 });

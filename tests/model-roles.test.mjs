@@ -11,21 +11,21 @@ import { runModel } from '../src/model-access/service.mjs';
 import * as credentials from '../src/model-access/credentials/index.mjs';
 import { attach } from '../src/model-access/credentials/local-source.mjs';
 
-// 改造前 routes.js 里写死的任务到线路映射：默认岗位线路必须逐条复现它（原 GPT 线路的岗位整体转到 BL 线路）。
-const before = {
-  'formal-prepare': 'bl', bootstrap: 'bl', outline: 'bl', extract: 'bl', facts: 'bl', 'formal-handoff': 'bl',
-  brainstorm: 'gemini', dialogue: 'gemini',
+// 所有模型任务归属固定岗位；未手动改过时，每个岗位默认都走 deepseek 线路（deepseek-flash）。
+const defaultLines = {
+  'formal-prepare': 'deepseek', bootstrap: 'deepseek', outline: 'deepseek', extract: 'deepseek', facts: 'deepseek', 'formal-handoff': 'deepseek',
+  brainstorm: 'deepseek', dialogue: 'deepseek',
   draft: 'deepseek', 'formal-chapter': 'deepseek', 'formal-prose-repair': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
   revise: 'deepseek', assistant: 'deepseek', 'rule-complete': 'deepseek', 'rule-polish': 'deepseek',
 };
 
-test('岗位默认线路逐条复现改造前的任务映射，未知任务仍不路由', () => {
+test('所有岗位默认线路统一走 deepseek，未知任务仍不路由', () => {
   setRoleLines({});
-  assert.deepEqual(Object.fromEntries(Object.keys(before).map((task) => [task, lineFor(task)])), before);
+  assert.deepEqual(Object.fromEntries(Object.keys(defaultLines).map((task) => [task, lineFor(task)])), defaultLines);
   assert.equal(lineFor('nope'), undefined);
   const catalog = roleCatalog();
   assert.deepEqual(catalog.roles.map((role) => [role.id, role.line]), [
-    ['plan', 'bl'], ['extract', 'bl'], ['idea', 'gemini'], ['draft', 'deepseek'], ['intro', 'deepseek'],
+    ['plan', 'deepseek'], ['extract', 'deepseek'], ['idea', 'deepseek'], ['draft', 'deepseek'], ['intro', 'deepseek'],
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
@@ -45,7 +45,7 @@ test('每个模型任务只归一个岗位，岗位说明写全了给作者看�
     for (const key of ['name', 'summary', 'detail']) assert.ok(role[key]?.trim(), roleId + ' 缺 ' + key);
     assert.ok(Object.hasOwn(lines, role.line), roleId + ' 的默认线路不存在');
   }
-  assert.deepEqual([...seen.keys()].sort(), Object.keys(before).sort(), '岗位覆盖的任务与改造前完全一致');
+  assert.deepEqual([...seen.keys()].sort(), Object.keys(defaultLines).sort(), '岗位覆盖的任务清单不变');
 });
 
 test('换岗位线路立刻生效，非法岗位或线路被丢弃', () => {
@@ -58,6 +58,10 @@ test('换岗位线路立刻生效，非法岗位或线路被丢弃', () => {
   assert.equal(isRoleLine('draft', 'claude'), false);
   setRoleLines({});
   assert.equal(lineFor('draft'), 'deepseek');
+  setRoleLines({ draft: 'bl' });
+  assert.equal(lineFor('formal-chapter'), 'bl', '手动选择的岗位线路仍在');
+  assert.equal(lineLabel(lineFor('draft')), 'BL 线路 · GPT · gpt-6.2-sol', '手动选 BL 仍用其默认模型 gpt-6.2-sol');
+  setRoleLines({});
 });
 
 test('岗位选择写进现有配置文件，重启后仍生效', () => {
@@ -71,7 +75,7 @@ test('岗位选择写进现有配置文件，重启后仍生效', () => {
     assert.equal(reopened.get().localKeySource, 'builtin');
     setRoleLines(reopened.get().roleLines);
     assert.equal(lineFor('formal-chapter'), 'gemini');
-    assert.equal(lineFor('extract'), 'bl');
+    assert.equal(lineFor('extract'), 'deepseek');
     // 文件被改坏时只丢坏键，不拖累其余岗位，也不让未知线路混进来。
     writeFileSync(join(directory, 'app-config.json'), JSON.stringify({ roleLines: { draft: 'claude', idea: 'gc', nope: 'gc' } }), 'utf8');
     setRoleLines(createAppConfig(directory).get().roleLines);
@@ -177,9 +181,9 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   const roleHtml = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'builtin' }, gc: { mode: 'unavailable', selected: 'auto' }, bl: { mode: 'live', selected: 'builtin' } }, editable: true, group: 'roles' });
   assert.match(roleHtml, /data-value="roles" aria-current="true"/);
   assert.doesNotMatch(roleHtml, /gateway-card/);
-  assert.match(roleHtml, /<option value="bl" selected>BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
+  assert.match(roleHtml, /<option value="deepseek" selected>Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
+  assert.equal((roleHtml.match(/<option value="deepseek" selected>/g) ?? []).length, 9, '九个岗位默认都选 DeepSeek');
   assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
-  assert.match(roleHtml, /<option value="deepseek">Pa 线路 · DeepSeek · deepseek-flash<\/option>/);
   assert.match(roleHtml, /<option value="gc">GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
   assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
   try {

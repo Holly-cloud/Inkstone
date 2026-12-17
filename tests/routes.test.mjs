@@ -5,10 +5,10 @@ import { gateways, isLineModel, lineFor, lineLabel, lines, lineConfig, roleCatal
 import { runModel } from '../src/model-access/service.mjs';
 import { aiConfig, handleAi } from '../tools/preview/model-http.mjs';
 
-test('任务路由：十个原有任务加定点修订与写作规则，未知任务不路由', () => {
+test('任务路由：十个原有任务加定点修订与写作规则，默认全部走 deepseek，未知任务不路由', () => {
   assert.deepEqual(
     ['bootstrap', 'outline', 'extract', 'facts', 'brainstorm', 'dialogue', 'draft', 'intro', 'review', 'revise', 'assistant', 'rule-complete', 'rule-polish'].map((task) => lineFor(task)),
-    ['bl', 'bl', 'bl', 'bl', 'gemini', 'gemini', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
+    ['deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek', 'deepseek']
   );
   assert.equal(lineFor('nope'), undefined);
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');
@@ -60,7 +60,8 @@ test('线路模型切换：BL 两个模型都走 Responses 流式，其它线路
     const catalog = roleCatalog();
     assert.deepEqual(catalog.lines.find((line) => line.lineId === 'bl'), { lineId: 'bl', name: 'GPT', model: 'gpt-6.2-sol', models: ['gpt-6.2-sol', 'gpt-6.3-astra'], protocol: 'responses', gateway: 'bl', label: 'BL 线路 · GPT · gpt-6.2-sol' });
     setRoleLines({ draft: 'bl' });
-    assert.equal(lineFor('draft'), 'bl', '岗位映射仍指向 BL 线路');
+    assert.equal(lineFor('draft'), 'bl', '手动改岗位仍可指向 BL 线路');
+    assert.equal(lineConfig(lineFor('draft'), 'test-key').model, 'gpt-6.2-sol', 'BL 岗位使用其默认模型 gpt-6.2-sol');
     setLineModels({ bl: 'nope' });
     assert.equal(lineConfig('bl', 'test-key').model, 'gpt-6.2-sol', '未知模型回退默认');
   } finally {
