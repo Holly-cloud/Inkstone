@@ -11,6 +11,8 @@ import { createAppConfig } from './config/app-config.mjs';
 import { openCloudSession } from './storage/cloud-session.mjs';
 import { openStore } from './storage/store.mjs';
 import { clearPendingData, scheduleClearData } from './storage/clear-data.mjs';
+import { cacheGet, cacheSet, clearSourceData, commitStagedSource, discardStaged, migrationRoot, readForbidden, readSourceChapter, readSourceIndex, readSourceRange, readSourceText, removeProjectData, sourceStatus, stageSourceBytes, stageSourceFile, updateSourceIndex, writeForbidden } from './storage/migration-sidecar.mjs';
+import { migrationNeedsMapping } from '../book-migration/migration-model.mjs';
 import { createModelTrace, traceLimits } from './storage/model-trace.mjs';
 import { readAssistantSession, removeAssistantSession, writeAssistantSession } from './storage/assistant-session.mjs';
 import { browserMigration } from '../project-transfer/migrate.mjs';
@@ -104,7 +106,7 @@ function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!win || event.sender !== win.webContents || !event.senderFrame || event.sender.mainFrame !== event.senderFrame || event.senderFrame.url !== home) return { ok: false, error: '无权限执行此操作。' };
     try { return { ok: true, value: await handler(...args) }; }
-    catch (error) { return { ok: false, error: error?.publicMessage || '桌面应用无法完成此操作。', ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode), transportHint: error?.transportHint, ...(error?.authorDetail && { authorDetail: error.authorDetail }), ...(error?.diagnostic && { diagnostic: error.diagnostic }), ...(error?.modelRoute && { modelRoute: error.modelRoute }) }) }; }
+    catch (error) { return { ok: false, error: error?.publicMessage || (channel.startsWith('migration:') && error?.message ? error.message : '桌面应用无法完成此操作。'), ...(channel === 'model:generate' && { failureCode: failureCode(error?.failureCode), transportHint: error?.transportHint, ...(error?.authorDetail && { authorDetail: error.authorDetail }), ...(error?.diagnostic && { diagnostic: error.diagnostic }), ...(error?.modelRoute && { modelRoute: error.modelRoute }) }) }; }
   });
 }
 
@@ -209,7 +211,7 @@ function registerHandlers() {
     const revision = target.putSnapshot(snapshot, expectedRevision, changes);
     // 作品从保存里消失就一并删掉它的助手会话；保存失败时不动会话文件。
     knownProjects[key] = projectIds(snapshot);
-    for (const id of before) if (!knownProjects[key].has(id)) removeAssistantSession(app.getPath('userData'), id);
+    for (const id of before) if (!knownProjects[key].has(id)) { removeAssistantSession(app.getPath('userData'), id); if (!isolated) removeProjectData(migrationRoot(app.getPath('userData')), id); }
     return revision;
   });
   handle('workspace:import', async () => {
@@ -244,6 +246,83 @@ function registerHandlers() {
     if (result.canceled) return false;
     await writeFile(result.filePath, text, 'utf8');
     return true;
+  });
+  const migrationBook = (projectId) => {
+    const book = JSON.parse(store?.getSnapshot() ?? 'null')?.projects.find((item) => item.id === projectId);
+    if (!book?.migration) fail('当前作品不是迁书作品。');
+    return book;
+  };
+  const migrationSourceId = (value) => { if (typeof value !== 'string' || !/^[a-f0-9-]{8,64}$/iu.test(value)) fail('迁书来源标识无效。'); return value; };
+  const mRoot = () => migrationRoot(app.getPath('userData'));
+  handle('migration:choose-source', async () => {
+    const choice = await dialog.showOpenDialog(win, { title: '选择原书 TXT', filters: [{ name: 'TXT 文本', extensions: ['txt', 'md'] }], properties: ['openFile'] });
+    if (choice.canceled || !choice.filePaths?.length) return null;
+    return stageSourceFile(mRoot(), choice.filePaths[0]);
+  });
+  handle('migration:import-text', (fileName, bytes) => {
+    if (!bytes || typeof bytes !== 'object' || typeof bytes.length !== 'number') fail('读取的文件无效。');
+    return stageSourceBytes(mRoot(), new Uint8Array(bytes), { fileName: typeof fileName === 'string' ? fileName.slice(0, 200) : '原书.txt' });
+  });
+  handle('migration:discard-stage', (token) => { discardStaged(mRoot(), token); return true; });
+  handle('migration:save-source', (payload) => {
+    if (!payload || typeof payload !== 'object') fail('切章结果无效。');
+    const book = migrationBook(payload.projectId);
+    const sourceId = migrationSourceId(payload.sourceId);
+    const existing = book.migration.source;
+    const expectedSha = existing?.sha256 && ['stored', 'cleared'].includes(existing.copyState) ? existing.sha256 : '';
+    return commitStagedSource(mRoot(), { projectId: book.id, sourceId, token: payload.token, chapters: payload.chapters, expectedSha });
+  });
+  handle('migration:save-index', (projectId, chapters) => {
+    const book = migrationBook(projectId);
+    if (book.production?.plan) fail('计划已发布，迁书资料只读。');
+    const sourceId = migrationSourceId(book.migration.source?.sourceId);
+    return updateSourceIndex(mRoot(), book.id, sourceId, chapters);
+  });
+  handle('migration:index', (projectId) => {
+    const book = migrationBook(projectId);
+    if (!book.migration.source?.sourceId) return null;
+    const stored = readSourceIndex(mRoot(), book.id, book.migration.source.sourceId);
+    return stored ? { chapters: stored.chapters, updatedAt: stored.updatedAt ?? '' } : null;
+  });
+  handle('migration:source-status', (projectId) => {
+    const book = migrationBook(projectId);
+    if (!book.migration.source?.sourceId) return { exists: false, verified: false };
+    const status = sourceStatus(mRoot(), book.id, book.migration.source.sourceId);
+    return { exists: status.exists, verified: status.verified, directory: status.directory };
+  });
+  handle('migration:read-chapter', (projectId, sourceId, chapterIndex) => {
+    const book = migrationBook(projectId);
+    return readSourceChapter(mRoot(), book.id, migrationSourceId(sourceId), chapterIndex);
+  });
+  handle('migration:read-range', (projectId, sourceId, start, end) => {
+    const book = migrationBook(projectId);
+    return readSourceRange(mRoot(), book.id, migrationSourceId(sourceId), start, end);
+  });
+  handle('migration:clear-source', (projectId) => {
+    const book = migrationBook(projectId);
+    const sourceId = migrationSourceId(book.migration.source?.sourceId);
+    clearSourceData(mRoot(), book.id, sourceId);
+    return true;
+  });
+  handle('migration:cache-get', (projectId, sourceId, key) => {
+    const book = migrationBook(projectId);
+    return cacheGet(mRoot(), book.id, migrationSourceId(sourceId), key);
+  });
+  handle('migration:cache-set', (projectId, sourceId, key, value) => {
+    const book = migrationBook(projectId);
+    return cacheSet(mRoot(), book.id, migrationSourceId(sourceId), key, value);
+  });
+  handle('migration:forbidden-write', (projectId, sourceId, terms) => {
+    const book = migrationBook(projectId);
+    return writeForbidden(mRoot(), book.id, migrationSourceId(sourceId), terms);
+  });
+  handle('migration:guard', (projectId) => {
+    const book = migrationBook(projectId);
+    const source = book.migration.source;
+    if (!source?.sourceId || source.copyState === 'cleared') return { available: false, sourceText: '', forbidden: [] };
+    const text = readSourceText(mRoot(), book.id, source.sourceId);
+    if (text === null) return { available: false, sourceText: '', forbidden: [] };
+    return { available: true, sourceText: text, forbidden: readForbidden(mRoot(), book.id, source.sourceId) };
   });
   handle('update:status', () => updates?.status() ?? { state: 'idle', currentVersion: app.getVersion() });
   handle('update:check', () => updates ? updates.check({ manual: true }) : fail('此入口不检查更新。'));
@@ -425,6 +504,7 @@ function registerHandlers() {
       const appendBatch = isFormal(book) && p?.append ? nextAppendBatch(book) : null;
       const batch = appendBatch ?? (p?.phase === 'plan' ? nextFormalRequest(book) : null);
       const basis = appendBatch ? p?.append?.basis : p?.pendingPlan?.basis;
+      if (migrationNeedsMapping(book)) fail('请先在「写作准备」的「迁书」里确认新题材、新设定与重构映射，再开始筹备。');
       if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
       input = appendBatch ? appendInput(book, appendBatch) : formalInput(book, batch);
       if (!appendBatch) inspectReply = text => inspectFormalReply(book, batch, text);
@@ -447,8 +527,17 @@ function registerHandlers() {
       markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
       if (generating) { completedWritingParts.delete(batch.attempt.id); repairedWritingAttempts.delete(batch.attempt.id); }
     }
+    const migrationTask = typeof task === 'string' && task.startsWith('migration-');
+    if (migrationTask) {
+      const allowed = ['migration-extract', 'migration-merge', 'migration-abstract', 'migration-map', 'migration-review'];
+      if (!allowed.includes(task) || trial || !input || typeof input !== 'object' || Array.isArray(input) || typeof input.projectId !== 'string') fail('迁书模型请求无效。');
+      const book = JSON.parse(store?.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+      if (!book?.migration) fail('当前作品不是迁书作品。');
+      if (['migration-map', 'migration-review'].includes(task) && !book.migration.profile?.confirmedAt) fail('迁书蓝图尚未确认。');
+      if (task === 'migration-review' && !book.production?.plan) fail('计划放行后才能评审正文。');
+    }
     const transport = stub ? testTransports.trialTransport
-      : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
+      : migrationTask ? testTransports?.migrationTransport : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
     let connection;
     try { connection = transport ? null : await credentials.resolveLine(line); }
     catch (error) { if (withRoute) error.modelRoute = route; throw error; }
@@ -486,6 +575,14 @@ function registerHandlers() {
         } catch (retryError) { failure = retryError; }
       }
       const name = connection?.name ?? credentials.catalog().lines.find((item) => item.lineId === line)?.name;
+      if (typeof task === 'string' && task.startsWith('migration-')) {
+        const code = failure.failureCode;
+        const reason = failure.transportHint ? transportFailureCopy(code, failure.transportHint)[0] : failure.message;
+        const lineName = line && Object.hasOwn(lines, line) ? lineLabel(line) : name;
+        const detailText = ['syntax', 'structure', 'incomplete'].includes(code) ? '模型回包未通过迁书格式校验（去内容化诊断）。' : '';
+        const cleanDiagnostic = { failureCode: code, code, task, lineLabel: lineName, model: lineModel(line), httpStatus: failure.diagnostic?.httpStatus ?? null, responseBytes: failure.diagnostic?.responseBytes ?? null, redacted: true };
+        fail(lineName ? `${lineName}：${reason}` : reason, code, failure.transportHint, detailText, cleanDiagnostic, withRoute ? { modelRoute: route } : undefined);
+      }
       const message = failure.transportHint ? transportFailureCopy(failure.failureCode, failure.transportHint).join(' ') : failure.message;
       const detail = failure.authorDetail && failure.failureCode === 'rejected' ? lineLabel(line) + '：' + failure.authorDetail : failure.authorDetail;
       const lineName = line && Object.hasOwn(lines, line) ? lineLabel(line) : name;

@@ -52,6 +52,20 @@ test('正常范围清除带上助手会话目录', (t) => {
   assert.equal(existsSync(assistant), false);
 });
 
+test('正常范围清除带上迁书资料目录，不动外部原文件', (t) => {
+  const { app, profile } = fixture(t);
+  const sidecar = join(profile, 'book-migration', 'project-1', 'source-1');
+  mkdirSync(sidecar, { recursive: true });
+  writeFileSync(join(sidecar, 'source.txt'), '原书正文');
+  writeFileSync(join(sidecar, 'forbidden.json'), '{"terms":[]}');
+  const trial = join(profile, 'trial20');
+  mkdirSync(trial, { recursive: true });
+  scheduleClearData(app, 'normal');
+  assert.equal(clearPendingData(app), 'normal');
+  assert.equal(existsSync(join(profile, 'book-migration')), false);
+  assert.equal(existsSync(trial), false);
+});
+
 test('数据目录名只认 DATA_DIR_NAME，旧应用名目录不是清除目标', (t) => {
   const { dir, cleanup } = trialTemp(import.meta.dirname + '/..', 'clear-data-legacy-');
   t.after(cleanup);

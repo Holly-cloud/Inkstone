@@ -15,7 +15,7 @@ const normalFiles = [
   'app-config.json', 'account.bin',
 ];
 const normalDirectories = [
-  'assistant', 'blob_storage', 'Cache', 'Code Cache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Dictionaries', 'Extension State',
+  'assistant', 'book-migration', 'blob_storage', 'Cache', 'Code Cache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Dictionaries', 'Extension State',
   'GPUCache', 'GPUPersistentCache', 'GrShaderCache', 'Local Storage', 'Network', 'Session Storage', 'ShaderCache', 'Shared Dictionary',
 ];
 
