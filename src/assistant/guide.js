@@ -57,9 +57,9 @@ function manualStep(book) {
   const review = reviewStep(book);
   if (review) return review;
   if (!book.chapters.length) return { key: 'manual:chapter',
-    text: '先建第一章：在「大纲」里加一章，写清这一章要发生什么。\n为什么先建壳子：正文按章纲写，先有壳子才好往里填，后面补资料也不乱。' };
+    text: '先建第一章：点顶部「正文」，新建第一章并写清这一章要发生什么。\n为什么先建壳子：正文按章纲写，先有壳子才好往里填，后面补资料也不乱。' };
   if (unwritten(book) && !book.entries?.length) return { key: 'manual:prepare',
-    text: '先把基本内容补齐：在「资料」里写清主要人物、关系和世界观。\n为什么先做它：人物和规则是每章的依据；基本内容立住了，正文随时可以基于它重写。' };
+    text: '先把基本内容补齐：在「写作准备」的「故事资料」里写清主要人物、关系和世界观。\n为什么先做它：人物和规则是每章的依据；基本内容立住了，正文随时可以基于它重写。' };
   return null;
 }
 

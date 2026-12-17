@@ -93,10 +93,13 @@ test('线路没通时先引导配置，而不是让作者去准备资料', () =>
 test('自由作品先说建章，再补基本内容', () => {
   const empty = { chapters: [], entries: [], relations: [], threads: [] };
   assert.equal(step(empty).key, 'manual:chapter');
+  assert.match(step(empty).text, /点顶部「正文」/);
+  assert.doesNotMatch(step(empty).text, /「大纲」/);
   const book = { chapters: [{ id: 'a', title: '第一章', body: '', state: '已规划' }], entries: [] };
   const now = step(book);
   assert.equal(now.key, 'manual:prepare');
   assert.match(now.text, /先把基本内容补齐/);
+  assert.match(now.text, /写作准备.*故事资料/);
 });
 
 test('同一状态只念一次，状态变了才更新', () => {
