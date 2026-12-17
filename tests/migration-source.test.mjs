@@ -51,6 +51,11 @@ test('切章识别跳过目录页，按去空白字数计数并给出异常标�
   assert.ok(noHeading.warnings.some(w => w.code === 'no-heading'));
   const long = parseSourceText('第一章 超长\n' + '长'.repeat(20050));
   assert.ok(long.chapters[0].flags.includes('超长章'));
+  const unfinished = parseSourceText('第一章 开端\n' + '正文内容足够长但作者还没有写完'.repeat(20) + '（未完待续）');
+  assert.ok(unfinished.warnings.some(w => w.code === 'unfinished' && /仍未|未收束|试做/.test(w.message)));
+  const clipped = parseSourceText('第一章 开端\n' + '正文内容足够长但作者还没有写完'.repeat(20));
+  assert.ok(clipped.warnings.some(w => w.code === 'unfinished'));
+  assert.equal(parsed.warnings.some(w => w.code === 'unfinished'), false);
 });
 
 test('卷首单独成块默认不参与分析；超过 1000 章明确拒绝', () => {

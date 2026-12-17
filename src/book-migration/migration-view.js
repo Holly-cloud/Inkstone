@@ -191,6 +191,16 @@ function stepThree(vm) {
       '<div class="prep-row"><dt>角色功能位</dt><dd>' + ((draft.characters ?? []).map(c => escape((c.slotId ? c.slotId + ' → ' : '') + (c.name || '未命名') + '：' + (c.motivation || '') + ' / ' + (c.arc || ''))).join('；') || '（未填）') + '</dd></div>' +
       '<div class="prep-row"><dt>爽点设计</dt><dd>' + ((draft.payoffDesign ?? []).map(c => escape(c.chainId + '：' + (c.setup || '') + ' → ' + (c.payoff || '') + ' / ' + (c.upgrade || ''))).join('；') || '（未填）') + '</dd></div></dl>' +
       (draft.notes ? '<p class="prep-note">' + escape(draft.notes) + '</p>' : '') +
+      (!locked ? '<details class="mig-edit-mapping"><summary>编辑重构方案字段</summary>' +
+        '<label>新世界规则（每行一条）<textarea id="migration-map-world" rows="3">' + escape((draft.worldRules ?? []).join('\n')) + '</textarea></label>' +
+        '<label>冲突成因<textarea id="migration-map-conflict" rows="2">' + escape(draft.conflict ?? '') + '</textarea></label>' +
+        '<label>解决手段<textarea id="migration-map-solutions" rows="2">' + escape(draft.solutions ?? '') + '</textarea></label>' +
+        '<label>胜利代价<textarea id="migration-map-costs" rows="2">' + escape(draft.costs ?? '') + '</textarea></label>' +
+        '<label>后续影响<textarea id="migration-map-consequences" rows="2">' + escape(draft.consequences ?? '') + '</textarea></label>' +
+        '<label>角色功能位（每行：功能位ID|姓名|动机|障碍|变化弧）<textarea id="migration-map-characters" rows="' + Math.max(2, (draft.characters ?? []).length) + '">' + escape((draft.characters ?? []).map(c => [c.slotId, c.name, c.motivation, c.obstacle, c.arc].join('|')).join('\n')) + '</textarea></label>' +
+        '<label>爽点设计（每行：爽点链ID|铺垫|压力|兑现|升级）<textarea id="migration-map-payoffs" rows="' + Math.max(2, (draft.payoffDesign ?? []).length) + '">' + escape((draft.payoffDesign ?? []).map(c => [c.chainId, c.setup, c.pressure, c.payoff, c.upgrade].join('|')).join('\n')) + '</textarea></label>' +
+        '<label>说明<textarea id="migration-map-notes" rows="2">' + escape(draft.notes ?? '') + '</textarea></label>' +
+        '<div class="prep-footer">' + button('保存重构方案修改', 'migration-save-mapping', { style: 'toolbar', disabled: vm.mapBusy }) + '</div></details>' : '') +
       (vm.planWindow?.costNote ? '<p class="prep-note mig-cost">' + escape(vm.planWindow.costNote) + '</p>' : '') +
       (vm.targetPreview?.warnings?.length ? '<ul class="mig-warnings" aria-label="落点预览提示">' + vm.targetPreview.warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul>' : '') +
       (vm.targetPreview?.targets?.length ? '<details class="mig-targets"><summary>目标章落点预览（' + vm.targetPreview.targets.length + ' 章）</summary><div class="mig-table-wrap"><table class="mig-table"><thead><tr><th>目标章</th><th>原书范围</th><th>功能</th><th>强度</th><th>情绪</th><th>钩子/兑现</th></tr></thead><tbody>' + vm.targetPreview.targets.slice(0, 120).map(t => '<tr><td>' + t.chapterIndex + '</td><td>' + t.sourceRange.join('–') + '</td><td>' + escape(t.function || '') + '</td><td>' + t.intensity + '</td><td>' + escape(t.emotion || '') + '</td><td>' + escape([t.hookOut, ...(t.payoffTypes ?? [])].filter(Boolean).join(' / ')) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +

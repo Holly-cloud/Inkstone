@@ -177,10 +177,17 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('#migration-card').getByRole('heading', { name: '重构方案草案' }).waitFor();
     assert.equal(book.migration.analysis.usedCalls, 5);
     assert.equal(book.production.usedCalls, 0);
+    // 作者可手改重构方案字段，不额外调用模型
+    await page.locator('.mig-edit-mapping summary').click();
+    await page.locator('#migration-map-conflict').fill('作者改写：修复行会与新总署争夺被篡改的契约记录');
+    await page.getByRole('button', { name: '保存重构方案修改', exact: true }).click();
+    book = await waitProject(profile, b => b.migration.mapping?.draft?.conflict === '作者改写：修复行会与新总署争夺被篡改的契约记录', '保存重构方案修改');
+    assert.equal(book.migration.analysis.usedCalls, 5, '手改重构方案不额外调用模型');
     await page.getByRole('button', { name: '确认新设定与映射', exact: true }).click();
     book = await waitProject(profile, b => Boolean(b.migration.confirmedMapping?.confirmedAt), '确认映射');
     assert.equal(book.migration.confirmedMapping.chapterTargets.length, 20);
     assert.equal(book.migration.confirmedMapping.newGenre, '奇幻');
+    assert.equal(book.migration.confirmedMapping.reconstruction.conflict, '作者改写：修复行会与新总署争夺被篡改的契约记录');
     assert.equal(migrationReadyFor(book), true);
     assert.equal(existsSync(join(sidecar, 'forbidden.json')), true);
     const forbidden = JSON.parse(readFileSync(join(sidecar, 'forbidden.json'), 'utf8')).terms;

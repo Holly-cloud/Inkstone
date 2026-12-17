@@ -738,6 +738,28 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         return true;
       }
       case 'migration-edit-mapping': ui.mapEditing = true; render(); return true;
+      case 'migration-save-mapping': {
+        if (locked) { notice('计划已发布，迁书资料只读。'); return true; }
+        const mapped = m.mapping;
+        if (!mapped?.draft) { notice('请先生成重构方案草案。'); return true; }
+        const val = id => (typeof document !== 'undefined' ? document.getElementById(id)?.value ?? '' : '');
+        const lines = text => String(text).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+        const characters = lines(val('migration-map-characters')).map(line => { const [slotId = '', name = '', motivation = '', obstacle = '', arc = ''] = line.split('|').map(x => x.trim()); return { slotId, name, motivation, obstacle, arc }; });
+        const payoffDesign = lines(val('migration-map-payoffs')).map(line => { const [chainId = '', setup = '', pressure = '', payoff = '', upgrade = ''] = line.split('|').map(x => x.trim()); return { chainId, setup, pressure, payoff, upgrade }; });
+        const updated = normalizeMappingDraft({ worldRules: lines(val('migration-map-world')), conflict: val('migration-map-conflict'), solutions: val('migration-map-solutions'), costs: val('migration-map-costs'), consequences: val('migration-map-consequences'), characters, payoffDesign, notes: val('migration-map-notes') });
+        if (!updated.conflict && !updated.solutions && !updated.costs && !updated.consequences && !updated.worldRules.length && !updated.characters.length && !updated.payoffDesign.length) { notice('重构方案核心字段不能全空；可重新生成或至少填写冲突成因。'); return true; }
+        let warning = '', findings = mapped.findings ?? null;
+        const guard = await guardFor(book);
+        if (guard.available && guard.sourceText) {
+          const leak = checkPlanLeak(mappingDraftText(updated), guard.sourceText, guard.forbidden, { minRun: 12 });
+          findings = { hard: leak.hard, maxRun: leak.maxRun, ratio: leak.ratio, forbiddenCount: leak.forbiddenHits.length };
+          if (leak.hard) warning = '重构方案与原书存在重合或命中禁用元素，更像换皮：建议重设冲突成因、解决方式与胜利代价后重新生成。';
+        }
+        m.mapping = { ...mapped, draft: updated, warning, findings, editedAt: new Date().toISOString() };
+        await saveBook(book);
+        notice('重构方案修改已保存；请核对后确认新设定与映射。');
+        return true;
+      }
       case 'migration-confirm-mapping': await confirmMapping(book); return true;
       case 'migration-review': await runReview(book); return true;
       case 'migration-check-chapter': {
