@@ -4,8 +4,9 @@ import { formalCopyErrors, hasInternalId } from './formal-copy.js';
 import { buildPlannedHandoffs } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { parseReplyJson } from '../model-access/reply-json.js';
+import { buildMigrationBrief, formalBasisSuffix, isMigrationProject } from '../book-migration/migration-model.mjs';
 
-export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80 });
+export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80, migrationSource: 0 });
 // 20 章沿用 60 章的每章 1.5 次筹备额度（90 / 60 × 20 = 30）；60/80 保持已翻倍值。
 export const formalCallLimits = Object.freeze({ formal20: 30, formal60: 90, formal80: 84 });
 export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
@@ -13,12 +14,12 @@ export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline
 export const volumeFunctions = Object.freeze(['开篇', '发展', '高潮', '收尾']);
 export const arcTensions = Object.freeze(['爆发', '推进', '修炼', '感情或关系戏', '日常', '过渡']);
 export const arcEmotions = Object.freeze(['爽', '紧', '虐', '甜', '燃']);
-export function isFormal(book) { return Object.hasOwn(formalModes, book?.production?.mode); }
+export function isFormal(book) { return Object.hasOwn(formalModes, book?.production?.mode) && (book.production.mode !== 'migrationSource' || isMigrationProject(book)); }
 export function formalCount(book) { return book?.production?.targetCount ?? formalModes[book?.production?.mode] ?? 0; }
 
 export function formalProject(details, mode = 'formal60') {
   const targetCount = formalModes[mode];
-  if (!Object.hasOwn(formalModes, mode)) throw new Error('正式档必须选择 20、60 或 80 章。');
+  if (!Object.hasOwn(formalModes, mode) || mode === 'migrationSource') throw new Error('正式档必须选择 20、60 或 80 章。');
   const chapters = Array.from({ length: targetCount }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), goal: details.defaultGoal ?? 2500 }));
   return { ...details, id: id(), chapters, entries: [], relations: [], threads: [], production: { mode, targetCount, defaultGoal: details.defaultGoal ?? 2500, phase: 'setup', planVersion: 0, sessionState: 'idle', callLimit: details.callLimit ?? formalCallLimits[mode], usedCalls: 0, pendingPlan: null, plan: null } };
 }
@@ -32,6 +33,7 @@ const outlineBatchSize = 5;
 const segmentSize = 20;
 // 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
 function batchAfter(count, p) {
+  if (!count || count <= 0) return null;
   for (const kind of formalPreparationKinds.slice(0, 5)) {
     // 卷是可选的上一层：旧候选已经出过段就不再回头补卷，避免把老作品拦在放行前。
     if (kind === 'volumes' && p?.segments) continue;
@@ -45,14 +47,15 @@ export function nextFormalRequest(book) {
   const batch = nextFormalBatch(book);
   if (batch?.kind !== 'segments') return batch;
   const start = (book.production.pendingPlan.segmentDraft?.length ?? 0) * segmentSize;
-  return { ...batch, start, end: start + segmentSize };
+  return { ...batch, start, end: Math.min(start + segmentSize, formalCount(book)) };
 }
 export function remainingSegmentCalls(book) {
   const p = book.production.pendingPlan;
-  return p?.segments ? 0 : formalCount(book) / segmentSize - (p?.segmentDraft?.length ?? 0);
+  return p?.segments ? 0 : Math.ceil(formalCount(book) / segmentSize) - (p?.segmentDraft?.length ?? 0);
 }
 // 从空候选走完的完整批次序列：调用次数、连续执行与进度同源，不各算一套。
 // 叙事段按每 20 章、章纲按每 5 章展开到真实批次，界面与计数看到的是同一份清单。
+export function formalPreparationCallsForCount(count) { return formalBatchRows(count).length; }
 function formalBatchRows(count) {
   if (!count) return [];
   const range = (kind, size) => Array.from({ length: Math.ceil(count / size) }, (_, index) => ({
@@ -111,19 +114,22 @@ export function formalBatchView(book, { running = false, batch } = {}) {
   return { state, progress: { done, total: batches.length, remaining: batches.length - done }, stages, batches, stop };
 }
 export function formalBasis(book) {
-  return JSON.stringify([book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(c => [c.id,c.title,c.goal,c.beat,c.writingBrief]), book.entries, book.relations, book.threads]);
+  const base = [book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(c => [c.id,c.title,c.goal,c.beat,c.writingBrief]), book.entries, book.relations, book.threads];
+  const suffix = formalBasisSuffix(book);
+  return JSON.stringify(suffix.length ? [...base, ...suffix] : base);
 }
 export function formalInput(book, batch) {
   const p = book.production.pendingPlan;
   const chapters = book.chapters.map(c => c.id);
   const { kind, start, end } = batch;
   const edits = libraryEdits(book);
+  const migrationBrief = buildMigrationBrief(book, batch);
   if (kind === 'segments' && start !== undefined) {
     const scope = segmentScope(book, batch);
     return { kind, start, end, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal,
-      ...scope, ...(edits && { world: withLibraryEdits(p?.world, edits), worldIncludesLibraryEdits: true }), chapterNames: Object.fromEntries(book.chapters.slice(start, end).map(c => [c.id, c.title])), errors: book.production.attempt?.errors };
+      ...scope, ...(edits && { world: withLibraryEdits(p?.world, edits), worldIncludesLibraryEdits: true }), ...(migrationBrief && { migrationBrief }), chapterNames: Object.fromEntries(book.chapters.slice(start, end).map(c => [c.id, c.title])), errors: book.production.attempt?.errors };
   }
-  return { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end,
+  return { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end, ...(migrationBrief && { migrationBrief }),
     chapters: kind === 'outlines' ? chapters.slice(start, end) : chapters, allChapters: chapters,
     chapterNames: Object.fromEntries(book.chapters.map(c => [c.id, c.title])),
     story: p?.story, world: withLibraryEdits(kind !== 'world' ? p?.world : undefined, edits), timeline: ['volumes','segments','outlines'].includes(kind) ? p?.timeline : undefined,
@@ -266,7 +272,7 @@ export function validateBatch(book, kind, result, includeIds = true, markSemanti
       outlineInformation(row, prefix, errors);
     });
   }
-  if (kind === 'volumes' && (result.at(-1)?.lastChapterId !== ids.at(-1) || result.some(v => (ids.indexOf(v?.lastChapterId) + 1) % 20 !== 0))) errors.add('请按每 20 章的段边界切卷，并覆盖至全书末章。');
+  if (kind === 'volumes' && (result.at(-1)?.lastChapterId !== ids.at(-1) || result.some(v => v?.lastChapterId !== ids.at(-1) && (ids.indexOf(v?.lastChapterId) + 1) % 20 !== 0))) errors.add('请按每 20 章的段边界切卷（末卷可止于全书末章），并覆盖至全书末章。');
   if (kind === 'world') list(result.entries).forEach((entry, i) => {
     if (!information(entry?.description, 8)) errors.add('entries[' + i + '].description 请写至少 8 个字母或数字，具体说明人物目标或世界规则。');
   });
@@ -369,7 +375,7 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
       covered.set(j, s?.id);
     }
   });
-  if (check('segments') && p.kind !== 'append') fail(segments.length === Math.floor(ids.length / 20) && covered.size === segments.length * 20, '叙事段数量与目标章数不符：每段应覆盖连续 20 章，覆盖全书。');
+  if (check('segments') && p.kind !== 'append') fail(segments.length === Math.ceil(ids.length / 20) && covered.size === ids.length && [...covered.keys()].every((_, i) => covered.has(i)), '叙事段数量与目标章数不符：每段应覆盖连续 20 章（末段最多 20 章），覆盖全书。');
   // 卷是可选的上一层：老作品没有 volumes 就整段跳过，读写、校验与放行照旧。
   const volumes = list(p.volumes);
   if (volumes.length && (check('volumes') || check('segments'))) {

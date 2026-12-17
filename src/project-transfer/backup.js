@@ -5,6 +5,7 @@ import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotatio
 import { formalBasis, formalModes, isFormal, validateFormalPlan, validateReleasedPlan } from '../project/formal-production.js';
 import { buildPlannedHandoffs, characterStateFields } from '../project/formal-writing.js';
 import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
+import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, profileHash } from '../book-migration/migration-model.mjs';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -73,7 +74,7 @@ function normalizePlan(raw, count, confirmed = false) {
       holdNow: value => array(value, path, 1000).map(item => text(item, path, 400, true)),
       beats: value => { const beats = object(value, path); return Object.fromEntries(['quarter','midpoint','threeQuarter','climax'].filter(key => Object.hasOwn(beats, key)).map(key => [key, text(beats[key], path, 128, true)])); },
       arc: value => array(value, path, 1000).map(item => fields(item, 'chapterId tension emotion', { intensity: value => integer(value, path, 1, 10) })),
-    }), count / 20),
+    }), Math.ceil(count / 20)),
     outlines: rows => records(rows, path, row => fields(row, 'title beat povId placeId segmentId writingBrief mustDeliver hold', { day, referenceIds: ids, threadIds: ids, actions }), count)
   };
   for (const [key, normalize] of Object.entries(batches)) if (Object.hasOwn(value, key)) plan[key] = normalize(value[key]);
@@ -109,16 +110,18 @@ function normalizeAppend(raw, book, planVersion) {
 
 function normalizeProduction(value, book) {
   const mode = value.mode, initial = formalModes[mode];
-  if (!initial) invalid('正式档目标章数');
-  const targetCount = integer(value.targetCount, '目标章数', initial, 100000);
+  if (!Object.hasOwn(formalModes, mode) || (mode === 'migrationSource' && !book.migration)) invalid('正式档目标章数');
+  const targetCount = mode === 'migrationSource' ? integer(value.targetCount, '目标章数', 0, 1000) : integer(value.targetCount, '目标章数', initial, 100000);
   if (book.chapters.length !== targetCount) invalid('正式档目标章数');
   const planVersion = integer(value.planVersion, '计划版本');
   const plan = value.plan == null ? null : normalizePlan(value.plan, targetCount, true);
   const pendingPlan = value.pendingPlan == null ? null : normalizePlan(value.pendingPlan, targetCount);
   const phase = pick(value.phase, ['setup', 'plan', 'ready', 'writing'], '生产阶段');
+  const minLimit = mode === 'migrationSource' ? 0 : 1;
   const production = book.production = { mode, targetCount, defaultGoal: integer(value.defaultGoal, '默认目标字数', 1, 1000000),
-    phase, planVersion, sessionState: 'idle', callLimit: integer(value.callLimit, '调用上限', 1, 100000), usedCalls: integer(value.usedCalls, '已用调用数', 0, 100000), pendingPlan, plan };
+    phase, planVersion, sessionState: 'idle', callLimit: integer(value.callLimit, '调用上限', minLimit, 100000), usedCalls: integer(value.usedCalls, '已用调用数', 0, 100000), pendingPlan, plan };
   if (production.usedCalls > production.callLimit) invalid('已用调用数');
+  if (mode === 'migrationSource' && targetCount === 0 && (planVersion !== 0 || phase !== 'setup' || plan || pendingPlan)) invalid('迁书档位');
   if ((plan?.planVersion ?? 0) !== planVersion || (['ready', 'writing'].includes(phase) && !plan)) invalid('已发布计划版本');
   if (value.append != null) production.append = normalizeAppend(value.append, book, planVersion);
   const checkConfirmed = snapshot => {
@@ -238,6 +241,104 @@ function remapCandidate(source, book) {
   }
 }
 
+function smallJson(value, path, maxBytes = 200000) {
+  let textValue;
+  try { textValue = JSON.stringify(value); } catch { invalid(path); }
+  if (typeof textValue !== 'string' || textValue.length > maxBytes) invalid(path);
+  return JSON.parse(textValue);
+}
+
+function normalizeMigration(raw, book) {
+  if (raw === undefined || raw === null) return undefined;
+  const path = '迁书资料';
+  const value = object(raw, path);
+  const chapterIds = new Set(book.chapters.map(chapter => chapter.id));
+  const out = { version: integer(value.version ?? 1, path, 1, 20) };
+  if (value.source != null) {
+    const source = object(value.source, path + '来源');
+    const importedAt = text(source.importedAt, path + '导入时间', 80, true);
+    if (!Number.isFinite(Date.parse(importedAt))) invalid(path + '导入时间');
+    const sha256 = text(source.sha256, path + '来源哈希', 128, true).toLowerCase();
+    if (!/^[a-f0-9]{64}$/u.test(sha256)) invalid(path + '来源哈希');
+    out.source = {
+      sourceId: identifier(source.sourceId), fileName: text(source.fileName ?? '', path, 200),
+      ...(typeof source.originPath === 'string' && source.originPath ? { originPath: text(source.originPath, path, 600) } : {}),
+      sha256, encoding: text(source.encoding ?? '', path, 40), bytes: integer(source.bytes ?? 0, path, 0),
+      chapterCount: integer(source.chapterCount ?? 0, path, 0, 1000), indexCount: integer(source.indexCount ?? source.chapterCount ?? 0, path, 0, 2000),
+      charCount: integer(source.charCount ?? 0, path, 0), totalChars: integer(source.totalChars ?? 0, path, 0),
+      parserVersion: integer(source.parserVersion ?? 1, path, 1), importedAt,
+      copyState: pick(source.copyState ?? 'stored', ['stored', 'cleared'], path),
+    };
+  } else out.source = null;
+  if (value.analysis != null) {
+    const analysis = object(value.analysis, path + '分析');
+    const state = pick(analysis.state ?? 'idle', ['idle', 'queued', 'running', 'paused', 'failed', 'done'], path + '分析状态');
+    out.analysis = {
+      callLimit: integer(analysis.callLimit ?? 0, path + '分析预算', 0, 100000), usedCalls: integer(analysis.usedCalls ?? 0, path + '分析调用', 0, 100000),
+      reviewCalls: integer(analysis.reviewCalls ?? 0, path + '评审调用', 0, 100000), state: state === 'running' ? 'paused' : state,
+      ...(state === 'running' ? { reason: '上次运行中断；已保存的批次保留，可点「继续分析」。' } : typeof analysis.reason === 'string' && analysis.reason ? { reason: text(analysis.reason, path, 600) } : {}),
+      progress: smallJson(analysis.progress ?? {}, path + '分析进度', 20000),
+    };
+  } else out.analysis = null;
+  if (value.profile != null) {
+    const rawProfile = text(JSON.stringify(value.profile), path + '蓝图', PROFILE_LIMITS.sizeBytes * 2);
+    void rawProfile;
+    const profile = normalizeProfile(value.profile);
+    const confirmedAt = value.profile.confirmedAt == null ? null : text(value.profile.confirmedAt, path + '蓝图确认时间', 80, true);
+    if (confirmedAt !== null && !Number.isFinite(Date.parse(confirmedAt))) invalid(path + '蓝图确认时间');
+    profile.confirmedAt = confirmedAt || null;
+    profile.droppedIds = array(value.profile.droppedIds ?? [], path + '蓝图剔除项', 200).map(item => text(item, path, 80, true));
+    profile.note = text(value.profile.note ?? '', path + '蓝图说明', 2000);
+    profile.hash = profileHash(profile);
+    if (JSON.stringify(profile).length > PROFILE_LIMITS.sizeBytes) invalid(path + '蓝图');
+    out.profile = profile;
+  } else out.profile = null;
+  if (value.mapping != null) {
+    const mapping = object(value.mapping, path + '重构方案');
+    const draftRaw = object(mapping.draft, path + '重构方案草案');
+    out.mapping = {
+      version: integer(mapping.version ?? 1, path + '重构方案版本', 1, 100000), profileHash: text(mapping.profileHash ?? '', path, 64),
+      draft: normalizeMappingDraft(draftRaw), warning: text(mapping.warning ?? '', path, 1000),
+      generatedAt: text(mapping.generatedAt ?? '', path, 80),
+      settings: normalizeSettings(mapping.settings ?? {}),
+    };
+  } else out.mapping = null;
+  if (value.confirmedMapping != null) {
+    const map = object(value.confirmedMapping, path + '确认映射');
+    const confirmedAt = text(map.confirmedAt, path + '映射确认时间', 80, true);
+    if (!Number.isFinite(Date.parse(confirmedAt))) invalid(path + '映射确认时间');
+    const targets = array(map.chapterTargets ?? [], path + '目标章落点', 1000).map((rawRow) => {
+      const row = object(rawRow, path + '目标章落点');
+      const chapterIndex = integer(row.chapterIndex, path + '落点章序', 1, 1000);
+      let chapterId = row.chapterId == null ? '' : text(row.chapterId, path + '落点章节', 128);
+      if (chapterId && !chapterIds.has(chapterId)) invalid(path + '落点章节');
+      if (!chapterId && book.chapters[chapterIndex - 1]) chapterId = book.chapters[chapterIndex - 1].id;
+      const range = array(row.sourceRange ?? [], path + '落点范围', 2);
+      const sourceRange = [integer(range[0] ?? 1, path, 1), integer(range[1] ?? range[0] ?? 1, path, 1)];
+      return { chapterIndex, chapterId, sourceRange, function: text(row.function ?? '', path, 600), role: text(row.role ?? '', path, 120),
+        tension: text(row.tension ?? '', path, 60), emotion: text(row.emotion ?? '', path, 60), intensity: integer(row.intensity ?? 5, path, 1, 10),
+        hookIn: text(row.hookIn ?? '', path, 240), hookOut: text(row.hookOut ?? '', path, 240), hookType: text(row.hookType ?? '', path, 240),
+        payoffTypes: array(row.payoffTypes ?? [], path, 40).map(item => text(item, path, 120)), compressed: Boolean(row.compressed) };
+    });
+    out.confirmedMapping = {
+      mappingVersion: integer(map.mappingVersion ?? 1, path + '映射版本', 1, 100000), confirmedAt, profileHash: text(map.profileHash ?? '', path, 64),
+      ...normalizeSettings(map), chapterTargets: targets,
+      reconstruction: normalizeMappingDraft(map.reconstruction ?? {}),
+      ...(typeof map.warning === 'string' && map.warning ? { warning: text(map.warning, path, 1000) } : {}),
+      targetsWarnings: array(map.targetsWarnings ?? [], path, 40).map(item => text(item, path, 600)),
+      note: text(map.note ?? '', path, 1000),
+    };
+  } else out.confirmedMapping = null;
+  const provenance = value.provenance == null ? {} : object(value.provenance, path + '记录');
+  out.provenance = {
+    models: smallJson(array(provenance.models ?? [], path + '模型记录', 100), path + '模型记录', 60000),
+    checks: smallJson(array(provenance.checks ?? [], path + '核验记录', 200), path + '核验记录', 60000),
+    analysisBatches: smallJson(array(provenance.analysisBatches ?? [], path + '批次记录', 400), path + '批次记录', 60000),
+  };
+  if (value.settingsSeed != null) out.settingsSeed = normalizeSettings(object(value.settingsSeed, path + '设定草稿'));
+  return out;
+}
+
 function normalizeProject(raw) {
   const value = object(raw, '作品');
   const book = { id: identifier(value.id), title: text(value.title, '书名', 1000, true), genre: text(value.genre ?? '', '题材', 1000),
@@ -348,6 +449,8 @@ function normalizeProject(raw) {
   }
   if (value.review !== undefined) book.review = normalizeReview(value.review);
   if (value.rules !== undefined) book.rules = normalizeRules(value.rules);
+  const migration = normalizeMigration(value.migration, book);
+  if (migration) book.migration = migration;
   if (isFormal(value)) {
     normalizeProduction(value.production, book);
     normalizeWriting(value, book);
@@ -470,9 +573,11 @@ function normalizeRules(raw) {
 // 导出正文与备份都从这里出，界面只负责触发；测试才对得上界面同一段文本。
 // 改动记录随完整 JSON 备份走（换机不丢历史），按时间正序排列，导入时原记录先入、撤回记录后到。
 export function exportText(book, format, changes = []) {
-  return format === 'txt'
-    ? `${book.title}\n\n${book.chapters.map((item, index) => `第 ${index + 1} 章 ${item.title}\n\n${item.body}`).join('\n\n')}`
-    : JSON.stringify(changes.length ? { ...book, changes: changes.filter(row => !(row.chapterVersion < book.chapters.find(chapter => chapter.id === row.chapterId)?.bodyHistoryStart)).reverse() } : book, null, 2);
+  if (format === 'txt') return `${book.title}\n\n${book.chapters.map((item, index) => `第 ${index + 1} 章 ${item.title}\n\n${item.body}`).join('\n\n')}`;
+  // 迁书备份只带脱敏后的蓝图与新设定：来源路径、原文、批次笔记、指纹索引都不导出。
+  const safe = structuredClone(book);
+  if (safe.migration?.source) delete safe.migration.source.originPath;
+  return JSON.stringify(changes.length ? { ...safe, changes: changes.filter(row => !(row.chapterVersion < book.chapters.find(chapter => chapter.id === row.chapterId)?.bodyHistoryStart)).reverse() } : safe, null, 2);
 }
 
 // 新账只写 AI 改动；白名单保留旧操作，旧备份里的作者记录仍能导入。

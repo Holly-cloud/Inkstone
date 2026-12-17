@@ -1,4 +1,5 @@
 import { volumeFunctions, arcTensions, arcEmotions, outlineMinimums, pendingDetail } from '../project/formal-production.js';
+import { migrationProtocolClause } from '../book-migration/migration-model.mjs';
 
 export const authorCopyRule = '硬约束：所有面向作者的文本字段引用章节、事件、人物或线索时只写名称或标题；事件没有标题时用可读的事件名称。禁止把内部 ID、UUID 或内部版本号写进这些文案。只有契约明确指定的结构化定位字段才使用原 ID。';
 
@@ -18,7 +19,7 @@ const contracts = {
   outlines: 'result = [{id,title,beat,writingBrief,day,povId,placeId,referenceIds,segmentId,threadIds,actions:[{actorId,action,cause}],mustDeliver,hold}]。按 chapters 原序一章一条；id 必须逐字等于对应输入的 chapterId（即 chapters 中的章节 ID）。day = start + 批内从 0 起的索引 + 1，且与该章时间线一致；新建 segmentId 取 allChapters 中覆盖该章的段的 id（第 1–20 章第 1 段，第 21–40 章第 2 段，依此类推），没有覆盖段才用空串。povId/actorId 引用人物，placeId 引用世界规则/地点资料，referenceIds 和 threadIds 必须是数组，即使只有一个 ID 或没有（[]）；逐字复制 allowedIds 中的资料/伏笔 ID：threadIds 取 allowedIds.threads 里的伏笔线索 ID（即 timeline.threads[].id），不是 setupId/payoffId 的章节 ID。对照 previousOutlines 承接上一批章尾。beat 按「谁做了什么 / 作用」写清行动、因果和变化；actions 至少一条，cause 写具体原因；writingBrief 是写作指令，不复述章纲。mustDeliver 写本章要兑现的具体人、物或事件；hold 写暂不揭晓的具体对象（如无对象，明确写“无须保留的信息”）。文本最少字母或数字数：' + Object.entries(outlineMinimums).map(([key,n]) => key + ' ≥ ' + n).join('、') + '。',
 };
 
-export function formalProtocol(kind, isAppend = false) {
+export function formalProtocol(kind, isAppend = false, migration = false) {
   if (!Object.hasOwn(contracts, kind)) return '未知筹备批次，不生成候选。';
-  return '只输出 {"result": ...} JSON，不加 Markdown。章节的结构化引用字段必须逐字使用输入 ID，不用章号代替；文案里的章节名从 chapterNames 查找。errors 如有，逐条修正后重发完整的当前批次。' + authorCopyRule + contracts[kind] + '可选的角色 anchor/voice/arc 或关系 description 无依据时可用 ' + pendingDetail + '；结构、核心行动及必填事实不可用占位符。' + (isAppend ? '本次是续篇：只覆盖 chapters 中的追加章，沿用旧卷段；不足 20 章的尾段按追加规则，无覆盖时 segmentId 为空。' : '');
+  return '只输出 {"result": ...} JSON，不加 Markdown。章节的结构化引用字段必须逐字使用输入 ID，不用章号代替；文案里的章节名从 chapterNames 查找。errors 如有，逐条修正后重发完整的当前批次。' + authorCopyRule + contracts[kind] + '可选的角色 anchor/voice/arc 或关系 description 无依据时可用 ' + pendingDetail + '；结构、核心行动及必填事实不可用占位符。' + (migration ? migrationProtocolClause(kind) : '') + (isAppend ? '本次是续篇：只覆盖 chapters 中的追加章，沿用旧卷段；不足 20 章的尾段按追加规则，无覆盖时 segmentId 为空。' : '');
 }

@@ -1,12 +1,13 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds } from './formal-production.js';
+import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount } from './formal-production.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationContent } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
 import { durationText, relativeTime, elapsedText } from '../assistant/task-model.js';
 import { failureAttempts, diagnosticText, errorProbeText } from '../model-access/failures.js';
+import { isMigrationProject, isMigrationSourceMode, migrationReadyFor, migrationSourceCostNote, rhythmComparison } from '../book-migration/migration-model.mjs';
 
 export const isFirstPreparation = p => p.phase === 'setup' && p.planVersion === 0 && p.usedCalls === 0 && !p.pendingPlan && !p.preparation;
 
@@ -187,7 +188,14 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
               : !batch ? '六项都到了，到「产出与发布」核对后发布放行。'
               : isFirstPreparation(p) ? '点「' + startPreparationLabel + '」生成六项基础资料，校验通过后自动放行。'
                 : position + '，还没开始。';
+  const migrationLine = isMigrationProject(book)
+    ? (migrationReadyFor(book)
+      ? '<p class="prep-note" data-migration-applied>已套用迁书蓝图 · 映射 v' + escape(String(book.migration.confirmedMapping.mappingVersion ?? 1)) + ' · 目标 ' + p.targetCount + ' 章；生成输入只带蓝图约束切片，不带原书原文或禁用词表。</p>'
+      : '<p class="prep-note" data-migration-pending>尚未确认迁书新设定与重构映射：请先在「写作准备 → 迁书」完成 ② 蓝图确认与 ③ 新设定确认，再开始筹备。</p>')
+    : '';
   return '<p class="prep-summary"><strong class="preparation-state" role="status">' + escape(status) + '</strong>' + escape(tail) + '</p>'
+    + migrationLine
+    + (isMigrationSourceMode(book) && !released ? '<p class="prep-note mig-cost">' + escape(migrationSourceCostNote(p.targetCount)) + ' 共 ' + formalPreparationCallsForCount(p.targetCount) + ' 批筹备，调用上限 ' + p.callLimit + ' 次。</p>' : '')
     + '<p class="preparation-progress">调用：' + p.usedCalls + '/' + p.callLimit + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</p>'
     + routeHint
     + live
@@ -309,7 +317,7 @@ export function formalView(book, ui) {
     return decision.visible ? button(label, name, { style, disabled: !decision.clickable }) : '';
   };
   const display = formalDisplayText(book);
-  const warnings = formalRhythmWarnings(candidate ?? plan);
+  const warnings = [...formalRhythmWarnings(candidate ?? plan), ...(isMigrationProject(book) ? rhythmComparison(book, candidate ?? plan) : [])];
   const { done, total } = formalProgress(book);
   const stop = ui.running ? null : p.preparation;
   // 索引报进度，卡片报状态与下一步，两处不重复同一句话。

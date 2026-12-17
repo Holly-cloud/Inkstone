@@ -10,6 +10,7 @@ import { writingLibrary } from '../story-library/formal-library.js';
 import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
 import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
 import { splitParagraphs } from '../review/core/text.mjs';
+import { checkCandidateBody, currentMigrationCheck, isMigrationProject } from '../book-migration/migration-model.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
 export const PROSE_REPAIR_ROUNDS = 4;
@@ -118,6 +119,13 @@ export function buildPlannedHandoffs(book, plan) {
   });
 }
 
+function migrationSlotFor(book, chapter, index) {
+  if (!isMigrationProject(book) || !book.migration?.confirmedMapping?.confirmedAt) return null;
+  const target = (book.migration.confirmedMapping.chapterTargets ?? []).find(row => row.chapterId === chapter.id) ?? book.migration.confirmedMapping.chapterTargets?.[index];
+  if (!target) return null;
+  return { chapter: target.chapterIndex, sourceRange: target.sourceRange, function: target.function, role: target.role, tension: target.tension, emotion: target.emotion, intensity: target.intensity, hookOut: target.hookOut, payoffTypes: target.payoffTypes ?? [], compressed: Boolean(target.compressed) };
+}
+
 export function formalWritingInput(book, chapter, batch) {
   const plan = book.production.plan;
   if (!plan || plan.planVersion !== batch.planVersion || chapter.planVersion !== batch.planVersion || protectedChapter(chapter)) throw failureError('stale', '章节未放行或需要显式重开。');
@@ -159,7 +167,9 @@ export function formalWritingInput(book, chapter, batch) {
     inputs.push({ key: 'characterState:' + from.id + ':' + row.name, name: row.name, chapterId: from.id, source: 'character-state', revision: from.version, value: JSON.stringify(row), hard: false });
   }
   const parts = writingParts(chapter.goal);
+  const migrationSlot = migrationSlotFor(book, chapter, index);
   const input = { ...brief, chapterId: chapter.id, planVersion: batch.planVersion, part: batch.parts.length + 1, parts, goal: Math.ceil(chapter.goal / parts),
+    ...(migrationSlot ? { migrationSlot } : {}),
     ...(characterStates ? { '本章在场角色当前状态': characterStates } : {}),
     required: scrub(outline.mustDeliver), hold: scrub(outline.hold), actions: outline.actions.map(a => ({ actorId: a.actorId, action: scrub(a.action), cause: scrub(a.cause) })),
     ...(currentLibrary && { currentLibrary }), writingRules: enabledRuleTexts(book).map(scrub), inputs,
@@ -169,9 +179,16 @@ export function formalWritingInput(book, chapter, batch) {
   return input;
 }
 
-export function stageFormalDraft(book, chapter, batch, text, inputs) {
+export function migrationCheckFor(book, chapter, body, guard = null) {
+  if (!isMigrationProject(book)) return null;
+  const result = checkCandidateBody(body, guard?.sourceText ?? '', guard?.forbidden ?? []);
+  return { ...result, revision: chapter.version };
+}
+
+export function stageFormalDraft(book, chapter, batch, text, inputs, guard = null) {
   validateFormalText(book, chapter, text);
-  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, ...(batch.rewrite ? { rewrite: true } : {}), after: text, body: text, proseCheck: checkChapter(text) };
+  const migrationCheck = migrationCheckFor(book, chapter, text, guard);
+  return { id: id(), kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: chapter.version, contextVersion: 4, context: writingFingerprint(inputs), batchId: batch.id, planVersion: batch.planVersion, inputs, ...(batch.rewrite ? { rewrite: true } : {}), after: text, body: text, proseCheck: checkChapter(text), ...(migrationCheck ? { migrationCheck } : {}) };
 }
 
 export function validateFormalText(book, chapter, text) {
@@ -240,6 +257,7 @@ export function canAdoptFormal(book, chapter) {
   // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能采纳，也就不能定稿。
   if (blockPlaceholder(placeholderBody(draft.body))) return false;
   if (!draft.edited && proseCheckBlocked(draft.proseCheck)) return false;
+  if (draft.migrationCheck?.hard) return false;
   try { validateFormalText(book, chapter, draft.body); return true; } catch { return false; }
 }
 
@@ -392,6 +410,8 @@ export function confirmHandoff(book, chapter, rowIndexes, factIndexes, character
 
 export function finalizeFormal(book, chapter, rows = []) {
   if (!chapter.body.trim() || protectedChapter(chapter) || chapter.recheck?.some(row => row.hard)) throw new Error('本章有待审候选、硬冲突、空正文或已定稿。');
+  const check = currentMigrationCheck(chapter);
+  if (check?.hard) throw new Error('本章迁书检查仍有硬项（命中原书专名或与原书长重合），请先改写并重新检查，再定稿。');
   const plan = outgoingHandoffs(book, chapter);
   // 逐条填写是旧路径；未填写时只定稿，交接留给定稿后的提取与作者确认。
   if (rows.length) {
@@ -413,9 +433,19 @@ export function generatedBodyProblem(book, chapter, body, findings = unresolvedF
   return findings.map(finding => findingProblem(finding).replace(/。$/u, '')).join('；') + '。';
 }
 
-export function validateGeneratedBody(book, chapter, body) {
+export function migrationBodyProblem(book, chapter, body, guard = null) {
+  if (!isMigrationProject(book)) return { problem: '', check: null };
+  const check = migrationCheckFor(book, chapter, body, guard);
+  if (!check?.hard) return { problem: '', check };
+  const hard = check.findings.filter(item => item.level === 'hard');
+  return { problem: '迁书防泄漏检查未通过：' + hard.map(item => item.message.replace(/。$/u, '')).join('；') + '。本章候选未写入正本，请改写命中处或重写本章。', check };
+}
+
+export function validateGeneratedBody(book, chapter, body, guard = null) {
   try { validateFormalText(book, chapter, body); }
   catch (error) { throw Object.assign(error, { authorDetail: error.message }); }
+  const migration = migrationBodyProblem(book, chapter, body, guard);
+  if (migration.problem) throw Object.assign(failureError('semantic', migration.problem), { authorDetail: migration.problem, migrationFindings: migration.check?.findings ?? [] });
   const findings = unresolvedFindings(checkChapter(body));
   const problem = generatedBodyProblem(book, chapter, body, findings);
   if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem, ...(findings.length && !chapter.recheck?.some(row => row.hard) && !blockPlaceholder(placeholderBody(body)) ? { proseFindings: findings } : {}) });

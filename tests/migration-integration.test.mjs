@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { migrationProject, migrationReadyFor, migrationCallLimitFor, normalizeProfile, confirmProfile, normalizeSettings, normalizeMappingDraft, computeChapterTargets, bindChapterTargets, buildMigrationBrief, stableHash, PROFILE_LIMITS, currentMigrationCheck } from '../src/book-migration/migration-model.mjs';
+import { formalBasis, formalInput, formalTask, nextFormalRequest, validateSegmentRequest, validateBatch, validateFormalPlan, validateReleasedPlan, releaseFormalPlan, formalPreparationCallsForCount, formalCanDraft } from '../src/project/formal-production.js';
+import { runModel } from '../src/model-access/service.mjs';
+import { formalTransport } from '../src/model-access/formal-stub.mjs';
+import { parseBackup, exportText, mergeBackup } from '../src/project-transfer/backup.js';
+import { formalWritingInput, validateGeneratedBody, finalizeFormal, canAdoptFormal, stageFormalDraft, migrationCheckFor, replaceFormalManually } from '../src/project/formal-writing.js';
+import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
+import { makeChapter } from '../src/chapters/chapter-model.js';
+import { capabilityPolicy, capabilityState } from '../src/workspace/capability-policy.js';
+
+const SOURCE_SENTENCE = '古老宗门青岚宗里，少年林阿九握紧木剑，在演武场上迎战强敌。';
+const SOURCE_TEXT = '第一章 原始\n' + SOURCE_SENTENCE.repeat(30);
+
+function fixtureProfile() {
+  return normalizeProfile({
+    structure: { segments: [{ id: 'seg-1', sourceRange: [1, 10], role: '开端', function: '长期被低估的主角在公开且不可抵赖的验证场合证明能力，使原有权力关系逆转', turn: '旧秩序被迫让步', exitState: '新压力出现' }, { id: 'seg-2', sourceRange: [11, 23], role: '收束', function: '主角承担代价完成阶段目标并引出更高层压力', turn: '新对手出现', exitState: '阶段收束' }] },
+    rhythm: { chapters: Array.from({ length: 23 }, (_, i) => ({ index: i + 1, intensity: (i % 9) + 2, tension: '推进', emotion: i % 3 === 0 ? '燃' : '紧', hookIn: '悬念式开场', hookOut: i % 2 ? '反转钩子' : '承诺钩子', pressure: '压力逐步升高', payoff: i % 5 === 0 ? '能力验证' : '' })), hookTypes: ['悬念式开场', '反转钩子'] },
+    payoffChains: [{ id: 'payoff-1', type: '能力验证', setup: '主角被低估并被当众质疑', pressure: '公开规则限制且对手施压', payoff: '主角在公开验证场合证明能力', upgrade: '获得更高资源与更大风险', interval: '两到三章', expectation: '读者期待公开验证', effect: '扬眉吐气' }],
+    roleSlots: [{ id: 'role-1', function: '被低估的主角功能位', motivation: '证明能力', obstacle: '规则束缚', arc: '从隐忍到主动承担代价', voice: { sentenceLength: '短句', directness: '直接', emotionality: '克制' }, relations: [{ to: 'role-2', tension: '对立' }] },
+      { id: 'role-2', function: '施压的对手功能位', motivation: '维持秩序', obstacle: '低估主角', arc: '从强势到被迫让步', voice: { sentenceLength: '中句', directness: '绕弯', emotionality: '外放' }, relations: [] }],
+    relationArcs: [{ id: 'rel-1', from: 'role-1', to: 'role-2', tension: '公开对立' }],
+    knowledge: { gaps: [{ id: 'gap-1', whoKnowsSlot: '对手知情', readerAdvantage: '读者先知道真相', revealAt: '中段验证', holdUntil: '高潮前' }] },
+  });
+}
+
+function makeMigrationBook({ choice = 'migrationSource', chapters = 23, sourceCount = chapters, confirm = true } = {}) {
+  const book = migrationProject({ title: '新作', genre: '奇幻' }, choice);
+  if (choice === 'migrationSource') {
+    book.chapters = Array.from({ length: chapters }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), id: 'chapter-' + index, goal: 2500 }));
+    book.production.targetCount = chapters;
+    book.production.callLimit = migrationCallLimitFor('migrationSource', chapters);
+  }
+  book.premise = '记忆会流失的修复师在公开校验仪式上复原被篡改的契约。';
+  book.migration.source = { sourceId: 'src-1', fileName: '原书.txt', originPath: 'C:/作者/私密目录/原书.txt', sha256: 'b'.repeat(64), encoding: 'utf-8', bytes: 2048, chapterCount: sourceCount, indexCount: sourceCount, charCount: 2300, totalChars: 2400, parserVersion: 1, importedAt: '2026-12-17T00:00:00.000Z', copyState: 'stored' };
+  book.migration.analysis = { callLimit: 20, usedCalls: 4, reviewCalls: 0, state: 'done', progress: {} };
+  const profile = confirmProfile(fixtureProfile(), { droppedIds: [], note: '蓝图说明', at: '2026-12-17T00:10:00.000Z' });
+  book.migration.profile = profile;
+  if (confirm) {
+    const targets = computeChapterTargets(profile, book.production.targetCount, { sourceChapters: sourceCount });
+    const settings = normalizeSettings({ newGenre: '奇幻', premise: '记忆会流失的修复师在公开校验仪式上复原被篡改的契约，揭开旧案。', worldDirection: '契约力量必须支付记忆代价', protagonist: '修复行会的年轻抄录员', characters: '主角务实克制，对手守序强硬', forbidden: '旧势力名称', strategy: '守住节奏与爽点位' });
+    const draft = normalizeMappingDraft({ worldRules: ['契约力量必须支付记忆代价'], conflict: '修复行会揭露总署篡改契约记录', solutions: '公开校验逐条复原', costs: '每复原一条失去一段个人记忆', consequences: '旧案翻案后总署追查主角', characters: [{ slotId: 'role-1', name: '沈砚', motivation: '查清旧案', obstacle: '记忆流失', arc: '主动对抗' }, { slotId: 'role-2', name: '陆衡', motivation: '保住职位', obstacle: '记录被复原', arc: '被迫承认' }], payoffDesign: [{ chainId: 'payoff-1', setup: '被当众质疑', pressure: '限时校验', payoff: '复原契约链', upgrade: '获得禁档资格' }], notes: '重设冲突成因与代价' });
+    book.migration.settingsSeed = settings;
+    book.migration.mapping = { version: 1, profileHash: profile.hash, draft, warning: '', generatedAt: '2026-12-17T00:20:00.000Z', settings };
+    book.migration.confirmedMapping = { mappingVersion: 1, confirmedAt: '2026-12-17T00:21:00.000Z', profileHash: profile.hash, ...settings,
+      chapterTargets: bindChapterTargets(targets.targets, book.chapters), reconstruction: draft, targetsWarnings: targets.warnings, note: '' };
+  }
+  return book;
+}
+
+async function prepareMigration(book, { inspectInput } = {}) {
+  const p = book.production;
+  const c = p.pendingPlan = { id: 'candidate', status: 'draft', basePlanVersion: 0, basis: formalBasis(book) };
+  let batch;
+  while ((batch = nextFormalRequest(book))) {
+    const input = formalInput(book, batch);
+    inspectInput?.(batch, input);
+    const { result } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, input, undefined, undefined, formalTransport));
+    p.usedCalls += 1;
+    if (batch.kind === 'segments') {
+      assert.deepEqual(validateSegmentRequest(book, batch, result), []);
+      (c.segmentDraft ??= []).push(...result);
+      if (batch.end !== book.chapters.length) continue;
+      assert.deepEqual(validateBatch(book, 'segments', c.segmentDraft), []);
+      c.segments = c.segmentDraft;
+      delete c.segmentDraft;
+    } else c[batch.kind] = batch.kind === 'outlines' ? [...(c.outlines ?? []), ...result] : result;
+  }
+  c.status = 'review';
+  return book;
+}
+
+test('遵循原书规模（23 章尾段）：完整筹备、整包校验、发布与迁书约束切片', async () => {
+  const book = makeMigrationBook({ chapters: 23 });
+  const seenKinds = [];
+  await prepareMigration(book, { inspectInput(batch, input) {
+    seenKinds.push(batch.kind);
+    assert.ok(input.migrationBrief, batch.kind + ' 应带迁书约束切片');
+    const briefBytes = new TextEncoder().encode(JSON.stringify(input.migrationBrief)).length;
+    assert.ok(briefBytes <= PROFILE_LIMITS.briefBytes, '约束切片 ' + briefBytes + ' 字节超限');
+    assert.equal('forbidden' in input.migrationBrief, false);
+    assert.doesNotMatch(JSON.stringify(input), /青岚宗|林阿九|演武场|木剑/u, '原文与专名不得进入筹备输入');
+  } });
+  const p = book.production, c = p.pendingPlan;
+  assert.equal(p.usedCalls, formalPreparationCallsForCount(23));
+  assert.equal(formalPreparationCallsForCount(23), 11);
+  assert.deepEqual(c.segments.map(s => s.lastChapterId), [book.chapters[19].id, book.chapters[22].id]);
+  assert.equal(c.segments[1].id, 'segment-1');
+  assert.equal(p.callLimit > p.usedCalls, true);
+  assert.deepEqual(validateFormalPlan(book), []);
+  assert.equal(formalCanDraft(book), false);
+  releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
+  assert.equal(p.phase, 'ready');
+  assert.equal(p.plan.targetCount ?? p.targetCount, 23);
+  assert.deepEqual(validateReleasedPlan(book, p.plan), []);
+  assert.equal(formalCanDraft(book), true);
+  // 目标章落点全部落在最终计划里
+  assert.equal(book.migration.confirmedMapping.chapterTargets.length, 23);
+  assert.ok(book.migration.confirmedMapping.chapterTargets.every(t => book.chapters.some(ch => ch.id === t.chapterId)));
+  // 修改映射后旧候选依据变化需重建；已发布计划不动
+  const branch = makeMigrationBook({ chapters: 2 });
+  branch.chapters = branch.chapters.slice(0, 2);
+  assert.equal(branch.chapters.length, 2);
+});
+
+test('迁移作品：改映射后旧候选判依据变化；未确认映射时禁止启动筹备', async () => {
+  const book = makeMigrationBook({ choice: 'migration20', chapters: 20, sourceCount: 20 });
+  await prepareMigration(book);
+  assert.deepEqual(validateFormalPlan(book), []);
+  book.migration.confirmedMapping.note = '修改后的映射';
+  assert.ok(validateFormalPlan(book).some(e => e.includes('依据已变化')));
+  assert.throws(() => releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan)), /依据已变化/);
+
+  const draft = makeMigrationBook({ choice: 'migration20', chapters: 20, sourceCount: 20, confirm: false });
+  assert.equal(migrationReadyFor(draft), false);
+  const state = capabilityState(draft, null, { hasBatch: true, activeTask: false, otherTaskRunning: false, closing: false });
+  for (const action of ['production-chain', 'production-run', 'production-restart']) {
+    const decision = capabilityPolicy(action, state, 'formal');
+    assert.equal(decision.allowed, false, action + ' 应被迁书确认闸拦下');
+  }
+  assert.match(capabilityPolicy('production-chain', state, 'formal').message, /迁书/);
+  assert.equal(formalInput(draft, { kind: 'story' }).migrationBrief, undefined);
+});
+
+test('备份与导出：只带脱敏蓝图与新设定，不带原文/路径/中间体；导入后结构有效', async () => {
+  const book = makeMigrationBook({ chapters: 23 });
+  await prepareMigration(book);
+  book.production.usedCalls += 0;
+  const planSnap = JSON.stringify(book.production.pendingPlan);
+  releaseFormalPlan(book, planSnap);
+  book.production.writingBatch = undefined;
+  const exported = exportText(book, 'json', []);
+  assert.doesNotMatch(exported, /私密目录|originPath/u, '备份不带来源路径');
+  assert.doesNotMatch(exported, /青岚宗|林阿九|演武场|木剑|古老宗门/u, '备份不带原文与禁用专名');
+  assert.doesNotMatch(exported, /exclusiveNames|extract-\d|overlap\.idx|source\.txt/u);
+  const parsed = parseBackup(exported);
+  const back = parsed.projects[0];
+  assert.equal(back.migration.source.originPath, undefined);
+  assert.equal(back.production.mode, 'migrationSource');
+  assert.equal(back.production.targetCount, 23);
+  assert.equal(back.production.planVersion, 1);
+  assert.equal(back.production.plan.segments.length, 2);
+  assert.equal(back.migration.profile.hash, book.migration.profile.hash);
+  assert.equal(back.migration.confirmedMapping.mappingVersion, 1);
+  assert.equal(back.migration.confirmedMapping.chapterTargets.length, 23);
+  assert.deepEqual(back.migration.confirmedMapping.chapterTargets.map(t => t.chapterId), book.chapters.map(c => c.id));
+  assert.equal(back.migration.analysis.usedCalls, book.migration.analysis.usedCalls);
+  assert.equal(back.migration.source.copyState, 'stored');
+  assert.deepEqual(validateReleasedPlan(back, back.production.plan), []);
+  // 旧格式（无 migration）仍照常导入
+  const plain = { id: 'plain', title: '普通书', genre: '', intro: '', guide: '', chapters: [], entries: [], relations: [], threads: [] };
+  const plainBack = parseBackup(JSON.stringify(plain)).projects[0];
+  assert.equal(plainBack.migration, undefined);
+  // 没有 migration 的 migrationSource 档位非法
+  const illegal = structuredClone(book); delete illegal.migration; delete illegal.production;
+  illegal.production = { mode: 'migrationSource', targetCount: 0, defaultGoal: 2500, phase: 'setup', planVersion: 0, callLimit: 0, usedCalls: 0, pendingPlan: null, plan: null };
+  illegal.chapters = [];
+  assert.throws(() => parseBackup(JSON.stringify(illegal)), /格式无效/);
+});
+
+test('备份：迁书待发布候选按新作品依据重映射', () => {
+  const book = makeMigrationBook({ choice: 'migration20', chapters: 20, sourceCount: 20 });
+  book.production.phase = 'plan';
+  book.production.pendingPlan = { id: 'cand-1', status: 'draft', basePlanVersion: 0, basis: formalBasis(book) };
+  const parsed = parseBackup(exportText(book, 'json', []));
+  const back = parsed.projects[0];
+  assert.equal(back.production.pendingPlan.basis, formalBasis(back));
+  const existing = structuredClone(back); existing.title = '已有的同名作品';
+  const result = mergeBackup({ projects: [existing], projectId: existing.id, chapterId: '' }, parsed);
+  assert.equal(result.copied, 1);
+  const copy = result.db.projects.at(-1);
+  assert.equal(copy.production.pendingPlan.basis, formalBasis(copy));
+});
+
+test('正文：迁书落点进入写作输入；禁用词/重合硬项拦下写入，改后重算通过', async () => {
+  const book = makeMigrationBook({ choice: 'migration20', chapters: 1, sourceCount: 20 });
+  book.chapters = [{ ...makeChapter('第 1 章'), id: 'c-1', goal: 500, planVersion: 1 }];
+  book.production.targetCount = 1;
+  const profile = book.migration.profile;
+  const targets = computeChapterTargets(profile, 1, { sourceChapters: 20 });
+  assert.equal(targets.targets.length, 1);
+  book.migration.confirmedMapping.chapterTargets = bindChapterTargets(targets.targets, book.chapters);
+  const outline = { id: 'c-1', day: 1, placeId: 'port', povId: 'lead', mustDeliver: '找到证据', hold: '暂时保密', actions: [] };
+  book.production.plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [outline] };
+  book.production.planVersion = 1; book.production.phase = 'ready';
+  book.chapters[0].planVersion = 1;
+  const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, 'c-1', 'single');
+  const batch = { id: 'b1', planVersion: 1, chapterIds, callLimit, perChapterLimit, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
+  book.production.writingBatch = batch;
+  const input = formalWritingInput(book, book.chapters[0], batch);
+  assert.ok(input.migrationSlot, '写作输入应带迁书落点');
+  assert.equal(input.migrationSlot.intensity, targets.targets[0].intensity);
+  assert.doesNotMatch(JSON.stringify(input), /青岚宗|林阿九|演武场|木剑/u);
+  const cleanText = '雨停了，沈砚把契约摊在灯下，逐条核对旧印章。\n\n他记下最后一处改动，又把纸页轻轻合上。';
+  const guard = { available: true, sourceText: SOURCE_TEXT, forbidden: ['林阿九'] };
+  assert.doesNotThrow(() => validateGeneratedBody(book, book.chapters[0], cleanText, guard));
+  const bad = '林阿九推门进来，把伞靠在墙边。\n\n屋里的人抬起头，谁也没有说话。';
+  assert.throws(() => validateGeneratedBody(book, book.chapters[0], bad, guard), error => error.failureCode === 'semantic' && /迁书防泄漏检查未通过/.test(error.message) && !error.message.includes('林阿九'));
+  const overlap = SOURCE_SENTENCE.repeat(2) + '他停下脚步，看向远处。';
+  assert.throws(() => validateGeneratedBody(book, book.chapters[0], overlap, guard), error => /迁书防泄漏检查未通过/.test(error.message) && !error.message.includes('青岚宗'));
+  // 原书不在：仅保留禁用词检查，重合检查不可用但放行干净正文
+  const unavailable = migrationCheckFor(book, book.chapters[0], cleanText, { available: false, sourceText: '', forbidden: ['林阿九'] });
+  assert.equal(unavailable.available, false);
+  assert.equal(unavailable.hard, false);
+  assert.match(unavailable.unavailableNote, /重合检查不可用/);
+  const unavailableBad = migrationCheckFor(book, book.chapters[0], bad, { available: false, sourceText: '', forbidden: ['林阿九'] });
+  assert.equal(unavailableBad.hard, true);
+  // 草稿检查结果与采纳闸
+  const draft = stageFormalDraft(book, book.chapters[0], batch, cleanText, [], guard);
+  assert.equal(draft.migrationCheck.hard, false);
+  book.chapters[0].pendingDraft = draft;
+  assert.equal(canAdoptFormal(book, book.chapters[0]), true);
+  book.chapters[0].pendingDraft = { ...draft, migrationCheck: { ...draft.migrationCheck, hard: true } };
+  assert.equal(canAdoptFormal(book, book.chapters[0]), false);
+  delete book.chapters[0].pendingDraft;
+  // 手改后旧检查失效；重新检查记录新结果；硬项阻断定稿
+  book.chapters[0].body = cleanText; book.chapters[0].version = 3; book.chapters[0].migrationCheck = { ...migrationCheckFor(book, book.chapters[0], cleanText, guard), revision: 2 };
+  assert.equal(currentMigrationCheck(book.chapters[0]), null);
+  replaceFormalManually(book, book.chapters[0], cleanText + '\n');
+  assert.equal(currentMigrationCheck(book.chapters[0]), null);
+  replaceFormalManually(book, book.chapters[0], bad);
+  const hardCheck = { ...migrationCheckFor(book, book.chapters[0], bad, guard), revision: book.chapters[0].version };
+  book.chapters[0].migrationCheck = hardCheck;
+  assert.equal(currentMigrationCheck(book.chapters[0]).hard, true);
+  assert.throws(() => finalizeFormal(book, book.chapters[0]), /迁书检查仍有硬项/);
+  const state = capabilityState(book, book.chapters[0], { activeTask: false, otherTaskRunning: false, closing: false });
+  assert.equal(capabilityPolicy('production-finalize', state, 'formal').clickable, false);
+  replaceFormalManually(book, book.chapters[0], cleanText);
+  book.chapters[0].migrationCheck = { ...migrationCheckFor(book, book.chapters[0], book.chapters[0].body, guard), revision: book.chapters[0].version };
+  assert.equal(currentMigrationCheck(book.chapters[0]).hard, false);
+});
+
+test('迁书 60/80 章：完整筹备链与上限回归', async () => {
+  for (const [choice, chapters, expectedCalls, expectedLimit] of [['migration60', 60, 19, 90], ['migration80', 80, 24, 84]]) {
+    const book = makeMigrationBook({ choice, chapters, sourceCount: 23 });
+    await prepareMigration(book, { inspectInput(batch, input) { assert.ok(input.migrationBrief); } });
+    assert.equal(book.production.usedCalls, expectedCalls, choice + ' 批次数');
+    assert.equal(book.production.callLimit, expectedLimit, choice + ' 上限不变');
+    assert.deepEqual(validateFormalPlan(book), []);
+    releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
+    assert.equal(book.production.plan.outlines.length, chapters);
+    assert.deepEqual(validateReleasedPlan(book, book.production.plan), []);
+  }
+});
+
+test('正文队列：正常写入保存迁书检查；硬项暂停且正文不落盘；缺原书时标不可用并写入', async () => {
+  const makeQueueBook = () => {
+    const book = makeMigrationBook({ choice: 'migration20', chapters: 1, sourceCount: 20 });
+    book.chapters = [{ ...makeChapter('第 1 章'), id: 'c-1', goal: 500, planVersion: 1 }];
+    book.production.targetCount = 1;
+    book.migration.confirmedMapping.chapterTargets = bindChapterTargets(computeChapterTargets(book.migration.profile, 1, { sourceChapters: 20 }).targets, book.chapters);
+    book.production.plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [{ id: 'c-1', day: 1, placeId: 'port', povId: 'lead', mustDeliver: '找到证据', hold: '暂时保密', actions: [] }] };
+    book.production.planVersion = 1; book.production.phase = 'ready'; book.production.writingBatch = undefined;
+    const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, 'c-1', 'single');
+    const batch = book.production.writingBatch = { id: 'b1', planVersion: 1, chapterIds, callLimit, perChapterLimit, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
+    return { book, batch };
+  };
+  const clean = '雨停了，沈砚把契约摊在灯下，逐条核对旧印章。\n\n他记下最后一处改动，又把纸页轻轻合上。';
+  const guard = { available: true, sourceText: SOURCE_TEXT, forbidden: ['林阿九'] };
+  {
+    const { book, batch } = makeQueueBook();
+    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: clean }), extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guard });
+    assert.equal(batch.state, 'done', batch.reason);
+    assert.equal(book.chapters[0].body, clean);
+    const check = currentMigrationCheck(book.chapters[0]);
+    assert.ok(check, '写入后应保存当前版本的迁书检查');
+    assert.equal(check.hard, false);
+    assert.equal(check.available, true);
+    assert.equal(book.chapters[0].migrationCheck.revision, book.chapters[0].version);
+    assert.equal(JSON.stringify(book).includes('青岚宗'), false);
+  }
+  {
+    const { book, batch } = makeQueueBook();
+    const bad = '林阿九推门进来，把伞靠在墙边。\n\n屋里的人抬起头，谁也没有说话。';
+    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: bad }), extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guard });
+    assert.equal(batch.state, 'paused');
+    assert.equal(batch.failureCode, 'semantic');
+    assert.match(batch.reason, /迁书防泄漏检查未通过/);
+    assert.equal(book.chapters[0].body, '');
+    assert.equal(book.chapters[0].migrationCheck, undefined);
+    assert.equal(JSON.stringify(book).includes('林阿九'), false, '硬项原因不把原书专名写进快照');
+  }
+  {
+    // 两段生成：第一段带禁用专名，最后一段干净；整章检查硬拦时把已存的半章候选一并清掉，快照不留候选原文。
+    const { book, batch } = makeQueueBook();
+    book.chapters[0].goal = 2500;
+    const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, 'c-1', 'single');
+    batch.chapterIds = chapterIds; batch.callLimit = callLimit; batch.perChapterLimit = perChapterLimit;
+    let calls = 0;
+    await runFormalWriting(book, batch, { save: async () => {}, extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guard,
+      generate: async () => ({ text: ++calls === 1 ? '林阿九推门进来，把伞靠在墙边。' : '屋里的人抬起头，谁也没有说话。' }) });
+    assert.equal(calls, 2);
+    assert.equal(batch.state, 'paused');
+    assert.equal(batch.failureCode, 'semantic');
+    assert.equal(book.chapters[0].body, '');
+    assert.deepEqual(batch.parts, [], '硬拦的半章候选不留在批次检查点');
+    assert.equal(JSON.stringify(book).includes('林阿九'), false);
+  }
+  {
+    const { book, batch } = makeQueueBook();
+    const guardOffline = { available: false, sourceText: '', forbidden: ['林阿九'] };
+    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: clean }), extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guardOffline });
+    assert.equal(batch.state, 'done', batch.reason);
+    const check = currentMigrationCheck(book.chapters[0]);
+    assert.equal(check.available, false);
+    assert.match(check.unavailableNote, /重合检查不可用/);
+    assert.equal(check.hard, false);
+  }
+});
+
+test('非迁书正式作品回归：输入、依据、写入行为不注入任何迁书字段', async () => {
+  const book = migrationProject({ title: '临时', genre: '' }, 'migration20');
+  delete book.migration;
+  book.migration = undefined;
+  delete book.migration;
+  book.production.mode = 'formal20'; book.production.targetCount = 20;
+  // 用普通 formalProject 对照（迁移字段完全缺省）
+  const { formalProject } = await import('../src/project/formal-production.js');
+  const plain = formalProject({ title: '普通书', genre: '悬疑', premise: '选择的代价' }, 'formal20');
+  const input = formalInput(plain, { kind: 'story' });
+  assert.equal('migrationBrief' in input, false);
+  assert.equal(JSON.stringify(input).includes('migration'), false);
+  assert.equal(formalBasis(plain), JSON.stringify([plain.id, plain.title, plain.genre, plain.premise, plain.production.defaultGoal, plain.production.planVersion, plain.chapters.map(c => [c.id, c.title, c.goal, c.beat, c.writingBrief]), plain.entries, plain.relations, plain.threads]));
+  plain.production.pendingPlan = { id: 'candidate', status: 'draft', basePlanVersion: 0, basis: formalBasis(plain) };
+  const c = plain.production.pendingPlan;
+  let batch;
+  while ((batch = nextFormalRequest(plain))) {
+    const { result } = JSON.parse(await runModel({ mode: 'live', model: 'stub' }, formalTask, formalInput(plain, batch), undefined, undefined, formalTransport));
+    plain.production.usedCalls++;
+    if (batch.kind === 'segments') { (c.segmentDraft ??= []).push(...result); if (batch.end !== 20) continue; c.segments = c.segmentDraft; delete c.segmentDraft; }
+    else c[batch.kind] = batch.kind === 'outlines' ? [...(c.outlines ?? []), ...result] : result;
+  }
+  c.status = 'review';
+  assert.deepEqual(validateFormalPlan(plain), []);
+  releaseFormalPlan(plain, JSON.stringify(c));
+  const chapter = plain.chapters[0];
+  const batchObj = { id: 'b', planVersion: 1, parts: [] };
+  const writingInput = formalWritingInput(plain, chapter, batchObj);
+  assert.equal('migrationSlot' in writingInput, false);
+  assert.equal(JSON.stringify(writingInput).includes('migration'), false);
+  const draft = stageFormalDraft(plain, chapter, batchObj, '雨停了，他收好行囊。', []);
+  assert.equal('migrationCheck' in draft, false);
+  assert.equal(validateGeneratedBody(plain, chapter, '雨停了，他收好行囊，沿着山路向前走去。', { sourceText: SOURCE_TEXT, forbidden: ['林阿九'] }), undefined);
+  assert.equal(JSON.stringify(plain).includes('migrationCheck'), false);
+  // 非迁书作品不能被迁书确认闸拦住
+  assert.equal(capabilityState(plain, null, {}).migrationReady, true);
+});

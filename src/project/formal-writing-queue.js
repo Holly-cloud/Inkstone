@@ -1,7 +1,7 @@
 import { formalDisplayText } from './formal-copy.js';
 import { failureCode, failureError, failureText, isInvalidResponseFailure } from '../model-access/failures.js';
 import { id } from '../chapters/chapter-model.js';
-import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
+import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, migrationCheckFor, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
 
 const eligible = (chapter, rewrite) => chapter.state !== '已完成' &&
   (rewrite || !chapter.body.trim());
@@ -47,7 +47,7 @@ function backoff(delay, signal) {
   });
 }
 
-export async function runFormalWriting(book, batch, { signal, save, generate, extract, repair, onProgress }) {
+export async function runFormalWriting(book, batch, { signal, save, generate, extract, repair, onProgress, migrationGuard = null }) {
   const projectId = book.id, batchId = batch.id;
   const ownsBatch = () => book.id === projectId && batch.id === batchId && book.production.writingBatch === batch;
   if (!ownsBatch() || !['running', 'paused'].includes(batch.state) || activeRuns.has(batch)) return batch;
@@ -153,8 +153,11 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
             writingFingerprint(formalWritingInput(book, chapter, batch)) !== resumableAttempt.fingerprint ||
             writingFingerprint(formalHandoffInput(book, chapter, item.body)) !== item.fingerprint) return await pause(stale);
         try {
+          validateGeneratedBody(book, chapter, item.body, migrationGuard);
           const review = stageHandoff(book, chapter, result, item.body);
           writeFormalBody(book, chapter, item.body, input.inputs);
+          const resumedMigrationCheck = migrationCheckFor(book, chapter, item.body, migrationGuard);
+          if (resumedMigrationCheck) chapter.migrationCheck = { ...resumedMigrationCheck, revision: chapter.version };
           applyFormalHandoff(book, chapter, review);
         } catch (error) {
           if (!ownsBatch()) throw error;
@@ -235,8 +238,9 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
             (() => { try { return writingFingerprint(formalWritingInput(book, chapter, batch)) === attempt.fingerprint; } catch { return false; } })();
           let repairRounds = 0;
           for (;;) {
-            try { validateGeneratedBody(book, chapter, body); break; }
+            try { validateGeneratedBody(book, chapter, body, migrationGuard); break; }
             catch (error) {
+              if (error?.migrationFindings?.length) { batch.parts = []; delete batch.extraction; throw error; }
               if (!error?.proseFindings?.length || repairRounds >= PROSE_REPAIR_ROUNDS || !repair) throw error;
               if (signal?.aborted) return await pause(stopped);
               if (!unchanged()) return await pause(stale);
@@ -277,13 +281,16 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           if (!planMatches() || !validTarget() || chapter.version !== attempt.revision || chapter.body !== existingBody || batch.usedCalls !== extraction.used || writingFingerprint(formalWritingInput(book, chapter, batch)) !== attempt.fingerprint || writingFingerprint(formalHandoffInput(book, chapter, body)) !== handoffFingerprint) return await pause(stale);
           const review = stageHandoff(book, chapter, result, body);
           writeFormalBody(book, chapter, body, input.inputs);
+          const finalMigrationCheck = migrationCheckFor(book, chapter, body, migrationGuard);
+          if (finalMigrationCheck) chapter.migrationCheck = { ...finalMigrationCheck, revision: chapter.version };
           applyFormalHandoff(book, chapter, review);
           delete batch.extraction;
         }
         catch (error) {
           if (!ownsBatch()) throw error;
           const code = signal?.aborted ? stopped : error?.failureCode;
-          const keepExtraction = typeof batch.extraction?.body === 'string';
+          if (error?.migrationFindings?.length) { batch.parts = []; delete batch.extraction; }
+          const keepExtraction = !error?.migrationFindings?.length && typeof batch.extraction?.body === 'string';
           return await pause(code, code === stopped ? undefined : error?.authorDetail, error?.transportHint, error?.diagnostic, { keepExtraction });
         }
         batch.cursor += 1;

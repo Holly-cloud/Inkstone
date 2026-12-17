@@ -1,4 +1,5 @@
 import { isFormal, formalCanDraft } from '../project/formal-production.js';
+import { currentMigrationCheck, migrationReadyFor } from '../book-migration/migration-model.mjs';
 
 // 任务运行只锁所属作品的写入与破坏性工作区操作；窗口、导航、设置与只读浏览不受限。
 const writeLocked = new Set(['edit-project','edit-entry','edit-thread','edit-chapter','add-chapter','reorder-up','reorder-down','edit-fact','add-fact','edit-character-state','edit-character-mention','manual-edit','save-manuscript','restore','snapshot','revert-change','approve-chapter','tweak-draft','return-draft']);
@@ -30,7 +31,7 @@ export function capabilityState(book, chapter, flags) {
   const batchSpent = Boolean(batch) && (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit ||
     (!batch.extraction && (batch.usedCalls + 1 >= batch.callLimit || batch.chapterUsed + 1 >= batch.perChapterLimit)));
   return {
-    formal: isFormal(book), phase: p?.phase, released: Boolean(p?.plan), draftable: formalCanDraft(book),
+    formal: isFormal(book), phase: p?.phase, released: Boolean(p?.plan), draftable: formalCanDraft(book), migrationReady: migrationReadyFor(book), migrationBook: Boolean(book?.migration),
     hasProduction: Boolean(p), batchState: batch?.state, batchVersionMatches: batch?.planVersion === p?.planVersion,
     hasChapter: Boolean(chapter), finalized: chapter?.state === '已完成', pending: Boolean(chapter?.pendingDraft),
     hasBody: Boolean(chapter?.body?.trim()),
@@ -39,7 +40,7 @@ export function capabilityState(book, chapter, flags) {
     budgetSpent: batchSpent,
     generatingChapter: batch?.state === 'running' && batch.chapterIds[batch.cursor] === chapter?.id,
     appendStatus: p?.append?.status, hasAppend: Boolean(p?.append),
-    hard: Boolean(chapter?.recheck?.some(row => row.hard)),
+    hard: Boolean(chapter?.recheck?.some(row => row.hard) || currentMigrationCheck(chapter)?.hard),
     handoffCurrent: Boolean(chapter && chapter.confirmedHandoff?.revision === chapter.version),
     ...flags,
   };
@@ -80,8 +81,9 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
     if (['chain','run','restart','release','pause'].includes(action)) {
       visible = s.formal && !['ready','writing'].includes(s.phase) && (action === 'pause' ? s.activeTask : !s.activeTask && (action === 'release' || (action === 'restart' ? s.showRestart : s.hasBatch && !s.budgetSpent)));
       enabled = action !== 'release' || !s.errors?.length;
-      allowed = s.formal && !s.closing && (action === 'pause' ? s.activeTask : !s.activeTask && !s.otherTaskRunning && (action === 'release' ? enabled : (action === 'restart' ? !s.hasAppend && !s.resumable : !s.draftable && s.hasBatch) && !s.budgetSpent));
-      if (action === 'release' && s.errors?.length && s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning) message = s.errors.join('；');
+      allowed = s.formal && !s.closing && (action === 'pause' ? s.activeTask : !s.activeTask && !s.otherTaskRunning && (action === 'release' ? enabled : (action === 'restart' ? !s.hasAppend && !s.resumable : !s.draftable && s.hasBatch) && !s.budgetSpent)) && (s.migrationReady !== false || ['pause', 'release'].includes(action));
+      if (s.migrationReady === false && !['pause', 'release'].includes(action) && !s.activeTask && !s.otherTaskRunning) message = '请先在「写作准备 → 迁书」确认新蓝图与新设定与重构映射，再开始筹备。';
+      else if (action === 'release' && s.errors?.length && s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning) message = s.errors.join('；');
       else if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing) message = otherTaskRunningText;
     } else if (action.startsWith('append')) {
       visible = s.released && (action === 'append' ? !s.hasAppend : action === 'append-release' ? s.appendStatus === 'review' : s.hasAppend);

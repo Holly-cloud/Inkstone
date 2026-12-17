@@ -19,6 +19,8 @@ const files = new Map([
     'workspace/capability-policy.js',
     'workspace/clipboard-text.js',
     'workspace/home-view.js',
+    'book-migration/source-parse.mjs',
+    'book-migration/migration-model.mjs',
     'assistant/assistant-view.js',
     'assistant/tools.js',
     'assistant/agent-loop.js',

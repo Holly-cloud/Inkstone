@@ -39,7 +39,9 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
   }
   const prose = ['prose-repair', 'prose-repair-slow', 'prose-stuck', 'prose-repair-handoff-fail-once'].includes(mode);
   const proseTail = part === parts && prose ? '\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。' : '';
-  const text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending + proseTail;
+  let text = opening + '\n\n' + [...filler, middle].join('\n\n') + '\n\n' + ending + proseTail;
+  if (mode === 'migration-forbidden') text = '林阿九站在登记处门口。\n\n' + text;
+  if (mode === 'migration-overlap') text = '天地玄黄宇宙洪荒天地玄黄宇宙洪荒天地玄黄宇宙洪荒天地玄黄宇宙洪荒\n\n' + text;
   const result = mode === 'report' ? { report: '请立即汇报：现有记录互相矛盾，需要作者裁决。' } : { text };
   const content = mode === 'raw-prose' ? text : mode === 'bad-json' ? '{"text":"半句' : JSON.stringify(result);
   return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
@@ -96,17 +98,32 @@ export async function formalTransport(_endpoint, { body, signal }) {
         entryState: i ? '已收束第' + (base + i) + ' 卷' : prior?.exitState ?? '交接未开始', exitState: last === chapters.length-1 ? '全书收束' : '已收束第' + number + ' 卷', payoff: '第 ' + number + ' 卷兑现：证据链补齐一环。' };
     });
   }
-  if (kind === 'segments') result = Array.from({length: count === undefined ? 1 : count/20}, (_,i) => {
-    const at = (start ?? 0) + i*20, number = at / 20, first = chapters[i*20], last = chapters[i*20+19];
-    // 老作品没有卷：段照旧出，只是不挂卷。
-    const volume = scopedVolume ?? (volumes ?? []).find(v => allChapters.indexOf(v.firstChapterId) <= at && at <= allChapters.indexOf(v.lastChapterId)) ?? volumes?.[0];
-    return { id: 'segment-' + number, title: ['疑案开局','追查代价','准备交接','潮门收束'][number] ?? '港务交接', firstChapterId: first, lastChapterId: last, ...(volume ? { volumeId: volume.id } : {}),
-      goal: '确保第 ' + (i+1) + ' 批港务证据得到核实', turn: '复核结果改变行动权限', entryState: previousExitState ?? (i ? '已核实第' + i + '批证据' : '交接未开始'), exitState: i===count/20-1 ? '主线收束' : '已核实第' + (number+1) + '批证据',
-      setupIds: threads ? threads.filter(t => t.setupId).map(t => t.id) : i ? [] : [timeline.threads[0].id], payoffIds: threads ? threads.filter(t => t.payoffId).map(t => t.id) : i===count/20-1 ? [timeline.threads[0].id] : [],
-      readerExpectation: '看许灯在没有签章权的情况下把证据链补齐。', openNow: ['第二枚印章的下落'], holdNow: ['航标员下一站'],
-      beats: { quarter: chapters[i*20+4], midpoint: chapters[i*20+9], threeQuarter: chapters[i*20+14], climax: last },
-      arc: [{ chapterId: first, tension: '推进', emotion: '紧', intensity: 3 }, { chapterId: chapters[i*20+9], tension: '爆发', emotion: '燃', intensity: 7 }, { chapterId: last, tension: '爆发', emotion: '爽', intensity: 9 }] };
-  });
+  if (kind === 'segments') {
+    // 兼容两种调用：整包（start 未给，一次返回全部段）与逐批（start 已给，只返回本段）；末段可不足 20 章。
+    const makeSegment = (list, at, entryState, total, index, totalCount) => {
+      const len = list.length, number = at / 20, tail = len !== 20;
+      const first = list[0], last = list[len - 1];
+      const volume = scopedVolume ?? (volumes ?? []).find(v => (allChapters ?? chapters).indexOf(v.firstChapterId) <= at && at <= (allChapters ?? chapters).indexOf(v.lastChapterId)) ?? volumes?.[0];
+      const final = at + len >= total;
+      const pick = ratio => list[Math.min(len - 1, Math.floor((len - 1) * ratio))];
+      const quarter = pick(0.25), midpoint = pick(0.5), threeQuarter = pick(0.75);
+      const idsFor = field => threads ? threads.filter(t => t[field]).map(t => t.id) : (field === 'setupId' ? index === 0 : index === totalCount - 1) ? [timeline.threads[0].id] : [];
+      return { id: 'segment-' + number, title: ['疑案开局','追查代价','准备交接','潮门收束'][number] ?? '港务交接', firstChapterId: first, lastChapterId: last, ...(volume ? { volumeId: volume.id } : {}),
+        goal: '确保第 ' + (number + 1) + ' 批港务证据得到核实', turn: '复核结果改变行动权限', entryState, exitState: final ? '主线收束' : '已核实第' + (number + 1) + '批证据',
+        setupIds: idsFor('setupId'), payoffIds: idsFor('payoffId'),
+        readerExpectation: '看许灯在没有签章权的情况下把证据链补齐。', openNow: ['第二枚印章的下落'], holdNow: ['航标员下一站'],
+        beats: { quarter, midpoint, threeQuarter, climax: last },
+        arc: [{ chapterId: first, tension: '推进', emotion: '紧', intensity: 3 }, { chapterId: midpoint, tension: '爆发', emotion: '燃', intensity: 7 }, { chapterId: last, tension: '爆发', emotion: '爽', intensity: 9 }] };
+    };
+    if (start === undefined) {
+      const total = chapters.length, rows = Math.ceil(total / 20);
+      result = Array.from({ length: rows }, (_, i) => makeSegment(chapters.slice(i * 20, Math.min(total, i * 20 + 20)), i * 20,
+        previousExitState ?? (i ? '已核实第' + i + '批证据' : '交接未开始'), total, i, rows));
+    } else {
+      const total = Array.isArray(allChapters) ? allChapters.length : Math.ceil((start + chapters.length) / 20) * 20;
+      result = [makeSegment(chapters, start, previousExitState ?? (start ? '已核实第' + (start / 20) + '批证据' : '交接未开始'), total, start / 20, Math.ceil(total / 20))];
+    }
+  }
   if (kind === 'outlines') result = chapters.map((id,i) => { const day = start+i+1; const last = day===count; return { id, day, title: last ? '潮门重开' : '核验第 ' + day + ' 份港务记录', povId: world.entries[0].id, placeId: world.entries[2].id, referenceIds: world.entries.map(e=>e.id), segmentId: segments[Math.floor((day-1)/20)]?.id ?? '', threadIds: day===1 || last ? [timeline.threads[0].id] : [], beat: last ? '补齐印章并放行；失联船安全返港。' : '复核签章遇阻，许灯换一个证据来源，章尾锁定下一份记录。', actions: [{ actorId: lead.id, action: last ? '打开潮门' : '核验证据', cause: '闭港前必须确认返港手续' }], writingBrief: '跟随许灯在潮门港核查记录，写清阻力、行动和章尾结果。', mustDeliver: last ? '失联船返港' : '确认一个可复查的证据', hold: last ? '不解释航标员下一站' : '不揭晓第二枚印章去向' }; });
   if (mode?.startsWith('scoped-repair') && kind === 'segments' && volumeFinal !== undefined) {
     if (chapters.length !== 20 || allChapters || timeline || segments || (start > 0 && !previousExitState) || !threads) return new Response(null, { status: 400 });

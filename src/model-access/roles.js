@@ -41,7 +41,7 @@ export const roles = Object.freeze({
     summary: '指出待审稿里可能的问题，只给建议',
     detail: '对照章纲、人物设定和伏笔安排读待审稿或手稿，给出最多四条能落到原文位置的观察和可考虑的调整。它只提建议，不作通过决定，也不改稿；没提到的地方仍要你自己把关。',
     line: 'deepseek',
-    tasks: ['review'],
+    tasks: ['review', 'migration-review'],
   },
   revise: {
     name: '批注修订',
@@ -56,6 +56,13 @@ export const roles = Object.freeze({
     detail: '读懂你的指令，结合当前作品资料回答，或提议在软件里导航、预填内容、改简介与章纲。查看类操作直接执行；会改数据的操作先给你看影响范围，你确认后才执行，它不能替你定稿。',
     line: 'deepseek',
     tasks: ['assistant'],
+  },
+  migration: {
+    name: '迁书分析',
+    summary: '抽取外部作品的叙事资产，辅助确认新设定与重构映射',
+    detail: '分段读取你提供的原书 TXT，逐批留下章节笔记，合并为叙事段、节奏、爽点链、角色功能位与信息差，再抽象成不含原书专名和原句的蓝图，并辅助生成新题材的重构方案。迁书分析使用单独预算与上限，不占正式档调用额度；原文与中间体只存本机迁书资料区，调用记录不记录提示、原文与回包内容。',
+    line: 'deepseek',
+    tasks: ['migration-extract', 'migration-merge', 'migration-abstract', 'migration-map'],
   },
   rules: {
     name: '写作规则',
