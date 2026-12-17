@@ -280,18 +280,23 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     assert.equal(book.chapters[1].migrationCheck.available, false);
     assert.match(await page.locator('#migration-card').innerText(), /已套用迁书蓝图|重合检查不可用/);
 
-    // 重新导入：错的 SHA-256 被拒；同一原书按哈希恢复
+    // 重新导入：计划已放行后仍可点界面按钮重导；错的 SHA-256 被拒；同一原书按哈希恢复
     await page.locator('[data-action="migration-step"][data-value="1"]').click();
-    await page.locator('#migration-source-file').setInputFiles(other);
+    const reimportButton = page.locator('#migration-card').getByRole('button', { name: '重新导入同一原书', exact: true });
+    await reimportButton.waitFor();
+    const patchChooser = filePath => app.evaluate(({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }, filePath);
+    await patchChooser(other);
+    await reimportButton.click();
     await page.locator('#migration-card').getByText('切章预览').waitFor();
     await page.getByRole('button', { name: '保存切章结果', exact: true }).click();
     await page.locator('#toast').filter({ hasText: /SHA-256|未能保存|SHA/ }).waitFor();
     assert.equal(readProject(profile).migration.source.copyState, 'cleared');
     await page.getByRole('button', { name: '取消', exact: true }).click();
-    await page.locator('#migration-source-file').setInputFiles(original);
+    await patchChooser(original);
+    await page.locator('#migration-card').getByRole('button', { name: '重新导入同一原书', exact: true }).click();
     await page.locator('#migration-card').getByText('切章预览').waitFor();
     await page.getByRole('button', { name: '保存切章结果', exact: true }).click();
-    book = await waitProject(profile, b => b.migration.source?.copyState === 'stored', '重新导入同一原书');
+    book = await waitProject(profile, b => b.migration.source?.copyState === 'stored', '点按钮重新导入同一原书');
     assert.equal(existsSync(join(sidecar, 'source.txt')), true);
     assert.equal(readProject(profile).production.plan.outlines.length, 20, '重新导入不影响新作计划');
     assert.equal(JSON.stringify(book).includes('青岚宗的晨钟'), false);
@@ -416,6 +421,47 @@ test('分析暂停与续跑：挂在模型调用时可暂停，继续后完成�
   }
 });
 
+test('分析运行中重载页面：快照残留 running 在恢复时复位为 paused，可直接续跑完成', timeout, async () => {
+  const base = mkdtempSync(join(tmpdir(), 'inkstone-migration-reload-e2e-'));
+  const profile = join(base, 'profile'); mkdirSync(profile);
+  const original = join(base, '原书.txt'); writeFileSync(original, sourceText3, 'utf8');
+  const { app, page, errors } = await launchDesktop({ root, profile, mode: 'transport', env: cleanEnv({ ZHIJIAN_MIGRATION_STUB: 'hang-once' }), blockFetch: true });
+  try {
+    page.setDefaultTimeout(20000);
+    await page.locator('.home').waitFor();
+    await createProject(page, { title: '运行中重载试作', choice: 'migration20' });
+    const bookId = readProject(profile).id;
+    await importFile(page, profile, original, { expectChapters: 3 });
+    await waitProject(profile, b => b.migration.source?.copyState === 'stored', '保存原书');
+    await page.getByRole('button', { name: '开始分析', exact: true }).click();
+    await confirmDialog(page);
+    await page.getByRole('button', { name: '暂停分析', exact: true }).waitFor({ timeout: 20000 });
+    const hanging = await waitProject(profile, b => b.migration.analysis?.state === 'running' && b.migration.analysis?.usedCalls === 1, '运行中的分析已落盘');
+    assert.equal(hanging.production.usedCalls, 0);
+    // 页面重载等同渲染层重启：没有对应 job 的 running 必须在启动恢复时复位。
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('.home').waitFor();
+    await page.locator('.home button.home-card[data-value="' + bookId + '"]').click();
+    await page.locator('.page-rail').waitFor();
+    await page.locator('.page-rail-item[data-value="migration"]').click();
+    await page.locator('#migration-card').waitFor();
+    await page.getByRole('button', { name: '继续分析', exact: true }).waitFor({ timeout: 15000 });
+    assert.equal(await page.getByRole('button', { name: '暂停分析', exact: true }).count(), 0, '重载后不应卡在运行中的暂停按钮');
+    let book = await waitProject(profile, b => b.migration.analysis?.state === 'paused' && /中断/.test(b.migration.analysis?.reason ?? ''), '恢复为 paused 并落盘');
+    assert.equal(book.migration.analysis.usedCalls, 1);
+    await app.evaluate(() => { process.env.ZHIJIAN_MIGRATION_STUB = ''; });
+    await page.getByRole('button', { name: '继续分析', exact: true }).click();
+    await confirmDialog(page);
+    book = await waitProject(profile, b => Boolean(b.migration.profile && !b.migration.profile.confirmedAt) && b.migration.analysis?.state === 'done', '重载后继续分析完成蓝图', 60000);
+    assert.equal(book.migration.analysis.usedCalls, 4, '中断一次 + 抽取 + 合并 + 抽象');
+    assert.equal(book.production.usedCalls, 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await stopApp(app).catch(() => {});
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('分析预算触顶：触顶暂停且不自动扩额，不占正式档 callLimit', timeout, async () => {
   const base = mkdtempSync(join(tmpdir(), 'inkstone-migration-budget-e2e-'));
   const profile = join(base, 'profile'); mkdirSync(profile);
@@ -436,7 +482,7 @@ test('分析预算触顶：触顶暂停且不自动扩额，不占正式档 call
     await page.getByRole('button', { name: '继续分析', exact: true }).click();
     await page.locator('dialog[open]').waitFor();
     await confirmDialog(page);
-    const after = await waitProject(profile, b => b.migration.analysis?.state === 'failed' && b.migration.analysis?.usedCalls === 1, '预算触顶暂停', 60000);
+    const after = await waitProject(profile, b => b.migration.analysis?.state === 'paused' && b.migration.analysis?.usedCalls === 1 && /预算已用尽/.test(b.migration.analysis?.reason ?? ''), '预算触顶暂停', 60000);
     assert.match(after.migration.analysis.reason, /预算已用尽/);
     assert.match(after.migration.analysis.reason, /不自动扩额/);
     assert.equal(after.migration.analysis.callLimit, 1);

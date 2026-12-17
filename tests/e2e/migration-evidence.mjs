@@ -85,7 +85,7 @@ try {
   // 改后：迁书新界面（合成文本 + 模型桩，隔离数据目录）
   const migProfile = join(work, 'mig-profile'); mkdirSync(migProfile, { recursive: true });
   const file = join(work, '原书.txt');
-  writeFileSync(file, '第一章 潮起\n' + '青岚宗的晨钟响了三遍，林阿九背着旧木匣走进山门，石阶上还留着昨夜的水光。'.repeat(6) + '\n第二章 试剑\n' + '演武场上风声很紧，少年握紧木剑，面对师兄的追问，他把那页残缺的旧账收进袖中。'.repeat(6) + '\n第三章 收束\n' + '长老在灯下翻开旧案卷宗，终于说出当年那场比试的真相，众人一时沉默。'.repeat(6), 'utf8');
+  writeFileSync(file, '第一章 潮起\n' + '青岚宗的晨钟响了三遍，林阿九背着旧木匣走进山门，石阶上还留着昨夜的水光。'.repeat(6) + '\n第二章 试剑\n' + '演武场上风声很紧，少年握紧木剑，面对师兄的追问，他把那页残缺的旧账收进袖中。'.repeat(6) + '\n第三章 收束\n' + '长老在灯下翻开旧案卷宗，终于说出当年那场比试的真相，众人一时沉默。'.repeat(6) + '……（未完待续）', 'utf8');
   const mig = await launch(root, migProfile, { transport: true, envExtra: { ZHIJIAN_MIGRATION_STUB: '' } });
   try {
     const page = mig.page;
@@ -99,6 +99,7 @@ try {
     await shot(page, '05-migration-step1-import-1424x921.png');
     await page.locator('#migration-source-file').setInputFiles(file);
     await page.locator('#migration-card').getByText('切章预览').waitFor();
+    await page.locator('#migration-card .mig-warnings').filter({ hasText: /未收束|未完结/ }).waitFor();
     await shot(page, '06-migration-step1-preview-1424x921.png');
     await page.getByRole('button', { name: '保存切章结果', exact: true }).click();
     await page.getByRole('button', { name: '开始分析', exact: true }).waitFor();
@@ -119,6 +120,10 @@ try {
     await page.locator('dialog[open] button[type="submit"]').click();
     await page.locator('#migration-card').getByRole('heading', { name: '重构方案草案' }).waitFor({ timeout: 60000 });
     await shot(page, '10-migration-step3-mapping-draft-1424x921.png');
+    await page.locator('.mig-edit-mapping summary').scrollIntoViewIfNeeded();
+    await page.locator('.mig-edit-mapping summary').click();
+    await page.locator('#migration-map-conflict').waitFor();
+    await shot(page, '12-migration-step3-mapping-edit-1424x921.png');
     await page.getByRole('button', { name: '确认新设定与映射', exact: true }).click();
     await page.locator('#formal-preparation-card').waitFor();
     await page.locator('#formal-preparation-card').getByText('已套用迁书蓝图').waitFor();

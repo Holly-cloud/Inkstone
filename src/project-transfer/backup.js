@@ -248,6 +248,34 @@ function smallJson(value, path, maxBytes = 200000) {
   return JSON.parse(textValue);
 }
 
+function normalizeMigrationCheck(raw, path, maxRevision) {
+  const value = object(raw, path);
+  const version = integer(value.version ?? 1, path, 1, 100);
+  const checkedAt = text(value.checkedAt, path + '时间', 80, true);
+  if (!Number.isFinite(Date.parse(checkedAt))) invalid(path + '时间');
+  const bodyHash = text(value.bodyHash, path + '指纹', 32, true);
+  if (!/^[a-f0-9]{16}$/u.test(bodyHash)) invalid(path + '指纹');
+  const revision = integer(value.revision, path + '版本', 0, maxRevision);
+  const available = pick(value.available, [true, false], path + '可用性');
+  const hard = pick(value.hard, [true, false], path + '硬项');
+  const findings = array(value.findings ?? [], path + '命中项', 50).map((item) => {
+    const row = object(item, path + '命中项');
+    const level = pick(row.level, ['hard', 'warn'], path + '命中级别');
+    const kind = pick(row.kind, ['forbidden', 'overlap'], path + '命中类型');
+    const message = text(row.message, path + '命中说明', 800, true);
+    const out = { level, kind, message };
+    if (row.maxRun !== undefined) out.maxRun = integer(row.maxRun, path + '连续重合约', 0, 1000000);
+    if (row.ratio !== undefined) {
+      if (typeof row.ratio !== 'number' || !Number.isFinite(row.ratio) || row.ratio < 0 || row.ratio > 1) invalid(path + '重合比例');
+      out.ratio = row.ratio;
+    }
+    return out;
+  });
+  if (hard !== findings.some((item) => item.level === 'hard')) invalid(path + '硬项');
+  const note = value.unavailableNote == null ? '' : text(value.unavailableNote, path + '不可用说明', 400);
+  return { version, checkedAt, bodyHash, revision, available, hard, findings, ...(note ? { unavailableNote: note } : {}) };
+}
+
 function normalizeMigration(raw, book) {
   if (raw === undefined || raw === null) return undefined;
   const path = '迁书资料';
@@ -396,7 +424,16 @@ function normalizeProject(raw) {
       if (whole ? body !== after || revision > chapter.version : revision === chapter.version && body !== chapter.body + (chapter.body.trim() ? '\n\n' : '') + after) invalid('待审稿正文');
       chapter.pendingDraft = { kind: 'draft', projectId: book.id, chapterId: row.id, revision,
         context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}), ...(whole && draft.rewrite === true ? { rewrite: true } : {}),
-        ...(draft.proseCheck != null ? { proseCheck: normalizeProseCheck(draft.proseCheck, '待审稿形态提示') } : {}) };
+        ...(draft.proseCheck != null ? { proseCheck: normalizeProseCheck(draft.proseCheck, '待审稿形态提示') } : {}),
+        ...(draft.migrationCheck != null ? { migrationCheck: normalizeMigrationCheck(draft.migrationCheck, '待审稿迁书检查', revision) } : {}) };
+    }
+    if (row.migrationCheck !== undefined) chapter.migrationCheck = normalizeMigrationCheck(row.migrationCheck, '迁书检查', chapter.version);
+    if (row.migrationReview !== undefined) {
+      const review = object(row.migrationReview, '迁书评审');
+      const revision = integer(review.revision, '迁书评审版本', 0, chapter.version);
+      const at = text(review.at, '迁书评审时间', 80, true);
+      if (!Number.isFinite(Date.parse(at))) invalid('迁书评审时间');
+      chapter.migrationReview = { revision, at, text: text(review.text, '迁书评审建议', 12000, true) };
     }
     if (row.aiReview != null) {
       const review = object(row.aiReview, '审阅建议');

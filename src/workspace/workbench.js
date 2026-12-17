@@ -59,6 +59,7 @@ let workspaceInitialized = false;
 const canClearData = (await desktop?.canClearData?.())?.value === true;
 let db = await load();
 const recoveredBatchIds = [];
+const recoveredMigrationIds = [];
 for (const book of db.projects) {
   const batch = book.production?.writingBatch;
   if (batch?.state === 'running') {
@@ -67,6 +68,13 @@ for (const book of db.projects) {
     if (batch.extraction?.validated === true && typeof batch.extraction.body === 'string' && batch.attempt) delete batch.repair;
     else { delete batch.attempt; delete batch.extraction; delete batch.repair; }
     recoveredBatchIds.push(batch.id);
+  }
+  const analysis = book.migration?.analysis;
+  if (analysis?.state === 'running') {
+    // 渲染层运行中的分析任务会随退出/重载消失；残留在快照里的 running 复位为 paused，才能继续跑。
+    analysis.state = 'paused';
+    analysis.reason = '上次分析运行中断；已保存的批次保留，可点「继续分析」。';
+    recoveredMigrationIds.push(book.id);
   }
 }
 let taskEntries = [];
@@ -3631,6 +3639,7 @@ desktop?.onPrepareClose(async () => {
 });
 
 // 静默检查的结果可能比页面先到：先取一次当前状态，再订阅后续变化。
+if (recoveredMigrationIds.length) persist();
 if (desktop?.onUpdate) desktop.onUpdate(applyUpdateState);
 if (desktop?.updateStatus) {
   const current = await desktop.updateStatus().catch(() => null);

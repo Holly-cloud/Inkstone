@@ -9,6 +9,8 @@ import { formalWritingInput, validateGeneratedBody, finalizeFormal, canAdoptForm
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
 import { makeChapter } from '../src/chapters/chapter-model.js';
 import { capabilityPolicy, capabilityState } from '../src/workspace/capability-policy.js';
+import { createMigrationController } from '../src/book-migration/migration-client.js';
+import { renderMigrationCard } from '../src/book-migration/migration-view.js';
 
 const SOURCE_SENTENCE = '古老宗门青岚宗里，少年林阿九握紧木剑，在演武场上迎战强敌。';
 const SOURCE_TEXT = '第一章 原始\n' + SOURCE_SENTENCE.repeat(30);
@@ -307,6 +309,92 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
     assert.match(check.unavailableNote, /重合检查不可用/);
     assert.equal(check.hard, false);
   }
+});
+
+
+test('备份保留并校验迁书检查与评审字段；畸形字段拒绝整份导入', async () => {
+  const book = makeMigrationBook({ choice: 'migration20', chapters: 20, sourceCount: 20 });
+  await prepareMigration(book);
+  releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
+  const chapter = book.chapters[0];
+  chapter.version = 2;
+  chapter.state = '写作中';
+  chapter.body = '雨停了，沈砚把契约摊在灯下。';
+  const checkedAt = '2026-12-17T10:00:00.000Z';
+  chapter.migrationCheck = { version: 1, checkedAt, bodyHash: stableHash(chapter.body), revision: 2, available: true, hard: false,
+    findings: [{ level: 'warn', kind: 'overlap', maxRun: 18, ratio: 0.1, message: '与原书连续重合约 18 字（16–29 字提示区间），建议说明或改写。' }] };
+  chapter.migrationReview = { revision: 2, at: '2026-12-17T10:05:00.000Z', text: '1. 章尾钩子明确；建议核对兑现间隔。' };
+  chapter.pendingDraft = { id: 'draft-1', kind: 'draft', projectId: book.id, chapterId: chapter.id, revision: 2, batchId: 'batch-1', planVersion: 1, context: 'ctx', contextVersion: 4, inputs: [],
+    after: '候选正文仍在审阅。', body: '候选正文仍在审阅。', proseCheck: { version: 1, chars: 4, findings: [], acks: {} },
+    migrationCheck: { version: 1, checkedAt, bodyHash: stableHash('候选正文仍在审阅。'), revision: 2, available: false, hard: false,
+      findings: [], unavailableNote: '原书不在，重合检查不可用；仅保留禁用词检查。' } };
+  const back = parseBackup(exportText(book, 'json', [])).projects[0];
+  assert.deepEqual(back.chapters[0].migrationCheck, chapter.migrationCheck);
+  assert.deepEqual(back.chapters[0].migrationReview, chapter.migrationReview);
+  assert.deepEqual(back.chapters[0].pendingDraft.migrationCheck, chapter.pendingDraft.migrationCheck);
+  assert.equal(currentMigrationCheck(back.chapters[0]).findings[0].maxRun, 18);
+  // 备份往返不改指纹：同一作品再次导入被识别为重复
+  const merged = mergeBackup({ projects: [structuredClone(back)], projectId: back.id, chapterId: back.chapters[0].id }, parseBackup(exportText(book, 'json', [])));
+  assert.equal(merged.added, 0);
+  assert.equal(merged.copied, 0);
+  // 硬项随备份保留
+  const hardBook = structuredClone(book);
+  hardBook.chapters[0].migrationCheck = { ...hardBook.chapters[0].migrationCheck, hard: true,
+    findings: [{ level: 'hard', kind: 'forbidden', message: '命中原书专名或禁用元素（硬项），禁止采纳，请改写或重写本章。' }] };
+  const hardBack = parseBackup(exportText(hardBook, 'json', [])).projects[0];
+  assert.equal(currentMigrationCheck(hardBack.chapters[0]).hard, true);
+  // 畸形字段整份拒绝
+  const badCases = [
+    b => { b.chapters[0].migrationCheck.bodyHash = 'not-a-hash'; },
+    b => { b.chapters[0].migrationCheck.hard = true; },
+    b => { b.chapters[0].migrationCheck.findings = [{ level: 'info', kind: 'overlap', message: 'x' }]; },
+    b => { b.chapters[0].migrationCheck.findings = [{ level: 'warn', kind: 'other', message: 'x' }]; },
+    b => { b.chapters[0].migrationCheck.findings = [{ level: 'warn', kind: 'overlap', message: 'x', ratio: 2 }]; },
+    b => { b.chapters[0].migrationCheck.findings = [{ level: 'warn', kind: 'overlap', message: '' }]; },
+    b => { b.chapters[0].migrationCheck.revision = 99; },
+    b => { b.chapters[0].migrationCheck.checkedAt = 'not-a-date'; },
+    b => { b.chapters[0].migrationCheck.available = 'yes'; },
+    b => { delete b.chapters[0].migrationCheck.hard; },
+    b => { b.chapters[0].migrationReview.revision = 99; },
+    b => { b.chapters[0].migrationReview.at = 'nope'; },
+    b => { b.chapters[0].migrationReview.text = ' '; },
+    b => { b.chapters[0].pendingDraft.migrationCheck.revision = 99; },
+    b => { b.chapters[0].pendingDraft.migrationCheck.bodyHash = 'bad'; },
+  ];
+  for (const breakIt of badCases) {
+    const bad = structuredClone(book);
+    breakIt(bad);
+    assert.throws(() => parseBackup(exportText(bad, 'json', [])), /格式无效/, breakIt.toString());
+  }
+});
+
+test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导按钮；计划锁定后仍可重新导入同一原书', async () => {
+  const noop = () => {};
+  const base = { generate: async () => ({}), roleLineLabel: () => '', notice: noop, render: noop, showDialog: noop, dialog: null, saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false };
+  // 浏览器预览（无 zhijianDesktop）：首导不显示选择按钮，文案说明需桌面版
+  const browser = createMigrationController({ ...base, desktop: undefined, getBook: () => null });
+  const emptyBook = migrationProject({ title: '浏览器迁书', genre: '' }, 'migration20');
+  const emptyVm = browser.buildVm(emptyBook);
+  assert.equal(emptyVm.desktop, false);
+  const emptyHtml = renderMigrationCard(emptyVm);
+  assert.doesNotMatch(emptyHtml, /data-action="migration-choose-source"/);
+  assert.match(emptyHtml, /浏览器预览不能保存迁书原书/);
+  // 桌面版：计划已发布且原书已清除时，「重新导入同一原书」按钮仍在
+  const desktop = { migrationChooseSource: async () => ({ ok: true, value: null }), migrationSourceStatus: async () => ({ ok: true, value: { exists: false, verified: false } }), migrationIndex: async () => ({ ok: true, value: null }) };
+  const lockedBook = migrationProject({ title: '已放行迁书', genre: '' }, 'migration20');
+  lockedBook.migration.source = { sourceId: 'src-locked', fileName: '原书.txt', sha256: 'c'.repeat(64), encoding: 'utf-8', bytes: 100, chapterCount: 20, indexCount: 20, charCount: 200, totalChars: 220, parserVersion: 1, importedAt: '2026-12-17T00:00:00.000Z', copyState: 'cleared' };
+  lockedBook.production.plan = { planVersion: 1, status: 'confirmed', outlines: [] };
+  lockedBook.production.phase = 'ready';
+  const desk = createMigrationController({ ...base, desktop, getBook: () => lockedBook });
+  await desk.handleAction('migration-step', '1');
+  const lockedVm = desk.buildVm(lockedBook);
+  assert.equal(lockedVm.step, 1);
+  assert.equal(lockedVm.planLocked, true);
+  assert.equal(lockedVm.desktop, true);
+  const lockedHtml = renderMigrationCard(lockedVm);
+  assert.match(lockedHtml, /data-action="migration-choose-source"[\s\S]*重新导入同一原书|重新导入同一原书/);
+  assert.match(lockedHtml, /重新导入同一原书/);
+  assert.match(lockedHtml, /重合检查不可用/);
 });
 
 test('非迁书正式作品回归：输入、依据、写入行为不注入任何迁书字段', async () => {
