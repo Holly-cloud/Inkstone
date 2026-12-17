@@ -81,6 +81,8 @@ for (const kind of ['world', 'timeline', 'segments']) test('筹备定位诊断�
     [r => r.events.reverse(), [/第 2 条时间线事件「发现半枚印章」.*章节不得早于.*chapterId/u, /第 2 条时间线事件「发现半枚印章」.*日序不得早于.*events.day/u]],
   ] : [
     [r => Object.assign(r[0].beats, { midpoint: foreign, quarter: foreign }), [/第 1 段「疑案开局」的中点落点不在本段章节内.*beats.midpoint/u, /第 1 段「疑案开局」的1\/4落点不在本段章节内.*beats.quarter/u]],
+    [r => { r[0].setupIds = [book.chapters[0].id]; }, [/第 1 段「疑案开局」的须准确列出本段相应的伏笔 ID.*字段：setupIds/u]],
+    [r => { r[0].payoffIds = [book.chapters[0].id]; }, [/第 1 段「疑案开局」的须准确列出本段相应的伏笔 ID.*字段：payoffIds/u]],
   ];
   for (const [mutate, patterns] of cases) {
     const bad = structuredClone(valid);

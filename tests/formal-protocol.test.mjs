@@ -21,6 +21,17 @@ test('正式筹备实际系统消息包含契约，闭集枚举与现有导出�
   }
 });
 
+test('叙事段与章纲提示词明确伏笔字段取 threads[].id，不取章节 ID', () => {
+  const segments = formalProtocol('segments');
+  assert.match(segments, /setupIds\/payoffIds 的每个值都必须取 threads\[\]\.id/u);
+  assert.match(segments, /绝不能取 threads\[\]\.setupId \/ threads\[\]\.payoffId/u);
+  assert.match(segments, /伏笔字段示例：threads 为 \[\{"id":"foreshadow-seal-truth"/u);
+  assert.match(segments, /绝不填 <\.\.\.> 里的章节 UUID/u);
+  assert.match(segments, /不要把章节 ID 填进 setupIds\/payoffIds/u);
+  const outlines = formalProtocol('outlines');
+  assert.match(outlines, /threadIds 取 allowedIds\.threads 里的伏笔线索 ID（即 timeline\.threads\[\]\.id）/u);
+});
+
 test('六类单批正反例、诚实留空、上一批五章与重建请求回灌', async () => {
   const book = formalProject({ title:'潮门', genre:'悬疑', premise:'选择的代价' });
   const p = book.production, plan = p.pendingPlan = { basePlanVersion:0, basis:formalBasis(book) };
