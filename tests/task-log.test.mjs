@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTask, addTask, updateTask, resumeTask, finishTask, markRead, pruneTasks, findActiveTask, displayState, deriveStartupTasks } from '../src/tasks/task-log.js';
+import { createTask, addTask, updateTask, resumeTask, finishTask, markRead, pruneTasks, findActiveTask, displayState, deriveStartupTasks, tasksForProject } from '../src/tasks/task-log.js';
 import { taskTrigger, taskPanel } from '../src/tasks/task-view.js';
 
 const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
@@ -164,4 +164,21 @@ test('重启派生筹备失败或暂停任务，保留批次与诊断', () => {
   assert.equal(tasks[0].progress.callsUsed, 5);
   assert.equal(tasks[0].error.diagnostic.parseError.reason, '请将 result 改为本批契约要求的非空对象。');
   assert.equal(tasks[0].unread, true);
+});
+
+test('任务列表按作品过滤：只显示当前作品，未关联作品的旧任务不串入', () => {
+  const all = [
+    createTask({ id: 'a', action: '筹备基础资料', projectId: 'p1', projectTitle: '斗破', status: 'running', at: at(0) }),
+    createTask({ id: 'b', action: '筹备基础资料', projectId: 'p2', projectTitle: '斗破天穹', status: 'failed', error: { message: '这一批没有完成。' }, at: at(0) }),
+    createTask({ id: 'legacy', action: '旧任务', projectId: '', projectTitle: '', at: at(0) }),
+  ];
+  assert.deepEqual(tasksForProject(all, 'p1').map((task) => task.id), ['a']);
+  assert.deepEqual(tasksForProject(all, 'p2').map((task) => task.id), ['b']);
+  assert.deepEqual(tasksForProject(all, ''), []);
+  assert.deepEqual(tasksForProject(all, 'missing'), []);
+  const p1Trigger = taskTrigger(tasksForProject(all, 'p1'));
+  assert.match(p1Trigger, /task-count">1</);
+  const p2Panel = taskPanel(tasksForProject(all, 'p2'), Date.parse(at(1)));
+  assert.match(p2Panel, /斗破天穹/);
+  assert.doesNotMatch(p2Panel, /斗破(?!天穹)|旧任务/u);
 });

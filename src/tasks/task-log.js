@@ -37,6 +37,12 @@ export function addTask(list, spec) {
   return [createTask(spec), ...list];
 }
 
+// 任务面板与顶栏入口只看当前作品；没有作品归属的旧条目不会串到任何作品下。
+export function tasksForProject(list, projectId) {
+  if (!projectId) return [];
+  return list.filter((task) => task.projectId === projectId);
+}
+
 export function pruneTasks(list, limit = 40) {
   const out = list.slice();
   while (out.length > limit) {

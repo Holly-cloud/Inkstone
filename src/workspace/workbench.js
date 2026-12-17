@@ -32,7 +32,7 @@ import { localTool, toolMap, validateTool, nativeReadPlan, readData } from '../a
 import { nextAction, maxSteps, budgetText, stepText, toolFeed, suggestText, formalChangesText, pausedWritingText } from '../assistant/agent-loop.js';
 import { guideStep, announceGuide } from '../assistant/guide.js';
 import { beginTask, taskNote, taskStep, endTask, relativeTime, elapsedText } from '../assistant/task-model.js';
-import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deriveStartupTasks } from '../tasks/task-log.js';
+import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deriveStartupTasks, tasksForProject } from '../tasks/task-log.js';
 import { taskTrigger, taskPanel } from '../tasks/task-view.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
@@ -67,6 +67,8 @@ for (const book of db.projects) {
 }
 let taskEntries = [];
 let taskPanelOpen = false;
+// 顶栏入口与右侧面板只投影当前作品的任务；切换作品后随 render 一起换成该作品的列表。
+function visibleTasks() { return tasksForProject(taskEntries, db.projectId); }
 let activeHandoff = null;
 for (const book of db.projects) {
   for (const spec of deriveStartupTasks(book, { recoveredBatchIds, at: new Date().toISOString() })) {
@@ -144,12 +146,12 @@ function syncFormalChrome() {
   const panel = document.querySelector('.task-panel');
   if (panel) {
     const top = panel.querySelector('.task-scroll')?.scrollTop ?? 0;
-    panel.outerHTML = taskPanel(taskEntries, Date.now());
+    panel.outerHTML = taskPanel(visibleTasks(), Date.now());
     const next = document.querySelector('.task-panel .task-scroll');
     if (next) next.scrollTop = top;
   }
   const trigger = document.querySelector('.task-trigger');
-  if (trigger) trigger.outerHTML = taskTrigger(taskEntries, taskPanelOpen);
+  if (trigger) trigger.outerHTML = taskTrigger(visibleTasks(), taskPanelOpen);
   if (document.querySelector('[data-tab-elapsed], [data-task-elapsed], [data-task-clock], [data-prep-live], [data-task-stale-after]')) startTaskClock();
 }
 function formalUiState() {
@@ -403,7 +405,7 @@ function header() {
   return `<header class="topbar">
     <button class="brand" data-action="home" aria-label="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span>首页</span></button>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
-    <div class="top-actions">${taskTrigger(taskEntries, taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
+    <div class="top-actions">${taskTrigger(visibleTasks(), taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'sparkle', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}<button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button></div>
   </header>`;
 }
 
@@ -706,7 +708,7 @@ function render({ restoreFocus = false } = {}) {
   const openPanel = document.getElementById('tool-dock');
   const contextOffset = openPanel?.querySelector('.dock-scroll')?.scrollTop ?? 0;
   const taskOffset = document.querySelector('.task-panel .task-scroll')?.scrollTop ?? 0;
-  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(taskEntries, Date.now()) : ''}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
+  app.innerHTML = `<div class="workspace ${focused ? 'focus-mode' : ''}">${header()}<main class="main-scroll" id="main" data-view-key="${escape(key)}">${pages[view]()}</main>${statusBar()}${taskPanelOpen ? taskPanel(visibleTasks(), Date.now()) : ''}${inlineAssistant || reviewPanel ? '' : dockPanel(openPanel?.dataset.dock !== dock)}${view !== 'write' && dock !== 'assistant' ? assistantBall() : ''}</div>`;
   if (document.querySelector('[data-task-clock], [data-prep-live], [data-task-elapsed], [data-tab-elapsed], [data-task-stale-after]')) startTaskClock();
   const preparationDetails = document.getElementById('formal-preparation-details');
   if (preparationDetails && preparationDetailsOpen) preparationDetails.open = true;
@@ -2696,7 +2698,10 @@ const actions = {
   },
   'task-center': () => {
     taskPanelOpen = !taskPanelOpen;
-    if (taskPanelOpen) taskEntries = markRead(taskEntries);
+    if (taskPanelOpen) {
+      const visible = new Set(visibleTasks().map((task) => task.id));
+      taskEntries = taskEntries.map((task) => visible.has(task.id) && task.unread ? { ...task, unread: false } : task);
+    }
     render();
   },
   'close-task-panel': () => {

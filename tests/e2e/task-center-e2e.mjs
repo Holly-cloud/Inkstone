@@ -333,3 +333,83 @@ async function runAssistantTask() {
 }
 
 await runAssistantTask();
+
+// 多作品任务隔离：两个作品各自造任务，面板与顶栏只看当前作品；查看筹备、复制诊断、暂停仍可用。
+async function runProjectTaskIsolation() {
+  const { dir, cleanup } = trialTemp(root, 'task-isolation-e2e-');
+  const profile = join(dir, 'profile');
+  let launched;
+  try {
+    seedDesktopFixture(profile);
+    launched = await launchDesktop({ profile, mode: 'transport' });
+    const { app, page } = launched;
+    page.setDefaultTimeout(8000);
+    await page.setViewportSize({ width: 1424, height: 921 });
+    const stub = (mode) => app.evaluate((_, value) => {
+      if (value) process.env.ZHIJIAN_FORMAL_STUB = value;
+      else delete process.env.ZHIJIAN_FORMAL_STUB;
+    }, mode);
+    const createProject = async (title) => {
+      await page.waitForSelector('.home, .topbar');
+      if (await page.locator('.home').count() === 0) {
+        await page.getByRole('button', { name: '返回首页' }).click();
+        await page.locator('.home').waitFor();
+      }
+      await page.click('.home [data-action="new-project"]');
+      await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+      await page.fill('[name="title"]', title);
+      await page.fill('[name="genre"]', '悬疑');
+      await page.fill('[name="premise"]', '选择的代价');
+      await page.getByRole('button', { name: '创建作品', exact: true }).click();
+      await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
+    };
+    const ensurePanel = async () => {
+      if (await page.locator('.task-panel').count() === 0) await page.locator('.task-trigger').click();
+      await page.locator('.task-panel').waitFor();
+    };
+
+    await createProject('斗破');
+    await stub('invalid-response');
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.locator('.task-trigger .task-pip').waitFor({ timeout: 30000 });
+    await ensurePanel();
+    let text = await page.locator('.task-panel').innerText();
+    assert.match(text, /斗破/);
+    assert.ok(!text.includes('斗破天穹'), '不同作品任务不混列');
+    const failedItem = page.locator('.task-panel .task-view[data-task-state="failed"]').first();
+    await failedItem.locator('[data-action="task-jump"]').filter({ hasText: '查看筹备' }).waitFor();
+    await failedItem.locator('[data-action="copy-failure-diagnostic"]').click();
+    await page.locator('#toast').filter({ hasText: '已复制诊断信息。' }).waitFor();
+
+    await createProject('斗破天穹');
+    await stub('slow');
+    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: '已开始：筹备第 1/19 批' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
+    await ensurePanel();
+    text = await page.locator('.task-panel').innerText();
+    assert.match(text, /斗破天穹/);
+    assert.ok(!/斗破(?!天穹)/u.test(text), '当前作品面板不显示另一作品的任务');
+    const running = page.locator('.task-panel .task-view[data-task-state="running"]');
+    await running.waitFor();
+    await running.locator('[data-action="task-pause"]').click();
+    await page.locator('.task-panel .task-view[data-task-state="paused"]').first().waitFor({ timeout: 15000 });
+    assert.match(await page.locator('.task-panel').innerText(), /斗破天穹/);
+
+    await page.getByRole('button', { name: '返回首页' }).click();
+    await page.locator('.home').waitFor();
+    await openHomeProject(page, '斗破');
+    await ensurePanel();
+    await page.waitForFunction(() => !/斗破天穹/u.test(document.querySelector('.task-panel')?.innerText ?? ''));
+    text = await page.locator('.task-panel').innerText();
+    assert.match(text, /斗破/);
+    assert.ok(!text.includes('斗破天穹'), '切换到另一作品后只显示该作品任务');
+    assert.equal(await page.locator('.task-panel .task-view[data-task-state="failed"]').count(), 1);
+    await stub('');
+    console.log('✓ 多作品任务隔离：面板与顶栏按当前作品过滤，查看筹备/复制诊断/暂停可用');
+  } finally {
+    try { if (launched) await stopApp(launched.app, { viaExit: true }); } finally { cleanup(); }
+  }
+}
+
+await runProjectTaskIsolation();
