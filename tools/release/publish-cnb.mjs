@@ -123,7 +123,7 @@ async function uploadAsset(token, releaseId, file, manifest) {
     : apiBase + (upload.data.verify_url.startsWith('/') ? '' : '/') + upload.data.verify_url;
   const verify = await fetch(verifyUrl, {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + token },
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' },
     signal: AbortSignal.timeout(60000),
   });
   if (!verify.ok) throw new Error('确认 CNB 附件上传失败（HTTP ' + verify.status + '）。');
