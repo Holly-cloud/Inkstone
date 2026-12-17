@@ -64,7 +64,7 @@ try {
   await page.fill('[name="title"]', '正文修复验收');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');
-  await page.getByRole('button', { name: '创建作品', exact: true }).click();
+  await page.getByRole('button', { name: '开书', exact: true }).click();
   await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
   await page.getByRole('button', { name: '启动筹备', exact: true }).click();
   await until('准备放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);

@@ -90,12 +90,15 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   allowTrial &&= globalThis.zhijianDesktop?.testTransports === true;
   const formal = !book && allowFormal;
   const genreField = `<div class="genre-field"><label>题材<input name="genre" value="${escape(book?.genre ?? '')}" maxlength="60"></label><div class="genre-options" data-genre-options hidden>${genreOptions.map((item) => `<button type="button" class="genre-option" data-genre-option="${escape(item)}">${escape(item)}</button>`).join('')}</div></div>`;
-  const modeItems = !book && (allowFormal || allowTrial) ? [
-    ['manual', '自由写作'],
+  const defaultMode = allowFormal ? 'formal60' : 'manual';
+  const regularModes = [
     ...(allowFormal ? [['formal20', '计划写作 · 20 章'], ['formal60', '计划写作 · 60 章'], ['formal80', '计划写作 · 80 章']] : []),
     ...(allowTrial ? [[trialDirectory, '开发试用档 · ' + trialCount + ' 章']] : []),
-  ] : [];
-  const modeField = modeItems.length ? `<fieldset class="mode-options"><legend>建项方式</legend>${modeItems.map(([value, label]) => `<label class="mode-option"><input type="radio" name="mode" value="${escape(value)}"${value === 'manual' ? ' checked' : ''}><span>${escape(label)}</span></label>`).join('')}</fieldset>` : '';
+  ];
+  const modeOption = ([value, label], extraClass = '') => `<label class="mode-option${extraClass}"><input type="radio" name="mode" value="${escape(value)}"${value === defaultMode ? ' checked' : ''}><span>${escape(label)}</span></label>`;
+  const modeField = !book && (allowFormal || allowTrial)
+    ? `<fieldset class="mode-options"><legend>建项方式</legend><div class="mode-list">${regularModes.map((item) => modeOption(item)).join('')}</div><div class="mode-special"><span class="mode-special-title">特殊规格</span>${modeOption(['manual', '自由写作'], ' mode-option-special')}<span class="mode-special-hint">不走筹备批次，章节自己加</span></div></fieldset>`
+    : '';
   const premisePresets = premiseOptions.map((item) => `<button type="button" class="premise-preset" data-premise-option="${escape(item)}"><span class="sr-only">推荐预设：</span><span class="preset-text">${escape(item)}</span><span class="preset-state">已填入</span></button>`).join('');
   const premiseBlock = formal ? `<div class="premise-block" data-formal hidden><label>${premiseFieldLabel}<textarea name="premise" rows="3" aria-describedby="premise-preset-hint"></textarea></label><section class="premise-presets" aria-labelledby="premise-preset-title"><div class="preset-head"><span class="preset-badge" id="premise-preset-title">推荐预设</span><span class="preset-hint" id="premise-preset-hint">点一句填入，可修改</span></div><div class="preset-list" role="group" aria-labelledby="premise-preset-title" aria-describedby="premise-preset-hint">${premisePresets}</div></section></div>` : '';
   const guideBlock = formal ? `<aside class="create-ext" aria-labelledby="ext-title" data-formal hidden><h3 class="ext-title" id="ext-title">扩展项</h3><label class="ext-field">全书创作指导<textarea name="guide" rows="6"></textarea></label></aside>` : '';
@@ -105,7 +108,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
     : `<div class="create-grid"><div class="create-main">${basics}${premiseBlock}</div>${guideBlock}</div>`;
   // 错误提示固定在操作栏上方的 .dialog-foot；这个隐藏占位只用于让 showDialog 渲染该页脚。
   const fixedErrorSlot = '<span hidden></span>';
-  showDialog(book ? '编辑作品' : '创建作品', contents,
+  showDialog(book ? '编辑作品' : '开书', contents,
     (values) => {
       const title = requireText(values, 'title', '书名');
       const genre = values.get('genre').trim();

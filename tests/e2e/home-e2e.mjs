@@ -71,13 +71,14 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       } else assert.equal(loaded, null);
       await action(page, 'new-project').click();
       const form = page.locator('dialog[open]');
-      await form.getByRole('heading', { name: '创建作品', exact: true }).waitFor();
+      await form.getByRole('heading', { name: '开书', exact: true }).waitFor();
       await form.getByRole('button', { name: '取消' }).click();
       await home.getByText(caption, { exact: true }).waitFor();
       assert.deepEqual(snapshot(dir), loaded);
       await action(page, 'new-project').click();
       await form.getByLabel('书名').fill('新建隔离作品');
-      await form.getByRole('button', { name: '创建作品' }).click();
+      await form.getByRole('radio', { name: '自由写作', exact: true }).check();
+      await form.getByRole('button', { name: '开书' }).click();
       await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
       assert.equal(await page.locator('.page-title, .page-head').count(), 0);
       await page.getByText('先在「编辑作品」里填写简介').waitFor();
@@ -133,7 +134,7 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.equal(await page.locator('.topbar').count(), 0);
     assert.equal(await page.locator('.home-topbar .home-continue, .home-topbar [data-action="open-project"]').count(), 0);
-    assert.equal(await page.locator('.home-intro').innerText(), '＋ 新建作品');
+    assert.equal(await page.locator('.home-intro').innerText(), '＋ 开书');
     assert.equal(await page.locator('.home-intro h1, .home-intro p, .home-intro input, .home-intro select').count(), 0);
     const card = pick(page, book.id);
     const words = [...book.chapters.map(({ body }) => body).join('').replace(/\s/gu, '')].length;
@@ -427,7 +428,7 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     assert.equal(await scroll.evaluate((node) => node.scrollTop), offset);
   });
 });
-test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边界、窄窗与默认值', timeout, async () => {
+test('开书：居中紧凑/完整布局、推荐预设、宽高动效边界、窄窗与默认值', timeout, async () => {
   const dir = join(run, 'project-premise');
   mkdirSync(dir);
   const launched = await launchDesktop({
@@ -475,26 +476,35 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setContentSize(1424, 921); });
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await page.locator('.home [data-action="new-project"]').click();
-    const dialog = page.getByRole('dialog', { name: '创建作品' });
+    const dialog = page.getByRole('dialog', { name: '开书' });
     await dialog.waitFor();
     const mode = dialog.locator('fieldset.mode-options');
+    const freeRadio = mode.getByRole('radio', { name: '自由写作', exact: true });
+    const freeLabel = mode.locator('label', { hasText: '自由写作' });
     assert.equal(await dialog.locator('select[name="mode"]').count(), 0, '建项方式不再使用下拉框');
-    assert.equal(await mode.getByRole('radio', { name: '自由写作', exact: true }).isChecked(), true);
+    assert.equal(await mode.getByRole('radio', { name: '计划写作 · 60 章', exact: true }).isChecked(), true, '默认回到正式规格默认档');
+    assert.equal(await freeRadio.isChecked(), false, '自由写作默认不选中');
     assert.equal(await dialog.getByText('自由写作（章节自己加）').count(), 0);
     assert.equal(await mode.getByRole('radio').count(), 4);
     assert.equal(await mode.getByRole('radio', { name: '计划写作 · 20 章' }).count(), 1);
+    // 自由写作是特殊规格：独立分区、虚线样式，与正式规格分开
+    assert.equal(await mode.locator('.mode-list .mode-option').count(), 3);
+    assert.match(await mode.locator('.mode-special').innerText(), /特殊规格[\s\S]*自由写作/u);
+    assert.equal(await mode.locator('.mode-option-special').count(), 1);
+    assert.equal(await freeLabel.evaluate((node) => getComputedStyle(node).borderTopStyle), 'dashed');
+    assert.equal(await freeLabel.evaluate((node) => node.classList.contains('mode-option-special')), true);
 
-    // 默认自由写作：紧凑 570px 居中；只显示书名、题材；右栏隐藏；旧入口、内简介、数字输入与长说明全部移除
+    // 默认计划写作 60 章：完整 840px 居中；书名、题材、主线与右栏全书创作指导可见
     let rect = await rectOf();
-    assert.ok(Math.abs(rect.w - 570) <= 1, JSON.stringify(rect));
-    assert.ok(Math.abs(rect.cx - 712) <= 1 && Math.abs(rect.l - 427) <= 1 && Math.abs(rect.r - 997) <= 1, JSON.stringify(rect));
-    assert.deepEqual(await visibleFields(), ['title', 'genre']);
-    assert.equal(await dialog.locator('.create-ext').isVisible(), false);
+    assert.ok(Math.abs(rect.w - 840) <= 1, JSON.stringify(rect));
+    assert.ok(Math.abs(rect.cx - 712) <= 1 && Math.abs(rect.l - 292) <= 1 && Math.abs(rect.r - 1132) <= 1, JSON.stringify(rect));
+    assert.deepEqual(await visibleFields(), ['title', 'genre', 'premise', 'guide']);
+    assert.equal(await dialog.locator('.create-ext').isVisible(), true);
     assert.equal(await dialog.locator('details, summary').count(), 0);
     assert.equal(await dialog.locator('[name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
     const defaultText = await dialog.innerText();
     assert.doesNotMatch(defaultText, /更多设置|内容简介|默认目标字数|调用上限|直接建一本空书|两三句话就够|不会发正文|目标字数和调用上限|自动放行/u);
-    const smallHeight = rect.h;
+    const wideHeight = rect.h;
 
     const genre = dialog.getByRole('textbox', { name: '题材' });
     await genre.focus();
@@ -505,7 +515,29 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     await dialog.locator('[data-genre-option]:visible').click();
     assert.equal(await genre.inputValue(), '悬疑');
 
-    // 切到计划写作 60 章：300ms ease-out 宽度 + 高度以中心为轴同步外扩；右栏直接显示全书创作指导
+    // 切到特殊规格自由写作：300ms ease-out 从完整窗收为紧凑 570px 居中，高度同步收缩；只显示书名、题材
+    await startSampler();
+    await freeLabel.click();
+    await settle();
+    const shrinkSamples = await stopSampler();
+    rect = await rectOf();
+    assert.ok(Math.abs(rect.w - 570) <= 1 && Math.abs(rect.cx - 712) <= 1 && Math.abs(rect.l - 427) <= 1 && Math.abs(rect.r - 997) <= 1, JSON.stringify(rect));
+    assert.ok(rect.h < wideHeight - 100, JSON.stringify({ wideHeight, h: rect.h }));
+    const smallHeight = rect.h;
+    assert.ok(shrinkSamples.length >= 8, '动效中间采样不足：' + shrinkSamples.length);
+    assert.deepEqual([...new Set(shrinkSamples.map(s => s.anim[0]))], [300]);
+    assert.deepEqual([...new Set(shrinkSamples.map(s => s.anim[1]))], ['ease-out']);
+    assert.ok(shrinkSamples.every(s => Math.abs(s.cx - 712) <= 1 && s.l >= 292 - 1 && s.l <= 427 + 1 && s.r >= 997 - 1 && s.r <= 1132 + 1 && Math.abs(s.l + s.r - 1424) <= 2), JSON.stringify(shrinkSamples.slice(0, 5)));
+    assert.ok(shrinkSamples.some(s => s.w > 580 && s.w < 830 && s.h > smallHeight + 5 && s.h < wideHeight - 5), '没有捕获到宽高同步中间态');
+    assert.equal(await dialog.evaluate(node => node.style.width + '|' + node.style.height + '|' + node.getAnimations().length), '||0');
+    assert.equal(await dialog.locator('.create-ext').isVisible(), false);
+    assert.deepEqual(await visibleFields(), ['title', 'genre']);
+    assert.equal(await dialog.locator('details, summary').count(), 0);
+    assert.equal(await dialog.locator('[name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
+    const freeText = await dialog.innerText();
+    assert.doesNotMatch(freeText, /更多设置|内容简介|默认目标字数|调用上限|直接建一本空书|两三句话就够|不会发正文|目标字数和调用上限|自动放行/u);
+
+    // 切回计划写作 60 章：300ms ease-out 宽度 + 高度以中心为轴同步外扩；右栏直接显示全书创作指导
     await startSampler();
     await mode.locator('label', { hasText: '计划写作 · 60 章' }).click();
     await settle();
@@ -561,7 +593,7 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     // 校验：计划写作主线必填，错误固定在底部页脚
     await dialog.getByRole('textbox', { name: '书名' }).fill('潮门档案');
     await dialog.getByRole('textbox', { name: '题材' }).fill('悬疑');
-    await dialog.getByRole('button', { name: '创建作品' }).click();
+    await dialog.getByRole('button', { name: '开书' }).click();
     const error = dialog.getByRole('alert');
     await error.waitFor();
     assert.equal(await error.innerText(), '请填写这是个什么故事？');
@@ -632,7 +664,7 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
 
     // 窄窗 490×740：居中、无横向溢出、双栏改单列、操作栏在视口内
     await page.getByRole('textbox', { name: '这是个什么故事？' }).fill('');
-    await dialog.getByRole('button', { name: '创建作品' }).click();
+    await dialog.getByRole('button', { name: '开书' }).click();
     await error.waitFor();
     const win = await app.browserWindow(page);
     await win.evaluate(w => { w.setSize(w.getMinimumSize()[0], 740); });
@@ -694,7 +726,7 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     await settle();
     await dialog.getByRole('textbox', { name: '这是个什么故事？' }).fill('选择的代价');
     await dialog.getByRole('textbox', { name: '全书创作指导' }).fill('第三人称限知，克制留白。');
-    await dialog.getByRole('button', { name: '创建作品' }).click();
+    await dialog.getByRole('button', { name: '开书' }).click();
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     const saved = snapshot(dir).projects.find(book => book.title === '潮门档案');
     assert.ok(saved, '作品应写入隔离库');
@@ -745,13 +777,13 @@ test('创建作品：居中紧凑/完整布局、推荐预设、宽高动效边�
     assert.ok(editErr.height >= beforeErrHeight, JSON.stringify({ beforeErrHeight, editErr }));
     await editDialog.getByRole('button', { name: '取消', exact: true }).click();
 
-    console.log('创建作品居中布局、推荐预设、宽高动效、reduce/快速切换连点淡入、窄窗、默认值与编辑窗口隔离：通过');
+    console.log('开书居中布局、推荐预设、宽高动效、reduce/快速切换连点淡入、窄窗、默认值与编辑窗口隔离：通过');
   } finally {
     await stopApp(app);
   }
 });
 
-test('创建作品：矮屏滚动条、主线校验错误与最小视口下无横向溢出', timeout, async () => {
+test('开书：矮屏滚动条、主线校验错误与最小视口下无横向溢出', timeout, async () => {
   const dir = join(run, 'project-responsive');
   mkdirSync(dir);
   const launched = await launchDesktop({
@@ -767,7 +799,7 @@ test('创建作品：矮屏滚动条、主线校验错误与最小视口下无�
   page.setDefaultTimeout(8000);
   try {
     await page.locator('.home [data-action="new-project"]').click();
-    const dialog = page.getByRole('dialog', { name: '创建作品' });
+    const dialog = page.getByRole('dialog', { name: '开书' });
     await dialog.waitFor();
     await dialog.getByRole('radio', { name: '计划写作 · 60 章' }).check();
     await page.waitForFunction(() => {
@@ -776,7 +808,7 @@ test('创建作品：矮屏滚动条、主线校验错误与最小视口下无�
     });
     await dialog.getByRole('textbox', { name: '书名' }).fill('矮屏校验');
     await dialog.getByRole('textbox', { name: '题材' }).fill('悬疑');
-    await dialog.getByRole('button', { name: '创建作品' }).click();
+    await dialog.getByRole('button', { name: '开书' }).click();
     const error = dialog.getByRole('alert');
     await error.waitFor();
     assert.equal(await error.innerText(), '请填写这是个什么故事？');

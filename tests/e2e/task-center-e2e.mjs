@@ -56,7 +56,7 @@ async function runTaskCenter() {
     await page.fill('[name="title"]', '任务聚合验收');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.getByRole('button', { name: '开书', exact: true }).click();
     await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
     await stub('slow');
     await page.getByRole('button', { name: '启动筹备', exact: true }).click();
@@ -365,7 +365,7 @@ async function runProjectTaskIsolation() {
       await page.fill('[name="title"]', title);
       await page.fill('[name="genre"]', '悬疑');
       await page.fill('[name="premise"]', '选择的代价');
-      await page.getByRole('button', { name: '创建作品', exact: true }).click();
+      await page.getByRole('button', { name: '开书', exact: true }).click();
       await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
     };
     const ensurePanel = async () => {

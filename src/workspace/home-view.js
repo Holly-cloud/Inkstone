@@ -12,9 +12,9 @@ export function mountHome(app, { onDelete = null } = {}) {
   const root = document.createElement('div');
   root.className = 'home';
   root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span></div></header>' +
-    '<main class="home-scroll"><div class="home-content"><header class="home-intro"><button class="button primary home-new" type="button" data-action="new-project">＋ 新建作品</button></header>' +
+    '<main class="home-scroll"><div class="home-content"><header class="home-intro"><button class="button primary home-new" type="button" data-action="new-project">＋ 开书</button></header>' +
     '<section class="home-shelf" aria-label="作品浏览"><ul class="home-grid" aria-label="作品"></ul><button type="button" class="button home-more" data-action="home-more">加载更多</button></section>' +
-    '<section class="home-empty home-first" hidden><div class="home-empty-mark brand-mark">' + icon('book') + '</div><h2>先创建一本作品</h2><p><strong></strong> · 章纲和资料可以稍后补。</p><button class="button primary" type="button" data-action="new-project">＋ 新建作品</button></section></div></main>';
+    '<section class="home-empty home-first" hidden><div class="home-empty-mark brand-mark">' + icon('book') + '</div><h2>先开一本书</h2><p><strong></strong> · 章纲和资料可以稍后补。</p><button class="button primary" type="button" data-action="new-project">＋ 开书</button></section></div></main>';
   const find = (selector) => root.querySelector(selector);
   const grid = find('.home-grid'), more = find('.home-more'), scroll = find('.home-scroll');
   let books = [], limit = PAGE, calculation = 0, offset = 0, focus = '', selected = '', focusIndex = null;

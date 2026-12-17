@@ -22,7 +22,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
     await page.fill('[name="title"]', twice ? '潮门 · 伏笔回灌' : '潮门 · 校验回灌');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.getByRole('button', { name: '开书', exact: true }).click();
     await page.getByRole('button', { name: '启动筹备', exact: true }).click();
     await until(() => { const p = load()?.production; return p?.preparation || p?.phase === 'ready'; }, '未到达校验停止或放行现场');
     const state = load().production;

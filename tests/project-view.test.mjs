@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { editProject, genreOptions, premiseOptions, projectPage } from '../src/project/project-view.js';
 import { formalProject } from '../src/project/formal-production.js';
 
-test('创建作品：布局结构、预设、文案裁剪与默认值', () => {
+test('开书：布局结构、预设、文案裁剪与默认值', () => {
   let form, submit, created, footArg;
   const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);
@@ -11,7 +11,10 @@ test('创建作品：布局结构、预设、文案裁剪与默认值', () => {
   assert.match(form, /<span>自由写作<\/span>/u);
   assert.doesNotMatch(form, /自由写作（章节自己加）/u);
   assert.doesNotMatch(form, /<select[^>]*name="mode"/u);
-  assert.match(form, /name="mode" value="manual" checked>.*name="mode" value="formal20".*name="mode" value="formal60".*name="mode" value="formal80"/u);
+  // 默认回到正式规格默认档（60 章），自由写作改为特殊规格分区且不默认选中
+  assert.match(form, /<div class="mode-list">.*name="mode" value="formal20">.*name="mode" value="formal60" checked>.*name="mode" value="formal80">.*<\/div>/su);
+  assert.match(form, /<div class="mode-special"><span class="mode-special-title">特殊规格<\/span><label class="mode-option mode-option-special"><input type="radio" name="mode" value="manual"><span>自由写作<\/span><\/label><span class="mode-special-hint">不走筹备批次，章节自己加<\/span><\/div>/u);
+  assert.doesNotMatch(form, /value="manual" checked/u);
   assert.match(form, /<span>计划写作 · 20 章<\/span>/u);
   assert.match(form, /data-genre-options hidden/u);
   for (const genre of genreOptions) assert.ok(form.includes('data-genre-option="' + genre + '"'), genre);
@@ -59,7 +62,7 @@ test('创建作品：布局结构、预设、文案裁剪与默认值', () => {
   assert.throws(() => submit(new URLSearchParams({ title: '书', genre: '悬疑', mode: 'formal60', premise: ' ' })), { message: '请填写这是个什么故事？' });
 });
 
-test('创建作品：无正式档时只给基础字段，不渲染主线与右栏', () => {
+test('开书：无正式档时只给基础字段，不渲染主线与右栏', () => {
   let form, submit, created, footArg;
   const ui = { allowFormal: false, allowTrial: false, showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);

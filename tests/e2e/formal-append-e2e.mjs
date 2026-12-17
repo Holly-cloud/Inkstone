@@ -71,7 +71,7 @@ try {
   await page.fill('[name="title"]', '潮门续篇专项');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');
-  await page.getByRole('button', { name: '创建作品', exact: true }).click();
+  await page.getByRole('button', { name: '开书', exact: true }).click();
   await saved();
 
   await page.getByRole('button', { name: '启动筹备', exact: true }).click();

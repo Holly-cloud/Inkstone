@@ -20,14 +20,14 @@ main{width:min(calc(100% - 80px),1160px);margin:auto;padding:50px 0 36px}.intro{
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="book-icon" viewBox="0 0 24 24"><path d="M12 7C9 4 5 4 2.5 5.5V19c3-1.5 6.5-1.5 9.5 1 3-2.5 6.5-2.5 9.5-1V5.5C19 4 15 4 12 7v13"/></symbol></svg>
 <header class="topbar"><div class="brand"><span class="mark"><svg aria-hidden="true"><use href="#book-icon"/></svg></span>纸间</div><span class="current" aria-current="page">首页</span><button type="button" class="button continue" id="continue">继续写作 →</button></header>
 <main>
-  <header class="intro"><div><p class="kicker">本机作品库</p><h1>我的作品</h1><p class="muted">所有作品都保存在本机。</p></div><button type="button" class="button primary new" id="new-top">＋ 新建作品</button></header>
+  <header class="intro"><div><p class="kicker">本机作品库</p><h1>我的作品</h1><p class="muted">所有作品都保存在本机。</p></div><button type="button" class="button primary new" id="new-top">＋ 开书</button></header>
   <section id="shelf" aria-label="作品浏览">
     <div class="toolbar"><label class="search"><span class="sr">搜索作品</span><input type="search" id="search" placeholder="搜索书名、题材或章节"></label><label><span class="sr">写作状态</span><select id="filter"><option value="">全部状态</option><option>未开始</option><option>写作中</option><option>待审阅</option><option>已完成</option></select></label><label><span class="sr">排序方式</span><select id="sort"><option value="updatedAt">最近编辑</option><option value="words">字数最多</option><option value="createdAt">创建时间</option></select></label></div>
     <p class="result" id="result" role="status"></p><ul class="grid" id="grid" aria-label="作品"></ul>
     <div class="empty" id="no-match" hidden><h2>没有匹配的作品</h2><p class="muted">换个关键词，或恢复全部状态。</p><button class="button" id="reset">清除筛选</button></div>
     <button type="button" class="button more" id="more" hidden>加载更多</button>
   </section>
-  <section class="empty" id="empty" hidden><div class="mark"><svg aria-hidden="true"><use href="#book-icon"/></svg></div><h2>先创建一本作品</h2><p class="muted">起个书名，就可以开始写。章纲和资料可以稍后补。</p><button type="button" class="button primary new">＋ 新建作品</button></section>
+  <section class="empty" id="empty" hidden><div class="mark"><svg aria-hidden="true"><use href="#book-icon"/></svg></div><h2>先开一本书</h2><p class="muted">起个书名，就可以开始写。章纲和资料可以稍后补。</p><button type="button" class="button primary new">＋ 开书</button></section>
   <footer class="preview" aria-label="仅预览可见的场景控制"><span>静态预览 · 合成数据</span><button class="button" data-mode="normal" aria-pressed="true">正常态</button><button class="button" data-mode="empty" aria-pressed="false">空状态</button><button class="button" data-mode="many" aria-pressed="false">项目较多</button></footer>
 </main>
 <dialog aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><p id="dialog-copy" class="muted"></p><form method="dialog"><button class="button" autofocus>返回预览</button></form></dialog>
@@ -58,8 +58,8 @@ const day = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:
 const number = new Intl.NumberFormat('zh-CN');
 let mode = 'normal', limit = 24;
 function openPreview(book) {
-  $('#dialog-title').textContent = book ? book.title : '新建作品';
-  $('#dialog-copy').textContent = book ? '实际产品会进入这本作品的工作台。当前仅为静态预览。' : '实际产品会打开新建表单。这份预览不会创建作品。';
+  $('#dialog-title').textContent = book ? book.title : '开书';
+  $('#dialog-copy').textContent = book ? '实际产品会进入这本作品的工作台。当前仅为静态预览。' : '实际产品会打开开书表单。这份预览不会生成真实作品。';
   $('dialog').showModal();
 }
 function card(book) {

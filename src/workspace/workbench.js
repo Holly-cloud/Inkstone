@@ -826,7 +826,7 @@ function startCreationFade() {
 function showProjectEditor(book) {
   if (trialJob) return;
   if (book) { delete dialog.dataset.creating; delete dialog.dataset.creationLayout; }
-  else { dialog.dataset.creating = ''; dialog.dataset.creationLayout = 'compact'; }
+  else { dialog.dataset.creating = ''; delete dialog.dataset.creationLayout; }
   editProject(book, { showDialog, allowTrial: view !== 'home' && Boolean(trialDb), allowFormal: canClearData, async addProject(newBook) {
     if (!await beginSwitch()) return false;
     const prior = db;
@@ -849,7 +849,7 @@ function showProjectEditor(book) {
       dialog.close();
       render();
       if (target === trialDb) void startTrial();
-      else notice('作品已创建');
+      else notice('已开书');
       return false;
     } finally { switching = false; }
   } });
@@ -2714,7 +2714,7 @@ const actions = {
   },
   ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','finalize','reopen','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
-  switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
+  switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('开书', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
   'prep-group': (key) => { prepGroup = key; render(); },

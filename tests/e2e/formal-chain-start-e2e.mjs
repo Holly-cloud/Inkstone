@@ -16,7 +16,7 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setMinimumSize(460, 480); w.setContentSize(1424, 921); });
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await page.click('.home [data-action="new-project"]');
-    const dialog = page.getByRole('dialog', { name: '创建作品' });
+    const dialog = page.getByRole('dialog', { name: '开书' });
     await dialog.getByRole('radio', { name: '计划写作 · 20 章' }).check();
     await page.waitForFunction(() => { const node = document.getElementById('dialog'); return node && !node.classList.contains('is-resizing') && node.dataset.creationLayout === 'wide'; });
     assert.equal(await dialog.locator('details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"], [data-call-hint], [data-mode-hint]').count(), 0);
@@ -25,7 +25,7 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     await dialog.locator('[name="title"]').fill('潮门 · 二十章筹备');
     await dialog.locator('[name="genre"]').fill('悬疑');
     await dialog.locator('[name="premise"]').fill('选择的代价');
-    await dialog.getByRole('button', { name: '创建作品', exact: true }).click();
+    await dialog.getByRole('button', { name: '开书', exact: true }).click();
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await page.locator('#formal-preparation-card').waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/30 · 预计剩余：跑完两批再估算/u, '启动筹备');
@@ -81,7 +81,7 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.fill('[name="title"]', '潮门 · 连续筹备');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '创建作品', exact: true }).click();
+    await page.getByRole('button', { name: '开书', exact: true }).click();
 
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await checkCard(page, /尚未启动筹备/u, /调用：0\/90 · 预计剩余：跑完两批再估算/u, '启动筹备');
