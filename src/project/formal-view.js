@@ -295,7 +295,7 @@ export function formalView(book, ui) {
   const released = ['ready', 'writing'].includes(p.phase);
   const batch = released ? null : nextFormalBatch(book), errors = released ? [] : validateFormalPlan(book);
   const wrapBlocked = !ui.running && p.preparation?.state === 'blocked' && !p.preparation.kind;
-  const state = capabilityState(book, null, { activeTask: ui.running, hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors,
+  const state = capabilityState(book, null, { activeTask: ui.running, otherTaskRunning: Boolean(ui.otherTaskRunning), hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors,
     showRestart: candidate && (errors.some(e => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked) });
   const action = (name, label, style = 'toolbar') => {
     const decision = capabilityPolicy(name, state, 'formal');

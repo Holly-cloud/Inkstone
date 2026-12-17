@@ -153,8 +153,15 @@ function syncFormalChrome() {
   if (trigger) trigger.outerHTML = taskTrigger(visibleTasks(), taskPanelOpen);
   if (document.querySelector('[data-tab-elapsed], [data-task-elapsed], [data-task-clock], [data-prep-live], [data-task-stale-after]')) startTaskClock();
 }
-function formalUiState() {
-  return { running: Boolean(formalJob), task: session().task, resultTab, batch: formalJob?.batch, stage: formalJob?.stage, batchStartedAt: formalJob?.batchStartedAt };
+// 正式任务绑定所属 workspace/book：运行态、写锁与保存都按任务自己的作品判定，切走后不误判。
+const ownsFormalJob = (book) => Boolean(formalJob && formalJob.workspace === db && formalJob.book === book);
+function taskFlags(book) {
+  const own = ownsFormalJob(book);
+  return { activeTask: own, otherTaskRunning: Boolean(formalJob && !own) };
+}
+function formalUiState(book) {
+  const own = formalJob && formalJob.workspace === db && formalJob.book === book ? formalJob : null;
+  return { running: Boolean(own), otherTaskRunning: Boolean(formalJob && !own), task: session().task, resultTab, batch: own?.batch, stage: own?.stage, batchStartedAt: own?.batchStartedAt };
 }
 function showsPreparationProgress(book) {
   return view === 'project' && project() === book && isFormal(book) && (!prepGroup || prepGroup === 'prep');
@@ -168,7 +175,7 @@ function refreshResultsReader(book) {
   const active = document.activeElement;
   const tabFocused = Boolean(active && card.contains(active) && active.matches?.('[data-action="prep-result-tab"]'));
   const holder = document.createElement('div');
-  holder.innerHTML = formalView(book, formalUiState()).results.html;
+  holder.innerHTML = formalView(book, formalUiState(book)).results.html;
   const next = holder.firstElementChild;
   if (!next) return;
   card.replaceWith(next);
@@ -269,15 +276,15 @@ async function load() {
 
 function contentOf({ lastChapterId, updatedAt, ...book }) { return JSON.stringify(book); }
 
-function persist(rollback, navigation = false) {
-  const workspace = db;
-  const book = project();
+function persist(rollback, navigation = false, target = null) {
+  const workspace = target?.workspace ?? db;
+  const book = target?.book ?? project();
   const content = contentOf(book);
   const queued = pendingContent;
   const changed = committedContent?.book !== book || content !== committedContent.content;
   const updatedAt = navigation ? book.updatedAt : queued?.book === book && queued.content === content ? queued.updatedAt
     : changed ? new Date().toISOString() : book.updatedAt;
-  const lastChapterId = chapter()?.id ?? '';
+  const lastChapterId = target ? (target.chapterId ?? book.lastChapterId ?? '') : chapter()?.id ?? '';
   const candidate = { book, content, updatedAt };
   const snapshot = JSON.stringify({ ...workspace, projects: workspace.projects.map((item) => item === book ? { ...item, lastChapterId, updatedAt } : item) });
   // 这一批改动记录跟着同一个快照走，由主进程在同一个事务里追加；浏览器预览没有库，直接丢弃。
@@ -649,7 +656,7 @@ function workflowState(book, current) {
     state: session(), trialRunning: trialJob?.book === book, reviewUi: { ...reviewUi, developerMode, formal: isFormal(book) },
     review: current && reviewIsCurrent(book, current) ? current.aiReview : null,
     proposals: current ? pendingProposals(db, current.id) : [],
-    busy: Boolean(formalJob),
+    busy: ownsFormalJob(book),
     handoff: activeHandoff && handoffTask ? { taskId: activeHandoff.taskId, projectId: activeHandoff.projectId, chapterId: activeHandoff.chapterId, startedAt: handoffTask.startedAt, lastAt: handoffTask.lastAt } : null,
   };
 }
@@ -681,9 +688,9 @@ function render({ restoreFocus = false } = {}) {
   const flow = workflowState(book, current);
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState()) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
+    project: () => projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState(book)) : null, rulesOpen: rulesEditor.open, group: prepGroup }),
     outline: () => outlinePage(book),
-    library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: Boolean(formalJob) }),
+    library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: ownsFormalJob(book) }),
     threads: () => threadsPage(book),
     models: () => modelPage({ ...(roleSettings ?? {}), keys: modelConnection.localKeys ?? {}, editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live', group: modelGroup }),
   };
@@ -985,10 +992,16 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const controller = new AbortController();
   const started = new Date().toISOString();
   const now = () => new Date().toISOString();
-  formalJob = { controller, batch, batchStartedAt: started, stage: '正在调用模型' };
+  const workspace = db;
+  const target = { workspace, book, chapterId: chapter()?.id ?? book.lastChapterId ?? '' };
+  const job = formalJob = { controller, workspace, book, projectId: book.id, kind: 'prepare', batch, batchStartedAt: started, stage: '正在调用模型' };
   const state = session();
   const context = () => JSON.stringify([formalBasis(book), p]);
-  const save = async rollback => { persist(rollback); if (!await latestSave) throw failureError('save'); };
+  const save = async rollback => {
+    if (db === workspace && project() === book) target.chapterId = db.chapterId;
+    persist(rollback, false, target);
+    if (!await latestSave) throw failureError('save');
+  };
   const stop = (kind, code, authorDetail, diagnostic) => { throw Object.assign(failureError(code), { formalStop: kind, authorDetail, ...(diagnostic && { diagnostic }) }); };
   const replyDiagnostic = (response, failureCode, detail) => {
     const preview = redactDiagnosticText(String(response ?? '')).slice(0, 600);
@@ -1002,7 +1015,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const initialPhase = '第 ' + initialIndex + '/' + total + ' 批 · ' + formalBatchLabel(batch) + ' · 正在调用模型';
   const progressOf = (index, done, batchStartedAt, calls = p.usedCalls) => ({ batchIndex: index, batchTotal: total, done, total, callsUsed: calls, callLimit: p.callLimit, batchStartedAt });
   const syncPrep = (phase, index, done, batchStartedAt, stage) => {
-    if (formalJob) { formalJob.stage = stage; formalJob.batchStartedAt = batchStartedAt; }
+    if (formalJob === job) { job.stage = stage; job.batchStartedAt = batchStartedAt; }
     if (prepTask) touchTask(prepTask.id, { phase, progress: progressOf(index, done, batchStartedAt, p.usedCalls) });
   };
   state.task = { ...beginTask({ label: formalChainLabel, phase: initialPhase, at: started }),
@@ -1049,7 +1062,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       const request = nextFormalRequest(book), segment = request.kind === 'segments';
       const index = formalProgress(book).done + 1;
       const label = '第 ' + index + '/' + total + ' 批 · ' + formalBatchLabel(request);
-      if (formalJob) { formalJob.batch = request; formalJob.batchStartedAt = batchStartedAt; }
+      if (formalJob === job) { job.batch = request; job.batchStartedAt = batchStartedAt; }
       let response, inspectedReply, spent, charged, snapshot;
       for (;;) {
         if (controller.signal.aborted) stop('paused', 'cancelled');
@@ -1091,7 +1104,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       state.task = taskNote(state.task, { at: now(), phase: checkPhase });
       syncPrep(checkPhase, index, formalProgress(book).done, batchStartedAt, checkStage);
       refreshFormalProgress(book);
-      if (project() !== book || context() !== snapshot) stop('failed', 'stale');
+      if (!workspace.projects.includes(book) || context() !== snapshot) stop('failed', 'stale');
       const inspected = inspectedReply;
       let { result, errors, failureCode: replyFailure, authorDetail, detail: replyDetail } = inspected;
       batchErrors = errors;
@@ -1119,7 +1132,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
           lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
           state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
           batchStartedAt = state.task.lastAt || now();
-          if (formalJob) formalJob.batchStartedAt = batchStartedAt;
+          if (formalJob === job) job.batchStartedAt = batchStartedAt;
           continue;
         }
         const segmentErrors = validateBatch(book, 'segments', result, false);
@@ -1135,7 +1148,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
       state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
       batchStartedAt = state.task.lastAt || now();
-      if (formalJob) formalJob.batchStartedAt = batchStartedAt;
+      if (formalJob === job) job.batchStartedAt = batchStartedAt;
       batch = nextFormalBatch(book);
       if (!chain || !batch) break;
     }
@@ -1177,7 +1190,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     await save(() => {}).catch(() => {});
     notice(kind === 'paused' ? '已暂停筹备：停在第 ' + failure + '/' + total + ' 批。' : '筹备停在第 ' + failure + '/' + total + ' 批：本批没有保存，可查看原因后重试。');
   } finally {
-    formalJob = null;
+    if (formalJob === job) formalJob = null;
     if (showsPreparationProgress(book)) {
       // 连续筹备停下后，收起助手，让筹备结果可见。
       if (chain) dock = '';
@@ -1187,7 +1200,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     } else if (view === 'project' && project() === book && prepGroup === 'results') {
       syncFormalChrome();
       refreshResultsReader(book);
-    } else if (view === 'write' && ['ready', 'writing'].includes(book.production.phase)) {
+    } else if (view === 'write' && project() === book && ['ready', 'writing'].includes(book.production.phase)) {
       // 放行解锁正文时才整页刷新；其余页面只刷新任务入口与面板，不打断当前查看或输入。
       render();
     } else {
@@ -1196,7 +1209,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   }
 }function confirmFormalChain() {
   const book = project(), p = book.production;
-  if (!capabilityPolicy('production-chain', capabilityState(book, null, { closing, activeTask: Boolean(formalJob), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm').allowed) return;
+  const decision = capabilityPolicy('production-chain', capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm');
+  if (!decision.allowed) { if (decision.message) notice(decision.message); return; }
   const batch = nextFormalBatch(book);
   if (!batch) return;
   if (isFirstPreparation(p)) { void runFormalBatches(book, { chain: true }); return; }
@@ -1218,9 +1232,10 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
 
 function confirmFormal(action) {
   const book = project(), p = book.production;
-  const state = capabilityState(book, null, { closing, activeTask: Boolean(formalJob), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit });
+  const state = capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit });
   const name = 'production-' + action;
-  if (!capabilityPolicy(name, state, 'confirm').allowed) return;
+  const opening = capabilityPolicy(name, state, 'confirm');
+  if (!opening.allowed) { if (opening.message) notice(opening.message); return; }
   const releasing = action === 'release', restarting = action === 'restart';
   const batch = restarting ? { kind: 'story' } : nextFormalBatch(book);
   if (releasing) {
@@ -1240,12 +1255,13 @@ function confirmFormal(action) {
     dialog.close();
     if (!releasing) { await runFormalBatches(book, { restart: restarting }); return false; }
     const controller = new AbortController();
-    formalJob = { controller };
+    const workspace = db;
+    formalJob = { controller, workspace, book, projectId: book.id, kind: 'release' };
     const previous = structuredClone(book);
     const previousChapter = db.chapterId;
     try {
       releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
-      persist(() => { Object.assign(book,previous); db.chapterId = previousChapter; });
+      persist(() => { Object.assign(book, previous); if (db === workspace && project() === book) db.chapterId = previousChapter; }, false, { workspace, book, chapterId: previousChapter });
       if (!await latestSave) throw new Error('未能保存发布结果，请重试。');
       if (showsPreparationProgress(book)) resetScroll = true;
       notice('已发布并放行 · 计划 v' + p.planVersion);
@@ -1256,7 +1272,7 @@ function confirmFormal(action) {
       else if (view === 'project' && project() === book && prepGroup === 'results') {
         syncFormalChrome();
         refreshResultsReader(book);
-      } else if (view === 'write' && ['ready', 'writing'].includes(book.production.phase)) render();
+      } else if (view === 'write' && project() === book && ['ready', 'writing'].includes(book.production.phase)) render();
       else syncFormalChrome();
     }
     return false;
@@ -1266,16 +1282,21 @@ function confirmFormal(action) {
 
 function confirmAppend(action, key, data) {
   const book = project(), p = book?.production;
-  const state = capabilityState(book, null, { closing, activeTask: Boolean(formalJob) });
+  const state = capabilityState(book, null, { closing, ...taskFlags(book) });
   const name = 'production-' + action;
-  if (!capabilityPolicy(name, state, 'confirm').allowed) return;
+  const opening = capabilityPolicy(name, state, 'confirm');
+  if (!opening.allowed) { if (opening.message) notice(opening.message); return; }
+  const workspace = db;
+  const target = { workspace, book, chapterId: db.chapterId };
+  const here = () => db === workspace && project() === book;
   const header = '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + ' · 计划 v' + p.planVersion + ' · 目标 ' + p.targetCount + ' 章</p>';
   const save = async (mutate) => {
     const previous = structuredClone(book);
     mutate();
-    persist(() => Object.assign(book, previous));
-    if (!await latestSave) { render(); throw failureError('save', '保存失败，未提交此次改动。'); }
-    render();
+    target.chapterId = here() ? db.chapterId : target.chapterId;
+    persist(() => Object.assign(book, previous), false, target);
+    if (!await latestSave) { if (here()) render(); throw failureError('save', '保存失败，未提交此次改动。'); }
+    if (here()) render(); else syncFormalChrome();
     return false;
   };
   if (action === 'append') {
@@ -1291,7 +1312,7 @@ function confirmAppend(action, key, data) {
       const purpose = String(values.get('purpose') || '').trim();
       dialog.close();
       const controller = new AbortController();
-      formalJob = { controller };
+      formalJob = { controller, workspace, book, projectId: book.id, kind: 'append' };
       try {
         beginAppend(book, count, purpose);
         await save(() => {});
@@ -1339,7 +1360,7 @@ function confirmAppend(action, key, data) {
           }
           if (skipBatch) continue;
           const { result } = parsedReply;
-          if (project() !== book || closing) throw failureError('stale');
+          if (closing || !workspace.projects.includes(book)) throw failureError('stale');
           formatRetries = 0;
           errors = [];
           stageAppendBatch(book, batch, result);
@@ -1350,7 +1371,7 @@ function confirmAppend(action, key, data) {
       } catch (error) {
         if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
         notice(failureText(controller.signal.aborted ? 'cancelled' : error.failureCode, 'prepare', error.authorDetail ?? '', error.transportHint));
-      } finally { formalJob = null; view = 'write'; render(); }
+      } finally { formalJob = null; if (here()) { view = 'write'; render(); } else syncFormalChrome(); }
       return false;
     });
     return;
@@ -1376,10 +1397,13 @@ function confirmAppend(action, key, data) {
 
 function confirmWriting(action, key, data) {
   const book = project(), current = chapter();
-  const state = capabilityState(book, current, { desktop, closing, activeTask: Boolean(formalJob), wrongTarget: Boolean(key && key !== book?.id && key !== current?.id) });
+  const state = capabilityState(book, current, { desktop, closing, ...taskFlags(book), wrongTarget: Boolean(key && key !== book?.id && key !== current?.id) });
   const decision = capabilityPolicy('production-' + action, state, 'confirm');
   if (!decision.allowed) { notice(decision.message || pausedWritingText(book.production?.writingBatch) || '当前不能执行这个操作。'); return; }
   const p = book.production, batch = p.writingBatch;
+  const workspace = db;
+  const taskTarget = { workspace, book, chapterId: db.chapterId };
+  const here = () => db === workspace && project() === book;
   const header = '<p>作品：' + escape(book.title) + ' · ' + escape(book.id) + ' · 计划 v' + p.planVersion + '</p>';
   const target = c => '<li>' + escape(chapterLabel(book, c.id)) + ' · ' + escape(c.id) + ' · 正文 v' + c.version + '</li>';
   const basis = () => contentOf(book);
@@ -1394,9 +1418,10 @@ function confirmWriting(action, key, data) {
   const save = async (mutate) => {
     const previous = structuredClone(book);
     mutate();
-    persist(() => Object.assign(book, previous));
-    if (!await latestSave) { render(); throw failureError('save', '保存失败，未提交此次改动。'); }
-    render();
+    taskTarget.chapterId = here() ? db.chapterId : taskTarget.chapterId;
+    persist(() => Object.assign(book, previous), false, taskTarget);
+    if (!await latestSave) { if (here()) render(); throw failureError('save', '保存失败，未提交此次改动。'); }
+    if (here()) render(); else syncFormalChrome();
     return false;
   };
   if (action === 'write-pause') {
@@ -1462,7 +1487,7 @@ function confirmWriting(action, key, data) {
       guard();
       const controller = new AbortController();
       const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
-      formalJob = { controller };
+      formalJob = { controller, workspace, book, projectId: book.id, kind: 'handoff' };
       dialog.close();
       let task = null;
       try {
@@ -1470,7 +1495,7 @@ function confirmWriting(action, key, data) {
         task = pushTask({ kind: 'handoff', action: '重新提取事实与角色状态', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: '正在等模型返回', target: { view: 'write', chapterId: current.id, dock: 'context' }, source: { type: 'handoff', id: attempt.id }, dedupeKey: 'handoff:' + book.id + ':' + current.id });
         activeHandoff = { taskId: task.id, projectId: book.id, chapterId: current.id, controller };
         notice('已开始：重新提取第 ' + chapterNumber(book, current.id) + ' 章事实与角色状态');
-        render();
+        if (here()) render(); else syncFormalChrome();
         const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
         if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
         const review = stageHandoff(book,current,result);
@@ -1486,7 +1511,7 @@ function confirmWriting(action, key, data) {
         if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: '已取消，原正文和资料未改动。' } } : { status: 'failed', error: { code: code || 'operation', message: reason, ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
         notice(reason);
       }
-      finally { activeHandoff = activeHandoff?.taskId === task?.id ? null : activeHandoff; formalJob = null; render(); }
+      finally { activeHandoff = activeHandoff?.taskId === task?.id ? null : activeHandoff; formalJob = null; if (here()) render(); else syncFormalChrome(); }
       return false;
     });
 
@@ -1496,15 +1521,18 @@ function confirmWriting(action, key, data) {
 async function startFormalWriting(book, batch, actionLabel = '生成正文') {
   const controller = new AbortController();
   const p = book.production;
+  const workspace = db;
+  const here = () => db === workspace && project() === book;
   let checkpoint = structuredClone(book);
-  let chapterId = db.chapterId;
-  formalJob = { controller };
+  let savedChapterId = db.chapterId;
+  const job = formalJob = { controller, workspace, book, projectId: book.id, kind: 'writing' };
   let task = null;
   const save = async () => {
-    persist(() => { Object.assign(book, checkpoint); db.chapterId = chapterId; });
+    const chapterId = here() ? db.chapterId : savedChapterId;
+    persist(() => { Object.assign(book, checkpoint); if (here()) db.chapterId = chapterId; }, false, { workspace, book, chapterId });
     if (!await latestSave) throw failureError('save');
     checkpoint = structuredClone(book);
-    chapterId = db.chapterId;
+    savedChapterId = chapterId;
   };
   try {
     batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.transportHint; delete batch.diagnostic;
@@ -1516,13 +1544,13 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     task = pushTask({ kind: 'formal-writing', action: actionLabel, projectId: book.id, projectTitle: book.title, chapterId: fields.chapterId, chapterLabel: fields.chapterLabel, phase: fields.phase, progress: fields.progress, target: fields.target, source: { type: 'writingBatch', id: batch.id }, dedupeKey: 'formal-writing:' + book.id + ':' + batch.id });
     notice('已开始：' + actionLabel + (fields.chapterId ? ' · ' + chapterLabel(book, fields.chapterId) : ''));
     await save();
-    render();
-    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),repair:(input,signal) => generate('formal-prose-repair',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); render(); }});
+    if (here() && view === 'write') render(); else syncFormalChrome();
+    await runFormalWriting(book,batch,{signal:controller.signal,save,generate:(input,signal) => generate('formal-chapter',input,signal),repair:(input,signal) => generate('formal-prose-repair',input,signal),extract:(input,signal) => generate('formal-handoff',input,signal),onProgress:() => { if (task) touchTask(task.id, writingTaskFields(book, batch)); if (here() && view === 'write') render(); else syncFormalChrome(); }});
     if (batch.state === 'done') {
       const first = book.chapters.find(c => c.id === batch.chapterIds[0]);
       if (first) {
         if (task) touchTask(task.id, { chapterId: first.id, chapterLabel: chapterLabel(book, first.id), target: { view: 'write', chapterId: first.id } });
-        openChapter(first.id);
+        if (here() && view === 'write') openChapter(first.id);
         await save();
       }
     }
@@ -1533,7 +1561,7 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; delete restored.repair; }
     if (task) settleTask(task.id, restored?.state === 'paused' ? writingOutcome(restored) : { status: 'failed', error: { code: failureCode(error.failureCode), message: reason } });
     notice(reason);
-  } finally { formalJob = null; render(); }
+  } finally { if (formalJob === job) formalJob = null; if (here() && view === 'write') render(); else syncFormalChrome(); }
 }
 
 async function startTrial() {
@@ -1566,7 +1594,7 @@ const showEntryEditor = (key) => {
   const book = project();
   editEntry(book, key, group, { notice, showDialog(title, contents, submit) {
     showDialog(title, contents, async values => {
-      if (project() !== book || formalJob || closing) throw new Error('作品或任务已变化，请重新打开资料编辑。');
+      if (project() !== book || ownsFormalJob(book) || closing) throw new Error('作品或任务已变化，请重新打开资料编辑。');
       const previous = structuredClone({ entries: book.entries, relations: book.relations });
       const candidate = isFormal(book) ? book.production.pendingPlan : null;
       const basis = candidate?.basis;
@@ -1611,7 +1639,7 @@ function selectProject(key) {
 
 async function beginSwitch() {
   if (switching || closing) return false;
-  if (trialJob || formalJob || reviewing || project() && session().job) {
+  if (trialJob || reviewing || project() && session().job) {
     notice('正在生成，请先等任务完成，或在当前工作台取消。');
     return false;
   }
@@ -1803,7 +1831,7 @@ function appendMessage(state, role, text, artifact) {
 
 // 向导：打开助手时按真实状态说一次当前该走的步；同一步不重复念，也不动作品数据。
 function syncGuide(book) {
-  if (!book || dock !== 'assistant' || session().job || formalJob || trialJob) return;
+  if (!book || dock !== 'assistant' || session().job || ownsFormalJob(book) || trialJob) return;
   const text = announceGuide(session(), guideStep(book, modelConnection, { desktop: Boolean(desktop) }));
   // 重启后恢复的会话里已经有同一条向导语，不重复念一遍。
   if (text && !session().messages.some((item) => item.text === text)) appendMessage(session(), 'system', text);
@@ -2040,7 +2068,7 @@ function extractFacts(chapterId) {
 function assistantSend(text, mode = '') {
   if (!text) return;
   // 准备批次与连续筹备共用同一份任务记录：跑着的时候不再开第二个模型任务。
-  if (formalJob) { notice('基础筹备进行中，先暂停或等它停下再发消息。'); return; }
+  if (ownsFormalJob(project())) { notice('基础筹备进行中，先暂停或等它停下再发消息。'); return; }
   const local = !mode && localTool(text);
   if (!mode && isFormal(project())) {
     const available = { '准备进度':'production-status','检查缺项':'production-check','准备下一批':'production-prepare','生成下一批章纲':'production-outline','发布并放行':'production-release' };
@@ -2160,7 +2188,7 @@ function assistantSend(text, mode = '') {
         if (plan.tool.startsWith('production-')) {
           const writingTools = ['production-single', 'production-range', 'production-all', 'production-rewrite', 'production-resume', 'production-write-pause', 'production-handoff', 'production-finalize', 'production-reopen', 'production-close', 'production-body'];
           if (writingTools.includes(plan.tool)) {
-            const decision = capabilityPolicy(plan.tool, capabilityState(book, current, { desktop, closing, activeTask: Boolean(formalJob), wrongTarget: Boolean(plan.id && plan.id !== book.id && plan.id !== current?.id) }), 'confirm');
+            const decision = capabilityPolicy(plan.tool, capabilityState(book, current, { desktop, closing, ...taskFlags(book), wrongTarget: Boolean(plan.id && plan.id !== book.id && plan.id !== current?.id) }), 'confirm');
             if (!decision.allowed) return { message: decision.message || pausedWritingText(book.production?.writingBatch) || '这一步没有执行：当前不能执行这个操作。作品没有改动。' };
           } else if (!Object.hasOwn(actions, plan.tool)) return { message: '这一步没有执行：当前界面没有这个正式档操作的入口，请到「正文」或「写作准备」页继续。作品没有改动。' };
         }
@@ -2200,7 +2228,7 @@ function textArtifact(title, type, text) {
 
 function preparePlanArtifact(book, proposal) {
   return { ...planArtifact(book, proposal), async apply() {
-    if (switching || closing || trialJob || formalJob || project() !== book) throw new Error('当前工作区不允许执行该操作。');
+    if (switching || closing || trialJob || ownsFormalJob(book) || project() !== book) throw new Error('当前工作区不允许执行该操作。');
     const previous = structuredClone(book);
     const chapterId = db.chapterId;
     if (!applyPlanProposal(book, proposal)) throw new Error('作品资料或计划已变化，未应用，请重新生成。');
@@ -2238,7 +2266,7 @@ function prepareAssistantWrite(plan, book, current) {
     async apply() {
       if (project() !== book || chapter() !== current || before !== fingerprint()) throw new Error('操作目标已变化，请重新请求。');
       validateTool(plan, { db, book, chapter: current });
-      if (switching || closing || (trialJob && manuscript) || !capabilityPolicy(plan.tool, capabilityState(book, null, { activeTask: Boolean(formalJob) })).allowed) throw new Error('当前工作区不允许执行该操作。');
+      if (switching || closing || (trialJob && manuscript) || !capabilityPolicy(plan.tool, capabilityState(book, null, taskFlags(book))).allowed) throw new Error('当前工作区不允许执行该操作。');
       await dispatchAction(plan.tool, plan.id, plan.tool === 'restore' ? { assistantConfirmed: true } : plan.fields);
     },
   };
@@ -2625,7 +2653,7 @@ const actions = {
   'production-outline': () => confirmFormal('run'),
   'production-release': () => confirmFormal('release'),
   'production-restart': () => confirmFormal('restart'),
-  'production-pause': () => formalJob?.controller.abort(),
+  'production-pause': () => { if (formalJob && ownsFormalJob(project())) formalJob.controller.abort(); },
   'production-append': (key, data) => confirmAppend('append', key, data),
   'production-append-release': (key, data) => confirmAppend('append-release', key, data),
   'production-append-cancel': (key, data) => confirmAppend('append-cancel', key, data),
@@ -2710,7 +2738,7 @@ const actions = {
     if (!task || task.status !== 'running') return;
     if (task.kind === 'formal-prepare') {
       if (project()?.id !== task.projectId) { notice('请先打开该作品，再暂停筹备。'); return; }
-      formalJob?.controller.abort();
+      if (formalJob?.book?.id === task.projectId) formalJob.controller.abort();
       return;
     }
     if (task.kind !== 'formal-writing') return;
@@ -2775,7 +2803,7 @@ const actions = {
   'cancel-ai': () => {
     const state = session();
     // 筹备链也在「这次任务」里：面板上的取消要能停它，不能停不了还看着像在跑。
-    if (!state.job) { formalJob?.controller.abort(); return; }
+    if (!state.job) { if (ownsFormalJob(project())) formalJob.controller.abort(); return; }
     cancelModelJob(state, state.job);
     render();
   },
@@ -2820,7 +2848,7 @@ function refreshReview() {
 const approvalTasks = { acceptChange: ['接受修订并写入正文', '已写入正本，可撤销接受。'], acceptAll: ['接受全部修订并写入正文', '已写入正本，可撤销接受。'], undoRevision: ['撤销修订', '正文已恢复到修订前。'] };
 
 async function reviewOp(op, payload, message, onError = null) {
-  if (isFormal(project()) && (formalJob || reviewing)) { notice('请先等当前任务完成。'); return null; }
+  if (isFormal(project()) && (ownsFormalJob(project()) || reviewing)) { notice('请先等当前任务完成。'); return null; }
   reviewing++;
   try {
     const book = project();
@@ -2938,7 +2966,7 @@ function selectionFocus(range) {
 
 async function submitComposer() {
   if (!composer) return;
-  if (isFormal(project()) && (formalJob || reviewing)) { notice('请先等当前任务完成。'); return; }
+  if (isFormal(project()) && (ownsFormalJob(project()) || reviewing)) { notice('请先等当前任务完成。'); return; }
   const { startId, endId, range } = composer;
   const noteEl = composer.el.querySelector('#review-composer-note');
   const hint = composer.el.querySelector('#review-composer-hint');
@@ -3077,7 +3105,7 @@ const reviewActions = {
     render();
   },
   'review-generate': (annotationId) => {
-    if (isFormal(project()) && (formalJob || reviewing)) return;
+    if (isFormal(project()) && (ownsFormalJob(project()) || reviewing)) return;
     if (reviewState?.settings?.provider === 'zhijian' && !modelAvailable()) return;
     if (reviewUi.busy?.[annotationId]) return;
     const book = project(), current = chapter();
@@ -3183,7 +3211,8 @@ function dispatchAction(name, value, data) {
   if (name === 'open-assistant') return actions[name](value);
   if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
   if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-check', 'update-download', 'update-install'].includes(name)) return;
-  const decision = capabilityPolicy(name, capabilityState(project(), chapter(), { activeTask: Boolean(formalJob) }));
+  const book = project();
+  const decision = capabilityPolicy(name, capabilityState(book, chapter(), taskFlags(book)));
   if (!decision.allowed) {
     const hint = dock === 'context' && decision.feedback === 'context' && document.getElementById('formal-context-action-hint');
     if (hint) notice(decision.reason);

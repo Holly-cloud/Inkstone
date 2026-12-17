@@ -1,7 +1,9 @@
 import { isFormal, formalCanDraft } from '../project/formal-production.js';
 
-// 筹备运行中仍可浏览同作品内页面与筹备分组；编辑依据资料仍被 activeTask 拦截。
-const busyBypass = new Set(['preparation-details','production-pause','production-write-pause','production-status','production-check','close-dialog','task-center','close-task-panel','task-pause','task-cancel','task-jump','copy-failure-diagnostic','navigate','prep-group','prep-result-tab']);
+// 任务运行只锁所属作品的写入与破坏性工作区操作；窗口、导航、设置与只读浏览不受限。
+const writeLocked = new Set(['edit-project','edit-entry','edit-thread','edit-chapter','add-chapter','reorder-up','reorder-down','edit-fact','add-fact','edit-character-state','edit-character-mention','manual-edit','save-manuscript','restore','snapshot','revert-change','approve-chapter','tweak-draft','return-draft']);
+const workspaceLocked = new Set(['import','import-file','migrate','clear-data']);
+const otherTaskRunningText = '另一作品的任务正在运行，请等它结束或先切回暂停。';
 const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-ai','apply-plan','apply-proposal','specialist','edit-thread']);
 
 export const formalPremiseHint = '「编辑作品」可修改故事主线与结局；修改不会直接改动已发布的计划。';
@@ -64,10 +66,10 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
   if (name === 'workspace-write') visible = s.draftable;
   if (name === 'edit-character-state' || name === 'edit-character-mention') visible = !s.stale;
   if (surface === 'dispatch' || !name.startsWith('production-')) {
-    if (s.activeTask && !busyBypass.has(name)) {
+    if ((s.activeTask && writeLocked.has(name)) || ((s.activeTask || s.otherTaskRunning) && workspaceLocked.has(name))) {
       allowed = false;
       if (name === 'edit-entry') enabled = false;
-      message = '请先暂停或等准备批次完成。';
+      message = s.otherTaskRunning && !s.activeTask ? otherTaskRunningText : '请先暂停或等准备批次完成。';
     } else if (s.formal && legacy.has(name)) {
       allowed = false;
       message = formalRefusal(name, s.released);
@@ -78,17 +80,21 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
     if (['chain','run','restart','release','pause'].includes(action)) {
       visible = s.formal && !['ready','writing'].includes(s.phase) && (action === 'pause' ? s.activeTask : !s.activeTask && (action === 'release' || (action === 'restart' ? s.showRestart : s.hasBatch && !s.budgetSpent)));
       enabled = action !== 'release' || !s.errors?.length;
-      allowed = s.formal && !s.closing && (action === 'pause' ? s.activeTask : !s.activeTask && (action === 'release' ? enabled : (action === 'restart' ? !s.hasAppend && !s.resumable : !s.draftable && s.hasBatch) && !s.budgetSpent));
-      if (action === 'release' && s.errors?.length && s.formal && !s.closing && !s.activeTask) message = s.errors.join('；');
+      allowed = s.formal && !s.closing && (action === 'pause' ? s.activeTask : !s.activeTask && !s.otherTaskRunning && (action === 'release' ? enabled : (action === 'restart' ? !s.hasAppend && !s.resumable : !s.draftable && s.hasBatch) && !s.budgetSpent));
+      if (action === 'release' && s.errors?.length && s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning) message = s.errors.join('；');
+      else if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing) message = otherTaskRunningText;
     } else if (action.startsWith('append')) {
       visible = s.released && (action === 'append' ? !s.hasAppend : action === 'append-release' ? s.appendStatus === 'review' : s.hasAppend);
       enabled = !running && (action !== 'append-release' || !s.errors?.length);
-      allowed = s.formal && s.released && !s.closing && !s.activeTask && (action !== 'append-release' || !s.errors?.length);
-      if (!allowed && s.formal && s.released && !s.closing && !s.activeTask && action === 'append-release' && s.errors?.length) message = s.errors.join('；');
+      allowed = s.formal && s.released && !s.closing && !s.activeTask && !s.otherTaskRunning && (action !== 'append-release' || !s.errors?.length);
+      if (!allowed && s.formal && s.released && !s.closing && !s.activeTask) {
+        if (s.otherTaskRunning) message = otherTaskRunningText;
+        else if (action === 'append-release' && s.errors?.length) message = s.errors.join('；');
+      }
     } else {
       const fresh = !running && !s.resumable;
       const done = s.finalized && !s.generatingChapter;
-      const writing = s.formal && s.draftable && s.desktop && !s.closing && !s.wrongTarget && (!s.activeTask || action === 'write-pause');
+      const writing = s.formal && s.draftable && s.desktop && !s.closing && !s.wrongTarget && !s.otherTaskRunning && (!s.activeTask || action === 'write-pause');
       switch (action) {
         case 'write-pause': visible = running; allowed = s.activeTask && running; break;
         case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent; break;
@@ -105,6 +111,7 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       }
       if (!['single','range','all','resume','write-pause','close'].includes(action)) enabled = enabled && !running;
       allowed = writing && allowed;
+      if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing && action !== 'write-pause' && !message) message = otherTaskRunningText;
       if (writing && ['adopt','adopt-all'].includes(action) && s.hasAdoptable === false) {
         allowed = false;
         message = '没有可采纳的候选。请先处理硬冲突、形态硬项或过期稿。';

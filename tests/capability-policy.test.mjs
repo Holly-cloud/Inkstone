@@ -69,14 +69,40 @@ test('正式资料在空闲时可编辑、活动任务时仍拒绝编辑', () =>
   assert.equal(capabilityPolicy('edit-thread', { ...state, activeTask: true }, 'context').feedback, 'notice');
 });
 
-test('筹备运行中可浏览同作品页面与内容标签，编辑依据资料仍被拒绝', () => {
+test('筹备运行中窗口与导航全放行，只拒绝运行作品的写入与破坏性操作', () => {
   const busy = { formal: true, activeTask: true };
-  for (const name of ['navigate', 'prep-group', 'prep-result-tab', 'preparation-details', 'task-center', 'task-pause']) {
+  for (const name of ['home', 'switcher', 'open-project', 'pick-project', 'new-project', 'model-settings', 'dev-mode', 'model-group',
+    'rules-open', 'dock', 'export', 'update-panel', 'update-check', 'update-download', 'navigate', 'prep-group', 'prep-result-tab',
+    'task-center', 'close-dialog', 'open-assistant', 'close-dock', 'view-artifact', 'preparation-details', 'close-task-panel',
+    'task-pause', 'task-cancel', 'task-jump', 'copy-failure-diagnostic', 'production-pause', 'production-status', 'prompt']) {
     assert.equal(capabilityPolicy(name, busy).allowed, true, name);
   }
-  for (const name of ['edit-project', 'edit-entry', 'edit-thread', 'edit-chapter', 'save-manuscript', 'prompt']) {
-    assert.equal(capabilityPolicy(name, busy).allowed, false, name);
+  for (const name of ['edit-project', 'edit-entry', 'edit-thread', 'edit-chapter', 'add-chapter', 'reorder-up', 'reorder-down',
+    'edit-fact', 'add-fact', 'edit-character-state', 'edit-character-mention', 'manual-edit', 'save-manuscript', 'restore',
+    'snapshot', 'revert-change', 'approve-chapter', 'tweak-draft', 'return-draft', 'import', 'migrate', 'clear-data']) {
+    const decision = capabilityPolicy(name, busy);
+    assert.equal(decision.allowed, false, name);
+    assert.equal(decision.message, '请先暂停或等准备批次完成。', name);
   }
+  assert.equal(capabilityPolicy('edit-entry', busy).clickable, false);
+});
+
+test('任务按作品作用域：其他作品不锁写、不能误停或重复发起', () => {
+  const other = { formal: true, activeTask: false, otherTaskRunning: true, phase: 'setup', hasBatch: true, draftable: false, desktop: true };
+  assert.equal(capabilityPolicy('edit-entry', other, 'library').allowed, true);
+  assert.equal(capabilityPolicy('edit-fact', other).allowed, true);
+  assert.equal(capabilityPolicy('import', other).allowed, false);
+  assert.equal(capabilityPolicy('production-pause', other, 'formal').visible, false);
+  for (const name of ['production-chain', 'production-run', 'production-release', 'production-restart']) {
+    const decision = capabilityPolicy(name, other, 'formal');
+    assert.equal(decision.allowed, false, name);
+    assert.equal(decision.message, '另一作品的任务正在运行，请等它结束或先切回暂停。', name);
+  }
+  const writing = { ...other, phase: 'writing', draftable: true, hasChapter: true, canStart: true, batchState: '' };
+  const single = capabilityPolicy('production-single', writing, 'formal');
+  assert.deepEqual([single.allowed, single.message], [false, '另一作品的任务正在运行，请等它结束或先切回暂停。']);
+  const own = { ...other, activeTask: true, otherTaskRunning: false };
+  assert.equal(capabilityPolicy('production-pause', own, 'formal').allowed, true);
 });
 
 test('版本与硬冲突不把显示和执行的旧差别抹掉', () => {
