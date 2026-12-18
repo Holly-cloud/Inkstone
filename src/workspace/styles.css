@@ -270,7 +270,7 @@ dialog::backdrop { background: #312c4654; }
 .dialog-body .material-switch:has(:checked) { border-color: var(--ink); font-weight: 600; }
 .dialog-body .material-switch input { margin: 0; width: auto; }
 .material-panel { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fbfaf8; }
-.material-panel[hidden], .material-check[hidden], [data-material-reference-row][hidden], [data-material-warning-row][hidden] { display: none; }
+.material-panel[hidden], .material-check[hidden], [data-material-usage-row][hidden], [data-material-warning-row][hidden] { display: none; }
 .material-kinds { margin: 0; padding: 0; border: 0; min-width: 0; }
 .material-kinds legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: var(--size-small); }
 .material-kind-list { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -299,6 +299,19 @@ dialog::backdrop { background: #312c4654; }
 .dialog-body .material-import-options input { width: auto; margin: 0; }
 .material-import-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #faf8fc; color: #5c544c; font-size: 12px; line-height: 1.5; }
 .material-import-banner > span { margin-right: auto; }
+.material-usage { margin: 0; padding: 0; border: 0; min-width: 0; }
+.material-usage[hidden] { display: none; }
+.material-usage legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: var(--size-small); }
+.material-usage-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.dialog-body .material-usage-option { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; font-size: var(--size-small); cursor: pointer; }
+.dialog-body .material-usage-option:has(:checked) { border-color: var(--ink); font-weight: 600; }
+.dialog-body .material-usage-option input { width: auto; margin: 0; }
+.imported-handoff-panel { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fbfaf8; font-size: var(--size-small); }
+.imported-handoff-panel p { margin: 0; }
+.imported-handoff-panel .prep-footer { margin-top: 2px; }
+.imported-chapter-notice { border: 1px solid #e6d8bd; background: #fff8e9; }
+.imported-badge { margin-left: 6px; background: #ece4f7; color: #412f7e; }
+
 
 .form-grid, .check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 fieldset { min-width: 0; border: 1px solid var(--rule); border-radius: var(--control-radius); }

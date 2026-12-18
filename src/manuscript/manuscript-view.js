@@ -9,6 +9,7 @@ import { chapterLabel, chapterNumber, chapterStatus, countWords } from '../chapt
 import { draftIsCurrent } from './draft-workflow.js';
 import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views.js';
 import { isFormal } from '../project/formal-production.js';
+import { resolveMaterialUsage } from '../project/material.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { validateAppendPlan } from '../project/formal-append.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
@@ -30,6 +31,10 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
   const context = chapterContext(book, current);
   const active = chapterNumber(book, current.id);
   const formal = isFormal(book);
+  const importedCount = book.chapters.filter((chapter) => chapter.imported?.locked === true).length;
+  const materialUsage = book.material?.kind === 'manuscript' ? resolveMaterialUsage(book.material, formal) : '';
+  const freeImportBanner = !formal && materialUsage === 'continuation' && book.chapters.length > 0;
+  const formalImportBanner = formal && materialUsage === 'continuation' && importedCount > 0;
   const pending = formal ? null : current.pendingDraft;
   const isEditing = !formal && !pending && editingChapter === current.id && !trialRunning;
   const staleHandoff = handoffStale(capabilityState(book, current));
@@ -38,18 +43,20 @@ export function editor(book, current, { directoryOpen, directoryQuery, editingCh
     <div class="mobile-directory">${button('章节目录', 'directory', { graphic: 'files', style: 'toolbar', pressed: directoryOpen })}<span>第 ${pad(active)} 章 / ${pad(book.chapters.length)} 章</span></div>
     ${chapterDirectory(book, current, directoryQuery)}
     <div class="editor-pane" data-chapter="${escape(current.id)}">
-      ${!formal && book.material?.kind === 'manuscript' && book.chapters.length ? `<div class="material-import-banner" role="group" aria-label="已导入已有正文"><span>已从开书素材导入 ${book.chapters.length} 章（默认写作中，定稿由你确认）</span>${button('继续本章', 'continue', { style: 'toolbar' })}${button('新建下一章', 'add-chapter', { style: 'toolbar' })}</div>` : ''}
+      ${freeImportBanner ? `<div class="material-import-banner" role="group" aria-label="已导入已有正文"><span>已从开书素材导入 ${book.chapters.length} 章已有正文，后续从正文之后续写（默认写作中，定稿由你确认）</span>${button('继续本章', 'continue', { style: 'toolbar' })}${button('新建下一章', 'add-chapter', { style: 'toolbar' })}</div>` : ''}
+      ${formalImportBanner ? `<div class="material-import-banner" role="status"><span>已导入开书已有正文前 ${importedCount} 章（受保护，AI 不会重写）；后续从第 ${importedCount + 1} 章续写。</span></div>` : ''}
       <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
       <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : pending ? 'files' : 'pen')}<span>${reviewMode ? '审阅' : pending ? '待审稿' : '当前手稿'}</span></div>
         <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${!capabilityPolicy('review-toggle', capabilityState(book, current), 'manuscript').visible ? '' : button('我要修改', 'review-toggle', { graphic: 'pen', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '对正文提出修改意见或批注', pressed: reviewMode })}${formal ? (current.previousBody ? button('查看旧稿', 'previous-body', { style: 'ghost labeled-tool' }) : '') : button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}</div>
       </div>
       <div class="paper-content">
-        <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(formal ? formalChapterStatus(book, current) : chapterStatus(current), 'chapter-state')}</div>
+        <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(formal ? formalChapterStatus(book, current) : chapterStatus(current), 'chapter-state')}${formal && current.imported?.locked ? '<span class="badge imported-badge" title="作者导入的已有正文，受保护">作者导入 · 受保护</span>' : ''}</div>
         <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
         ${!capabilityPolicy('edit-chapter', capabilityState(book), 'manuscript').visible ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : pending ? button(pending.rewrite ? '微调整章重写稿' : '微调待审稿', 'tweak-draft', { graphic: 'pen', style: 'ghost subtle' }) : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
         ${blockPlaceholder(placeholderBody(pending?.body ?? current.body) || placeholderPlan({ outlines: [current] })) ? '<p role="status">' + placeholderNotice + '</p>' : ''}
         ${activeHandoff ? `<div class="review-notice is-running" role="status"><span class="task-dot" aria-hidden="true"></span><span>正在重新提取事实与角色状态…</span><span class="notice-meta">最近活动：<time data-task-clock="${escape(activeHandoff.lastAt)}">${escape(relativeTime(activeHandoff.lastAt, Date.now()))}</time></span><span class="review-notice-actions">${button('取消', 'task-cancel', { value: activeHandoff.taskId, style: 'ghost subtle' })}</span></div>` : staleHandoff ? `<div class="review-notice" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。 ${button('重新提取事实与角色状态', 'review-reextract', { value: current.id, style: 'toolbar', disabled: busy || !capabilityPolicy('production-handoff', capabilityState(book, current), 'formal').clickable })}</div>` : ''}
         <div class="paper-rule"></div>
+        ${formal && current.imported?.locked ? `<div class="review-notice imported-chapter-notice" role="status">本章是开书时导入的已有正文（前 ${importedCount} 章），受保护，AI 不会重写；可手动编辑正文、重开或重新定稿。</div>` : ''}
         ${reviewMode ? reviewPaper(reviewState, reviewUi) : pending ? `<div class="candidate-preview"><p class="eyebrow candidate-source">${blockPlaceholder(placeholderBody(pending.body)) ? placeholderNotice : pending.edited ? (pending.rewrite ? '人工微调后的整章重写稿（将替换现有正文）' : '人工微调后的新增稿') : (pending.rewrite ? 'AI 整章重写稿（将替换现有正文）' : 'AI 新增稿')}</p>${techniquesUsedLine(pending.techniquesUsed, book)}${originalityPanel(pending.originality)}${proseCheckPanel(pending.proseCheck, pending.edited)}<p class="candidate-copy">${escape(pending.after)}</p>${current.body ? `<details class="original-copy"><summary>展开原手稿对照 · ${fmt(countWords(current.body))} 字</summary><p>${escape(current.body)}</p></details>` : ''}</div>` : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '本章还没有正文。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
 ${escape(current.body)}</textarea>`}
       </div>
@@ -116,11 +123,12 @@ function formalWorkflow(book, current, feedback, flags = {}) {
   const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart), activeTask: busy });
   const action = (label, name, style = 'console-action', value = current.id) => productionButton(state, name, label, value, style, busy && name !== 'write-pause');
   const running = batch?.state === 'running';
+  const imported = current.imported?.locked === true;
   const status = state.generatingChapter ? '生成中' : state.finalized ? '已定稿' : state.hasBody ? '已生成' : '未生成';
   const primary = running ? action('暂停正文生成', 'write-pause', 'console-main', book.id)
     : state.resumable ? (state.budgetSpent ? action('收口本批生成', 'close', 'console-main', book.id) : action('继续正文生成', 'resume', 'console-main', book.id))
-    : state.finalized ? action('重新提取事实', 'handoff', 'console-main') || button('重新提取事实', '', { style: 'console-main', disabled: true })
-    : state.hasBody ? action('重写本章', 'rewrite', 'console-main') : action('生成本章', 'single', 'console-main');
+    : state.finalized ? (imported && state.handoffCurrent ? action('重开本章', 'reopen', 'console-main') : action('重新提取事实', 'handoff', 'console-main') || (imported ? action('重开本章', 'reopen', 'console-main') : button('重新提取事实', '', { style: 'console-main', disabled: true })))
+    : state.hasBody ? (imported ? (action('定稿本章', 'finalize', 'console-main') || action('编辑正文', 'body', 'console-main')) : action('重写本章', 'rewrite', 'console-main')) : action('生成本章', 'single', 'console-main');
   const group = (items, className, label) => {
     const row = items.filter(Boolean).join('');
     return row ? `<div class="${className}" role="group" aria-label="${label}">${row}</div>` : '';
@@ -137,6 +145,7 @@ function formalWorkflow(book, current, feedback, flags = {}) {
       <h3>${escape(chapterLabel(book, current.id))}</h3>
       <p class="console-meta"><span class="console-num">${fmt(countWords(current.body))} / ${fmt(current.goal)}</span> 字</p>
       <div class="console-primary">${primary}</div>
+      ${state.importedBlocked ? `<p class="console-meta console-error" role="status" data-imported-blocked>已导入前 ${state.importedCount} 章的事实与交接尚未就绪：请先完成提取并处理需核对项，再从第 ${state.importedCount + 1} 章续写。</p>` : ''}
       ${techniquesUsedLine(current.techniquesUsed, book)}${current.originality?.revision === current.version ? originalityPanel(current.originality) : ''}
       ${group([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), state.resumable && state.budgetSpent ? '' : action('收口本批生成', 'close', 'console-action', book.id)], 'console-actions console-chapter-actions', '本章操作')}
       ${group([action('从本章起连续生成', 'range', 'console-action console-batch'), action('生成全部未生成章', 'all', 'console-action console-batch', book.id)], 'console-actions console-range', '批量生成')}

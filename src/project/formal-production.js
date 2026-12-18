@@ -5,8 +5,11 @@ import { buildPlannedHandoffs } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { parseReplyJson } from '../model-access/reply-json.js';
 import { buildMigrationBrief, formalBasisSuffix, isMigrationProject } from '../book-migration/migration-model.mjs';
-import { materialFingerprint, materialKindLabel, utf8Bytes } from './material.js';
-import { MODEL_INPUT_LIMIT, MODEL_INPUT_RESERVE, withFormalMaterial } from './material-context.js';
+import { materialFingerprint, materialKindLabel, resolveMaterialUsage, utf8Bytes } from './material.js';
+import { MODEL_INPUT_LIMIT, MODEL_INPUT_RESERVE, formalContinuationSummary, hasImportedChapters, withFormalMaterial } from './material-context.js';
+import { fingerprint } from '../review/core/ids.mjs';
+import { factStatus } from '../story-library/continuity.js';
+export { hasImportedChapters };
 
 export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80, migrationSource: 0 });
 // 20 章沿用 60 章的每章 1.5 次筹备额度（90 / 60 × 20 = 30）；60/80 保持已翻倍值。
@@ -34,6 +37,14 @@ const baseSendingScope = '书名、题材、创作意图、目标字数、当前
 export function sendingScope(book, context = 'prepare') {
   if (!book?.material) return baseSendingScope;
   if (context === 'release') return '';
+  const usage = resolveMaterialUsage(book.material, true);
+  if (usage === 'continuation') {
+    const summary = formalContinuationSummary(book);
+    const base = baseSendingScope.replace('不含正文、其他作品或密钥。', '');
+    return context === 'writing'
+      ? base + '已导入的前 ' + summary.count + ' 章已有正文作为前情（仅带入相关前章章尾、计划交接与确认事实）；不含旧稿、其他作品或密钥。'
+      : base + '本作开书时已导入前 ' + summary.count + ' 章已有正文：故事、人物关系与世界规则、时间线及覆盖其范围的叙事段和章纲会收到这些章节的当前完整正文（共 ' + summary.bytes + ' 字节，不截断）；其余 ' + Math.max(0, summary.total - summary.count) + ' 章为后续规划；不含未导入原稿的摘要片段、其他作品或密钥。';
+  }
   const extra = context === 'writing'
     ? '对应章节的原文片段（最多约 6 KiB，经未揭晓伏笔过滤；无可靠对应片段时不附）'
     : '作者摘要与相关原文片段（按批次限额节选，不是整份原文；本批覆盖范围见确认提示）';
@@ -124,7 +135,14 @@ export function formalBatchView(book, { running = false, batch } = {}) {
   return { state, progress: { done, total: batches.length, remaining: batches.length - done }, stages, batches, stop };
 }
 export function formalBasis(book) {
-  const base = [book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(c => [c.id,c.title,c.goal,c.beat,c.writingBrief]), book.entries, book.relations, book.threads];
+  const chapterRow = (c) => {
+    const row = [c.id, c.title, c.goal, c.beat, c.writingBrief];
+    if (c.imported?.locked !== true) return row;
+    const facts = (book.facts ?? []).filter((fact) => fact.chapterId === c.id && factStatus(book, fact) === '已确认')
+      .map((fact) => [fact.kind, fact.claim, fact.quote, fact.revision]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    return [...row, c.imported.sourceId, c.imported.locked, c.imported.initialFingerprint, c.version, fingerprint(c.body ?? ''), c.state, facts];
+  };
+  const base = [book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(chapterRow), book.entries, book.relations, book.threads];
   const suffix = formalBasisSuffix(book);
   const extra = [...suffix, ...(book.material ? [{ material: materialFingerprint(book.material) }] : [])];
   return JSON.stringify(extra.length ? [...base, ...extra] : base);
@@ -159,9 +177,39 @@ export function formalInputProblem(book, batch) {
   try { input = formalInput(book, batch); } catch (error) { return error?.message || '筹备输入无法构造，请检查资料。'; }
   const bytes = utf8Bytes(JSON.stringify(input));
   const limit = MODEL_INPUT_LIMIT - MODEL_INPUT_RESERVE;
-  if (bytes > limit) return '本批基础资料与开书素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未扣调用额度。';
+  if (bytes > limit) {
+    if (resolveMaterialUsage(book.material, true) === 'continuation' && hasImportedChapters(book)) {
+      const summary = formalContinuationSummary(book);
+      return '已导入前 ' + summary.count + ' 章完整正文与本批基础资料合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），不会截断历史；请先缩减已导入正文或故事资料；未扣调用额度。';
+    }
+    return '本批基础资料与开书素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未扣调用额度。';
+  }
   return '';
 }
+
+// 已导入正文的事实/交接提取状态：发布后必须全部成功且无必需交接待核对，才能从第 K+1 章续写。
+export function importedHandoffPending(book) {
+  if (!book?.production?.plan || !hasImportedChapters(book)) return [];
+  const rows = book.production.plan.handoffs ?? buildPlannedHandoffs(book, book.production.plan);
+  return book.chapters.filter((chapter) => chapter.imported?.locked === true && (
+    chapter.confirmedHandoff?.revision !== chapter.version || !Array.isArray(chapter.confirmedHandoff.rows) ||
+    rows.filter((row) => row.chapterId === chapter.id).some((row) => !chapter.confirmedHandoff.rows.some((got) => got.key === row.key))
+  ));
+}
+export function importedHandoffIssues(book) {
+  if (!book?.production?.plan || !hasImportedChapters(book)) return [];
+  const rows = book.production.plan.handoffs ?? buildPlannedHandoffs(book, book.production.plan);
+  const issues = [];
+  for (const chapter of book.chapters) {
+    if (chapter.imported?.locked !== true || chapter.confirmedHandoff?.revision !== chapter.version) continue;
+    for (const row of rows.filter((item) => item.chapterId === chapter.id && item.hard)) {
+      const got = chapter.confirmedHandoff.rows.find((item) => item.key === row.key);
+      if (!got || got.status !== 'same') issues.push({ chapterId: chapter.id, key: row.key, category: row.category, status: got?.status ?? 'unknown' });
+    }
+  }
+  return issues;
+}
+export const importedHandoffReady = (book) => !hasImportedChapters(book) || (importedHandoffPending(book).length === 0 && importedHandoffIssues(book).length === 0);
 const filled = v => typeof v === 'string' && !!v.trim();
 const list = v => Array.isArray(v) ? v : [];
 // shortcut: 报错只用前 40 个字符定位条目，完整文本仍在回包里。
@@ -539,7 +587,10 @@ export function releaseFormalPlan(book, fingerprint) {
   book.threads = candidate.timeline.threads.map(t => ({ ...t, actualId: '', status: '待埋设' }));
   book.chapters.forEach((chapter,i) => {
     const { title, beat, povId, referenceIds, writingBrief, segmentId, day, placeId, threadIds, mustDeliver, hold, actions } = candidate.outlines[i];
-    Object.assign(chapter, { title, beat, povId, referenceIds, writingBrief, ...(segmentId ? { segmentId } : {}), planVersion, planMeta: { relativeTime: day, placeId, threadIds, mustDeliver, hold, actions } });
+    const shared = { beat, povId, referenceIds, writingBrief, ...(segmentId ? { segmentId } : {}), planVersion, planMeta: { relativeTime: day, placeId, threadIds, mustDeliver, hold, actions } };
+    // 导入章永远保留作者正文、版本、历史、原章名与作者状态，只补齐计划所需字段。
+    if (chapter.imported?.locked === true) Object.assign(chapter, shared);
+    else Object.assign(chapter, { title, ...shared });
   });
   p.pendingPlan = null;
   delete p.preparation;

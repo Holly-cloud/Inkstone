@@ -130,6 +130,7 @@ function migrationSlotFor(book, chapter, index) {
 }
 
 export function formalWritingInput(book, chapter, batch) {
+  if (chapter.imported?.locked === true) throw failureError('author-review', '本章是作者导入的已有正文，受保护，不能让 AI 重写；可编辑正文、重开或重新定稿。');
   const plan = book.production.plan;
   if (!plan || plan.planVersion !== batch.planVersion || chapter.planVersion !== batch.planVersion || protectedChapter(chapter)) throw failureError('stale', '章节未放行或需要显式重开。');
   const index = chapterNumber(book, chapter.id) - 1;
@@ -141,6 +142,8 @@ export function formalWritingInput(book, chapter, batch) {
     const from = book.chapters.find(item => item.id === row.chapterId);
     const actual = activeHandoff(from, row.key);
     if (row.reveal > index + 1 || !row.povIds.includes(outline.povId) || row.day > outline.day || secrets.some(secret => row.value.includes(secret))) continue;
+    const stored = from?.confirmedHandoff?.revision === from?.version ? from.confirmedHandoff.rows?.find(item => item.key === row.key) : null;
+    if (row.hard && from?.imported?.locked === true && from.confirmedHandoff?.revision === from.version && (!stored || stored.status === 'unknown')) throw failureError('author-review', '必需交接证据不足，需作者核对：' + row.category + '；请核对已导入正文或修正计划后再继续。');
     const invalid = from.recheck?.some(item => item.hard) || (actual && (actual.status === 'missing' || canonical(actual.value) !== canonical(row.value) || secrets.some(secret => (actual.value + actual.quote).includes(secret))));
     if (invalid && row.hard) throw failureError('author-review', '必需交接冲突：' + row.category + '，先请作者裁决。');
     if (invalid || (from?.confirmedHandoff?.revision === from.version && !actual)) continue;
@@ -266,6 +269,7 @@ export function refreshWritingChecks(book) {
 
 export function canAdoptFormal(book, chapter) {
   const draft = chapter.pendingDraft;
+  if (chapter.imported?.locked === true) return false;
   if (protectedChapter(chapter) || draft?.contextVersion !== 4 || draft.planVersion !== book.production.planVersion || draft.projectId !== book.id || draft.chapterId !== chapter.id || draft.revision !== chapter.version || chapter.recheck?.some(row => row.hard)) return false;
   // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能采纳，也就不能定稿。
   if (blockPlaceholder(placeholderBody(draft.body))) return false;
@@ -300,6 +304,7 @@ export function adoptFormal(book, chapters, lock) {
 }
 
 export function rollbackFormal(book, chapter, snapshotId = chapter.adoption?.snapshotId) {
+  if (chapter.imported?.locked === true) throw new Error('本章是作者导入的已有正文，受保护，不能回退覆盖作者正文。');
   const snapshot = chapter.history.find(row => row.id === snapshotId);
   if (!snapshot || protectedChapter(chapter) || chapter.pendingDraft) throw new Error('没有可用的回退快照，或该章需要先重开并处理候选。');
   saveVersion(chapter, '回退正式正文前');
@@ -323,6 +328,10 @@ const handoffExcerpt = (book, chapter) => {
 };
 
 export function formalHandoffInput(book, chapter, body = chapter.body) {
+  if (chapter.imported?.locked === true) {
+    const leaked = protectedSecrets(book, chapter).filter((secret) => String(body ?? '').includes(secret));
+    if (leaked.length) throw failureError('author-review', '已导入正文与当前计划的伏笔揭示时点冲突：正文包含尚未到回收章的伏笔真相，请修正计划或正文后再提取。');
+  }
   validateFormalText(book, chapter, body);
   chapter = { ...chapter, body };
   const { excerpt, scrub } = handoffExcerpt(book, chapter);

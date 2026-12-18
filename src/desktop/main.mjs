@@ -556,6 +556,7 @@ function registerHandlers() {
       const attempt = batch?.attempt;
       if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts) || !batch.parts.every(part => typeof part === 'string' && part.trim())) fail('正式正文未到已放行并保存的批次检查点。');
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
+      if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
       if (!chapter || chapter.planVersion !== batch.planVersion || !attempt || attempt.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式正文调用无效或已使用。');
       const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
       if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || attempt.used !== usedCalls || batch.parts.length >= chapterUsed) fail('正式正文没有已预留的调用额度。');
@@ -572,6 +573,7 @@ function registerHandlers() {
       const p = book?.production, batch = p?.writingBatch, repair = batch?.repair;
       if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已放行并保存的批次检查点。');
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
+      if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
       if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
       const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
       if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || repair.used !== usedCalls || batch.parts.length >= chapterUsed || !Number.isSafeInteger(repair.round) || repair.round < 1 || repair.round > PROSE_REPAIR_ROUNDS || typeof repair.body !== 'string') fail('正文修复没有已预留的调用额度。');

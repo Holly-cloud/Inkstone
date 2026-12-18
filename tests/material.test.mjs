@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, chapterOrdinal, detectMaterialKind,
-  isChapterHeading, isSceneHeading, materialBrief, materialFingerprint, materialFromInput, materialTextIssue,
-  normalizeMaterialText, takeUtf8, utf8Bytes,
+  FORMAL_IMPORT_HISTORY_BYTES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, chapterOrdinal, detectMaterialKind,
+  formalImportIssue, formalImportRows, isChapterHeading, isSceneHeading, materialAllowsBootstrap, materialBrief, materialFingerprint,
+  materialFromInput, materialTextIssue, normalizeMaterialText, resolveMaterialUsage, takeUtf8, utf8Bytes,
 } from '../src/project/material.js';
 import { editProject, projectPage } from '../src/project/project-view.js';
 import { formalProject } from '../src/project/formal-production.js';
+import { writeBody } from '../src/chapters/chapter-model.js';
 import { exportText, mergeBackup, parseBackup } from '../src/project-transfer/backup.js';
 import { trialDirectory } from '../src/project/trial-production.js';
 
@@ -119,15 +120,40 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
   assert.match(form, /使用已有内容/u);
   assert.match(form, /data-material-panel hidden/u);
   assert.match(form, /name="materialKind" value="outline" checked/u);
+  assert.match(form, /data-material-usage hidden><legend>已有正文用法<\/legend>/u);
+  assert.match(form, /name="materialUsage" value="reference"/u);
+  assert.match(form, /name="materialUsage" value="continuation" checked/u);
+  assert.match(form, /范本参考/u);
+  assert.match(form, /正文续写/u);
+  assert.match(form, /我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。/u);
+  assert.match(form, /name="materialUsageAck"/u);
   assert.doesNotMatch(form, /<details|<summary/u);
 
-  const free = new URLSearchParams({ title: '续写书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialText: manuscript, materialSummary: ' 自填摘要 ' });
+  const free = new URLSearchParams({ title: '续写书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialUsage: 'continuation', materialUsageAck: '1', materialText: manuscript, materialSummary: ' 自填摘要 ' });
   assert.equal(submit(free), '作品已创建');
   assert.equal(created.intro, '');
-  assert.equal(created.chapters.length, 0, '创建只保存作品与素材，不调用模型也不导入章节');
+  assert.equal(created.chapters.length, 0, '自由写作创建只保存作品与素材，导入在确认弹窗后进行');
   assert.equal(created.material.kind, 'manuscript');
+  assert.equal(created.material.usage, 'continuation');
   assert.equal(created.material.summary, '自填摘要');
   assert.equal(created.material.sections.length, 3);
+  assert.match(projectPage(created), /data-action="import-material"/u);
+
+  // 自由写作 + 范本参考：不要求勾选确认，不出现导入入口，可基于参考生成起步方案。
+  const freeRef = new URLSearchParams({ title: '参考书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialUsage: 'reference', materialText: manuscript });
+  assert.equal(submit(freeRef), '作品已创建');
+  assert.equal(created.material.usage, 'reference');
+  assert.equal(materialAllowsBootstrap(created), true);
+  const freeRefPage = projectPage(created);
+  assert.doesNotMatch(freeRefPage, /data-action="import-material"/u);
+  assert.match(freeRefPage, /data-action="ai-bootstrap"/u);
+  assert.match(freeRefPage, /已有正文 · 范本参考/u);
+
+  // 旧素材没有 usage：自由写作保持可导入路径与起步方案原行为。
+  const legacyFree = { ...structuredClone(created), material: materialFromInput({ rawText: manuscript, kind: 'manuscript' }), chapters: [] };
+  assert.equal(resolveMaterialUsage(legacyFree.material, false), 'continuation');
+  assert.equal(materialAllowsBootstrap(legacyFree), true);
+  assert.match(projectPage(legacyFree), /data-action="import-material"/u);
 
   const clean = new URLSearchParams({ title: '无素材', genre: '', mode: 'manual' });
   submit(clean);
@@ -141,11 +167,22 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
   assert.match(created.material.rawText, /\uFFFD/u);
 
   const formalBase = { title: '计划书', genre: '悬疑', premise: '查清旧案。', mode: 'formal60', materialEnabled: '1', materialKind: 'manuscript', materialText: manuscript };
-  assert.throws(() => submit(new URLSearchParams(formalBase)), /仅作开篇参考.*不会把原稿当作已写章节/u);
-  submit(new URLSearchParams({ ...formalBase, materialReferenceAck: '1' }));
+  assert.throws(() => submit(new URLSearchParams(formalBase)), /请先勾选确认：我知道，已有正文会作为作品的一部分/u);
+  assert.throws(() => submit(new URLSearchParams({ ...formalBase, materialUsage: 'reference' })), /请先勾选确认：我知道，已有正文只作参考，不算已写章节/u);
+  submit(new URLSearchParams({ ...formalBase, materialUsage: 'reference', materialUsageAck: '1' }));
   assert.equal(created.production.mode, 'formal60');
   assert.equal(created.material.kind, 'manuscript');
+  assert.equal(created.material.usage, 'reference');
   assert.equal(created.chapters.length, 60);
+  assert.ok(created.chapters.every((chapter) => !chapter.body && !chapter.imported), '范本参考不导入正文');
+  // 计划写作 + 正文续写：前 K 章占名额并保存导入保护字段。
+  submit(new URLSearchParams({ ...formalBase, materialUsage: 'continuation', materialUsageAck: '1' }));
+  assert.equal(created.material.usage, 'continuation');
+  assert.equal(created.chapters.length, 60);
+  assert.deepEqual(created.chapters.slice(0, 3).map((chapter) => chapter.title), ['第一章 来信', '第二章 旧案', '第三章 真相']);
+  assert.ok(created.chapters.slice(0, 3).every((chapter) => chapter.state === '已完成' && chapter.version === 1 && chapter.body && chapter.imported?.locked === true && /^[a-f0-9]{16}$/u.test(chapter.imported.initialFingerprint)));
+  assert.equal(created.chapters[3].title, '第 4 章');
+  assert.equal(created.chapters[3].body, '');
   // 自动识别为正文但作者选择大纲时以作者选择为准。
   submit(new URLSearchParams({ title: '按选择', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: manuscript }));
   assert.equal(created.material.kind, 'outline');
@@ -214,4 +251,95 @@ test('备份：素材随 JSON 导出导入往返，TXT 不含素材，畸形与�
   assert.equal(merged.copied, 1);
   assert.equal(merged.skipped, 0);
   assert.equal(merged.db.projects.find((item) => item.id === 'copy-material').material.kind, 'manuscript');
+});
+
+const chapterText = (count) => Array.from({ length: count }, (_, i) => '第' + (i + 1) + '章 标题' + (i + 1) + '\n第' + (i + 1) + '章正文内容。').join('\n\n');
+const importedBook = () => {
+  const book = formalProject({ title: '续写备份', genre: '悬疑', premise: '查清旧案。' }, 'formal20');
+  book.material = materialFromInput({ rawText: chapterText(3), kind: 'manuscript', usage: 'continuation', createdAt: '2026-12-18T00:00:00.000Z' });
+  const rows = formalImportRows(book.material, 20);
+  rows.forEach((row, index) => {
+    const chapter = book.chapters[index];
+    chapter.title = row.title;
+    writeBody(chapter, row.body);
+    chapter.state = '已完成';
+    chapter.imported = { sourceId: row.sourceId, locked: true, initialFingerprint: row.initialFingerprint };
+  });
+  return book;
+};
+
+test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64 KiB 上限', () => {
+  const material = materialFromInput({ rawText: chapterText(3), kind: 'manuscript', usage: 'continuation' });
+  assert.deepEqual(formalImportRows(material, 20).map((row) => row.title), ['第1章 标题1', '第2章 标题2', '第3章 标题3']);
+  assert.equal(formalImportRows(materialFromInput({ rawText: '第一章 开篇\n短正文。', kind: 'manuscript', usage: 'continuation' }), 2).length, 1);
+  assert.throws(() => formalImportRows(material, 3), /少于计划总章数 3 章/u);
+  assert.throws(() => formalImportRows(material, 2), /少于计划总章数 2 章/u);
+  assert.match(formalImportIssue(analyzeMaterial('只有一段正文，没有章节标题。\n\n第二段。', { kind: 'manuscript' }), 20), /未识别到独立章标题/u);
+  assert.match(formalImportIssue(analyzeMaterial('第一章 重复\n内容。\n\n第一章 重复\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*重复章号/u);
+  assert.match(formalImportIssue(analyzeMaterial('第一章 空章\n\n第二章 有内容\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*空章/u);
+  const tooBig = '第一章 长章\n' + '字'.repeat(Math.ceil(FORMAL_IMPORT_HISTORY_BYTES / 3) + 16);
+  assert.match(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), new RegExp('超过正式档导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节', 'u'));
+});
+
+test('正文用法：指纹覆盖用法，旧素材默认规则与备份白名单/畸形拒绝', () => {
+  const reference = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'reference' });
+  const continuation = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'continuation' });
+  const legacy = materialFromInput({ rawText: manuscript, kind: 'manuscript' });
+  assert.notEqual(materialFingerprint(reference), materialFingerprint(continuation));
+  assert.notEqual(materialFingerprint(legacy), materialFingerprint(reference));
+  assert.equal(resolveMaterialUsage(reference, true), 'reference');
+  assert.equal(resolveMaterialUsage(continuation, true), 'continuation');
+  assert.equal(resolveMaterialUsage(legacy, true), 'reference');
+  assert.equal(resolveMaterialUsage(legacy, false), 'continuation');
+  assert.equal(materialBrief(legacy, { formal: true }).usageLabel, '范本参考');
+  assert.equal(materialBrief(legacy).usageLabel, '正文续写');
+  assert.equal(materialAllowsBootstrap({ material: legacy }), true);
+  assert.equal(materialAllowsBootstrap({ material: continuation }), false);
+  assert.equal(materialAllowsBootstrap({ material: reference }), true);
+  assert.throws(() => materialFromInput({ rawText: outline, kind: 'outline', usage: 'reference' }), /只有已有正文支持选择用法/u);
+  assert.throws(() => materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'other' }), /请选择已有正文的用法/u);
+
+  const book = importedBook();
+  const json = exportText(book, 'json');
+  assert.match(json, /"usage": "continuation"/u);
+  const restored = parseBackup(json).projects[0];
+  assert.deepEqual(restored.material, book.material);
+  assert.deepEqual(restored.chapters.slice(0, 3).map((chapter) => chapter.imported), book.chapters.slice(0, 3).map((chapter) => chapter.imported));
+  assert.equal(restored.chapters[3].imported, undefined);
+
+  const mutate = (fn) => { const bad = JSON.parse(json); fn(bad); return bad; };
+  for (const [bad, pattern] of [
+    [mutate((row) => { row.material.usage = 'other'; }), /开书素材用法/u],
+    [mutate((row) => { row.material.kind = 'outline'; }), /开书素材用法/u],
+    [mutate((row) => { row.chapters[5].imported = row.chapters[2].imported; row.chapters[2].imported = undefined; }), /导入章节顺序/u],
+    [mutate((row) => { row.chapters[5].imported = row.chapters[2].imported; }), /导入章节顺序/u],
+    [mutate((row) => { row.chapters.forEach((chapter) => { chapter.imported = { ...row.chapters[0].imported }; }); }), /导入章节数量/u],
+    [mutate((row) => { row.chapters[0].imported.locked = false; }), /导入章节数量/u],
+    [mutate((row) => { row.chapters[0].imported.initialFingerprint = 'bad'; }), /导入章节指纹/u],
+    [mutate((row) => { delete row.chapters[0].imported; delete row.chapters[1].imported; delete row.chapters[2].imported; }), /正文续写缺少导入章节/u],
+  ]) assert.throws(() => parseBackup(JSON.stringify(bad)), pattern);
+});
+
+test('备份：导入章提取进度与旧作品默认保持不变', () => {
+  const book = importedBook();
+  book.production.importedHandoff = { id: 'imported-handoff-1', chapterIds: book.chapters.slice(0, 3).map((chapter) => chapter.id), cursor: 1, state: 'paused', usedCalls: 2, callLimit: 6, perChapterLimit: 2, at: '2026-12-18T00:00:00.000Z', reason: '等待重试' };
+  const restored = parseBackup(JSON.stringify(book)).projects[0];
+  assert.deepEqual(restored.production.importedHandoff, book.production.importedHandoff);
+  const running = JSON.parse(JSON.stringify(book));
+  running.production.importedHandoff.state = 'running';
+  assert.equal(parseBackup(JSON.stringify(running)).projects[0].production.importedHandoff.state, 'paused');
+  for (const mutate of [
+    (b) => { b.production.importedHandoff.callLimit = 7; },
+    (b) => { b.production.importedHandoff.usedCalls = 99; },
+    (b) => { b.production.importedHandoff.chapterIds = ['nope']; },
+    (b) => { b.production.importedHandoff.state = 'other'; },
+    (b) => { b.production.importedHandoff.at = 'bad'; },
+  ]) { const bad = JSON.parse(JSON.stringify(book)); mutate(bad); assert.throws(() => parseBackup(JSON.stringify(bad)), /导入章提取/u); }
+  // 旧作品无 material.usage：计划写作默认范本参考，备份往返保留缺省。
+  const legacy = formalProject({ title: '旧参考', genre: '悬疑', premise: '查清旧案。' }, 'formal20');
+  legacy.material = materialFromInput({ rawText: manuscript, kind: 'manuscript', createdAt: '2026-12-18T00:00:00.000Z' });
+  const legacyRestored = parseBackup(JSON.stringify(legacy)).projects[0];
+  assert.equal(Object.hasOwn(legacyRestored.material, 'usage'), false);
+  assert.equal(materialBrief(legacyRestored.material, { formal: true }).usageLabel, '范本参考');
+  assert.equal(materialAllowsBootstrap({ ...legacyRestored, chapters: [] }), true, '旧自由素材仍可走原起步方案路径');
 });

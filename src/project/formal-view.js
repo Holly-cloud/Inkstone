@@ -1,9 +1,9 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput } from './formal-production.js';
-import { materialBrief } from './material.js';
-import { formalMaterialBlock } from './material-context.js';
+import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from './formal-production.js';
+import { materialBrief, resolveMaterialUsage } from './material.js';
+import { formalContinuationSummary, formalMaterialBlock, formalWrittenScopeNote } from './material-context.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationContent } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
@@ -126,6 +126,31 @@ function failureAttemptList(diagnostic) {
     + (attempt.message ? '<span class="failure-attempt-reason">' + escape(attempt.message) + '</span>' : '') + '</li>').join('') + '</ul>';
 }
 
+function importedHandoffPanel(book, action, released) {
+  if (!released || !hasImportedChapters(book)) return '';
+  const imported = book.chapters.filter((chapter) => chapter.imported?.locked === true);
+  const pending = importedHandoffPending(book);
+  const issues = importedHandoffIssues(book);
+  const record = book.production.importedHandoff;
+  const doneCount = imported.filter((chapter) => chapter.confirmedHandoff?.revision === chapter.version).length;
+  const total = imported.length;
+  const callLimit = record?.callLimit ?? pending.length * 2;
+  const perChapterLimit = record?.perChapterLimit ?? 2;
+  const usedCalls = record?.usedCalls ?? 0;
+  const status = record ? ({ running: '正在提取', paused: '已暂停', failed: '提取未完成', done: '提取完成', closed: '已结束' }[record.state] ?? record.state) : '';
+  const progress = pending.length
+    ? '已提取 ' + doneCount + '/' + total + ' 章 · 待提取 ' + pending.length + ' 章 · 本次预算最多 ' + callLimit + ' 次（每章最多 ' + perChapterLimit + ' 次' + (record ? '，已用 ' + usedCalls + ' 次' : '') + '）'
+    : '已提取 ' + doneCount + '/' + total + ' 章' + (record ? ' · 调用 ' + usedCalls + '/' + callLimit + ' 次' : '');
+  const issueText = issues.length
+    ? '有 ' + issues.length + ' 项必需交接待作者核对：' + issues.slice(0, 3).map((issue) => issue.category + (issue.status === 'unknown' ? '（证据不足）' : issue.status === 'missing' ? '（缺失）' : '（与计划不同）')).join('、') + (issues.length > 3 ? ' 等' : '')
+    : pending.length === 0 && total > 0 ? '已导入前 ' + total + ' 章的事实与交接提取完成，可从第 ' + (total + 1) + ' 章续写。' : '';
+  const button = action('production-import-handoff', pending.length ? '提取已导入正文事实' : '已导入正文事实已提取');
+  return '<section class="imported-handoff-panel" aria-label="已导入正文事实提取"><p><strong>已导入正文事实与交接</strong>' + (status ? ' · ' + escape(status) : '') + '</p>'
+    + '<p class="prep-note" data-imported-handoff-progress>' + escape(progress + (record?.reason ? ' · ' + record.reason : '')) + '</p>'
+    + (issueText ? '<p class="prep-note" data-imported-handoff-issues>' + escape(issueText) + '</p>' : '')
+    + (button ? '<div class="prep-footer">' + button + '</div>' : '') + '</section>';
+}
+
 function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const p = book.production, stop = ui.running || released ? null : p.preparation;
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
@@ -177,13 +202,22 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : '';
   const materialLine = (() => {
     if (!book.material) return '';
-    const brief = materialBrief(book.material);
-    let block = null;
-    try { block = batch ? formalInput(book, batch).authorMaterial : formalMaterialBlock(book, { kind: 'story' }); }
-    catch { block = formalMaterialBlock(book, { kind: 'story' }); }
+    const brief = materialBrief(book.material, { formal: true });
+    const importedCount = book.chapters.filter((chapter) => chapter.imported?.locked === true).length;
+    const continuation = resolveMaterialUsage(book.material, true) === 'continuation';
+    let coverageNote;
+    if (continuation) coverageNote = formalWrittenScopeNote(book);
+    else {
+      let block = null;
+      try { block = batch ? formalInput(book, batch).authorMaterial : formalMaterialBlock(book, { kind: 'story' }); }
+      catch { block = formalMaterialBlock(book, { kind: 'story' }); }
+      coverageNote = block?.note ?? '按批次字段说明发送';
+    }
     const scopeLabel = batch ? '下一批' : (isFirstPreparation(book.production) ? '首批' : '素材发送范围');
-    return '<p class="prep-note" data-material-coverage>开书素材：' + escape(brief.kindLabel + ' · ' + brief.chars + ' 字 · ' + brief.bytes + ' 字节' + (brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : '') + (brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : '')) + '。' + escape(scopeLabel + '发送范围：' + (block?.note ?? '按批次字段说明发送')) + '</p>'
-      + '<p class="prep-note" data-material-check>含作者自备开书素材：模型分批只收到摘要与节选，未做全书 AI 忠实度校验；发布前请对照原文人工核对候选。</p>';
+    return '<p class="prep-note" data-material-coverage>开书素材：' + escape(brief.kindLabel + (brief.usage ? ' · ' + brief.usageLabel : '') + ' · ' + brief.chars + ' 字 · ' + brief.bytes + ' 字节' + (brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : '') + (importedCount ? ' · 已导入前 ' + importedCount + ' 章' : '') + (brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : '')) + '。' + escape(scopeLabel + '发送范围：' + coverageNote) + '</p>'
+      + '<p class="prep-note" data-material-check>' + (continuation
+        ? '含已导入正文：前 ' + importedCount + ' 章为作者原稿并受保护，不会由 AI 重写；发布后需提取其事实与交接，且无必需交接待核对，才可从后续章节续写。'
+        : '含作者自备开书素材：模型分批只收到摘要与节选，未做全书 AI 忠实度校验；发布前请对照原文人工核对候选。') + '</p>';
   })();
   const routeLabel = ui.routes?.prepare || '';
   const routeHint = routeLabel && (batch || ui.running)
@@ -191,14 +225,18 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     : '';
   const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
   // 一句结论：当前状态 + 下一步该做什么。
-  const tail = released ? '六项资料已发布，正文可以开始写。'
-    : ui.running ? '正在逐批生成，跑完自动放行。'
+  const imported = hasImportedChapters(book);
+  const manualRelease = imported || Boolean(book.material && resolveMaterialUsage(book.material, true) === 'continuation');
+  const importedPending = imported ? importedHandoffPending(book).length : 0;
+  const tail = released
+    ? (imported && importedPending ? '计划已发布；请先提取已导入正文的事实与交接，再从后续章节续写。' : '六项资料已发布，正文可以开始写。')
+    : ui.running ? (manualRelease ? '正在逐批生成，完成后停在待发布，由你核对后手动发布。' : '正在逐批生成，跑完自动放行。')
       : spent ? '调用额度已用尽，不能再补后续批次。'
         : stop?.state === 'failed' ? '这一批没有保存，重试就能接着跑。'
           : stop?.state === 'paused' ? '已停在这一批，继续就接着跑。'
             : stop?.state === 'blocked' ? '整套候选未通过收尾校验，可按当前资料重建候选。'
-              : !batch ? '六项都到了，到「产出与发布」核对后发布放行。'
-              : isFirstPreparation(p) ? '点「' + startPreparationLabel + '」生成六项基础资料，校验通过后自动放行。'
+              : !batch ? (manualRelease ? '六项都到了，到「产出与发布」核对后手动发布。' : '六项都到了，到「产出与发布」核对后发布放行。')
+              : isFirstPreparation(p) ? '点「' + startPreparationLabel + '」生成六项基础资料，' + (manualRelease ? '校验通过后停在待发布，由你核对后手动发布。' : '校验通过后自动放行。')
                 : position + '，还没开始。';
   const migrationLine = isMigrationProject(book)
     ? (migrationReadyFor(book)
@@ -219,6 +257,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + (warnings.length ? '<p class="prep-note">筹备质量提醒 · 不阻断放行</p><ul class="prep-notes" aria-label="筹备质量提醒">' + warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul>' : '')
     + '<p class="prep-note">模型发送范围：' + escape(sendingScope(book, 'prepare', batch)) + '</p>'
     + materialLine
+    + importedHandoffPanel(book, action, released)
     + '<p class="prep-note">连续筹备会逐批调用模型，跑完自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + (stop ? '此前已完成 ' + done + '/' + total + ' 批。' : '') + '</p>'
     + '<div class="prep-footer">' + secondary + primary + '</div>';
 }

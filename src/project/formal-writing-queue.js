@@ -3,7 +3,7 @@ import { failureCode, failureError, failureText, isInvalidResponseFailure } from
 import { id } from '../chapters/chapter-model.js';
 import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, migrationCheckFor, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
 
-const eligible = (chapter, rewrite) => chapter.state !== '已完成' &&
+const eligible = (chapter, rewrite) => chapter.imported?.locked !== true && chapter.state !== '已完成' &&
   (rewrite || !chapter.body.trim());
 
 export function rangeBudget(book, startId, kind, count) {

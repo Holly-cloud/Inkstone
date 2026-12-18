@@ -7,7 +7,7 @@ import { buildPlannedHandoffs, characterStateFields } from '../project/formal-wr
 import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
 import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, profileHash } from '../book-migration/migration-model.mjs';
 import { normalizeOriginalityReport, normalizeTechniqueUsage, normalizeTechniques } from '../techniques/model.mjs';
-import { MATERIAL_KIND_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SECTIONS, MAX_MATERIAL_SUMMARY_BYTES, materialTextIssue, utf8Bytes } from '../project/material.js';
+import { MATERIAL_KIND_VALUES, MATERIAL_USAGE_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SECTIONS, MAX_MATERIAL_SUMMARY_BYTES, materialTextIssue, utf8Bytes } from '../project/material.js';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -115,6 +115,12 @@ function normalizeProduction(value, book) {
   if (!Object.hasOwn(formalModes, mode) || (mode === 'migrationSource' && !book.migration)) invalid('正式档目标章数');
   const targetCount = mode === 'migrationSource' ? integer(value.targetCount, '目标章数', 0, 1000) : integer(value.targetCount, '目标章数', initial, 100000);
   if (book.chapters.length !== targetCount) invalid('正式档目标章数');
+  const importedRows = book.chapters.filter((chapter) => chapter.imported);
+  if (importedRows.length) {
+    if (!(importedRows.length >= 1 && importedRows.length < targetCount) || importedRows.some((chapter) => chapter.imported.locked !== true)) invalid('导入章节数量');
+    if (book.chapters.slice(0, importedRows.length).some((chapter) => !chapter.imported) || book.chapters.slice(importedRows.length).some((chapter) => chapter.imported)) invalid('导入章节顺序');
+  }
+  if (book.material?.kind === 'manuscript' && book.material.usage === 'continuation' && !importedRows.length) invalid('正文续写缺少导入章节');
   const planVersion = integer(value.planVersion, '计划版本');
   const plan = value.plan == null ? null : normalizePlan(value.plan, targetCount, true);
   const pendingPlan = value.pendingPlan == null ? null : normalizePlan(value.pendingPlan, targetCount);
@@ -126,6 +132,21 @@ function normalizeProduction(value, book) {
   if (mode === 'migrationSource' && targetCount === 0 && (planVersion !== 0 || phase !== 'setup' || plan || pendingPlan)) invalid('迁书档位');
   if ((plan?.planVersion ?? 0) !== planVersion || (['ready', 'writing'].includes(phase) && !plan)) invalid('已发布计划版本');
   if (value.append != null) production.append = normalizeAppend(value.append, book, planVersion);
+  if (value.importedHandoff != null) {
+    const path = '导入章提取';
+    const row = object(value.importedHandoff, path);
+    const chapterIds = array(row.chapterIds, path + '章节', targetCount).map((key) => { const keyId = text(key, path + '章节', 128, true); if (!book.chapters.some((chapter) => chapter.id === keyId)) invalid(path + '章节'); return keyId; });
+    if (!chapterIds.length || new Set(chapterIds).size !== chapterIds.length) invalid(path + '章节');
+    const callLimit = integer(row.callLimit, path + '预算', 1, 100000);
+    const perChapterLimit = integer(row.perChapterLimit, path + '单章预算', 1, 1000);
+    if (callLimit > chapterIds.length * perChapterLimit) invalid(path + '预算');
+    const usedCalls = integer(row.usedCalls, path + '已用调用', 0, callLimit);
+    const cursor = integer(row.cursor, path + '游标', 0, chapterIds.length);
+    const at = text(row.at, path + '时间', 80, true);
+    if (!Number.isFinite(Date.parse(at))) invalid(path + '时间');
+    const state = pick(row.state, ['running', 'paused', 'done', 'failed', 'closed'], path + '状态');
+    production.importedHandoff = { id: identifier(row.id), chapterIds, cursor, state: state === 'running' ? 'paused' : state, usedCalls, callLimit, perChapterLimit, at, ...(typeof row.reason === 'string' && row.reason ? { reason: text(row.reason, path + '原因', 2000) } : {}) };
+  }
   const checkConfirmed = snapshot => {
     if (validateReleasedPlan(book, snapshot).length) invalid('已发布计划结构');
     snapshot.handoffs = buildPlannedHandoffs(book, snapshot);
@@ -375,11 +396,16 @@ function normalizeMaterial(raw) {
   const value = object(raw, path);
   if (integer(value.version, path + '版本', 1, 1) !== 1) invalid(path + '版本');
   const kind = pick(value.kind, MATERIAL_KIND_VALUES, path + '类型');
+  let usage;
+  if (value.usage !== undefined) {
+    usage = pick(value.usage, MATERIAL_USAGE_VALUES, path + '用法');
+    if (kind !== 'manuscript') invalid(path + '用法');
+  }
   const rawText = text(value.rawText, path + '原文', MAX_MATERIAL_BYTES, true);
   if (utf8Bytes(rawText) > MAX_MATERIAL_BYTES) invalid(path + '原文长度');
   const issue = materialTextIssue(rawText);
   if (issue.blocking) invalid(path + '原文格式');
-  const material = { version: 1, kind, rawText };
+  const material = { version: 1, kind, ...(usage ? { usage } : {}), rawText };
   if (value.summary !== undefined) {
     const summary = text(value.summary, path + '摘要', MAX_MATERIAL_SUMMARY_BYTES);
     if (utf8Bytes(summary) > MAX_MATERIAL_SUMMARY_BYTES) invalid(path + '摘要长度');
@@ -514,6 +540,14 @@ function normalizeProject(raw) {
         }) };
     }
     if (row.paragraphsBodyHash !== undefined) chapter.paragraphsBodyHash = text(row.paragraphsBodyHash, '段落指纹', 80, true);
+    if (row.imported !== undefined) {
+      const imported = object(row.imported, '导入章节');
+      const sourceId = text(imported.sourceId, '导入章节来源', 256, true);
+      const locked = pick(imported.locked, [true, false], '导入章节锁定');
+      const initialFingerprint = text(imported.initialFingerprint, '导入章节指纹', 64, true);
+      if (!/^[a-f0-9]{16}$/u.test(initialFingerprint)) invalid('导入章节指纹');
+      chapter.imported = { sourceId, locked, initialFingerprint };
+    }
     return chapter;
   });
   const chapterKeys = new Set(['', ...book.chapters.map((item) => item.id)]);

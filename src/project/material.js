@@ -7,7 +7,25 @@ export const MAX_MATERIAL_SUMMARY_BYTES = 6 * 1024;
 export const MAX_MATERIAL_SECTIONS = 500;
 export const MATERIAL_KINDS = Object.freeze({ outline: '小说大纲', manuscript: '已有正文', script: '剧本' });
 export const MATERIAL_KIND_VALUES = Object.freeze(Object.keys(MATERIAL_KINDS));
+export const MATERIAL_USAGES = Object.freeze({ reference: '范本参考', continuation: '正文续写' });
+export const MATERIAL_USAGE_VALUES = Object.freeze(Object.keys(MATERIAL_USAGES));
 export const materialKindLabel = (kind) => MATERIAL_KINDS[kind] ?? '素材';
+export const materialUsageLabel = (usage) => MATERIAL_USAGES[usage] ?? '';
+// 旧素材没有用法字段：计划写作按范本参考，自由写作按原有可导入路径。
+export const resolveMaterialUsage = (material, formal = false) => {
+  if (!material) return '';
+  if (material.kind !== 'manuscript') return '';
+  if (MATERIAL_USAGE_VALUES.includes(material.usage)) return material.usage;
+  return formal ? 'reference' : 'continuation';
+};
+export const materialAllowsBootstrap = (book) => {
+  const material = book?.material;
+  if (!material) return false;
+  // 旧素材没有用法字段：保持 P1 可用起步方案的原行为；新选的正文续写走导入章节。
+  return material.kind !== 'manuscript' || material.usage !== 'continuation';
+};
+// 正式档正文续写：限制可导入规模，完整历史不超过 64 KiB；超出时要求删减或改用参考。
+export const FORMAL_IMPORT_HISTORY_BYTES = 64 * 1024;
 
 export const normalizeMaterialText = (text) => String(text ?? '').replace(/\r\n?/gu, '\n').trim();
 export const materialChars = (text) => [...String(text ?? '').replace(/\s+/gu, '')].length;
@@ -215,7 +233,7 @@ export function analyzeMaterial(rawText, { kind } = {}) {
   };
 }
 
-export function materialFromInput({ rawText, kind, summary = '', createdAt } = {}) {
+export function materialFromInput({ rawText, kind, summary = '', usage, createdAt } = {}) {
   const text = normalizeMaterialText(rawText);
   if (!text) throw new Error('请粘贴要使用的内容，或关闭「使用已有内容」。');
   const bytes = utf8Bytes(text);
@@ -223,31 +241,39 @@ export function materialFromInput({ rawText, kind, summary = '', createdAt } = {
   const issue = materialTextIssue(text);
   if (issue.blocking) throw new Error(issue.blocking);
   if (!MATERIAL_KIND_VALUES.includes(kind)) throw new Error('请选择内容类型（小说大纲、已有正文或剧本）。');
+  let chosenUsage;
+  if (usage !== undefined && usage !== null && usage !== '') {
+    if (!MATERIAL_USAGE_VALUES.includes(usage)) throw new Error('请选择已有正文的用法（范本参考或正文续写）。');
+    if (kind !== 'manuscript') throw new Error('只有已有正文支持选择用法。');
+    chosenUsage = usage;
+  }
   const note = String(summary ?? '').trim();
   const summaryBytes = utf8Bytes(note);
   if (summaryBytes > MAX_MATERIAL_SUMMARY_BYTES) throw new Error('摘要超过 6 KiB 上限（当前 ' + summaryBytes + ' 字节），请删减后再创建。');
   const analysis = analyzeMaterial(text, { kind });
   const sections = analysis.sections.slice(0, MAX_MATERIAL_SECTIONS).map(({ id, title, start, end }) => ({ id, title, start, end }));
-  return { version: MATERIAL_VERSION, kind, rawText: text, ...(note ? { summary: note } : {}), ...(sections.length ? { sections } : {}), createdAt: createdAt ?? new Date().toISOString() };
+  return { version: MATERIAL_VERSION, kind, ...(chosenUsage ? { usage: chosenUsage } : {}), rawText: text, ...(note ? { summary: note } : {}), ...(sections.length ? { sections } : {}), createdAt: createdAt ?? new Date().toISOString() };
 }
 
 // 素材指纹只覆盖影响生成的字段：版本、类型、原文、摘要与已确认分段。
 export function materialFingerprint(material) {
   if (!material) return '';
+  // 旧素材没有 usage 时不额外写键，避免既有候选依据失效。
   return fingerprint(JSON.stringify({
-    version: material.version, kind: material.kind, raw: fingerprint(material.rawText),
+    version: material.version, kind: material.kind, ...(material.usage ? { usage: material.usage } : {}), raw: fingerprint(material.rawText),
     summary: material.summary ?? '',
     sections: (material.sections ?? []).map((row) => [row.id, row.title, row.start, row.end, row.chapterId ?? '']),
   }));
 }
 
-export function materialBrief(material) {
+export function materialBrief(material, { formal = false } = {}) {
   if (!material) return null;
   const analysis = analyzeMaterial(material.rawText, { kind: material.kind });
   const sections = Array.isArray(material.sections) ? material.sections : analysis.sections;
   const unit = material.kind === 'script' ? '场' : material.kind === 'outline' ? '节' : '章';
+  const usage = resolveMaterialUsage(material, formal);
   return {
-    kind: material.kind, kindLabel: materialKindLabel(material.kind), chars: analysis.chars, bytes: utf8Bytes(material.rawText),
+    kind: material.kind, kindLabel: materialKindLabel(material.kind), usage, usageLabel: materialUsageLabel(usage), chars: analysis.chars, bytes: utf8Bytes(material.rawText),
     sectionCount: sections.length, unit, summaryChars: material.summary ? [...material.summary].length : 0,
     createdAt: material.createdAt, sections, preface: analysis.preface, anomalies: analysis.anomalies,
     importable: material.kind === 'manuscript' && sections.length > 0 && !analysis.anomalies.length,
@@ -256,6 +282,37 @@ export function materialBrief(material) {
 }
 
 // 呈现用的首尾预览；只用于预览与确认，不改正文。
+// 正式档正文续写：只在满足 1 ≤ K < N、连续覆盖开篇、无分章异常且完整历史不超过上限时允许导入。
+export function formalImportIssue(analysis, targetCount) {
+  if (!analysis || analysis.kind !== 'manuscript') return '';
+  if (analysis.empty) return '已有正文为空，无法作为正文续写；请粘贴内容或改用其他内容类型。';
+  if (analysis.anomalies?.length) return '已有正文无法结构化导入：' + analysis.anomalies.slice(0, 3).join('；');
+  const sections = analysis.sections ?? [];
+  if (!sections.length) return '已有正文未识别到独立章标题，无法作为正文续写；请改用范本参考或自由写作。';
+  const count = sections.length;
+  if (!(count >= 1 && count < targetCount)) return '已有正文识别到 ' + count + ' 章，正文续写需导入少于计划总章数 ' + targetCount + ' 章的前 ' + count + ' 章；请调整建项规格或改用自由写作。';
+  let bytes = 0;
+  for (const [index, section] of sections.entries()) {
+    const block = analysis.text.slice(section.start, section.end).trim();
+    const body = (section.body ?? block.slice(String(section.title ?? '').length).trim());
+    if (!body) return '已有正文第 ' + (index + 1) + ' 章「' + (section.title ?? '') + '」没有正文，无法导入。';
+    bytes += utf8Bytes(body);
+  }
+  if (bytes > FORMAL_IMPORT_HISTORY_BYTES) return '已有正文前 ' + count + ' 章共 ' + bytes + ' 字节，超过正式档导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节（64 KiB）；请删减原稿或改用范本参考 / 自由写作。';
+  return '';
+}
+
+export function formalImportRows(material, targetCount) {
+  const analysis = analyzeMaterial(material.rawText, { kind: 'manuscript' });
+  const issue = formalImportIssue(analysis, targetCount);
+  if (issue) throw new Error(issue);
+  return analysis.sections.map((section) => {
+    const block = analysis.text.slice(section.start, section.end).trim();
+    const body = (section.body ?? block.slice(section.title.length).trim());
+    return { title: section.title, body, sourceId: 'material:' + section.id, initialFingerprint: fingerprint(body) };
+  });
+}
+
 export function materialSectionsPreview(material) {
   const analysis = analyzeMaterial(material.rawText, { kind: material.kind });
   return { ...analysis, sections: analysis.sections.map(({ id, title, start, end, chars, head, tail, body }, index) => ({ id, title, start, end, chars, head, tail, index })) };

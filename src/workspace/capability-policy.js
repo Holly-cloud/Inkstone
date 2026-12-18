@@ -1,4 +1,4 @@
-import { isFormal, formalCanDraft } from '../project/formal-production.js';
+import { isFormal, formalCanDraft, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from '../project/formal-production.js';
 import { currentMigrationCheck, migrationReadyFor } from '../book-migration/migration-model.mjs';
 
 // 任务运行只锁所属作品的写入与破坏性工作区操作；窗口、导航、设置与只读浏览不受限。
@@ -28,6 +28,10 @@ function formalRefusal(name, released) {
 
 export function capabilityState(book, chapter, flags) {
   const p = book?.production, batch = p?.writingBatch;
+  const importedCount = book?.chapters?.filter((item) => item.imported?.locked === true).length ?? 0;
+  const importedPendingCount = book && p?.plan ? importedHandoffPending(book).length : 0;
+  const importedIssuesCount = book && p?.plan ? importedHandoffIssues(book).length : 0;
+  const importedBlocked = Boolean(importedCount && p?.plan && (importedPendingCount || importedIssuesCount));
   const batchSpent = Boolean(batch) && (batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit ||
     (!batch.extraction && (batch.usedCalls + 1 >= batch.callLimit || batch.chapterUsed + 1 >= batch.perChapterLimit)));
   return {
@@ -43,6 +47,8 @@ export function capabilityState(book, chapter, flags) {
     appendStatus: p?.append?.status, hasAppend: Boolean(p?.append),
     hard: Boolean(chapter?.recheck?.some(row => row.hard) || currentMigrationCheck(chapter)?.hard),
     handoffCurrent: Boolean(chapter && chapter.confirmedHandoff?.revision === chapter.version),
+    imported: chapter?.imported?.locked === true, importedCount, importedPendingCount, importedIssuesCount, importedBlocked,
+    importedReady: !(importedCount && p?.plan && (importedPendingCount || importedIssuesCount)),
     ...flags,
   };
 }
@@ -86,6 +92,14 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       if (s.migrationReady === false && !['pause', 'release'].includes(action) && !s.activeTask && !s.otherTaskRunning) message = '请先在「写作准备 → 迁书」确认新蓝图与新设定与重构映射，再开始筹备。';
       else if (action === 'release' && s.errors?.length && s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning) message = s.errors.join('；');
       else if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing) message = otherTaskRunningText;
+    } else if (action === 'import-handoff') {
+      visible = s.formal && s.released && s.importedCount > 0;
+      enabled = s.importedPendingCount > 0 && !s.activeTask && !s.otherTaskRunning && !s.closing;
+      allowed = s.formal && s.released && !s.closing && !s.activeTask && !s.otherTaskRunning && s.importedPendingCount > 0;
+      if (!allowed && s.formal && s.released && !s.activeTask && s.importedCount > 0) {
+        if (s.otherTaskRunning) message = otherTaskRunningText;
+        else if (s.importedPendingCount === 0 && s.importedIssuesCount > 0) message = '已导入章节的事实已提取，仍有 ' + s.importedIssuesCount + ' 项必需交接需作者核对；请修正计划或正文后再继续。';
+      }
     } else if (action.startsWith('append')) {
       visible = s.released && (action === 'append' ? !s.hasAppend : action === 'append-release' ? s.appendStatus === 'review' : s.hasAppend);
       enabled = !running && (action !== 'append-release' || !s.errors?.length);
@@ -98,22 +112,24 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       const fresh = !running && !s.resumable;
       const done = s.finalized && !s.generatingChapter;
       const writing = s.formal && s.draftable && s.desktop && !s.closing && !s.wrongTarget && !s.otherTaskRunning && (!s.activeTask || action === 'write-pause');
+      const importedMessage = '请先完成已导入前 ' + s.importedCount + ' 章的事实与交接提取并处理需核对项，再从第 ' + (s.importedCount + 1) + ' 章续写。';
       switch (action) {
         case 'write-pause': visible = running; allowed = s.activeTask && running; break;
-        case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent; break;
-        case 'single': visible = fresh && s.hasChapter; enabled = s.canStart; allowed = !['paused','running'].includes(s.batchState); break;
-        case 'range': visible = fresh && s.hasChapter; allowed = !['paused','running'].includes(s.batchState); break;
-        case 'all': visible = fresh; enabled = s.canStartAny; allowed = !['paused','running'].includes(s.batchState); break;
+        case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent && !s.importedBlocked; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent && !s.importedBlocked; break;
+        case 'single': visible = fresh && s.hasChapter && !s.imported; enabled = s.canStart && !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked; break;
+        case 'range': visible = fresh && s.hasChapter; enabled = !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked; break;
+        case 'all': visible = fresh; enabled = s.canStartAny && !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked; break;
         case 'close': visible = !running && s.hasWritingBatch && s.batchState !== 'closed'; allowed = s.hasWritingBatch && s.batchState !== 'closed'; break;
         case 'body': visible = !done && s.hasBody; allowed = !s.finalized; break;
         case 'finalize': visible = !done && !s.formalPending && s.hasBody; enabled = !s.hard; allowed = !s.finalized && !s.pending && s.hasBody; break;
-        case 'rewrite': visible = !done && s.hasBody; enabled = !s.resumable; allowed = !['paused','running'].includes(s.batchState); break;
+        case 'rewrite': visible = !done && s.hasBody && !s.imported; enabled = !s.resumable && !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked && !s.imported; break;
         case 'reopen': visible = done; allowed = s.finalized; break;
         case 'handoff': visible = s.hasBody && !s.handoffCurrent; enabled = !s.hard; allowed = s.hasBody && !s.hard && !s.handoffCurrent; break;
         default: visible = false; allowed = false;
       }
       if (!['single','range','all','resume','write-pause','close'].includes(action)) enabled = enabled && !running;
       allowed = writing && allowed;
+      if (!allowed && s.importedBlocked && s.formal && s.released && ['single','range','all','rewrite','resume'].includes(action) && !message) message = importedMessage;
       if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing && action !== 'write-pause' && !message) message = otherTaskRunningText;
       if (writing && ['adopt','adopt-all'].includes(action) && s.hasAdoptable === false) {
         allowed = false;

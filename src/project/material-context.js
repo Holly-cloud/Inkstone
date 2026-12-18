@@ -1,5 +1,5 @@
 // 开书素材分批进入模型输入的预算、选段与覆盖说明。纯函数，工作台与主进程用同一份结果。
-import { MATERIAL_KIND_VALUES, chineseNumber, detectMaterialSections, materialChars, materialKindLabel, takeUtf8, utf8Bytes } from './material.js';
+import { MATERIAL_KIND_VALUES, chineseNumber, detectMaterialSections, materialChars, materialKindLabel, resolveMaterialUsage, takeUtf8, utf8Bytes } from './material.js';
 
 export const MODEL_INPUT_LIMIT = 192 * 1024;
 export const MODEL_INPUT_RESERVE = 8 * 1024;
@@ -165,10 +165,26 @@ function materialOf(book) {
   return material && typeof material.rawText === 'string' && MATERIAL_KIND_VALUES.includes(material.kind) ? material : null;
 }
 
+const importedChaptersOf = (book) => (book?.chapters ?? []).map((chapter, index) => ({ chapter, index })).filter(({ chapter }) => chapter?.imported?.locked === true);
+export const hasImportedChapters = (book) => importedChaptersOf(book).length > 0;
+export function formalContinuationSummary(book) {
+  const imported = importedChaptersOf(book);
+  return {
+    count: imported.length, total: book?.production?.targetCount ?? book?.chapters?.length ?? 0,
+    bytes: imported.reduce((sum, { chapter }) => sum + utf8Bytes(chapter.body ?? ''), 0), chapterIds: imported.map(({ chapter }) => chapter.id),
+  };
+}
+// 正文续写批次的发送说明：只发送已导入正文的当前章节正文，不截断、不重复发送素材摘要。
+export function formalWrittenScopeNote(book) {
+  const summary = formalContinuationSummary(book);
+  if (!summary.count) return '正文续写尚无已导入章节；请先在「作品准备」核对并导入已有正文。';
+  return '已导入前 ' + summary.count + ' 章已有正文（当前正文共 ' + summary.bytes + ' 字节，完整提供、不截断）；故事/人物/时间线批次与覆盖其范围的叙事段/章纲会收到对应已导入章正文；第 ' + (summary.count + 1) + '–' + summary.total + ' 章为后续规划。';
+}
+
 // 正式筹备某批次的素材块（未考虑基础输入占用；实际发送由 withFormalMaterial 再按剩余预算收缩）。
 export function formalMaterialBlock(book, batch) {
   const material = materialOf(book);
-  if (!material || !batch?.kind || !Object.hasOwn(MATERIAL_BATCH_BYTES, batch.kind)) return null;
+  if (!material || (material.kind === 'manuscript' && material.usage === 'continuation') || !batch?.kind || !Object.hasOwn(MATERIAL_BATCH_BYTES, batch.kind)) return null;
   return buildMaterialBlock(material, {
     capBytes: MATERIAL_BATCH_BYTES[batch.kind],
     scope: { kind: batch.kind, start: batch.start ?? 0, end: batch.end ?? (book.production?.targetCount ?? 0) },
@@ -176,9 +192,29 @@ export function formalMaterialBlock(book, batch) {
   });
 }
 
-// 将素材块按 192 KiB（预留 8 KiB）预算接入正式筹备输入；无素材时原样返回，不改键序。
+function withFormalWrittenChapters(baseInput, book, batch) {
+  const imported = importedChaptersOf(book);
+  const summary = formalContinuationSummary(book);
+  const kind = batch?.kind;
+  let selected = [];
+  if (['story', 'world', 'timeline'].includes(kind)) selected = imported;
+  else if (['segments', 'outlines'].includes(kind)) {
+    const start = Number.isSafeInteger(batch.start) ? batch.start : 0;
+    const end = Number.isSafeInteger(batch.end) ? batch.end : (book.production?.targetCount ?? book.chapters.length);
+    selected = imported.filter(({ index }) => index >= start && index < end);
+  }
+  const writtenChapters = selected.map(({ chapter, index }) => ({ order: index + 1, id: chapter.id, title: chapter.title, text: chapter.body }));
+  return {
+    ...baseInput, writtenChapterIds: summary.chapterIds, importedCount: summary.count, importedBytes: summary.bytes,
+    ...(writtenChapters.length ? { writtenChapters } : {}),
+  };
+}
+
+// 将素材/已导入正文按 192 KiB（预留 8 KiB）预算接入正式筹备输入；无素材时原样返回，不改键序。
 export function withFormalMaterial(baseInput, book, batch) {
-  if (!materialOf(book)) return baseInput;
+  const material = materialOf(book);
+  if (!material) return baseInput;
+  if (resolveMaterialUsage(material, true) === 'continuation') return withFormalWrittenChapters(baseInput, book, batch);
   const hardLimit = MODEL_INPUT_LIMIT - MODEL_INPUT_RESERVE;
   const baseBytes = utf8Bytes(JSON.stringify(baseInput));
   const batchCap = MATERIAL_BATCH_BYTES[batch?.kind] ?? MATERIAL_BATCH_BYTES.story;
@@ -230,6 +266,7 @@ export function withFormalMaterial(baseInput, book, batch) {
 export function draftMaterialContext(book, chapter) {
   const material = materialOf(book);
   if (!material) return null;
+  if (material.kind === 'manuscript' && material.usage === 'continuation' && book.chapters.some((item) => item.body?.trim() || item.imported?.locked)) return null;
   const index = Math.max(0, book.chapters.findIndex((item) => item.id === chapter.id));
   return buildMaterialBlock(material, {
     capBytes: MATERIAL_DRAFT_BYTES,
@@ -241,13 +278,14 @@ export function draftMaterialContext(book, chapter) {
 export function bootstrapMaterialContext(book) {
   const material = materialOf(book);
   if (!material) return null;
+  if (material.kind === 'manuscript' && material.usage === 'continuation') return null;
   return buildMaterialBlock(material, { capBytes: MATERIAL_BOOTSTRAP_BYTES, scope: { kind: 'bootstrap' }, totalChapters: book.chapters?.length ?? 0 });
 }
 
 // 正式正文：只给可靠对应到当前章的片段，最多约 6 KiB，经未揭晓伏笔过滤。
 export function chapterMaterialExcerpt(book, chapter, scrub = (text) => text) {
   const material = materialOf(book);
-  if (!material) return null;
+  if (!material || material.usage === 'continuation') return null;
   const index = book.chapters.findIndex((item) => item.id === chapter.id);
   if (index < 0) return null;
   const raw = material.rawText;
