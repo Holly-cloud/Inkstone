@@ -31,7 +31,7 @@ test('所有岗位默认线路统一走 deepseek，未知任务仍不路由', ()
     ['review', 'deepseek'], ['revise', 'deepseek'], ['assistant', 'deepseek'], ['exemplar', 'deepseek'], ['migration', 'deepseek'], ['rules', 'deepseek'],
   ]);
   assert.deepEqual(catalog.lines.map((line) => [line.lineId, line.model, line.gateway]), [
-    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.2-sol', 'bl'],
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.3-astra', 'bl'],
   ]);
   assert.deepEqual(catalog.gateways.map((gateway) => [gateway.id, gateway.baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
 });
@@ -62,7 +62,7 @@ test('换岗位线路立刻生效，非法岗位或线路被丢弃', () => {
   assert.equal(lineFor('draft'), 'deepseek');
   setRoleLines({ draft: 'bl' });
   assert.equal(lineFor('formal-chapter'), 'bl', '手动选择的岗位线路仍在');
-  assert.equal(lineLabel(lineFor('draft')), 'BL 线路 · GPT · gpt-6.2-sol', '手动选 BL 仍用其默认模型 gpt-6.2-sol');
+  assert.equal(lineLabel(lineFor('draft')), 'BL 线路 · GPT · gpt-6.3-astra', '手动选 BL 仍用其默认模型 gpt-6.3-astra');
   setRoleLines({});
 });
 
@@ -95,19 +95,19 @@ test('线路模型选择写进现有配置文件，重启后仍生效，旧配�
   try {
     const config = createAppConfig(directory);
     assert.deepEqual(config.get().lineModels, {}, '没选过就用默认模型');
-    config.update({ lineModels: { bl: 'gpt-6.3-astra', gc: 'bad-model' }, roleLines: { draft: 'bl' } });
+    config.update({ lineModels: { bl: 'gpt-6.2-sol', gc: 'bad-model' }, roleLines: { draft: 'bl' } });
     const reopened = createAppConfig(directory);
-    assert.deepEqual(reopened.get().lineModels, { bl: 'gpt-6.3-astra', gc: 'bad-model' });
+    assert.deepEqual(reopened.get().lineModels, { bl: 'gpt-6.2-sol', gc: 'bad-model' });
     assert.equal(reopened.get().roleLines.draft, 'bl');
-    assert.deepEqual(setLineModels(reopened.get().lineModels), { bl: 'gpt-6.3-astra' });
-    assert.equal(lineLabel('bl'), 'BL 线路 · GPT · gpt-6.3-astra', '已手动选择的模型不被新默认覆盖');
+    assert.deepEqual(setLineModels(reopened.get().lineModels), { bl: 'gpt-6.2-sol' });
+    assert.equal(lineLabel('bl'), 'BL 线路 · GPT · gpt-6.2-sol', '已手动选择的模型不被新默认覆盖');
     assert.equal(lineLabel('gc'), 'GC 线路 · GPT · gpt-6.2-sol', 'GC 默认模型不受坏值影响');
     // 旧配置没有 lineModels 字段时直接回退默认，不报错。
     writeFileSync(join(directory, 'app-config.json'), JSON.stringify({ roleLines: {} }), 'utf8');
     const old = createAppConfig(directory);
     assert.deepEqual(old.get().lineModels, {});
     setLineModels(old.get().lineModels);
-    assert.equal(lineLabel('bl'), 'BL 线路 · GPT · gpt-6.2-sol');
+    assert.equal(lineLabel('bl'), 'BL 线路 · GPT · gpt-6.3-astra');
     // 文件里出现未知线路或未知模型时只丢坏值。
     writeFileSync(join(directory, 'app-config.json'), JSON.stringify({ lineModels: { bl: 'gpt-6.2-sol', nope: 'x', gc: 'gpt-6.3-astra' } }), 'utf8');
     setLineModels(createAppConfig(directory).get().lineModels);
@@ -168,8 +168,8 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   assert.match(gc, /GPT · gpt-6\.2-sol/);
   assert.doesNotMatch(gc, /gemini-4-neon|deepseek-flash/);
   assert.match(bl, /data-line-model="bl"/);
-  assert.match(bl, /<option value="gpt-6\.2-sol" selected>/);
-  assert.match(bl, /<option value="gpt-6\.3-astra">gpt-6\.3-astra<\/option>/);
+  assert.match(bl, /<option value="gpt-6\.2-sol">gpt-6\.2-sol<\/option>/);
+  assert.match(bl, /<option value="gpt-6\.3-astra" selected>gpt-6\.3-astra<\/option>/);
   assert.doesNotMatch(bl, /gemini-4-neon|deepseek-flash/);
   assert.match(pa, /仅此模型/g, '单模型线路明确显示，不提供切换下拉');
   assert.equal((pa.match(/line-model-select/g) ?? []).length, 0);
@@ -187,16 +187,16 @@ test('模型线路页按线路分组，各带网关与组内模型，密钥表�
   assert.equal((roleHtml.match(/<option value="deepseek" selected>/g) ?? []).length, 11, '十一个岗位默认都选 DeepSeek（含范本拆解）');
   assert.match(roleHtml, /<option value="gemini">Pa 线路 · Gemini · gemini-4-neon<\/option>/);
   assert.match(roleHtml, /<option value="gc">GC 线路 · GPT · gpt-6\.2-sol<\/option>/);
-  assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
+  assert.match(roleHtml, /<option value="bl">BL 线路 · GPT · gpt-6\.3-astra<\/option>/);
   try {
-    setLineModels({ bl: 'gpt-6.3-astra' });
+    setLineModels({ bl: 'gpt-6.2-sol' });
     const switched = modelPage({ ...roleCatalog(), keys: { pa: { mode: 'live', selected: 'builtin' } }, editable: true });
     const switchedBl = [...switched.matchAll(/<ul class="gateway-models">([\s\S]*?)<\/ul>/gu)].map((match) => match[1])[2];
-    assert.match(switchedBl, /<option value="gpt-6\.3-astra" selected>/);
+    assert.match(switchedBl, /<option value="gpt-6\.2-sol" selected>/);
     const switchedRoles = modelPage({ ...roleCatalog(), keys: {}, editable: true, group: 'roles' });
-    assert.match(switchedRoles, /<option value="bl">BL 线路 · GPT · gpt-6\.3-astra<\/option>/);
+    assert.match(switchedRoles, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
     const switchedDiagnosis = modelPage({ ...roleCatalog(), keys: {}, editable: true });
-    assert.match(switchedDiagnosis, /<option value="bl">BL 线路 · GPT · gpt-6\.3-astra<\/option>/);
+    assert.match(switchedDiagnosis, /<option value="bl">BL 线路 · GPT · gpt-6\.2-sol<\/option>/);
   } finally { setLineModels({}); }
 
   const custom = modelPage({ ...catalog, keys: { pa: { mode: 'live', selected: 'user', saved: true }, gc: { mode: 'unavailable', selected: 'auto' }, bl: { mode: 'live', selected: 'user', saved: true } }, editable: true });

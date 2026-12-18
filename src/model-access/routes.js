@@ -12,7 +12,7 @@ export const lines = Object.freeze({
   gemini: { name: 'Gemini', model: 'gemini-4-neon', protocol: 'gemini', gateway: 'pa', baseUrl: 'https://cf.api.fan', purpose: '发散构思、撰写台词' },
   deepseek: { name: 'DeepSeek', model: 'deepseek-flash', protocol: 'responses', gateway: 'pa', baseUrl: 'https://cf.api.fan/v1', purpose: '初稿、续写、润色、辅助审阅与常规助手' },
   gc: { name: 'GPT', model: 'gpt-6.2-sol', protocol: 'responses', gateway: 'gc', baseUrl: 'https://gptcodex.top/v1', purpose: '备用 GPT 线路' },
-  bl: { name: 'GPT', model: 'gpt-6.2-sol', models: ['gpt-6.2-sol', 'gpt-6.3-astra'], protocol: 'responses', gateway: 'bl', baseUrl: 'https://buliangrenai.com', purpose: '整理大纲、提取小说信息点', stream: true },
+  bl: { name: 'GPT', model: 'gpt-6.3-astra', models: ['gpt-6.2-sol', 'gpt-6.3-astra'], protocol: 'responses', gateway: 'bl', baseUrl: 'https://buliangrenai.com', purpose: '整理大纲、提取小说信息点', stream: true },
 });
 
 const lineModels = (line) => lines[line].models ?? [lines[line].model];
