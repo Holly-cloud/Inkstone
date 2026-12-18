@@ -53,6 +53,7 @@ import { techniquePromptInput, techniqueDigestOf, techniquesOf, setChapterOverri
 import { originalityFindingKey, ackOriginality, originalityBlocked, chapterOriginalityReport, originalityGate } from '../techniques/originality.mjs';
 import { ensureTechniqueSources } from '../techniques/source-cache.mjs';
 import { createTechniqueEditor } from '../techniques/technique-editor.js';
+import { parseUpdateNotes } from './update-notes.mjs';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
@@ -221,6 +222,7 @@ let roleSettings = null;        // 岗位与线路目录，来自主进程；改
 let developerMode = false;
 let developerStatus = { limits: {} };
 let updateState = null;   // 更新检查的视图状态：available / downloading / ready / failed / none
+let updateNotes = null;   // 可更新态日志：{ title, items, expanded, canExpand }
 if (desktop) { try { const status = await desktop.developerStatus(); if (status.ok) { developerMode = status.value.enabled; developerStatus = status.value; } } catch {} }
 let reviewMode = false;        // 写作台是否处在「审阅」视图
 let reviewUi = createReviewUi();
@@ -583,9 +585,15 @@ function applyUpdateState(next) {
     cloudLine.hidden = !line;
   }
   if (!dialog.open || dialog.dataset.update !== '1') return;
-  if (next.state === 'downloading') {
+  if (next.state === 'downloading' && previous?.state === 'downloading') {
+    const value = next.progress ?? 0;
     const line = dialog.querySelector('[data-update-progress]');
-    if (line) line.textContent = (next.progress ?? 0) + '%';
+    if (line) line.textContent = value + '%';
+    const track = dialog.querySelector('.update-progress-track');
+    if (track) {
+      track.setAttribute('aria-valuenow', String(value));
+      if (track.firstElementChild) track.firstElementChild.style.width = value + '%';
+    }
     return;
   }
   const changed = previous?.state !== next.state
@@ -598,11 +606,51 @@ function applyUpdateState(next) {
   if (changed) showUpdatePanel();
 }
 
+function updateStatusRow(tone, connection, text) {
+  return '<p class="update-status" data-tone="' + tone + '"' + (connection ? ' data-update-connection="' + connection + '"' : '')
+    + ' role="status"><span class="update-dot" aria-hidden="true"></span><span>' + text + '</span></p>';
+}
+
 function updateConnectionLine(info = updateState ?? {}) {
   const connected = info?.connected === true || ['available', 'ready', 'downloading', 'failed'].includes(info?.state);
   if (!connected) return '';
-  return '<p class="update-connection" data-update-connection="connected" role="status">已连接更新服务'
-    + (info.viaFallback ? ' · 已通过备用连接' : '') + '</p>';
+  return updateStatusRow('ok', 'connected', '已连接更新服务' + (info.viaFallback ? ' · 备用连接' : ''));
+}
+
+function updateHeadline(text) {
+  return '<h3 class="update-headline">' + escape(text) + '</h3>';
+}
+
+function versionHeadline(current, cloud, aria) {
+  return '<h3 class="update-headline" aria-label="' + escape(aria) + '"><span aria-hidden="true">v' + escape(current)
+    + '<span class="update-arrow">→</span>v' + escape(cloud) + '</span></h3>';
+}
+
+function updateMetaLine(text, fileName) {
+  return '<p class="update-meta"' + (fileName ? ' title="' + escape(fileName) + '"' : '') + '>' + escape(text)
+    + (fileName ? '<span class="sr-only">，文件名 ' + escape(fileName) + '</span>' : '') + '</p>';
+}
+
+function updateNotesMarkup() {
+  if (!updateNotes?.items.length) return '';
+  const { title, items, expanded } = updateNotes;
+  const shown = expanded ? items : items.slice(0, 1);
+  return '<section class="update-notes-section" aria-label="' + escape(title) + '">'
+    + '<div class="update-notes-head"><h3>' + escape(title) + '</h3>'
+    + '<button class="update-notes-toggle" type="button" data-update-notes-toggle aria-expanded="' + expanded + '" aria-controls="update-notes-list" hidden>'
+    + (expanded ? '收起更新' : '查看全部更新（' + items.length + '）') + '</button></div>'
+    + '<ul class="update-notes-list' + (expanded ? '' : ' is-collapsed') + '" id="update-notes-list">'
+    + shown.map((item) => '<li><span class="update-note-text">' + escape(item) + '</span></li>').join('')
+    + '</ul></section>';
+}
+
+function syncUpdateNotesToggle() {
+  const toggle = dialog.querySelector('[data-update-notes-toggle]');
+  if (!toggle || !updateNotes) return;
+  const text = dialog.querySelector('.update-note-text');
+  updateNotes.canExpand = updateNotes.items.length > 1 || Boolean(text && text.scrollHeight > text.clientHeight + 1);
+  if (updateNotes.canExpand) toggle.hidden = false;
+  else toggle.remove();
 }
 
 function updateVersionLine(info = updateState ?? {}) {
@@ -631,48 +679,64 @@ function updateVersionLine(info = updateState ?? {}) {
 function showUpdatePanel() {
   const info = updateState ?? {};
   const { state, version, size, notes, reason, progress, currentVersion, fileName, attempt, attempts } = info;
-  const current = escape(currentVersion ?? '');
   const connectedLine = updateConnectionLine(info);
-  const failedLine = '<p class="update-connection is-error" data-update-connection="failed" role="status">未能连接更新服务</p>';
+  const failedRow = updateStatusRow('danger', 'failed', '未能连接更新服务');
+  updateNotes = null;
   let body = '';
   let actions = '';
+  let hint = '';
   if (state === 'checking') {
-    body = '<p>当前版本 ' + current + '</p><p role="status">正在连接更新服务检查更新…</p>';
+    body = updateStatusRow('neutral', '', '正在连接更新服务…') + updateHeadline('当前版本 v' + String(currentVersion ?? ''));
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'fallback') {
-    const tried = attempt > 0 && attempts ? '（第 ' + escape(String(attempt)) + '/' + escape(String(attempts)) + ' 个地址）' : '';
-    body = '<p>当前版本 ' + current + '</p><p role="status">直连更新服务较慢，正在尝试备用连接…' + tried + '</p>';
+    const tried = attempt > 0 && attempts ? '（' + escape(String(attempt)) + '/' + escape(String(attempts)) + '）' : '';
+    body = updateStatusRow('warn', '', '直连较慢，正在尝试备用连接…' + tried) + updateHeadline('当前版本 v' + String(currentVersion ?? ''));
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'none') {
+    const cloud = String(info.cloudVersion ?? version ?? '');
     if (info.empty) {
-      body = connectedLine + '<p role="status">云端暂无更新信息。</p><p class="update-notes">已收到更新服务的 404 响应：云端还没有发布更新清单，当前版本可以继续使用。</p>';
+      body = connectedLine + updateHeadline('云端暂无更新信息') + updateMetaLine('当前 v' + String(currentVersion ?? ''), '');
+      hint = '更新服务已响应，但还没有发布更新清单；当前版本可继续使用。';
     } else {
-      const cloud = escape(String(info.cloudVersion ?? version ?? ''));
-      body = connectedLine + '<p>云端版本 v' + cloud + ' · 当前 v' + current + ' · ' + (info.older ? '云端版本较旧，已是最新' : '已是最新') + '</p>';
+      body = connectedLine + updateHeadline('已是最新版本') + updateMetaLine('当前 v' + String(currentVersion ?? '') + ' · 云端 v' + cloud, '');
+      if (info.older) hint = '云端版本较旧，无需更新。';
     }
     actions = button('关闭', 'close-dialog', { style: 'primary' });
   } else if (state === 'error') {
-    body = (connectedLine || failedLine) + '<p>当前版本 ' + current + '</p><p class="form-error">' + escape(reason || '暂时连不上更新服务，更新没有检查。') + '</p>'
-      + (info.fallbackTried ? '<p class="update-notes">直连失败后已尝试系统 DNS 与备用解析，仍未连上。可先检查网络或系统代理后再试。</p>' : '');
+    body = (connectedLine || failedRow) + updateHeadline('当前版本 v' + String(currentVersion ?? ''))
+      + '<p class="form-error update-callout is-error" role="alert">' + escape(reason || '暂时连不上更新服务，更新没有检查。') + '</p>'
+      + (info.fallbackTried ? '<p class="update-sub">直连失败后已尝试系统 DNS 与备用解析，仍未连上。可先检查网络或系统代理后再试。</p>' : '');
     actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('重试', 'update-check', { style: 'primary' });
   } else if (state === 'available' || state === 'ready' || state === 'downloading' || state === 'failed') {
     if (!version) { notice('暂时没有可用的更新。'); return; }
-    const cloud = escape(String(info.cloudVersion ?? version));
-    const facts = connectedLine + '<p>当前 v' + current + ' → 云端 v' + cloud + (state === 'available' ? ' · 有新版本' : '') + '</p>'
-      + (fileName ? '<p>' + escape(fileName) + (size ? ' · ' + humanSize(size) : '') + '</p>' : '');
+    const cloud = String(info.cloudVersion ?? version);
+    const currentText = String(currentVersion ?? '');
+    const aria = state === 'ready' ? '当前 v' + currentText + '，v' + cloud + ' 安装包已就绪'
+      : state === 'downloading' ? '当前 v' + currentText + '，正在下载 v' + cloud
+      : '当前 v' + currentText + '，可更新到 v' + cloud;
+    const facts = connectedLine + versionHeadline(currentText, cloud, aria)
+      + (size != null ? updateMetaLine('安装包 ' + humanSize(size), fileName) : '');
     if (state === 'ready') {
-      body = facts + '<p>安装包已下载，SHA-256 与发布清单一致。</p><p>点「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。</p>';
+      body = facts + '<p class="update-callout is-ok">安装包已下载并通过校验。</p>';
+      hint = '点击「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。';
       actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('打开安装包', 'update-install', { style: 'primary' });
     } else if (state === 'downloading') {
-      body = facts + '<p>正在下载 <span data-update-progress>' + (progress ?? 0) + '%</span>，完成后校验 SHA-256。</p>';
+      const percent = Math.max(0, Math.min(100, Number(progress) || 0));
+      body = facts + '<div class="update-progress"><div class="update-progress-top"><span>正在下载更新</span><strong data-update-progress>' + percent + '%</strong></div>'
+        + '<div class="update-progress-track" role="progressbar" aria-label="下载更新" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percent + '"><span style="width:' + percent + '%"></span></div>'
+        + '<p class="update-sub">完成后校验安装包。</p></div>';
       actions = button('关闭', 'close-dialog', { style: 'ghost' });
     } else if (state === 'failed') {
-      body = facts + '<p class="form-error">' + escape(reason || '下载没有完成。') + '</p>';
+      const why = reason && reason !== '下载没有完成。' ? '下载没有完成：' + escape(reason) : '下载没有完成。';
+      body = facts + '<p class="form-error update-callout is-error" role="alert">' + why + '</p>';
+      hint = '可以稍后重试，不会自动安装。';
       actions = button('稍后', 'close-dialog', { style: 'ghost' }) + button('重新下载', 'update-download', { style: 'primary' });
     } else {
-      body = facts + (notes ? '<p class="update-notes">' + escape(notes) + '</p>' : '')
-        + '<p>只在你点击「下载」后开始；纸间不会自动下载，也不会自动安装。</p>';
-      actions = button('稍后', 'close-dialog', { style: 'ghost' }) + button('下载更新包', 'update-download', { style: 'primary' });
+      const parsed = parseUpdateNotes(notes);
+      updateNotes = parsed.items.length ? { ...parsed, expanded: false, canExpand: false } : null;
+      body = facts + updateNotesMarkup();
+      hint = '点击「更新」后开始下载，不自动下载或安装。';
+      actions = button('稍后', 'close-dialog', { style: 'ghost' }) + button('更新', 'update-download', { style: 'primary' });
     }
   } else {
     notice('暂时没有可用的更新。');
@@ -681,9 +745,10 @@ function showUpdatePanel() {
   modalSubmit = null;
   delete dialog.dataset.trace;
   dialog.dataset.update = '1';
-  dialog.innerHTML = '<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">更新纸间</h2>' + button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) + '</div><div class="dialog-body">' + body + '</div><div class="dialog-actions">' + actions + '</div></form>';
+  dialog.innerHTML = '<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">更新纸间</h2>' + button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) + '</div><div class="dialog-body">' + body + '</div><div class="dialog-actions">' + (hint ? '<p class="update-hint">' + hint + '</p>' : '') + '<div class="update-action-row">' + actions + '</div></div></form>';
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   if (!dialog.open) dialog.showModal();
+  if (updateNotes) syncUpdateNotesToggle();
   dialog.querySelector('.dialog-actions .button')?.focus();
 }
 
@@ -3694,6 +3759,18 @@ dialog.addEventListener('close', () => {
   delete dialog.dataset.creating;
   delete dialog.dataset.creationLayout;
   dialog.replaceChildren();
+});
+
+dialog.addEventListener('click', (event) => {
+  const toggle = event.target.closest('[data-update-notes-toggle]');
+  if (!toggle || dialog.dataset.update !== '1' || !updateNotes) return;
+  updateNotes.expanded = !updateNotes.expanded;
+  const list = dialog.querySelector('.update-notes-list');
+  const shown = updateNotes.expanded ? updateNotes.items : updateNotes.items.slice(0, 1);
+  list.classList.toggle('is-collapsed', !updateNotes.expanded);
+  list.innerHTML = shown.map((item) => '<li><span class="update-note-text">' + escape(item) + '</span></li>').join('');
+  toggle.setAttribute('aria-expanded', updateNotes.expanded ? 'true' : 'false');
+  toggle.textContent = updateNotes.expanded ? '收起更新' : '查看全部更新（' + updateNotes.items.length + '）';
 });
 
 dialog.addEventListener('change', async (event) => {
