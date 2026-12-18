@@ -547,6 +547,7 @@ async function runAssistantResponses() {
       assert.equal(body.parallel_tool_calls, false);
       assert.deepEqual(body.tools.map(({ type, name, parameters }) => [type, name, parameters.required]), [
         ['function', 'get-chapter', ['id']], ['function', 'get-thread', ['id']], ['function', 'get-entry', ['id']], ['function', 'search-text', ['query']],
+        ['function', 'list-techniques', []],
       ]);
       assert.deepEqual(body.input, [{ role: 'user', content: JSON.stringify(author) }, ...expected[index]], '第 ' + (index + 1) + ' 次请求的 input 顺序与摘要');
     }
