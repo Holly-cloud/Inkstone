@@ -114,6 +114,8 @@ async function formalBook() {
     rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'same' }],
     facts: [{ kind: '物品', claim: '她把两处记号分别抄下来。', quote: '她把两处记号分别抄下来。' }] };
   first.adoption = { revision: 3, snapshotId: 'snap-1', batchId: 'batch-1' };
+  first.handoffDecisions = [{ decision: 'adopt-actual', key: first.id + ':章尾预定结果', chapterId: first.id, revision: 3, handoffRevision: 3,
+    value: '实际结果', quote: '她把两处记号分别抄下来。', decidedAt: '2026-12-10T10:15:00.000Z' }];
   second.handoffReview = { revision: 0, rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'unknown' }] };
   second.pendingDraft = { kind: 'draft', id: 'draft-1', projectId: book.id, chapterId: second.id, revision: 0, contextVersion: 4,
     context: '{"书":"完整备份"}', after: '第二段的候选正文。', body: '第二段的候选正文。', batchId: 'batch-1', planVersion: 2,
@@ -137,6 +139,18 @@ test('全字段作品导出再导入，逐字段一致', async () => {
   assert.equal(parsed.chapterId, formal.chapters[1].id);
   assert.deepEqual(lostPaths(workspace.projects[0], parsed.projects[0]), [], '整本导出后这些字段对不上：');
   assert.deepEqual(lostPaths(workspace.projects[1], parsed.projects[1]), [], '整本导出后这些字段对不上：');
+});
+
+test('旧备份没有交接裁决照常导入；畸形裁决按白名单拒绝', async () => {
+  const legacy = structuredClone(seed.projects[0]);
+  for (const chapter of legacy.chapters ?? []) delete chapter.handoffDecisions;
+  assert.equal(mergeBackup({ projects: [], projectId: '', chapterId: '' }, parseBackup(JSON.stringify(legacy))).added, 1);
+  const formal = await formalBook();
+  const legacyFormal = parseBackup(JSON.stringify(formal).replace('"handoffDecisions":', '"droppedHandoffDecisions":'));
+  assert.equal(legacyFormal.projects[0].chapters[0].handoffDecisions, undefined, '缺字段的旧备份不受影响');
+  const broken = structuredClone(formal);
+  broken.chapters[0].handoffDecisions = [{ decision: 'adopt-actual', key: 'k', chapterId: 'other-chapter', revision: 3, handoffRevision: 3, value: 'x', quote: 'y', decidedAt: '2026-12-10T10:15:00.000Z' }];
+  assert.throws(() => parseBackup(JSON.stringify(broken)), /交接裁决来源章/u);
 });
 
 test('单作品导入回到该作品上次读到的章节', () => {

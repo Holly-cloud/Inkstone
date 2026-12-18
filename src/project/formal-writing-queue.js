@@ -60,7 +60,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
   // 非提取调用之后至少要留一次给交接提取，避免正文已通过却因额度见底丢弃整稿。
   const hasExtractionReserve = () => batch.usedCalls + 1 < batch.callLimit && batch.chapterUsed + 1 < batch.perChapterLimit;
   const noMoreRuns = () => exhausted() || (batch.extraction === undefined && !hasExtractionReserve());
-  const pause = async (code, detail, transportHint, diagnostic, { keepExtraction = false, budget = false } = {}) => {
+  const pause = async (code, detail, transportHint, diagnostic, { keepExtraction = false, budget = false, conflict = null } = {}) => {
     batch.state = 'paused';
     const nextCode = failureCode(code);
     if (nextCode === 'budget' && batch.failureCode && batch.failureCode !== 'budget') {
@@ -69,6 +69,8 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       batch.failureCode = nextCode;
       batch.reason = failureText(nextCode, 'writing', detail, transportHint) +
         (nextCode !== 'budget' && (budget || noMoreRuns()) ? BUDGET_SUFFIX : '');
+      if (detail) batch.authorDetail = detail; else delete batch.authorDetail;
+      if (conflict) batch.conflict = conflict; else delete batch.conflict;
       if (transportHint) batch.transportHint = transportHint; else delete batch.transportHint;
       if (diagnostic) batch.diagnostic = diagnostic; else delete batch.diagnostic;
     }
@@ -112,7 +114,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
         const base = batch.parts.length ? formalWritingInput(book, chapter, { ...batch, parts: [] }) : input;
         chapterFingerprint = writingFingerprint({ base, revision: chapter.version, body: existingBody, draft: existingDraft });
       } catch (error) {
-        return await pause(error?.failureCode);
+        return await pause(error?.failureCode, error?.authorDetail ?? error?.message, error?.transportHint, error?.diagnostic, { conflict: error?.handoffConflict ?? null });
       }
       if ((batch.chapterFingerprint !== undefined && batch.chapterFingerprint !== chapterFingerprint) ||
           input.part !== batch.parts.length + 1 || !Number.isSafeInteger(input.parts) || input.parts < input.part) return await pause(stale);
@@ -134,6 +136,8 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
         batch.chapterFingerprint = chapterFingerprint;
         delete batch.reason;
         delete batch.failureCode;
+        delete batch.authorDetail;
+        delete batch.conflict;
         delete batch.transportHint;
         delete batch.diagnostic;
         batch.chapterUsed += 1;
@@ -182,6 +186,8 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       batch.chapterFingerprint = chapterFingerprint;
       delete batch.reason;
       delete batch.failureCode;
+      delete batch.authorDetail;
+      delete batch.conflict;
       delete batch.transportHint;
       delete batch.diagnostic;
       batch.chapterUsed += 1;

@@ -1,6 +1,6 @@
-import { failureError } from '../model-access/failures.js';
+import { failureError, failureText } from '../model-access/failures.js';
 import { blockPlaceholder, placeholderBody, placeholderHandoff, placeholderNotice } from './legacy-placeholder.js';
-import { chapterNumber, id, saveVersion, writeBody } from '../chapters/chapter-model.js';
+import { chapterLabel, chapterNumber, id, saveVersion, writeBody } from '../chapters/chapter-model.js';
 import { draftContext } from '../manuscript/draft-workflow.js';
 import { recordBodyWrite, replaceChapterBody } from '../manuscript/change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
@@ -22,6 +22,34 @@ const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
 const protectedChapter = c => c.state === '已完成';
 const handoffs = book => book.production.plan.handoffs ?? buildPlannedHandoffs(book, book.production.plan);
 const activeHandoff = (chapter, key) => chapter.confirmedHandoff?.revision === chapter.version ? chapter.confirmedHandoff.rows.find(item => item.key === key && item.status !== 'unknown' && chapter.body.includes(item.quote)) : null;
+const storedDecision = (source, key) => (Array.isArray(source?.handoffDecisions) ? source.handoffDecisions : []).find(item => item?.key === key && item?.chapterId === source.id) ?? null;
+// 作者裁决只认「当前版本、当前确认交接、同一实际值与正文原句」；任何一项变化都不再生效。
+const adoptionValid = (source, key, actual, planValue) => {
+  const decision = storedDecision(source, key);
+  if (!decision || decision.decision !== 'adopt-actual' || !source || !actual || actual.status !== 'different') return null;
+  if (source.confirmedHandoff?.revision !== source.version || decision.revision !== source.version || decision.handoffRevision !== source.confirmedHandoff.revision) return null;
+  if (decision.value !== actual.value || decision.quote !== actual.quote) return null;
+  if (!actual.quote || !source.body?.includes(actual.quote)) return null;
+  if (!actual.value.trim() || canonical(actual.value) === canonical(planValue)) return null;
+  return decision;
+};
+function handoffConflictError(book, from, row, actual, reason, secrets = []) {
+  const scrub = text => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), String(text ?? ''));
+  const label = from ? chapterLabel(book, from.id) : '';
+  const sourceChapterLabel = label && label !== '未指定' ? label : '来源章';
+  const plannedValue = scrub(row.value);
+  const actualValue = reason === 'secret' ? '' : scrub(actual?.value ?? '');
+  const quote = reason === 'secret' ? '' : scrub(actual?.quote ?? '');
+  const canAdopt = reason === 'actual-differs' && Boolean(actual?.quote && from?.body?.includes(actual.quote) && actual.value.trim() && canonical(actual.value) !== canonical(row.value) && !secrets.some(secret => (actual.value + actual.quote).includes(secret)));
+  let message;
+  if (reason === 'actual-differs') message = '必需交接冲突：' + row.category + ' 与正文实际不一致（来源：' + sourceChapterLabel + '）。计划值：' + plannedValue + '；正文实际：' + actualValue + (quote ? '；正文原句：「' + quote + '」' : '') + '。请作者裁决：可在写作控制台采信正文实际继续，或到上一章修改正文对齐计划。';
+  else if (reason === 'missing') message = '必需交接冲突：' + row.category + ' 在正文里没有找到实际交接证据（来源：' + sourceChapterLabel + '）。计划值：' + plannedValue + '；正文实际：缺失（无值）。证据不足，不能采信实际；请到上一章修改正文对齐计划，或重新提取。';
+  else if (reason === 'secret') message = '必需交接冲突：' + row.category + ' 的正文实际包含尚未允许揭示的伏笔内容（来源：' + sourceChapterLabel + '），不能用于后续章节；请到上一章处理。';
+  else if (reason === 'recheck') message = '必需交接冲突：' + row.category + ' 的来源章 ' + sourceChapterLabel + ' 还有硬性重核未处理；请先到上一章处理，再继续。';
+  else message = '必需交接证据不足，需作者核对：' + row.category + '（来源：' + sourceChapterLabel + '）。计划值：' + plannedValue + '。请核对已导入正文或修正计划后再继续。';
+  const conflict = { kind: 'handoff', reason, key: row.key, category: row.category, hard: Boolean(row.hard), sourceChapterId: from?.id ?? row.chapterId, sourceChapterVersion: from?.version ?? 0, sourceChapterLabel, handoffRevision: from?.confirmedHandoff?.revision ?? null, plannedValue, actualStatus: actual?.status ?? '', actualValue, quote, canAdopt, message };
+  return Object.assign(failureError('author-review', message), { authorDetail: message, handoffConflict: conflict });
+}
 export const characterStateFields = Object.freeze(['location', 'goal', 'state', 'abilities', 'relationships', 'knowledge', 'openThreads']);
 const stateText = value => (Array.isArray(value) ? value.map(item => String(item).trim()).filter(Boolean).join('；') : typeof value === 'string' ? value.trim() : '');
 const scrubText = (text, secrets, limit) => secrets.reduce((value, secret) => value.replaceAll(secret, '［未揭晓］'), text).slice(0, limit);
@@ -143,9 +171,15 @@ export function formalWritingInput(book, chapter, batch) {
     const actual = activeHandoff(from, row.key);
     if (row.reveal > index + 1 || !row.povIds.includes(outline.povId) || row.day > outline.day || secrets.some(secret => row.value.includes(secret))) continue;
     const stored = from?.confirmedHandoff?.revision === from?.version ? from.confirmedHandoff.rows?.find(item => item.key === row.key) : null;
-    if (row.hard && from?.imported?.locked === true && from.confirmedHandoff?.revision === from.version && (!stored || stored.status === 'unknown')) throw failureError('author-review', '必需交接证据不足，需作者核对：' + row.category + '；请核对已导入正文或修正计划后再继续。');
-    const invalid = from.recheck?.some(item => item.hard) || (actual && (actual.status === 'missing' || canonical(actual.value) !== canonical(row.value) || secrets.some(secret => (actual.value + actual.quote).includes(secret))));
-    if (invalid && row.hard) throw failureError('author-review', '必需交接冲突：' + row.category + '，先请作者裁决。');
+    if (row.hard && from?.imported?.locked === true && from.confirmedHandoff?.revision === from.version && (!stored || stored.status === 'unknown')) throw handoffConflictError(book, from, row, actual, 'evidence', secrets);
+    const recheckHard = Boolean(from?.recheck?.some(item => item.hard));
+    const missing = Boolean(actual?.status === 'missing');
+    const secret = Boolean(actual && secrets.some(value => (actual.value + actual.quote).includes(value)));
+    const mismatch = Boolean(actual && (missing || canonical(actual.value) !== canonical(row.value) || secret));
+    const adoption = row.hard && !recheckHard && !secret ? adoptionValid(from, row.key, actual, row.value) : null;
+    const truthConflict = mismatch && !adoption;
+    const invalid = recheckHard || truthConflict;
+    if (invalid && row.hard) throw handoffConflictError(book, from, row, actual, recheckHard ? 'recheck' : missing ? 'missing' : secret ? 'secret' : 'actual-differs', secrets);
     if (invalid || (from?.confirmedHandoff?.revision === from.version && !actual)) continue;
     const { key, chapterId, hard, day, povIds } = row;
     inputs.push({ key, chapterId, hard, day, povIds, value: actual?.value ?? row.value, source: actual ? 'confirmed' : 'plan', ...(actual ? { revision: from.version } : {}) });
@@ -211,7 +245,26 @@ export function validateFormalText(book, chapter, text) {
   if (typeof text !== 'string' || !text.trim() || text.length > 1000000 || protectedSecrets(book, chapter).some(secret => text.includes(secret))) throw failureError('semantic', '全文为空、过长或包含尚未允许揭示的伏笔。');
 }
 
+// 只保留仍与来源章当前版本、确认交接和实际值对应的作者裁决；其余在改稿、重开、重新提取或改版后清掉。
+export function pruneHandoffDecisions(book) {
+  const rows = book.production?.plan ? handoffs(book) : [];
+  for (const chapter of book.chapters) {
+    const list = chapter.handoffDecisions;
+    if (!Array.isArray(list)) continue;
+    const kept = list.filter(decision => {
+      if (!decision || decision.decision !== 'adopt-actual') return false;
+      if (decision.chapterId !== chapter.id || decision.revision !== chapter.version || chapter.confirmedHandoff?.revision !== chapter.version || decision.handoffRevision !== chapter.confirmedHandoff.revision) return false;
+      const actual = activeHandoff(chapter, decision.key);
+      if (!actual || actual.status !== 'different' || actual.quote !== decision.quote || actual.value !== decision.value) return false;
+      const plan = rows.find(row => row.key === decision.key && row.chapterId === chapter.id);
+      return Boolean(plan && actual.value.trim() && canonical(actual.value) !== canonical(plan.value));
+    });
+    if (kept.length) chapter.handoffDecisions = kept; else delete chapter.handoffDecisions;
+  }
+}
+
 export function refreshWritingChecks(book) {
+  pruneHandoffDecisions(book);
   for (const chapter of book.chapters) {
     const generated = chapter.writingInputs ?? [];
     const pending = chapter.pendingDraft?.contextVersion === 4 ? chapter.pendingDraft.inputs : [];
@@ -265,6 +318,53 @@ export function refreshWritingChecks(book) {
     }
     if (flags.size) chapter.recheck = [...flags.values()]; else delete chapter.recheck;
   }
+}
+
+// 页面在暂停的消费章上重算当前是否仍被硬交接挡住，用于显示详情与裁决入口。
+export function writingHandoffConflict(book, chapter, batch) {
+  try { formalWritingInput(book, chapter, batch); return null; }
+  catch (error) { return error?.handoffConflict ?? null; }
+}
+
+// 旧版暂停状态只存了通用原因：按当前章节补回具体冲突与暂停说明。
+export function refreshPausedConflict(book) {
+  const batch = book.production?.writingBatch;
+  if (batch?.state !== 'paused' || batch.failureCode !== 'author-review') return null;
+  const target = book.chapters?.find(chapter => chapter.id === batch.chapterIds?.[batch.cursor]);
+  const conflict = target ? writingHandoffConflict(book, target, batch) : null;
+  if (!conflict) return null;
+  batch.conflict = conflict;
+  batch.authorDetail = conflict.message;
+  batch.reason = failureText('author-review', 'writing', conflict.message);
+  return conflict;
+}
+
+// 作者采信正文实际：只记录裁决，不改计划、不改来源章正文。
+export function adoptHandoffActual(book, sourceId, key, expected = {}) {
+  const source = book.chapters.find(chapter => chapter.id === sourceId);
+  if (!source) throw new Error('来源章已不存在，请重新查看冲突后再裁决。');
+  if (!book.production?.plan) throw new Error('计划尚未发布，不能记录交接裁决。');
+  const plan = handoffs(book).find(row => row.key === key && row.chapterId === source.id);
+  const actual = activeHandoff(source, key);
+  if (!plan || !actual) throw new Error('正文实际交接已变化，请重新查看冲突后再裁决。');
+  if (expected.revision !== undefined && (source.version !== expected.revision || source.confirmedHandoff?.revision !== expected.handoffRevision)) throw new Error('来源章或确认交接已变化，请重新查看冲突后再裁决。');
+  if (source.recheck?.some(item => item.hard)) throw new Error('来源章还有未处理的硬性重核，请先到上一章处理。');
+  if (actual.status !== 'different' || !actual.value.trim() || !actual.quote || !source.body.includes(actual.quote) || canonical(actual.value) === canonical(plan.value)) throw new Error('没有可采信的正文实际值（缺少实际值或正文原句），请到上一章处理。');
+  const consumer = expected.consumerId ? book.chapters.find(chapter => chapter.id === expected.consumerId) : null;
+  if (consumer && protectedSecrets(book, consumer).some(secret => (actual.value + actual.quote).includes(secret))) throw new Error('正文实际包含尚未允许揭示的伏笔内容，不能采信；请到上一章处理。');
+  const decision = { decision: 'adopt-actual', key, chapterId: source.id, revision: source.version, handoffRevision: source.confirmedHandoff.revision, value: actual.value, quote: actual.quote, decidedAt: new Date().toISOString() };
+  source.handoffDecisions = [...(source.handoffDecisions ?? []).filter(item => !(item?.key === key && item?.chapterId === source.id)), decision];
+  return decision;
+}
+
+// 下游章当前生效的作者裁决，用于界面说明「已按作者决定采信正文实际」。
+export function adoptedHandoffs(book, chapter) {
+  if (!book.production?.plan || !Array.isArray(book.production.plan.outlines)) return [];
+  return handoffs(book).filter(row => row.consumerId === chapter.id).flatMap(row => {
+    const source = book.chapters.find(item => item.id === row.chapterId);
+    const decision = adoptionValid(source, row.key, activeHandoff(source, row.key), row.value);
+    return decision ? [{ ...decision, category: row.category, sourceChapterLabel: chapterLabel(book, source.id) }] : [];
+  });
 }
 
 export function canAdoptFormal(book, chapter) {

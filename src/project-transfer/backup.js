@@ -229,6 +229,18 @@ function normalizeWriting(value, book) {
     }), '重核标记', row => JSON.stringify([row.chapterId, row.key]));
     if (row.confirmedHandoff !== undefined) chapter.confirmedHandoff = handoff(row.confirmedHandoff, chapter, '确认交接');
     if (row.handoffReview !== undefined) chapter.handoffReview = handoff(row.handoffReview, chapter, '交接审阅');
+    if (row.handoffDecisions !== undefined) {
+      const decisions = unique(array(row.handoffDecisions, '交接裁决', 50).map(item => {
+        const source = object(item, '交接裁决');
+        const decidedAt = text(source.decidedAt, '交接裁决时间', 80, true);
+        if (!Number.isFinite(Date.parse(decidedAt))) invalid('交接裁决时间');
+        if (source.chapterId !== chapter.id) invalid('交接裁决来源章');
+        return { decision: pick(source.decision, ['adopt-actual'], '交接裁决'), key: text(source.key, '交接裁决', 1000, true), chapterId: chapter.id,
+          revision: integer(source.revision, '交接裁决版本', 0, chapter.version), handoffRevision: integer(source.handoffRevision, '交接裁决交接版本', 0, chapter.version),
+          value: text(source.value, '交接裁决实际值', 400, true), quote: text(source.quote, '交接裁决原句', 400, true), decidedAt };
+      }), '交接裁决', item => item.key);
+      if (decisions.length) chapter.handoffDecisions = decisions;
+    }
   }
   if (value.production.writingBatch === undefined) return;
   const path = '正文批次';

@@ -11,6 +11,8 @@ import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views
 import { isFormal } from '../project/formal-production.js';
 import { resolveMaterialUsage } from '../project/material.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
+import { writingHandoffConflict, adoptedHandoffs } from '../project/formal-writing.js';
+import { handoffConflictHtml, adoptedHandoffHtml } from '../shared/ui/handoff-conflict.js';
 import { validateAppendPlan } from '../project/formal-append.js';
 import { reviewPaper, reviewProposals } from '../review/review-view.js';
 import { PROSE_LEVEL_LABELS, proseCheckBlocked } from './prose-check/index.mjs';
@@ -120,7 +122,9 @@ function formalWorkflow(book, current, feedback, flags = {}) {
   const { planVersion, writingBatch: batch, append } = book.production;
   const busy = Boolean(flags.busy);
   const handoff = flags.handoff || null;
-  const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart), activeTask: busy });
+  const conflict = batch?.state === 'paused' && batch.chapterIds?.[batch.cursor] === current.id ? writingHandoffConflict(book, current, batch) : null;
+  const adopted = adoptedHandoffs(book, current);
+  const state = capabilityState(book, current, { canStart: canStart(current), canStartAny: book.chapters.some(canStart), activeTask: busy, handoffConflict: conflict });
   const action = (label, name, style = 'console-action', value = current.id) => productionButton(state, name, label, value, style, busy && name !== 'write-pause');
   const running = batch?.state === 'running';
   const imported = current.imported?.locked === true;
@@ -150,7 +154,8 @@ function formalWorkflow(book, current, feedback, flags = {}) {
       ${group([action('编辑正文', 'body'), action('定稿本章', 'finalize'), action('重开本章', 'reopen'), state.finalized && !running && !state.resumable ? '' : action('重新提取事实', 'handoff'), state.resumable && state.budgetSpent ? '' : action('收口本批生成', 'close', 'console-action', book.id)], 'console-actions console-chapter-actions', '本章操作')}
       ${group([action('从本章起连续生成', 'range', 'console-action console-batch'), action('生成全部未生成章', 'all', 'console-action console-batch', book.id)], 'console-actions console-range', '批量生成')}
       ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}/${escape(batch.callLimit)}</span></p>` : ''}
-      ${batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
+      ${conflict ? handoffConflictHtml(conflict, { actions: [conflict.canAdopt ? action('采信正文实际', 'handoff-adopt', 'console-main') : '', conflict.sourceChapterId ? button('去上一章处理', 'write', { value: conflict.sourceChapterId, style: 'console-action' }) : ''].filter(Boolean).join('') }) : batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
+      ${!conflict && adopted.length ? adoptedHandoffHtml(adopted) : ''}
       ${handoff ? `<div class="console-job" role="status"><span class="task-dot" aria-hidden="true"></span><span class="console-job-copy"><span>正在重新提取事实与角色状态…</span><span class="console-job-meta">最近活动：<time data-task-clock="${escape(handoff.lastAt)}">${escape(relativeTime(handoff.lastAt, Date.now()))}</time></span></span>${button('取消', 'task-cancel', { value: handoff.taskId, style: 'ghost subtle' })}</div>` : handoffStale(state) ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
       ${checks.length ? `<div class="console-row console-checks"><p class="${state.hard ? 'console-error' : 'console-meta'}" role="status">${state.hard ? '需重核，暂不能定稿。已保存的正文不变。' : '有重核提醒。'}</p>${consoleHelp('重核详情', '<ul>' + checks.map(item => '<li>' + (item.hard ? '阻塞' : '提醒') + ' · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
       ${feedback ? `<p class="console-meta" role="status">${escape(feedback)}</p>` : ''}

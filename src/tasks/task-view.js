@@ -3,6 +3,7 @@ import { escape, button } from '../shared/ui/dom.js';
 import { relativeTime, elapsedText } from '../assistant/task-model.js';
 import { displayState, taskStatusText } from './task-log.js';
 import { failureAttempts, diagnosticText, errorProbeText } from '../model-access/failures.js';
+import { handoffConflictHtml } from '../shared/ui/handoff-conflict.js';
 
 const clockText = (at) => {
   const time = Date.parse(at);
@@ -57,6 +58,7 @@ function failurePanel(task) {
   return '<div class="failure-meta"><span class="failure-code">错误码：' + escape(code || '未知') + '</span>' +
     button('复制诊断', 'copy-failure-diagnostic', { value: 'task:' + task.id, style: 'ghost' }) + '</div>' +
     (diagnostic?.fallbackNotice ? '<p class="failure-fallback" aria-label="降级提示">' + escape(diagnostic.fallbackNotice) + '</p>' : '') +
+    handoffConflictHtml(task.error?.conflict) +
     failureAttemptList(diagnostic) +
     (probe ? '<details class="failure-probe" data-error-probe><summary>真实错误探针</summary><pre>' + escape(probe) + '</pre></details>' : '') +
     (diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(diagnostic)) + '</pre></details>' : '');

@@ -111,6 +111,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       progress: { done: batch.cursor || 0, total: batch.chapterIds.length, unit: '章',
         callsUsed: batch.usedCalls ?? 0, callLimit: batch.callLimit ?? 0 },
       error: { code: batch.failureCode || (recovered ? 'interrupted' : 'paused'), message: reason,
+        ...(batch.authorDetail && { authorDetail: batch.authorDetail }), ...(batch.conflict && { conflict: batch.conflict }),
         ...(batch.transportHint && { transportHint: batch.transportHint }), ...(batch.diagnostic && { diagnostic: batch.diagnostic }) },
       source: { type: 'writingBatch', id: batch.id },
       target: { view: 'write', chapterId },

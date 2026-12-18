@@ -178,4 +178,17 @@
 .prep-locked { padding: 24px; }
 .prep-locked p { margin: 12px 0; }
 
+.handoff-conflict, .handoff-adopted { margin-top: 8px; padding: 9px 11px; border: 1px solid var(--proof-rule); border-radius: 8px; background: #fbf8f4; overflow-wrap: anywhere; }
+.handoff-conflict { border-color: #e3c9b8; background: #fdf6f0; }
+.handoff-conflict-title { margin: 0 0 6px; font-weight: 700; color: var(--proof-red); }
+.handoff-conflict-fields { display: grid; gap: 4px; margin: 0; }
+.handoff-conflict-fields > div { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 6px; }
+.handoff-conflict-fields dt { color: var(--proof-muted); }
+.handoff-conflict-fields dd { margin: 0; }
+.handoff-conflict-hint { margin: 7px 0 0; font-size: 12px; color: var(--proof-muted); }
+.handoff-conflict-actions { display: grid; gap: 6px; margin-top: 8px; }
+.handoff-adopted { border-color: #c7dcc4; background: #f3f8f1; }
+.handoff-adopted p { margin: 0; }
+.handoff-adopted ul { margin: 5px 0 0; padding-inline-start: 16px; font-size: 12px; }
+
 @media (min-width: 836px) { .locked-manuscript { grid-template-columns: minmax(165px, 238px) minmax(0, 1fr); } }

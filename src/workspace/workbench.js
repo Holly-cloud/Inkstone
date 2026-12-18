@@ -2,7 +2,8 @@ import { dialogCopy } from '../shared/ui/dialog.js';
 import { failureCode, failureError, failureText, failureDiagnosticText, isInvalidResponseFailure, redactDiagnosticText } from '../model-access/failures.js';
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
 import { htmlToPlainText, nativePlainText, normalizePastedText } from './clipboard-text.js';
-import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText } from '../project/formal-writing.js';
+import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict } from '../project/formal-writing.js';
+import { handoffConflictHtml } from '../shared/ui/handoff-conflict.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
@@ -76,6 +77,8 @@ for (const book of db.projects) {
     else { delete batch.attempt; delete batch.extraction; delete batch.repair; }
     recoveredBatchIds.push(batch.id);
   }
+  // 旧版暂停状态没有存冲突详情：启动时按当前章节重算一次，控制台与任务面板才能显示具体原因。
+  refreshPausedConflict(book);
   const importedHandoff = book.production?.importedHandoff;
   if (importedHandoff?.state === 'running') {
     importedHandoff.state = 'paused';
@@ -447,6 +450,7 @@ function writingOutcome(batch) {
   const code = batch?.failureCode || '';
   const status = batch?.state === 'paused' && (!code || code === 'cancelled' || code === 'budget') ? 'paused' : 'failed';
   return { status, error: { code: code || (batch?.state === 'paused' ? 'paused' : 'operation'), message: batch?.reason || '本批没有完成。',
+    ...(batch?.authorDetail && { authorDetail: batch.authorDetail }), ...(batch?.conflict && { conflict: batch.conflict }),
     ...(batch?.transportHint && { transportHint: batch.transportHint }), ...(batch?.diagnostic && { diagnostic: batch.diagnostic }) } };
 }
 
@@ -454,6 +458,14 @@ function closeWritingTask(batch) {
   const task = taskEntries.find((item) => item.kind === 'formal-writing' && item.source?.id === batch.id && ['paused', 'interrupted'].includes(item.status));
   if (!task) return;
   taskEntries = finishTask(taskEntries, task.id, { status: 'done', result: { summary: '已收口本批，保留已写入正本与旧稿。' }, at: new Date().toISOString(), unread: !taskPanelOpen });
+}
+
+function syncWritingTaskAfterDecision(batch, resolved) {
+  taskEntries = taskEntries.map((task) => {
+    if (task.kind !== 'formal-writing' || task.source?.id !== batch.id || !['paused', 'failed', 'interrupted'].includes(task.status)) return task;
+    if (resolved) return { ...task, status: 'paused', error: null, result: { summary: '已按作者决定采信正文实际，可继续生成。' }, unread: false };
+    return { ...task, ...writingOutcome(batch), unread: false };
+  });
 }
 
 function handoffSummary(review) {
@@ -1835,7 +1847,10 @@ function confirmAppend(action, key, data) {
 
 function confirmWriting(action, key, data) {
   const book = project(), current = chapter();
-  const state = capabilityState(book, current, { desktop, closing, ...taskFlags(book), wrongTarget: Boolean(key && key !== book?.id && key !== current?.id) });
+  const pendingBatch = book.production?.writingBatch;
+  const handoffConflict = current && ['resume', 'handoff-adopt'].includes(action) && pendingBatch?.state === 'paused' && pendingBatch.chapterIds?.[pendingBatch.cursor] === current.id
+    ? writingHandoffConflict(book, current, pendingBatch) : null;
+  const state = capabilityState(book, current, { desktop, closing, ...taskFlags(book), wrongTarget: Boolean(key && key !== book?.id && key !== current?.id), ...(handoffConflict ? { handoffConflict } : {}) });
   const decision = capabilityPolicy('production-' + action, state, 'confirm');
   if (!decision.allowed) { notice(decision.message || pausedWritingText(book.production?.writingBatch) || '当前不能执行这个操作。'); return; }
   const p = book.production, batch = p.writingBatch;
@@ -1922,6 +1937,35 @@ function confirmWriting(action, key, data) {
   if (!current) return;
   const details = header + '<ul>' + target(current) + '</ul>';
   const chapterName = escape(chapterLabel(book, current.id));
+  if (action === 'handoff-adopt') {
+    const conflict = writingHandoffConflict(book, current, batch);
+    if (!conflict) { notice('当前没有需要裁决的交接冲突。'); return; }
+    if (!conflict.canAdopt) { notice('当前不能采信正文实际（缺少实际值或正文原句，或来源章还有硬性重核）；请到上一章处理。'); return; }
+    const sourceName = escape(chapterLabel(book, conflict.sourceChapterId));
+    modal('采信正文实际', dialogCopy(`会按你的裁决，让${chapterName}使用${sourceName}的正文实际交接继续生成。`, [
+      '只记录作者裁决：不改已发布计划，也不改上一章正文。',
+      '不调用模型。之后可继续正文生成；若上一章改稿、版本或确认交接/重新提取发生变化，裁决会自动失效。',
+    ]) + handoffConflictHtml(conflict) + '<details class="dialog-details"><summary>批次与章节信息</summary>' + details + '</details>', async () => {
+      guard();
+      let next = null;
+      await save(() => {
+        adoptHandoffActual(book, conflict.sourceChapterId, conflict.key, { revision: conflict.sourceChapterVersion, handoffRevision: conflict.handoffRevision, consumerId: current.id });
+        next = writingHandoffConflict(book, current, batch);
+        if (next) {
+          batch.failureCode = 'author-review';
+          batch.authorDetail = next.message;
+          batch.conflict = next;
+          batch.reason = failureText('author-review', 'writing', next.message);
+        } else {
+          delete batch.failureCode; delete batch.reason; delete batch.authorDetail; delete batch.conflict;
+        }
+        syncWritingTaskAfterDecision(batch, !next);
+      });
+      notice(next ? '已采信正文实际；本章还有另一项硬性交接冲突需要裁决。' : '已按你的决定采信正文实际，可继续生成。');
+      return false;
+    });
+    return;
+  }
   if (action === 'body') {
     modal('编辑正文', dialogCopy(`会保存${chapterName}的正文。`, ['不调用模型。'], details) + memo('全文', 'text', current.body), values => {
       guard(); const text = requireText(values,'text','正文'); validateFormalText(book,current,text);
@@ -2108,7 +2152,7 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
     savedChapterId = chapterId;
   };
   try {
-    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.transportHint; delete batch.diagnostic;
+    batch.state = 'running'; delete batch.reason; delete batch.failureCode; delete batch.authorDetail; delete batch.conflict; delete batch.transportHint; delete batch.diagnostic;
     if (!(batch.extraction?.validated === true && typeof batch.extraction.body === 'string' && batch.attempt)) {
       delete batch.attempt; delete batch.extraction; delete batch.repair;
     }
@@ -2133,7 +2177,12 @@ async function startFormalWriting(book, batch, actionLabel = '生成正文') {
   } catch (error) {
     const restored = book.production.writingBatch;
     const reason = failureText(error.failureCode, 'writing', error.authorDetail ?? '', error.transportHint);
-    if (restored?.state === 'running') { restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason; delete restored.attempt; delete restored.extraction; delete restored.repair; }
+    if (restored?.state === 'running') {
+      restored.state = 'paused'; restored.failureCode = failureCode(error.failureCode); restored.reason = reason;
+      if (error.authorDetail ?? error.message) restored.authorDetail = error.authorDetail ?? error.message; else delete restored.authorDetail;
+      if (error.handoffConflict) restored.conflict = error.handoffConflict; else delete restored.conflict;
+      delete restored.attempt; delete restored.extraction; delete restored.repair;
+    }
     if (task) settleTask(task.id, restored?.state === 'paused' ? writingOutcome(restored) : { status: 'failed', error: { code: failureCode(error.failureCode), message: reason } });
     notice(reason);
   } finally { if (formalJob === job) formalJob = null; if (here() && view === 'write') render(); else syncFormalChrome(); }
@@ -3344,7 +3393,7 @@ const actions = {
     if (!isFormal(project()) || !current?.previousBody) return;
     showDialog('查看旧稿 · ' + current.title, '<textarea class="manuscript" aria-label="旧稿" rows="16" readonly>\n' + escape(current.previousBody) + '</textarea>');
   },
-  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','finalize','reopen','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
+  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','handoff-adopt','finalize','reopen','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
   switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('开书', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),

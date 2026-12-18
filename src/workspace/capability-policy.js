@@ -115,7 +115,8 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       const importedMessage = '请先完成已导入前 ' + s.importedCount + ' 章的事实与交接提取并处理需核对项，再从第 ' + (s.importedCount + 1) + ' 章续写。';
       switch (action) {
         case 'write-pause': visible = running; allowed = s.activeTask && running; break;
-        case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent && !s.importedBlocked; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent && !s.importedBlocked; break;
+        case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent && !s.importedBlocked && !s.handoffConflict; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent && !s.importedBlocked && !s.handoffConflict; if (!allowed && s.handoffConflict && s.batchState === 'paused' && !s.budgetSpent && !s.importedBlocked) message = '发现硬性交接冲突：请先查看详情并裁决，或去上一章处理后再继续。'; break;
+        case 'handoff-adopt': visible = s.formal && s.released && !s.activeTask && !s.otherTaskRunning && Boolean(s.handoffConflict); enabled = Boolean(s.handoffConflict?.canAdopt); allowed = s.formal && s.released && !s.closing && !s.activeTask && !s.otherTaskRunning && Boolean(s.handoffConflict?.canAdopt); if (!allowed && s.handoffConflict && !s.handoffConflict.canAdopt) message = '当前不能采信正文实际（缺少实际值或正文原句，或来源章还有硬性重核）；请到上一章处理。'; break;
         case 'single': visible = fresh && s.hasChapter && !s.imported; enabled = s.canStart && !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked; break;
         case 'range': visible = fresh && s.hasChapter; enabled = !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked; break;
         case 'all': visible = fresh; enabled = s.canStartAny && !s.importedBlocked; allowed = !['paused','running'].includes(s.batchState) && !s.importedBlocked; break;
