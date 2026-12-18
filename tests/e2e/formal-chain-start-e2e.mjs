@@ -100,19 +100,28 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     assert.equal(firstScreen.count, 4, '四组都在索引里');
     assert.ok(firstScreen.bottom <= firstScreen.area, '首屏看得到产出组：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
-    await page.locator('.assistant-ball').click();
-    await page.locator('.assistant-floating #assistant-input').waitFor();
-    // 621–899px 是助手让位的盲区：在这个区间实测，行内操作不能被浮层盖住。
+    // 窄窗（621–899px）打开助手也走覆盖浮层：不改底层布局、不被裁出窗口。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
     await page.waitForFunction(() => innerWidth === 760);
-    const overlap = await page.evaluate(() => {
-      const action = Math.max(...[...document.querySelectorAll('.prep-footer .button')].map(node => node.getBoundingClientRect().right));
-      const panel = document.querySelector('.assistant-floating').getBoundingClientRect();
+    const beforeOpen = await page.evaluate(() => {
+      const card = document.querySelector('.prep-card').getBoundingClientRect();
       const scroll = document.querySelector('.main-scroll');
-      return { action: Math.round(action), panel: Math.round(panel.left), width: innerWidth, overflow: scroll.scrollWidth - scroll.clientWidth };
+      return { card: { left: Math.round(card.left), width: Math.round(card.width), right: Math.round(card.right) }, paddingRight: getComputedStyle(scroll).paddingRight, overflow: scroll.scrollWidth - scroll.clientWidth };
     });
-    assert.ok(overlap.action <= overlap.panel, '助手停靠时行内操作不被压住：' + JSON.stringify(overlap));
-    assert.ok(overlap.overflow <= 1, '窄窗助手停靠时没有横向溢出：' + JSON.stringify(overlap));
+    await page.locator('.assistant-ball').click();
+    await page.locator('.assistant-floating #assistant-input').waitFor();
+    const overlay = await page.evaluate(() => {
+      const panel = document.querySelector('.assistant-floating');
+      const rect = panel.getBoundingClientRect();
+      const card = document.querySelector('.prep-card').getBoundingClientRect();
+      const scroll = document.querySelector('.main-scroll');
+      return { panel: { left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), bottom: Math.round(rect.bottom) }, position: getComputedStyle(panel).position, card: { left: Math.round(card.left), width: Math.round(card.width), right: Math.round(card.right) }, paddingRight: getComputedStyle(scroll).paddingRight, overflow: scroll.scrollWidth - scroll.clientWidth, width: innerWidth, height: innerHeight };
+    });
+    assert.equal(overlay.position, 'fixed', '助手浮窗是覆盖浮层：' + JSON.stringify(overlay));
+    assert.equal(overlay.paddingRight, '0px', '打开助手不挤占正文宽度：' + JSON.stringify(overlay));
+    assert.deepEqual(overlay.card, beforeOpen.card, '打开助手不改底层布局：' + JSON.stringify({ beforeOpen, overlay }));
+    assert.ok(overlay.panel.left >= 0 && overlay.panel.top >= 0 && overlay.panel.right <= overlay.width && overlay.panel.bottom <= overlay.height, '窄窗助手浮窗不被裁出窗口：' + JSON.stringify(overlay));
+    assert.ok(overlay.overflow <= 1 && beforeOpen.overflow <= 1, '窄窗打开助手没有横向溢出：' + JSON.stringify({ beforeOpen, overlay }));
     await page.screenshot({ path: join(shots, '01b-assistant-open.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424);

@@ -216,7 +216,9 @@ try {
       const columns = ['.chapter-directory', '.editor-pane', '.ai-control'].map((selector) => bounds(document.querySelector(selector)));
       const assistant = bounds(document.querySelector('.assistant-floating'));
       const overflow = ['.main-scroll', '.chapter-nav', '.paper-content', '.ai-control', '.assistant-scroll'].map((selector) => document.querySelector(selector)).filter(Boolean).map((element) => element.scrollWidth - element.clientWidth);
-      return { columns, assistant, overflow };
+      const paddingRight = getComputedStyle(document.querySelector('.main-scroll')).paddingRight;
+      const assistantPosition = document.querySelector('.assistant-floating') ? getComputedStyle(document.querySelector('.assistant-floating')).position : null;
+      return { columns, assistant, overflow, paddingRight, assistantPosition };
     });
     const before = await measure();
     const visible = await launcher.isVisible();
@@ -246,8 +248,8 @@ try {
       const [left, paper, right] = columns;
       return [paper, right].every((column) => Math.abs(column.top - left.top) <= 1 && Math.abs(column.bottom - left.bottom) <= 1) && Math.abs(left.left - 16) <= 1 && Math.abs(right.right - rightEdge) <= 2 && Math.abs(paper.left - left.right - 16) <= 1 && Math.abs(right.left - paper.right - 16) <= 1;
     };
-    const clearOfConsole = during.assistant && during.columns[2] && during.assistant.left >= during.columns[2].right - 1;
-    check('悬浮球打开 376×500 浮窗、不遮写作控制台、关闭回到悬浮球（' + width + 'px）', visible && titleHint && focusVisible && opened && fits && restored && aligned(before.columns, width - 16) && aligned(during.columns, width - 416) && aligned(after.columns, width - 16) && clearOfConsole && [before, during, after].every(({ overflow }) => overflow.every((extra) => extra <= 1)) && JSON.stringify(after.columns) === JSON.stringify(before.columns), JSON.stringify(during));
+    const sameColumns = JSON.stringify(during.columns) === JSON.stringify(before.columns) && JSON.stringify(after.columns) === JSON.stringify(before.columns);
+    check('悬浮球打开 376×500 浮窗覆盖在内容上、不改写作台布局、关闭回到悬浮球（' + width + 'px）', visible && titleHint && focusVisible && opened && fits && restored && aligned(before.columns, width - 16) && aligned(during.columns, width - 16) && aligned(after.columns, width - 16) && during.assistantPosition === 'fixed' && during.paddingRight === '0px' && sameColumns && [before, during, after].every(({ overflow }) => overflow.every((extra) => extra <= 1)), JSON.stringify(during));
     console.log('  布局实测 ' + width + 'px：' + JSON.stringify(during));
   }
   check('专项模型工具入口已隐藏', (await page.locator('.specialist-tools').count()) === 0);

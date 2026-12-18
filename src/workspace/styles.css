@@ -844,13 +844,9 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .result-item p { margin-top: 4px; }
 .prep-note { margin: 8px 0 0; color: var(--muted); font-size: .75rem; line-height: 1.6; }
 .prep-notes { margin: 10px 0 0; padding-left: 1.1em; color: var(--muted); font-size: .75rem; line-height: 1.6; }
-/* 助手停靠时给右列让位：窄窗收窄浮层，行内操作始终在内容列里。 */
+/* 助手浮窗覆盖在页面之上，不改底层布局；窄窗只收窄浮窗本身。 */
 @media (min-width: 621px) and (max-width: 899px) {
   .dock.assistant-floating { --float-width: min(300px, calc(100% - 24px)); }
-  .workspace:has(> .assistant-floating) > .main-scroll { padding-right: 324px; }
-}
-@media (min-width: 900px) {
-  .workspace:has(> .assistant-floating) > .main-scroll { padding-right: 400px; }
 }
 @media (max-width: 620px) {
   .prep-row { grid-template-columns: minmax(0, 1fr); }
