@@ -53,7 +53,6 @@ function chineseNumber(raw) {
 }
 
 const headingPattern = /^(第\s*[0-9０-９零〇一二两三四五六七八九十百千万]{1,12}\s*([章回节卷])|Chapter\s*[0-9]{1,4}|序章|序言|楔子|引子|尾声|后记|番外(?:\s*[0-9０-９一二三四五六七八九十]{0,4})?)(?:$|[\s:：、.．·—-]+[^\r\n]{0,40})$/iu;
-const sentenceEnd = /[。！？!?；;，,]$/u;
 
 function lineOf(text, offset) {
   let start = offset;
@@ -71,7 +70,7 @@ function headingCandidates(text) {
     const lineEnd = next < 0 ? text.length : next;
     const raw = text.slice(offset, lineEnd).replace(/\r$/u, '');
     const line = raw.trim().replace(/[ \t\u3000]+/gu, ' ');
-    if (line && line.length <= 48 && !sentenceEnd.test(line)) {
+    if (line && line.length <= 48) {
       const match = headingPattern.exec(line);
       if (match) {
         const isVolume = match[2] === '卷';

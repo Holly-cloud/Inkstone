@@ -49,6 +49,11 @@ test('切章识别跳过目录页，按去空白字数计数并给出异常标�
   const noHeading = parseSourceText('只有一段没有标题的文字。'.repeat(20));
   assert.equal(noHeading.chapterCount, 1);
   assert.ok(noHeading.warnings.some(w => w.code === 'no-heading'));
+  // 章标题常以感叹号/问号收尾，不能被当成普通句子跳过而并进前一章。
+  const punctuated = parseSourceText('第257章 神秘的青衣女人\n' + '正文'.repeat(300) + '\n第258章 三名斗皇强者的战斗！\n' + '正文'.repeat(300) + '\n第259章 异火相融，佛怒火莲？\n' + '正文'.repeat(300));
+  assert.deepEqual(punctuated.chapters.map(c => c.title), ['第257章 神秘的青衣女人', '第258章 三名斗皇强者的战斗！', '第259章 异火相融，佛怒火莲？']);
+  assert.equal(punctuated.chapterCount, 3);
+  assert.equal(punctuated.warnings.some(w => w.code === 'chapter-jump'), false);
   const long = parseSourceText('第一章 超长\n' + '长'.repeat(20050));
   assert.ok(long.chapters[0].flags.includes('超长章'));
   const unfinished = parseSourceText('第一章 开端\n' + '正文内容足够长但作者还没有写完'.repeat(20) + '（未完待续）');
