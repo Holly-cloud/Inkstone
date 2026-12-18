@@ -397,6 +397,27 @@ test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导�
   assert.match(lockedHtml, /重合检查不可用/);
 });
 
+test('重构方案缺核心叙事字段：界面点名缺项并禁用确认，手改补齐后才可确认', () => {
+  const noop = () => {};
+  const base = { generate: async () => ({}), roleLineLabel: () => '', notice: noop, render: noop, showDialog: noop, dialog: null, saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false };
+  const book = migrationProject({ title: '映射缺项', genre: '' }, 'migration20');
+  book.migration.source = { sha256: 'a'.repeat(64), encoding: 'utf-8', bytes: 100, chapterCount: 20, indexCount: 20, charCount: 200, totalChars: 220, parserVersion: 1, importedAt: '2026-12-17T00:00:00.000Z', copyState: 'stored' };
+  book.migration.profile = confirmProfile(fixtureProfile(), { at: '2026-12-17T00:10:00.000Z' });
+  const draft = normalizeMappingDraft({ worldRules: ['规则'], conflict: '', solutions: '', costs: '', consequences: '', characters: [{ slotId: 'role-1', name: '沈砚', motivation: '查案', obstacle: '失忆', arc: '担当' }], payoffDesign: [{ chainId: 'payoff-1', setup: '质疑', pressure: '验印', payoff: '复原', upgrade: '资源' }], notes: '' });
+  book.migration.mapping = { version: 1, profileHash: book.migration.profile.hash, draft, warning: '', generatedAt: '2026-12-17T00:20:00.000Z', settings: normalizeSettings({ newGenre: '奇幻', premise: '公开校验' }) };
+  const desk = createMigrationController({ ...base, desktop: undefined, getBook: () => book });
+  const vm = desk.buildVm(book);
+  assert.equal(vm.step, 3);
+  const html = renderMigrationCard(vm);
+  assert.match(html, /缺少核心叙事字段：冲突成因、解决手段、胜利代价、后续影响/);
+  assert.match(html, /data-action="migration-confirm-mapping"[^>]*disabled/);
+  const filled = structuredClone(book);
+  filled.migration.mapping.draft = normalizeMappingDraft({ ...draft, conflict: '旧案冲突', solutions: '逐条复原', costs: '永久失忆', consequences: '总署追查' });
+  const filledHtml = renderMigrationCard(desk.buildVm(filled));
+  assert.doesNotMatch(filledHtml, /缺少核心叙事字段/);
+  assert.doesNotMatch(filledHtml, /data-action="migration-confirm-mapping"[^>]*disabled/);
+});
+
 test('非迁书正式作品回归：输入、依据、写入行为不注入任何迁书字段', async () => {
   const book = migrationProject({ title: '临时', genre: '' }, 'migration20');
   delete book.migration;

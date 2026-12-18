@@ -165,6 +165,7 @@ function stepThree(vm) {
   const draft = vm.mappingDraft;
   const confirmed = vm.confirmedMapping;
   const locked = vm.planLocked;
+  const missingCore = draft ? [['conflict', '冲突成因'], ['solutions', '解决手段'], ['costs', '胜利代价'], ['consequences', '后续影响']].filter(([key]) => !String(draft[key] ?? '').trim()).map(([, label]) => label) : [];
   const fieldHtml = (label, id, name, value, rows = 3, hint = '') => '<label>' + escape(label) + (hint ? '<span class="prep-hint">' + escape(hint) + '</span>' : '') + '<textarea id="' + id + '" name="' + name + '" rows="' + rows + '"' + (locked ? ' readonly' : '') + '>' + escape(value ?? '') + '</textarea></label>';
   const parts = [];
   if (!draft) {
@@ -186,6 +187,7 @@ function stepThree(vm) {
   } else {
     parts.push('<div class="mig-block"><h3>重构方案草案</h3>' +
       (vm.mappingWarning ? '<p class="mig-warnings" role="status">' + escape(vm.mappingWarning) + '</p>' : '') +
+      (missingCore.length ? '<p class="mig-warnings" role="status">缺少核心叙事字段：' + escape(missingCore.join('、')) + '。请展开「编辑重构方案字段」补齐后再确认新设定与映射。</p>' : '') +
       '<dl class="prep-rows"><div class="prep-row"><dt>新世界规则</dt><dd>' + escape((draft.worldRules ?? []).join('；') || '（未填）') + '</dd></div>' +
       '<div class="prep-row"><dt>冲突成因</dt><dd>' + escape(draft.conflict || '（未填）') + '</dd></div>' +
       '<div class="prep-row"><dt>解决手段</dt><dd>' + escape(draft.solutions || '（未填）') + '</dd></div>' +
@@ -209,7 +211,7 @@ function stepThree(vm) {
       (vm.targetPreview?.targets?.length ? '<details class="mig-targets"><summary>目标章落点预览（' + vm.targetPreview.targets.length + ' 章）</summary><div class="mig-table-wrap"><table class="mig-table"><thead><tr><th>目标章</th><th>原书范围</th><th>功能</th><th>强度</th><th>情绪</th><th>钩子/兑现</th></tr></thead><tbody>' + vm.targetPreview.targets.slice(0, 120).map(t => '<tr><td>' + t.chapterIndex + '</td><td>' + t.sourceRange.join('–') + '</td><td>' + escape(t.function || '') + '</td><td>' + t.intensity + '</td><td>' + escape(t.emotion || '') + '</td><td>' + escape([t.hookOut, ...(t.payoffTypes ?? [])].filter(Boolean).join(' / ')) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
       '<div class="prep-footer">' +
       (!locked ? button('修改新设定 / 重新生成', 'migration-edit-mapping', { style: 'toolbar', disabled: vm.mapBusy }) : '') +
-      (!locked ? button('确认新设定与映射', 'migration-confirm-mapping', { style: 'primary', disabled: vm.mapBusy }) : '') + '</div></div>');
+      (!locked ? button('确认新设定与映射', 'migration-confirm-mapping', { style: 'primary', disabled: vm.mapBusy || missingCore.length > 0 }) : '') + '</div></div>');
   }
   if (confirmed) {
     parts.push('<div class="mig-block"><h3>已确认的新设定与映射</h3><dl class="prep-rows">' +
