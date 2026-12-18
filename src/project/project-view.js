@@ -6,6 +6,8 @@ import { formalProject, formalModes, isFormal } from './formal-production.js';
 import { MIGRATION_CHOICE_LIST, isMigrationChoice, migrationProject } from '../book-migration/migration-model.mjs';
 import { canBootstrap } from './project-model.js';
 import { id } from '../chapters/chapter-model.js';
+import { MATERIAL_KIND_VALUES, MATERIAL_KINDS, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, materialBrief, materialFromInput, materialTextIssue, normalizeMaterialText, utf8Bytes } from './material.js';
+import { bootstrapMaterialContext } from './material-context.js';
 
 // 选项名的标准是只看名字就知道会得到什么，所以按「会发生什么」而不是实现方式取名。
 export const startPreparationLabel = '启动筹备';
@@ -22,6 +24,8 @@ export const premiseOptions = [
 
 export function projectPage(book, { formal = null, migration = null, rulesOpen, techniquesOpen = false, group = 'basics' } = {}) {
   const bootstrap = canBootstrap(book);
+  const material = book.material ? materialBrief(book.material) : null;
+  const canStartBootstrap = bootstrap && (Boolean(book.intro?.trim()) || Boolean(material));
   const intro = book.intro?.trim(), premise = book.premise?.trim(), guide = book.guide?.trim();
   const outline = book.chapters.filter(chapter => chapter.beat?.trim()).length;
   const entries = book.entries.length, relations = book.relations?.length ?? 0, threads = book.threads.length;
@@ -35,7 +39,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
     + (rows ? '<dl class="prep-rows">' + rows + '</dl>' : '')
     + (actions ? '<div class="prep-footer">' + actions + '</div>' : '') + '</article>';
 
-  const basicsMissing = [...(!intro ? ['简介'] : []), ...(!premise ? ['主线与结局'] : []), ...(!guide ? ['创作指导'] : [])];
+  const basicsMissing = [...(!intro && !canStartBootstrap ? ['简介'] : []), ...(!premise ? ['主线与结局'] : []), ...(!guide ? ['创作指导'] : [])];
   // 正式档放行前伏笔与章纲由筹备生成，不算作者手填缺口。
   const prepPending = isFormal(book) && !['ready', 'writing'].includes(book.production.phase);
   const libraryMissing = [...(!entries ? ['故事设定'] : []), ...(!prepPending && !threads ? ['伏笔'] : []), ...(!prepPending && !outline ? ['章纲'] : [])];
@@ -44,21 +48,25 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   const hasPlan = Boolean(formal);
 
   const basicsCard = card('作品与规则',
-    !intro ? '先在「编辑作品」里填写简介，后面的资料才有依据。'
+    !intro && !canStartBootstrap ? '先在「编辑作品」里填写简介，后面的资料才有依据。'
       : basicsMissing.length ? basicsMissing.join('、') + '还没填。'
-        : bootstrap ? '作品信息齐了，可以让 AI 起一份起步方案，审阅后再写入。'
+        : bootstrap ? (intro ? '作品信息齐了，可以让 AI 起一份起步方案，审阅后再写入。' : '已提供开书素材，可以让 AI 起一份起步方案，审阅后再写入。')
           : '简介、主线与结局、创作指导都填了。',
     [intro ? row('内容简介', full(intro)) : '',
       premise ? row(premiseLabel, full(premise)) : '',
       guide ? row('全书创作指导', full(guide)) : '',
+      material ? row('开书素材', full(material.kindLabel + ' · ' + material.chars + ' 字 · ' + material.sectionCount + ' ' + material.unit + ' · ' + material.bytes + ' 字节' + (material.summaryChars ? ' · 摘要 ' + material.summaryChars + ' 字' : ''))) : '',
+      material && bootstrap ? row('素材发送', full(bootstrapMaterialContext(book)?.note ?? '生成起步方案时发送摘要与相关片段，不是全文')) : '',
       row('写作规则', rules ? '已启用 ' + enabled + ' / ' + rules + ' 条' : '没有启用的规则'),
       row('爽点技法', techniquesOn ? '已开启 · ' + techniqueCards + ' 张技法卡' : '未开启 · ' + techniqueCards + ' 张技法卡')].join(''),
     [
       intro ? button('AI 润色', 'ai-intro', { style: 'toolbar' }) : '',
       button('写作规则', 'dock', { value: 'rules', style: 'toolbar rules-button', pressed: rulesOpen }),
       button('范本与爽点', 'techniques-open', { style: 'toolbar techniques-button', pressed: techniquesOpen }),
-      intro ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : button('编辑作品', 'edit-project', { style: 'primary' }),
-      intro && bootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'primary' }) : '',
+      material ? button('查看原文', 'view-material', { style: 'toolbar' }) : '',
+      material && material.kind === 'manuscript' && !isFormal(book) && !book.chapters.length ? button('导入已有正文', 'import-material', { style: 'toolbar' }) : '',
+      intro || canStartBootstrap ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : button('编辑作品', 'edit-project', { style: 'primary' }),
+      canStartBootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'primary' }) : '',
       intro && !bootstrap && !hasPlan ? button('前往正文', 'navigate', { value: 'write', style: 'primary' }) : '',
     ].join(''));
 
@@ -93,6 +101,27 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   </div>`;
 }
 
+function materialFromValues(values) {
+  const mode = values.get('mode');
+  if (mode === trialDirectory) throw new Error('开书素材不适用于开发试用档，请改用计划写作或关闭「使用已有内容」。');
+  const kind = values.get('materialKind') || 'outline';
+  const rawText = normalizeMaterialText(values.get('materialText') ?? '');
+  if (!rawText) throw new Error('请粘贴要使用的内容，或关闭「使用已有内容」。');
+  const bytes = utf8Bytes(rawText);
+  if (bytes > MAX_MATERIAL_BYTES) throw new Error('内容超过 256 KiB 上限（当前 ' + bytes + ' 字节），请删减后再创建。');
+  const issue = materialTextIssue(rawText);
+  if (issue.blocking) throw new Error(issue.blocking);
+  if (issue.warning && values.get('materialWarningAck') !== '1') throw new Error('内容含替换字符或疑似乱码，请检查并勾选确认后再创建。');
+  const summary = String(values.get('materialSummary') ?? '').trim();
+  const summaryBytes = utf8Bytes(summary);
+  if (summaryBytes > MAX_MATERIAL_SUMMARY_BYTES) throw new Error('摘要超过 6 KiB 上限（当前 ' + summaryBytes + ' 字节），请删减后再创建。');
+  if (Object.hasOwn(formalModes, mode) && kind === 'manuscript' && values.get('materialReferenceAck') !== '1') {
+    throw new Error('请先勾选确认：已有正文在当前阶段仅作开篇参考，系统仍从第一章规划和生成，不会把原稿当作已写章节。');
+  }
+  if (!MATERIAL_KIND_VALUES.includes(kind)) throw new Error('请选择已有内容类型。');
+  return materialFromInput({ rawText, kind, summary, createdAt: new Date().toISOString() });
+}
+
 export function editProject(book, { showDialog, addProject, allowTrial, allowFormal }) {
   allowTrial &&= globalThis.zhijianDesktop?.testTransports === true;
   const formal = !book && allowFormal;
@@ -114,7 +143,22 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const premisePresets = premiseOptions.map((item) => `<button type="button" class="premise-preset" data-premise-option="${escape(item)}"><span class="sr-only">推荐预设：</span><span class="preset-text">${escape(item)}</span><span class="preset-state">已填入</span></button>`).join('');
   const premiseBlock = formal ? `<div class="premise-block" data-formal hidden><label>${premiseFieldLabel}<textarea name="premise" rows="3" aria-describedby="premise-preset-hint"></textarea></label><section class="premise-presets" aria-labelledby="premise-preset-title"><div class="preset-head"><span class="preset-badge" id="premise-preset-title">推荐预设</span><span class="preset-hint" id="premise-preset-hint">点一句填入，可修改</span></div><div class="preset-list" role="group" aria-labelledby="premise-preset-title" aria-describedby="premise-preset-hint">${premisePresets}</div></section></div>` : '';
   const guideBlock = formal ? `<aside class="create-ext" aria-labelledby="ext-title" data-formal hidden><h3 class="ext-title" id="ext-title">扩展项</h3><label class="ext-field">全书创作指导<textarea name="guide" rows="6"></textarea></label></aside>` : '';
-  const basics = `${field('书名', 'title', book?.title ?? '', 'required maxlength="80"')}${genreField}${modeField}`;
+  const materialField = book ? '' : `<div class="material-entry">
+    <label class="material-switch"><input type="checkbox" name="materialEnabled" value="1"><span>使用已有内容</span></label>
+    <div class="material-panel" data-material-panel hidden>
+      <fieldset class="material-kinds"><legend>已有内容类型</legend><div class="material-kind-list">${MATERIAL_KIND_VALUES.map((value) => `<label class="material-kind"><input type="radio" name="materialKind" value="${escape(value)}"${value === 'outline' ? ' checked' : ''}><span>${escape(MATERIAL_KINDS[value])}</span></label>`).join('')}</div></fieldset>
+      <p class="material-kind-hint" data-material-kind-hint>粘贴内容后自动识别类型作为建议，可修改；单作品只保留一份素材。</p>
+      <label class="material-text-field">粘贴内容<textarea name="materialText" rows="5" placeholder="粘贴小说大纲、已有正文或剧本；只在本机保存一份只读素材。"></textarea></label>
+      <p class="material-stats" data-material-stats aria-live="polite">尚未粘贴内容。</p>
+      <div class="material-issues" data-material-issues></div>
+      <div class="material-preview" data-material-preview></div>
+      <label class="material-summary-field">可选摘要（不超过 6 KiB）<textarea name="materialSummary" rows="2" placeholder="可留空；长素材按批次发送作者摘要与相关片段"></textarea></label>
+      <label class="material-check" data-material-reference-row hidden><input type="checkbox" name="materialReferenceAck" value="1"><span>我已知晓：当前仅作开篇参考，系统仍从第一章规划和生成，不会把原稿当作已写章节</span></label>
+      <label class="material-check" data-material-warning-row hidden><input type="checkbox" name="materialWarningAck" value="1"><span>内容含替换字符或疑似乱码，我已检查，仍按当前内容保存</span></label>
+      <p class="material-note" data-material-note></p>
+    </div>
+  </div>`;
+  const basics = `${field('书名', 'title', book?.title ?? '', 'required maxlength="80"')}${genreField}${modeField}${materialField}`;
   const contents = book
     ? `${basics}${memo('内容简介', 'intro', book.intro)}${memo(premiseFieldLabel, 'premise', book.premise)}${memo('全书创作指导', 'guide', book.guide)}`
     : `<div class="create-grid"><div class="create-main">${basics}${premiseBlock}</div>${guideBlock}</div>`;
@@ -131,17 +175,20 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
         return '作品信息已更新';
       }
       const mode = values.get('mode');
+      const material = values.get('materialEnabled') === '1' ? materialFromValues(values) : null;
       if (allowFormal && isMigrationChoice(mode)) {
         return addProject(migrationProject({ title, genre: values.get('genre')?.trim() ?? '', intro: '', guide: '' }, mode));
       }
       if (allowFormal && Object.hasOwn(formalModes, mode)) {
         const guide = values.get('guide')?.trim() ?? '';
-        return addProject(formalProject({
+        const created = formalProject({
           title, genre: requireText(values, 'genre', '题材'), intro: '', guide, premise: requireText(values, 'premise', premiseFieldLabel),
-        }, mode));
+        }, mode);
+        if (material) created.material = material;
+        return addProject(created);
       }
       const details = { title, genre, intro: '', guide: '' };
-      const newBook = allowTrial && mode === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [] };
+      const newBook = allowTrial && mode === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [], ...(material && { material }) };
       return addProject(newBook);
     }, undefined, book ? '' : fixedErrorSlot);
 }

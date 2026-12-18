@@ -7,7 +7,9 @@ import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.j
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView, isFirstPreparation } from '../project/formal-view.js';
-import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel } from '../project/formal-production.js';
+import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel, formalInput, formalInputProblem } from '../project/formal-production.js';
+import { analyzeMaterial, materialBrief, materialKindLabel, materialSectionsPreview, normalizeMaterialText } from '../project/material.js';
+import { bootstrapMaterialContext } from '../project/material-context.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject } from '../project/project-view.js';
 import { outlinePage, directoryRows, editChapter } from '../chapters/chapter-views.js';
@@ -20,7 +22,7 @@ import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
 import { icon } from '../shared/ui/icons.js';
 import { entryGroups, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
-import { id, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
+import { id, makeChapter, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages } from '../chapters/chapter-model.js';
 import { stageDraft, draftContext, queueDraft, draftIsCurrent, approveChapter } from '../manuscript/draft-workflow.js';
 import { recordBodyWrite, replaceChapterBody, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { ackFinding, checkChapter } from '../manuscript/prose-check/index.mjs';
@@ -893,33 +895,128 @@ function showProjectEditor(book) {
       dialog.close();
       render();
       if (target === trialDb) void startTrial();
-      else notice('已开书');
+      else {
+        notice('已开书');
+        if (!isFormal(newBook) && newBook.material?.kind === 'manuscript') openMaterialImport(newBook);
+      }
       return false;
     } finally { switching = false; }
   } });
   if (book) return;
   const modeValue = () => dialog.querySelector('[name="mode"]:checked')?.value;
-  const applyLayout = (formal) => {
-    dialog.dataset.creationLayout = formal ? 'wide' : 'compact';
+  const materialToggle = dialog.querySelector('[name="materialEnabled"]');
+  const materialPanel = dialog.querySelector('[data-material-panel]');
+  const materialText = dialog.querySelector('[name="materialText"]');
+  const materialKindRadios = [...dialog.querySelectorAll('[name="materialKind"]')];
+  const materialNote = dialog.querySelector('[data-material-note]');
+  const materialStats = dialog.querySelector('[data-material-stats]');
+  const materialIssues = dialog.querySelector('[data-material-issues]');
+  const materialPreview = dialog.querySelector('[data-material-preview]');
+  const materialKindHint = dialog.querySelector('[data-material-kind-hint]');
+  const materialReferenceRow = dialog.querySelector('[data-material-reference-row]');
+  const materialWarningRow = dialog.querySelector('[data-material-warning-row]');
+  const materialOpen = () => materialToggle?.checked === true;
+  const selectedMaterialKind = () => materialKindRadios.find((radio) => radio.checked)?.value ?? 'outline';
+  const isMaterialFormal = () => Object.hasOwn(formalModes, modeValue()) && !isMigrationChoice(modeValue());
+  const syncMaterialMeta = () => {
+    const formal = isMaterialFormal();
+    const kind = selectedMaterialKind();
+    if (materialNote) {
+      materialNote.textContent = formal && kind === 'manuscript'
+        ? '当前仅用作开篇参考，系统仍从第一章规划和生成；不会把原稿当作已写章节。'
+        : formal ? (kind === 'script' ? '将根据剧本内容筹备全书（只作筹备依据，不承诺逐场忠实改编），模型会分批收到摘要与相关原文片段。' : '将根据你提供的内容筹备全书，模型会分批收到摘要与相关原文片段。')
+          : kind === 'manuscript' ? '将识别并导入已有章节，正文由你保留和修改。'
+            : '将基于你提供的内容生成起步方案，作者确认后才写入。';
+    }
+    if (materialReferenceRow) materialReferenceRow.hidden = !(formal && kind === 'manuscript');
+  };
+  const refreshMaterialPreview = () => {
+    if (!materialText) return;
+    const raw = materialText.value;
+    const normalized = normalizeMaterialText(raw);
+    let analysis = analyzeMaterial(raw, { kind: selectedMaterialKind() });
+    if (normalized && materialKindRadios.length && !materialKindRadios.some((radio) => radio.dataset.touched === '1') && analysis.suggestion !== selectedMaterialKind()) {
+      const target = materialKindRadios.find((radio) => radio.value === analysis.suggestion);
+      if (target) { target.checked = true; analysis = analyzeMaterial(raw, { kind: selectedMaterialKind() }); }
+    }
+    const kind = selectedMaterialKind();
+    if (materialStats) {
+      if (!normalized) materialStats.textContent = '尚未粘贴内容。';
+      else materialStats.textContent = '已粘贴 ' + analysis.chars + ' 字 · ' + analysis.bytes + ' 字节（上限 256 KiB）' + (analysis.tooLong ? ' · 超出上限，无法创建' : '');
+      materialStats.dataset.state = analysis.tooLong ? 'error' : '';
+    }
+    const issues = [];
+    if (normalized) {
+      if (analysis.tooLong) issues.push('内容超过 256 KiB 上限（当前 ' + analysis.bytes + ' 字节），请删减后再创建。');
+      if (analysis.issue.blocking) issues.push(analysis.issue.blocking);
+      else if (analysis.issue.warning) issues.push(analysis.issue.warning);
+    }
+    if (materialIssues) materialIssues.innerHTML = issues.map((text) => '<p class="material-issue">' + escape(text) + '</p>').join('');
+    if (materialWarningRow) materialWarningRow.hidden = !analysis.issue.warning;
+    if (materialKindHint) {
+      materialKindHint.textContent = normalized
+        ? '自动识别建议：' + materialKindLabel(analysis.suggestion) + (analysis.suggestion !== kind ? '（你选择了' + materialKindLabel(kind) + '，将按你的选择保存）' : '；可修改')
+        : '粘贴内容后自动识别类型作为建议，可修改；单作品只保留一份素材。';
+    }
+    if (!materialPreview) return;
+    if (!normalized) { materialPreview.innerHTML = ''; return; }
+    if (analysis.tooLong || analysis.issue.blocking) {
+      materialPreview.innerHTML = '<p class="material-preview-note">内容超出上限或含无法保存的字符，处理后再创建。</p>';
+      return;
+    }
+    const unit = kind === 'script' ? '场' : kind === 'outline' ? '节' : '章';
+    let html = '';
+    if (kind === 'manuscript' && analysis.preface) {
+      html += '<p class="material-preface">正文之前：' + analysis.preface.chars + ' 字 · ' + escape(analysis.preface.head) + (analysis.preface.tail && analysis.preface.tail !== analysis.preface.head ? ' … ' + escape(analysis.preface.tail) : '') + '</p>';
+    }
+    if (analysis.sections.length) {
+      html += '<p class="material-preview-count">识别到 ' + analysis.sections.length + ' ' + unit + ' · 共 ' + analysis.chars + ' 字</p><ol class="material-section-list">';
+      for (const [index, section] of analysis.sections.slice(0, 8).entries()) {
+        html += '<li data-material-section="' + index + '"><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + (section.tail && section.tail !== section.head ? ' … ' + escape(section.tail) : '') + '</p></li>';
+      }
+      if (analysis.sections.length > 8) html += '<li class="material-section-more">…另有 ' + (analysis.sections.length - 8) + ' ' + unit + '</li>';
+      html += '</ol>';
+    } else {
+      html += '<p class="material-preview-count">' + (kind === 'manuscript' ? '未识别到独立章标题 · 共 ' + analysis.chars + ' 字' : kind === 'script' ? '未识别到独立场次标题 · 共 ' + analysis.chars + ' 字' : '按整份大纲处理 · 共 ' + analysis.chars + ' 字') + '</p>';
+      if (kind === 'manuscript') html += '<p class="material-preview-note">自由写作可选择整篇作为第 1 章或仅作素材；计划写作仅作素材。</p>';
+    }
+    if (analysis.anomalies.length) html += '<ul class="material-anomalies">' + analysis.anomalies.slice(0, 6).map((item) => '<li>' + escape(item) + '</li>').join('') + (analysis.anomalies.length > 6 ? '<li>…另有 ' + (analysis.anomalies.length - 6) + ' 项</li>' : '') + '</ul>';
+    materialPreview.innerHTML = html;
+    syncMaterialMeta();
+  };
+  const applyLayout = (formal, materialExpanded) => {
+    dialog.dataset.creationLayout = formal || materialExpanded ? 'wide' : 'compact';
     dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
+    if (materialPanel) materialPanel.hidden = !materialExpanded;
   };
   const syncMode = ({ animate = false } = {}) => {
+    const materialExpanded = materialOpen();
+    const trialInput = dialog.querySelector('[name="mode"][value="' + trialDirectory + '"]');
+    if (trialInput) {
+      const label = trialInput.closest('.mode-option');
+      if (label) label.hidden = materialExpanded;
+      if (materialExpanded && trialInput.checked) {
+        const fallback = dialog.querySelector('[name="mode"][value="formal60"]') ?? dialog.querySelector('[name="mode"][value="manual"]');
+        if (fallback) fallback.checked = true;
+      }
+    }
     const migrationChoice = isMigrationChoice(modeValue());
     const migrationHints = dialog.querySelector('[data-migration-hints]');
     if (migrationHints) migrationHints.hidden = !migrationChoice;
     const formal = Object.hasOwn(formalModes, modeValue()) && !migrationChoice;
     const wasWide = dialog.dataset.creationLayout === 'wide';
+    syncMaterialMeta();
     if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       stopCreationResize();
       stopCreationFade();
-      applyLayout(formal);
+      applyLayout(formal, materialExpanded);
       return;
     }
     const from = dialog.getBoundingClientRect();
     stopCreationResize();
-    if (formal && !wasWide) startCreationFade();
-    else if (!formal) stopCreationFade();
-    applyLayout(formal);
+    if ((formal || materialExpanded) && !wasWide) startCreationFade();
+    else if (!formal && !materialExpanded) stopCreationFade();
+    applyLayout(formal, materialExpanded);
     const to = dialog.getBoundingClientRect();
     if (Math.abs(to.width - from.width) < 0.5 && Math.abs(to.height - from.height) < 0.5) return;
     dialog.classList.add('is-resizing');
@@ -941,6 +1038,19 @@ function showProjectEditor(book) {
     const line = dialog.querySelector('.form-error');
     if (line) { line.textContent = ''; line.hidden = true; }
   }));
+  materialToggle?.addEventListener('change', () => {
+    if (materialOpen()) refreshMaterialPreview();
+    syncMode({ animate: true });
+    const line = dialog.querySelector('.form-error');
+    if (line) { line.textContent = ''; line.hidden = true; }
+  });
+  materialKindRadios.forEach((radio) => radio.addEventListener('change', () => {
+    radio.dataset.touched = '1';
+    refreshMaterialPreview();
+    syncMaterialMeta();
+  }));
+  materialText?.addEventListener('input', refreshMaterialPreview);
+  refreshMaterialPreview();
   syncMode();
   const genre = dialog.querySelector('[name="genre"]');
   const genreBox = dialog.querySelector('[data-genre-options]');
@@ -983,6 +1093,77 @@ function showProjectEditor(book) {
     premise.setSelectionRange(premise.value.length, premise.value.length);
   }));
   syncPresetSelection();
+}
+
+function showMaterialView(book) {
+  const material = book?.material;
+  if (!material) return;
+  const brief = materialBrief(material);
+  showDialog('开书素材', '<p>类型：' + escape(brief.kindLabel) + ' · ' + brief.chars + ' 字 · ' + brief.bytes + ' 字节' + (brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : '') + (brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : '') + '</p>'
+    + '<p class="material-note">开书素材只读保存在本机；不在此处修改，正文与章节以作品内内容为准。</p>'
+    + (material.summary ? '<p>作者摘要：' + escape(material.summary) + '</p>' : '')
+    + '<label>原文（只读）<textarea class="manuscript" aria-label="开书素材原文" rows="16" readonly>\n' + escape(material.rawText) + '</textarea></label>');
+}
+
+function materialImportListHtml(sections) {
+  if (!sections.length) return '';
+  const rows = sections.slice(0, 30).map((section) => '<li><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + (section.tail && section.tail !== section.head ? ' … ' + escape(section.tail) : '') + '</p></li>').join('');
+  return '<ol class="material-import-list">' + rows + (sections.length > 30 ? '<li>…另有 ' + (sections.length - 30) + ' 章</li>' : '') + '</ol>';
+}
+
+async function importMaterialChapters(book, rows, finalize) {
+  if (project() !== book) throw new Error('当前作品已切换，未导入章节。');
+  if (book.chapters.length) throw new Error('作品已有章节，未重复导入；开书素材仍保留。');
+  const chapters = rows.map(({ title, body }) => {
+    const chapter = makeChapter(title);
+    chapter.goal = 2500;
+    writeBody(chapter, body);
+    if (finalize) chapter.state = '已完成';
+    return chapter;
+  });
+  const last = chapters.at(-1);
+  const previous = { chapters: book.chapters, lastChapterId: book.lastChapterId, chapterId: db.chapterId };
+  book.chapters = chapters;
+  book.lastChapterId = last.id;
+  db.chapterId = last.id;
+  persist(() => { book.chapters = previous.chapters; book.lastChapterId = previous.lastChapterId; db.chapterId = previous.chapterId; }, false, { workspace: db, book, chapterId: last.id });
+  if (!await latestSave) throw new Error('章节未能保存，请重试。');
+  openChapter(last.id);
+  render();
+  notice('已导入 ' + chapters.length + ' 章，默认定位到' + chapterLabel(book, last.id) + '（' + (finalize ? '已定稿' : '写作中') + '）。');
+}
+
+function openMaterialImport(book) {
+  if (!book || isFormal(book) || book.material?.kind !== 'manuscript') return;
+  if (book.chapters.length) { notice('作品已有章节，开书素材保留作开书依据。'); return; }
+  const preview = materialSectionsPreview(book.material);
+  const brief = materialBrief(book.material);
+  const header = '<p>素材：已有正文 · ' + brief.chars + ' 字 · ' + brief.bytes + ' 字节' + (preview.preface ? ' · 正文之前 ' + preview.preface.chars + ' 字' : '') + '</p>';
+  if (preview.anomalies.length) {
+    showDialog('导入已有正文', header + '<p>识别到章节边界，但存在需要核对的问题，当前不会结构化导入；素材仍保留在开书素材中，可用于起步方案与起稿上下文。</p><ul class="material-anomalies">' + preview.anomalies.slice(0, 12).map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul>');
+    return;
+  }
+  const finalize = '<label class="material-check"><input type="checkbox" name="materialFinalize" value="1"><span>导入后将这些章节标记为已完成（定稿）</span></label><p class="material-note">默认保持「写作中」，不替你定稿；导入后正文以章节修改为准。</p>';
+  if (!preview.sections.length) {
+    showDialog('导入已有正文', header + '<p>未识别到独立章标题。可选择把整篇作为第 1 章，或仅保留为素材。</p>'
+      + '<fieldset class="material-import-options"><legend>导入方式</legend><label><input type="radio" name="importMode" value="whole" checked><span>整篇作为第 1 章</span></label><label><input type="radio" name="importMode" value="material"><span>仅作素材，不导入章节</span></label></fieldset>'
+      + finalize, async (values) => {
+      if (values.get('importMode') !== 'whole') { dialog.close(); notice('已保留为开书素材，未导入章节。'); return false; }
+      await importMaterialChapters(book, [{ title: '第 1 章', body: preview.text }], values.get('materialFinalize') === '1');
+      return false;
+    }, '确认导入');
+    return;
+  }
+  showDialog('导入已有正文', header + '<p>识别到 ' + preview.sections.length + ' 章 · 共 ' + brief.chars + ' 字。确认后按下列分章导入为章节。</p>'
+    + materialImportListHtml(preview.sections) + finalize, async (values) => {
+    const chapters = preview.sections.map((section) => {
+      const block = preview.text.slice(section.start, section.end).trim();
+      return { title: section.title, body: block.slice(section.title.length).trim() };
+    }).filter((row) => row.title.trim() && row.body.trim());
+    if (!chapters.length) throw new Error('未识别到可导入的章节正文。');
+    await importMaterialChapters(book, chapters, values.get('materialFinalize') === '1');
+    return false;
+  }, '确认导入');
 }
 
 // 首页卡片按 Delete 的唯一入口：确认后从整库快照里移除这本书；助手会话由主进程按消失的作品 ID 一并清掉。
@@ -1135,6 +1316,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         const stage = '正在调用模型';
         const phase = label + ' · ' + stage + waiting;
         state.task = taskNote(state.task, { at: now(), phase });
+        const budgetProblem = formalInputProblem(book, request);
+        if (budgetProblem) stop('blocked', 'budget', budgetProblem);
         spent = p.usedCalls;
         p.attempt = { id: id(), batch: request, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
         charged = p.attempt;
@@ -1277,7 +1460,31 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   if (!decision.allowed) { if (decision.message) notice(decision.message); return; }
   const batch = nextFormalBatch(book);
   if (!batch) return;
-  if (isFirstPreparation(p)) { void runFormalBatches(book, { chain: true }); return; }
+  if (isFirstPreparation(p)) {
+    if (!book.material) { void runFormalBatches(book, { chain: true }); return; }
+    const total = formalProgress(book).total;
+    const brief = materialBrief(book.material);
+    let preview = null;
+    try { preview = formalInput(book, batch).authorMaterial ?? null; } catch { preview = null; }
+    const estimate = Math.min((total + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls);
+    const firstContext = () => JSON.stringify([formalBasis(book), p]);
+    const firstBefore = firstContext();
+    const firstRoute = roleLineLabel('plan');
+    showDialog('启动筹备', dialogCopy(`会按开书素材开始筹备《${escape(book.title)}》的 ${p.targetCount} 章计划。`, [
+      `已保存开书素材：${escape(brief.kindLabel)} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : ''}${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
+      `模型会分批收到故事主线、素材摘要及相关原文片段；长素材不会整份发送。首批「${escape(formalBatchLabel(batch))}」发送范围：${escape(preview?.note ?? '按批次字段说明发送')}`,
+      '全部候选校验通过后发布计划；本次不生成正文。',
+      `共 ${total} 批；本次最多 ${estimate} 次（每批校验失败最多重试 2 次），全作上限 ${p.callLimit} 次、已用 ${p.usedCalls} 次。`,
+      ...(firstRoute ? ['本批模型线路：' + escape(firstRoute) + '（大纲规划岗位；可在「模型线路」切换）'] : []),
+    ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope(book, 'prepare', batch))}</p>`), async () => {
+      if (project() !== book || firstContext() !== firstBefore || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
+      dialog.close();
+      await runFormalBatches(book, { chain: true });
+      return false;
+    }, '确认发送并启动', '', 'confirm');
+    dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
+    return;
+  }
   const remaining = formalProgress(book).remaining;
   const context = () => JSON.stringify([formalBasis(book), p]);
   const before = context();
@@ -1286,8 +1493,9 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     `从「${escape(formalBatchLabel(batch))}」做到章纲；全部校验通过后自动发布并放行，可开始写正文。`,
     '不写正文，不改正典。',
     `本次最多 ${Math.min((remaining + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls)} 次；每批或每段校验失败最多重试 2 次。全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次，触顶即停。`,
+    ...(book.material ? ['已保存开书素材：模型会分批收到摘要与相关原文片段；本批发送范围：' + escape((() => { try { return formalInput(book, batch).authorMaterial?.note ?? ''; } catch { return ''; } })()) + '。'] : []),
     ...(routeLabel ? ['本批模型线路：' + escape(routeLabel) + '（大纲规划岗位；可在「模型线路」切换）'] : []),
-  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope)}</p>`), async () => {
+  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope(book, 'prepare', batch))}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
     await runFormalBatches(book, { chain: true });
@@ -1317,8 +1525,9 @@ function confirmFormal(action) {
   showDialog(title, dialogCopy(releasing ? `会发布《${escape(book.title)}》的完整计划和章纲。` : restarting ? `会从故事骨架重建《${escape(book.title)}》的候选。` : `会保存《${escape(book.title)}》的「${escape(label)}」候选。`, [
     releasing ? '不写正文，不调用模型。' : restarting ? '不改已发布计划。' : '只保存本批候选，不改正典。',
     `本次最多 ${releasing ? 0 : Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 3, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
+    ...(book.material ? ['已保存开书素材：模型会分批收到摘要与相关原文片段；本批发送范围：' + escape((() => { try { return formalInput(book, batch).authorMaterial?.note ?? ''; } catch { return ''; } })()) + '。'] : []),
     ...(routeLabel ? ['本批模型线路：' + escape(routeLabel) + '（大纲规划岗位；可在「模型线路」切换）'] : []),
-  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(releasing ? '无' : sendingScope)}</p>`), async () => {
+  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(releasing ? '无' : sendingScope(book, 'prepare', batch))}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
     if (!releasing) { await runFormalBatches(book, { restart: restarting }); return false; }
@@ -1528,11 +1737,14 @@ function confirmWriting(action, key, data) {
       const targets = budget.chapterIds.map(id => book.chapters.find(c => c.id === id));
       if (!targets.length) throw new Error('所选范围没有可生成章节。');
       const skipped = budget.skippedIds.map(id => book.chapters.find(c => c.id === id));
-      let assumptions = '';
-      if (targets.length === 1) try {
-        const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
-        assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
-      } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
+      let assumptions = '', materialLine = '';
+      if (targets.length === 1) {
+        try {
+          const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
+          assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
+          if (input.sourceExcerpt) materialLine = '本章另带入开书素材片段（' + input.sourceExcerpt.range + '，最多约 6 KiB，经未揭晓伏笔过滤），不发送旧稿。';
+        } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
+      } else if (book.material) materialLine = '如各章有可靠对应的开书素材片段，另带入对应片段（每章最多约 6 KiB，经未揭晓伏笔过滤），不发送旧稿。';
       const scope = targets.length === 1 ? escape(chapterLabel(book, targets[0].id)) : `《${escape(book.title)}》的 ${targets.length} 章`;
       const withTech = targets.map((target) => ({ target, used: techniqueUsage(book, target) })).filter((row) => row.used.length);
       const techNote = withTech.length === 0 ? '' : withTech.length === 1
@@ -1547,7 +1759,7 @@ function confirmWriting(action, key, data) {
         + (roleLineLabel('draft') || roleLineLabel('extract')
           ? '<p data-batch-route="writing">本批模型线路：起稿 ' + escape(roleLineLabel('draft') || '未设置') + '；提取事实与角色状态 ' + escape(roleLineLabel('extract') || '未设置') + '。可在「模型线路」按岗位切换。</p>'
           : '<p>默认由 DeepSeek 起稿并提取事实与角色状态；可在「模型线路」按岗位切换。</p>')
-        + '<p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。</p>'), async () => {
+        + '<p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。' + escape(materialLine) + '</p>'), async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
@@ -2061,10 +2273,12 @@ function requireUnchanged(book, snapshot) {
 function projectAi(task) {
   if (!modelAvailable()) return;
   const book = project();
-  if (!book.intro.trim()) { notice('先填写内容简介，再请求 AI。'); return; }
+  if (!book.intro.trim() && !(task === 'bootstrap' && book.material)) { notice('先填写内容简介，再请求 AI。'); return; }
   if (task === 'bootstrap' && !canBootstrap(book)) { notice('只有空白作品可以生成起步方案。'); return; }
   const snapshot = assistantSnapshot(book);
-  const input = projectInput(book);
+  const baseInput = projectInput(book);
+  const bootstrapMaterial = task === 'bootstrap' && book.material ? bootstrapMaterialContext(book) : null;
+  const input = bootstrapMaterial ? { ...baseInput, authorMaterial: bootstrapMaterial } : baseInput;
   const instruction = task === 'intro' ? '润色简介' : '生成起步方案';
   startModel(book, instruction, instruction, async (signal) => {
     const parseBootstrap = text => {
@@ -2089,11 +2303,11 @@ function projectAi(task) {
 function draftRequest(book, current, mode = 'continue') {
   if (isFormal(book) || !current || current.pendingDraft) return null;
   const rewrite = mode === 'rewrite';
-  const input = draftContext(book, current);
+  const input = draftContext(book, current, false, false, undefined, true);
   const projection = techniquePromptInput(book, current);
   const pending = stageDraft(book, current, '', 2, { rewrite });
   const secrets = protectedSecrets(book, current);
-  const stillCurrent = () => current.version === pending.revision && JSON.stringify(draftContext(book, current)) === pending.context &&
+  const stillCurrent = () => current.version === pending.revision && JSON.stringify(draftContext(book, current, false, false, undefined, true)) === pending.context &&
     (techniqueDigestOf(book, current) ?? null) === (pending.techniqueDigest ?? null);
   return async (signal, guidance = '') => {
     await ensureTechniqueSources(book);
@@ -2701,6 +2915,8 @@ const actions = {
     if (candidate && project().chapters.some((chapter) => chapter.id === batch.chapterId && chapter.version === batch.revision)) showFactEditor(batch.chapterId, null, candidate);
   },
   'edit-project': () => showProjectEditor(project()),
+  'view-material': () => showMaterialView(project()),
+  'import-material': () => openMaterialImport(project()),
   'update-check': async () => {
     if (!desktop) return;
     updateState = { ...(updateState ?? {}), state: 'checking', phase: 'direct' };

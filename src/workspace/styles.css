@@ -264,6 +264,42 @@ dialog::backdrop { background: #312c4654; }
 .genre-options { display: flex; flex-wrap: wrap; gap: 5px; }
 .genre-option { padding: 2px 9px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .genre-option:hover { border-color: var(--ink); color: var(--ink); }
+/* 开书：使用已有内容区（默认关闭；展开时与计划写作共用宽布局） */
+.material-entry { display: grid; gap: 8px; min-width: 0; }
+.dialog-body .material-switch { display: inline-flex; align-items: center; gap: 7px; width: fit-content; padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fff; font-size: var(--size-small); cursor: pointer; }
+.dialog-body .material-switch:has(:checked) { border-color: var(--ink); font-weight: 600; }
+.dialog-body .material-switch input { margin: 0; width: auto; }
+.material-panel { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #fbfaf8; }
+.material-panel[hidden], .material-check[hidden], [data-material-reference-row][hidden], [data-material-warning-row][hidden] { display: none; }
+.material-kinds { margin: 0; padding: 0; border: 0; min-width: 0; }
+.material-kinds legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: var(--size-small); }
+.material-kind-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.dialog-body .material-kind { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; font-size: var(--size-small); cursor: pointer; }
+.dialog-body .material-kind:has(:checked) { border-color: var(--ink); font-weight: 600; }
+.dialog-body .material-kind input { width: auto; margin: 0; }
+.material-kind-hint, .material-stats, .material-preview-note, .material-note, .material-preface { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.material-stats[data-state="error"] { color: #8d3b2b; }
+.dialog-body .material-text-field textarea { min-height: 112px; }
+.dialog-body .material-summary-field textarea { min-height: 46px; }
+.material-issues { display: grid; gap: 4px; }
+.material-issue { margin: 0; color: #8d3b2b; font-size: 11px; line-height: 1.6; }
+.material-preview { display: grid; gap: 4px; min-width: 0; }
+.material-preview-count { margin: 0; color: var(--ink); font-size: 12px; font-weight: 600; }
+.material-section-list, .material-import-list { margin: 0; padding-left: 1.4em; max-height: 148px; overflow: auto; font-size: 11px; line-height: 1.6; }
+.material-section-list li, .material-import-list li { margin-bottom: 5px; }
+.material-section-meta { margin-left: 6px; color: var(--muted); font-weight: 400; }
+.material-section-peek { margin: 1px 0 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.material-section-more { color: var(--muted); list-style: none; }
+.material-anomalies { margin: 2px 0 0; padding-left: 1.4em; color: #8d3b2b; font-size: 11px; line-height: 1.6; }
+.dialog-body .material-check { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 11px; line-height: 1.6; }
+.dialog-body .material-check input { margin: 3px 0 0; width: auto; flex: none; }
+.material-import-options { margin: 0; padding: 0; border: 0; display: grid; gap: 5px; }
+.material-import-options legend { padding: 0; margin-bottom: 3px; color: var(--muted); font-size: var(--size-small); }
+.dialog-body .material-import-options label { display: flex; align-items: center; gap: 6px; font-size: var(--size-small); }
+.dialog-body .material-import-options input { width: auto; margin: 0; }
+.material-import-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: #faf8fc; color: #5c544c; font-size: 12px; line-height: 1.5; }
+.material-import-banner > span { margin-right: auto; }
+
 .form-grid, .check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 fieldset { min-width: 0; border: 1px solid var(--rule); border-radius: var(--control-radius); }
 legend { color: var(--muted); font-size: var(--size-small); }
