@@ -39,7 +39,7 @@ import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deri
 import { taskTrigger, taskPanel } from '../tasks/task-view.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
-import { escape, fmt, badge, button } from '../shared/ui/dom.js';
+import { escape, fmt, button } from '../shared/ui/dom.js';
 import { openReview, runReviewOp, pendingProposals } from '../review/bridge.mjs';
 import { createReviewUi, resetReviewUi, orderedSelection, selectedRange, composerPlacement } from '../review/review-ui.js';
 import { reviewDock } from '../review/review-view.js';
@@ -489,7 +489,7 @@ function dockPanel(entering) {
     developerMode && dock === 'assistant' ? button('', 'latest-trace', { graphic: 'files', style: 'icon-button', title: '最近一次发送的上下文' }) : '',
     button('', 'close-dock', { graphic: 'close', style: 'icon-button', title: '关闭面板' })
   ].join('');
-  return `<aside class="dock ${entering && !floating ? 'dock-entering' : ''}${floating ? ' assistant-floating' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span>${dock === 'assistant' ? badge('实验性') : ''}</h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
+  return `<aside class="dock ${entering && !floating ? 'dock-entering' : ''}${floating ? ' assistant-floating' : ''}" id="tool-dock" data-dock="${dock}" aria-label="${meta[0]}"><header class="dock-bar"><h2${floating ? ' data-assistant-handle tabindex="0" aria-label="AI 助手，使用方向键移动窗口" title="拖动标题栏，或用方向键移动窗口"' : ''}>${icon(meta[1])} <span>${meta[0]}</span></h2><div class="dock-actions">${actions}</div></header>${body}</aside>`;
 }
 
 function syncAssistantPanel() {

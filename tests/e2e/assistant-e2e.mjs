@@ -127,6 +127,8 @@ try {
   await input.fill(draft);
   await navigate('models');
   await floating.waitFor();
+  assert.doesNotMatch(await floating.locator('.dock-bar h2').innerText(), /实验性/, '助手浮窗标题不带实验性徽标');
+  assert.equal(await floating.locator('.dock-bar h2 .badge').count(), 0, '助手浮窗标题无徽标');
   const replyText = '第 2 步取到：雾抵达之前，章纲提到三号栈桥';
   const history = await floating.locator('.messages .message').allTextContents();
   const requestsBeforeReturn = (await calls()).length;
