@@ -140,6 +140,10 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     assert.equal(book.production.usedCalls, 0, '迁书分析不占正式档 callLimit');
     assert.equal(book.production.callLimit, 30);
     assert.equal(book.migration.analysis.callLimit, 8);
+    assert.deepEqual(book.migration.analysis.progress.extract, { done: 1, total: 1 });
+    assert.ok(book.migration.analysis.progress.merge.total >= 1);
+    assert.equal(book.migration.analysis.progress.merge.done, book.migration.analysis.progress.merge.total, '合并进度完成后应等于总数');
+    assert.deepEqual(book.migration.analysis.progress.abstract, { done: 1, total: 1 });
     assert.ok(book.migration.profile.payoffChains.length >= 1 && book.migration.profile.roleSlots.length >= 2);
     assert.equal(JSON.stringify(book).includes('青岚宗的晨钟'), false, '快照没有原句');
     assert.equal(JSON.stringify(book).includes('林阿九'), false, '快照没有原书专名');

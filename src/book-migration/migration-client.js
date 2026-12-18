@@ -406,15 +406,20 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
           const key = 'merge-' + level + '-' + gi;
           const inputHash = stableHash(JSON.stringify(group));
           const cached = await cacheGet(key);
-          if (cached && cached.inputHash === inputHash && cached.analysis) { outputs.push(cached.analysis); continue; }
-          const input = { projectId, level, part: gi + 1, parts: groups.length, partial: groups.length > 1 || level > 0, ...(level === 0 ? { notes: group } : { partials: group }) };
-          const result = await call('migration-merge', input);
-          const normalized = normalizeMerged(result);
-          if (!normalized.segments.length && !normalized.payoffChains.length && !normalized.roleSlots.length && !normalized.rhythm.length) {
-            throw Object.assign(new Error('合并结果缺少叙事资产。'), { failureCode: 'structure' });
+          if (cached && cached.inputHash === inputHash && cached.analysis) outputs.push(cached.analysis);
+          else {
+            const input = { projectId, level, part: gi + 1, parts: groups.length, partial: groups.length > 1 || level > 0, ...(level === 0 ? { notes: group } : { partials: group }) };
+            const result = await call('migration-merge', input);
+            const normalized = normalizeMerged(result);
+            if (!normalized.segments.length && !normalized.payoffChains.length && !normalized.roleSlots.length && !normalized.rhythm.length) {
+              throw Object.assign(new Error('合并结果缺少叙事资产。'), { failureCode: 'structure' });
+            }
+            await cacheSet(key, { inputHash, analysis: normalized, at: new Date().toISOString() });
+            outputs.push(normalized);
           }
-          await cacheSet(key, { inputHash, analysis: normalized, at: new Date().toISOString() });
-          outputs.push(normalized);
+          analysis.progress.merge.done += 1;
+          analysis.progress.merge.total = Math.max(analysis.progress.merge.total, analysis.progress.merge.done);
+          await saveBook(book);
         }
         if (groups.length === 1) { merged = outputs[0]; break; }
         levelItems = outputs; level += 1;
