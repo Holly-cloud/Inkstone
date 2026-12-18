@@ -1,7 +1,9 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount } from './formal-production.js';
+import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput } from './formal-production.js';
+import { materialBrief } from './material.js';
+import { formalMaterialBlock } from './material-context.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
 import { preparationContent } from './formal-results.js';
 import { startPreparationLabel, nextPreparationLabel } from './project-view.js';
@@ -173,6 +175,16 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
       (probe ? '<details class="failure-probe" data-error-probe><summary>真实错误探针</summary><pre>' + escape(probe) + '</pre></details>' : '') +
       (stop.diagnostic ? '<details class="failure-diagnostic"><summary>查看诊断详情</summary><pre>' + escape(diagnosticText(stop.diagnostic)) + '</pre></details>' : '')
     : '';
+  const materialLine = (() => {
+    if (!book.material) return '';
+    const brief = materialBrief(book.material);
+    let block = null;
+    try { block = batch ? formalInput(book, batch).authorMaterial : formalMaterialBlock(book, { kind: 'story' }); }
+    catch { block = formalMaterialBlock(book, { kind: 'story' }); }
+    const scopeLabel = batch ? '下一批' : (isFirstPreparation(book.production) ? '首批' : '素材发送范围');
+    return '<p class="prep-note" data-material-coverage>开书素材：' + escape(brief.kindLabel + ' · ' + brief.chars + ' 字 · ' + brief.bytes + ' 字节' + (brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : '') + (brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : '')) + '。' + escape(scopeLabel + '发送范围：' + (block?.note ?? '按批次字段说明发送')) + '</p>'
+      + '<p class="prep-note" data-material-check>含作者自备开书素材：模型分批只收到摘要与节选，未做全书 AI 忠实度校验；发布前请对照原文人工核对候选。</p>';
+  })();
   const routeLabel = ui.routes?.prepare || '';
   const routeHint = routeLabel && (batch || ui.running)
     ? '<p class="prep-route" data-prep-route="prepare">本批模型线路：<strong>' + escape(routeLabel) + '</strong>（大纲规划岗位，可在「模型线路」按岗位切换）</p>'
@@ -205,7 +217,8 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + (block.length ? '<div class="preparation-blocker"><h3>阻塞项</h3><ul>' + block.map(item => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '')
     + (next ? '<p class="prep-hint">' + escape(next) + '</p>' : '')
     + (warnings.length ? '<p class="prep-note">筹备质量提醒 · 不阻断放行</p><ul class="prep-notes" aria-label="筹备质量提醒">' + warnings.map(w => '<li>' + escape(w) + '</li>').join('') + '</ul>' : '')
-    + '<p class="prep-note">模型发送范围：' + escape(sendingScope) + '</p>'
+    + '<p class="prep-note">模型发送范围：' + escape(sendingScope(book, 'prepare', batch)) + '</p>'
+    + materialLine
     + '<p class="prep-note">连续筹备会逐批调用模型，跑完自动放行。' + (batch ? '「' + nextPreparationLabel + '」只执行当前批。' : '') + (stop ? '此前已完成 ' + done + '/' + total + ' 批。' : '') + '</p>'
     + '<div class="prep-footer">' + secondary + primary + '</div>';
 }

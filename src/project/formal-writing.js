@@ -12,6 +12,7 @@ import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings
 import { splitParagraphs } from '../review/core/text.mjs';
 import { checkCandidateBody, currentMigrationCheck, isMigrationProject } from '../book-migration/migration-model.mjs';
 import { techniquePromptInput, techniqueUsage } from '../techniques/model.mjs';
+import { chapterMaterialExcerpt } from './material-context.js';
 import { chapterOriginalityReport, originalityBlocked, originalityHardFindings } from '../techniques/originality.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
@@ -179,9 +180,12 @@ export function formalWritingInput(book, chapter, batch) {
     ...(batch.parts.length ? { continuation: scrub(batch.parts.at(-1).slice(-800)) } : {}) };
   const techniques = techniquePromptInput(book, chapter);
   if (techniques) input.techniques = techniques;
+  const materialExcerpt = chapterMaterialExcerpt(book, chapter, scrub);
+  if (materialExcerpt) input.sourceExcerpt = materialExcerpt;
   let bytes = new TextEncoder().encode(JSON.stringify(input)).length;
-  // 超预算时先舍弃技法，绝不挤掉正文依据。
+  // 超预算时先舍弃技法与可选素材片段，绝不挤掉正文依据。
   if (bytes > 192 * 1024 && input.techniques) { delete input.techniques; bytes = new TextEncoder().encode(JSON.stringify(input)).length; }
+  if (bytes > 192 * 1024 && input.sourceExcerpt) { delete input.sourceExcerpt; bytes = new TextEncoder().encode(JSON.stringify(input)).length; }
   if (bytes > 192 * 1024) throw failureError('budget', '本章必需依据过长，请先缩减相关资料。');
   return input;
 }

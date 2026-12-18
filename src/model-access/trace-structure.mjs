@@ -23,7 +23,7 @@ const fieldSources = {
   planVersion: '软件定位标识', revision: '软件定位标识', version: '格式版本',
   targets: '形态校验命中', round: '任务参数',
   part: '任务参数', parts: '任务参数', kind: '任务参数', count: '任务参数', start: '任务参数', end: '任务参数', ordinal: '任务参数', limits: '任务参数',
-  seed: '试用种子', continuity: '试用连贯性规则',
+  seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '开书素材', sourceExcerpt: '开书素材片段',
 };
 
 // 字段 -> 作者看得懂的名字
@@ -48,7 +48,7 @@ const fieldLabels = {
   planVersion: '计划版本', revision: '章节版本', version: '格式版本',
   targets: '命中段落与规则', round: '修复轮次',
   part: '本章第几段', parts: '本章分段数', kind: '批次类型', count: '数量', start: '起始序号', end: '结束序号', ordinal: '第几章', limits: '范围上限',
-  seed: '试用种子', continuity: '试用连贯性规则',
+  seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '开书素材（类型、长度与片段数量）', sourceExcerpt: '开书素材对应片段（仅元信息）',
 };
 
 // 各任务回包里，软件认得的字段 -> [结构名, 接下来去哪儿]

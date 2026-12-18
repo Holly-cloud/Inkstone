@@ -46,6 +46,8 @@ const files = new Map([
     'model-access/trace-structure.mjs',
     'model-access/responses.js',
     'project/project-model.js',
+    'project/material.js',
+    'project/material-context.js',
     'project/trial-production.js',
     'project/formal-production.js',
     'project/formal-copy.js',

@@ -7,6 +7,7 @@ import { buildPlannedHandoffs, characterStateFields } from '../project/formal-wr
 import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
 import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, profileHash } from '../book-migration/migration-model.mjs';
 import { normalizeOriginalityReport, normalizeTechniqueUsage, normalizeTechniques } from '../techniques/model.mjs';
+import { MATERIAL_KIND_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SECTIONS, MAX_MATERIAL_SUMMARY_BYTES, materialTextIssue, utf8Bytes } from '../project/material.js';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -368,6 +369,43 @@ function normalizeMigration(raw, book) {
   return out;
 }
 
+// 开书素材：只收白名单字段，畸形或超限按既有风格拒绝整份导入；旧作品没有该字段照常。
+function normalizeMaterial(raw) {
+  const path = '开书素材';
+  const value = object(raw, path);
+  if (integer(value.version, path + '版本', 1, 1) !== 1) invalid(path + '版本');
+  const kind = pick(value.kind, MATERIAL_KIND_VALUES, path + '类型');
+  const rawText = text(value.rawText, path + '原文', MAX_MATERIAL_BYTES, true);
+  if (utf8Bytes(rawText) > MAX_MATERIAL_BYTES) invalid(path + '原文长度');
+  const issue = materialTextIssue(rawText);
+  if (issue.blocking) invalid(path + '原文格式');
+  const material = { version: 1, kind, rawText };
+  if (value.summary !== undefined) {
+    const summary = text(value.summary, path + '摘要', MAX_MATERIAL_SUMMARY_BYTES);
+    if (utf8Bytes(summary) > MAX_MATERIAL_SUMMARY_BYTES) invalid(path + '摘要长度');
+    material.summary = summary;
+  }
+  if (value.sections !== undefined) {
+    const seen = new Set();
+    material.sections = array(value.sections, path + '分段', MAX_MATERIAL_SECTIONS).map((item) => {
+      const row = object(item, path + '分段');
+      const id = identifier(row.id);
+      if (seen.has(id)) invalid(path + '分段：重复标识');
+      seen.add(id);
+      const start = integer(row.start, path + '分段起点', 0, rawText.length);
+      const end = integer(row.end, path + '分段终点', 0, rawText.length);
+      if (end <= start) invalid(path + '分段范围');
+      const section = { id, title: text(row.title, path + '分段标题', 200, true), start, end };
+      if (row.chapterId !== undefined) section.chapterId = text(row.chapterId, path + '分段章节', 128, true);
+      return section;
+    });
+  }
+  const createdAt = text(value.createdAt, path + '创建时间', 80, true);
+  if (!Number.isFinite(Date.parse(createdAt))) invalid(path + '创建时间');
+  material.createdAt = createdAt;
+  return material;
+}
+
 function normalizeProject(raw) {
   const value = object(raw, '作品');
   const book = { id: identifier(value.id), title: text(value.title, '书名', 1000, true), genre: text(value.genre ?? '', '题材', 1000),
@@ -378,6 +416,7 @@ function normalizeProject(raw) {
     book.updatedAt = stamp;
   }
   if (value.premise !== undefined) book.premise = text(value.premise, '全书走向');
+  if (value.material !== undefined) book.material = normalizeMaterial(value.material);
   book.entries = records(value.entries, '故事资料', (row) => ({ group: pick(row.group, entryGroups.slice(0, 3), '资料分类'),
     name: text(row.name, '资料名称', 1000, true), label: text(row.label ?? '', '资料标签', 1000), description: text(row.description ?? '', '资料详情'),
     ...(row.character && row.group === '人物' ? { character: { anchor: text(row.character.anchor ?? '', '长期人设', 300), voice: text(row.character.voice ?? '', '台词声线', 240), arc: text(row.character.arc ?? '', '人设变化', 300) } } : {}) }));

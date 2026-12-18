@@ -5,6 +5,8 @@ import { buildPlannedHandoffs } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { parseReplyJson } from '../model-access/reply-json.js';
 import { buildMigrationBrief, formalBasisSuffix, isMigrationProject } from '../book-migration/migration-model.mjs';
+import { materialFingerprint, materialKindLabel, utf8Bytes } from './material.js';
+import { MODEL_INPUT_LIMIT, MODEL_INPUT_RESERVE, withFormalMaterial } from './material-context.js';
 
 export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80, migrationSource: 0 });
 // 20 章沿用 60 章的每章 1.5 次筹备额度（90 / 60 × 20 = 30）；60/80 保持已翻倍值。
@@ -28,7 +30,15 @@ export const formalTask = 'formal-prepare';
 // 连续筹备在助手任务视图里的名字：界面与执行侧共用一处，不各写一份。
 export const formalChainLabel = '全书基础筹备';
 export const batchLabels = { story: '故事骨架', world: '人物关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
-export const sendingScope = '书名、题材、创作意图、目标字数、当前手填资料、本批章号与必需的前序候选；正文生成时若启用爽点技法，另带入抽象技法卡（不含范本原文、短引或禁用词表）；不含正文、其他作品或密钥。';
+const baseSendingScope = '书名、题材、创作意图、目标字数、当前手填资料、本批章号与必需的前序候选；正文生成时若启用爽点技法，另带入抽象技法卡（不含范本原文、短引或禁用词表）；不含正文、其他作品或密钥。';
+export function sendingScope(book, context = 'prepare') {
+  if (!book?.material) return baseSendingScope;
+  if (context === 'release') return '';
+  const extra = context === 'writing'
+    ? '对应章节的原文片段（最多约 6 KiB，经未揭晓伏笔过滤；无可靠对应片段时不附）'
+    : '作者摘要与相关原文片段（按批次限额节选，不是整份原文；本批覆盖范围见确认提示）';
+  return baseSendingScope + ' 另含作者自备' + materialKindLabel(book.material.kind) + '的' + extra + '。';
+}
 const outlineBatchSize = 5;
 const segmentSize = 20;
 // 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
@@ -116,7 +126,8 @@ export function formalBatchView(book, { running = false, batch } = {}) {
 export function formalBasis(book) {
   const base = [book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(c => [c.id,c.title,c.goal,c.beat,c.writingBrief]), book.entries, book.relations, book.threads];
   const suffix = formalBasisSuffix(book);
-  return JSON.stringify(suffix.length ? [...base, ...suffix] : base);
+  const extra = [...suffix, ...(book.material ? [{ material: materialFingerprint(book.material) }] : [])];
+  return JSON.stringify(extra.length ? [...base, ...extra] : base);
 }
 export function formalInput(book, batch) {
   const p = book.production.pendingPlan;
@@ -126,10 +137,11 @@ export function formalInput(book, batch) {
   const migrationBrief = buildMigrationBrief(book, batch);
   if (kind === 'segments' && start !== undefined) {
     const scope = segmentScope(book, batch);
-    return { kind, start, end, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal,
+    const base = { kind, start, end, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal,
       ...scope, ...(edits && { world: withLibraryEdits(p?.world, edits), worldIncludesLibraryEdits: true }), ...(migrationBrief && { migrationBrief }), chapterNames: Object.fromEntries(book.chapters.slice(start, end).map(c => [c.id, c.title])), errors: book.production.attempt?.errors };
+    return withFormalMaterial(base, book, batch);
   }
-  return { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end, ...(migrationBrief && { migrationBrief }),
+  const base = { kind, title: book.title, genre: book.genre, intent: book.premise, goal: book.production.defaultGoal, count: formalCount(book), start, end, ...(migrationBrief && { migrationBrief }),
     chapters: kind === 'outlines' ? chapters.slice(start, end) : chapters, allChapters: chapters,
     chapterNames: Object.fromEntries(book.chapters.map(c => [c.id, c.title])),
     story: p?.story, world: withLibraryEdits(kind !== 'world' ? p?.world : undefined, edits), timeline: ['volumes','segments','outlines'].includes(kind) ? p?.timeline : undefined,
@@ -138,6 +150,17 @@ export function formalInput(book, batch) {
     allowedIds: kind === 'outlines' ? outlineIds(p) : undefined,
     previousOutlines: kind === 'outlines' ? p?.outlines?.slice(Math.max(0, start - outlineBatchSize), start) ?? [] : undefined,
     errors: book.production.attempt?.errors };
+  return withFormalMaterial(base, book, batch);
+}
+// 含素材的正式筹备在扣额度前预检请求大小；无素材作品保持原路径。
+export function formalInputProblem(book, batch) {
+  if (!book?.material) return '';
+  let input;
+  try { input = formalInput(book, batch); } catch (error) { return error?.message || '筹备输入无法构造，请检查资料。'; }
+  const bytes = utf8Bytes(JSON.stringify(input));
+  const limit = MODEL_INPUT_LIMIT - MODEL_INPUT_RESERVE;
+  if (bytes > limit) return '本批基础资料与开书素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未扣调用额度。';
+  return '';
 }
 const filled = v => typeof v === 'string' && !!v.trim();
 const list = v => Array.isArray(v) ? v : [];

@@ -7,21 +7,23 @@ import { chapterContext } from './chapter-context.js';
 import { checkChapter, proseCheckBlocked } from './prose-check/index.mjs';
 import { normalizeTechniqueUsage, techniqueDigestOf, techniqueUsage } from '../techniques/model.mjs';
 import { chapterOriginalityReport, originalityBlocked } from '../techniques/originality.mjs';
+import { draftMaterialContext } from '../project/material-context.js';
 
 export function stageDraft(project, chapter, text, contextVersion = 2, options = {}) {
   const rewrite = options.rewrite === true;
   const separator = rewrite ? '' : chapter.body.trim() ? '\n\n' : '';
   const digest = techniqueDigestOf(project, chapter);
   const usage = techniqueUsage(project, chapter);
+  const withMaterial = Boolean(project.material) && !project.production;
   return { kind: 'draft', projectId: project.id, chapterId: chapter.id, revision: chapter.version, contextVersion,
-    context: JSON.stringify(draftContext(project, chapter, false, contextVersion === 3)),
+    context: JSON.stringify(draftContext(project, chapter, false, contextVersion === 3, undefined, withMaterial)),
     ...(digest ? { techniqueDigest: digest } : {}),
     ...(rewrite ? { rewrite: true } : {}),
     ...(usage.length ? { techniquesUsed: usage } : {}),
     after: text, body: rewrite ? text : chapter.body + separator + text };
 }
 
-export function draftContext(project, chapter, legacy = false, plannedOnly = false, libraryIds) {
+export function draftContext(project, chapter, legacy = false, plannedOnly = false, libraryIds, withMaterial = false) {
   const index = chapterNumber(project, chapter.id) - 1;
   const previous = project.chapters[index - 1];
   const context = chapterContext(project, chapter);
@@ -31,6 +33,9 @@ export function draftContext(project, chapter, legacy = false, plannedOnly = fal
   const scrub = (text) => secrets.reduce((result, secret) => result.replaceAll(secret, '［未揭晓］'), text ?? '');
   const references = context.references.slice(0, 16).filter(row => !libraryIds?.has(row.id)).map(({ group, name, label, description }) => ({ group, name: scrub(name), label: scrub(label), description: crop(scrub(description), 600) }));
   const approvedPrevious = !plannedOnly && previous && (legacy || previous.state === '已完成') ? previous : null;
+  // 开书素材只进入自由写作的起稿输入；台词、审阅等复用 draftContext 的任务不默认携带。
+  const rawMaterial = withMaterial && !plannedOnly && !legacy && !project.production && project.material ? draftMaterialContext(project, chapter) : null;
+  const authorMaterial = rawMaterial ? { ...rawMaterial, ...(rawMaterial.summary ? { summary: scrub(rawMaterial.summary) } : {}), ...(rawMaterial.excerpts ? { excerpts: rawMaterial.excerpts.map((row) => ({ ...row, text: scrub(row.text) })) } : {}) } : null;
   return {
     book: scrub(context.book), genre: scrub(context.genre), intro: crop(scrub(context.intro)), guide: crop(scrub(context.guide)),
     ...(project.premise ? { premise: crop(scrub(project.premise)) } : {}),
@@ -39,12 +44,14 @@ export function draftContext(project, chapter, legacy = false, plannedOnly = fal
     ...(previous ? { previous: { title: scrub(previous.title), beat: crop(scrub(previous.beat), 600), ...(approvedPrevious ? { ending: recent(scrub(approvedPrevious.body), 1200) } : {}) } } : {}),
     bodyEnding: recent(scrub(chapter.body), 6000),
     ...(!legacy ? { sceneBrief: sceneBrief(project, chapter, secrets, libraryIds) } : {}),
+    ...(authorMaterial ? { authorMaterial } : {}),
   };
 }
 
 export function draftIsCurrent(project, chapter, proposal) {
+  const withMaterial = Boolean(project.material) && !project.production;
   return Boolean(proposal?.kind === 'draft' && proposal.projectId === project.id && proposal.chapterId === chapter.id &&
-    chapter.version === proposal.revision && JSON.stringify(draftContext(project, chapter, ![2, 3].includes(proposal.contextVersion), proposal.contextVersion === 3)) === proposal.context &&
+    chapter.version === proposal.revision && JSON.stringify(draftContext(project, chapter, ![2, 3].includes(proposal.contextVersion), proposal.contextVersion === 3, undefined, withMaterial)) === proposal.context &&
     (proposal.techniqueDigest ?? null) === (techniqueDigestOf(project, chapter) ?? null) &&
     !protectedSecrets(project, chapter).some((secret) => proposal.after.includes(secret)));
 }
