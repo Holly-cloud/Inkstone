@@ -94,7 +94,7 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
     state.extractRunning = true;
     state.extractCancel = false;
     state.error = '';
-    state.progress = { sourceId, total: pending.length, done: 0, added: 0, status: 'running', current: pending[0] };
+    state.progress = { sourceId, total: pending.length, done: 0, added: 0, rejected: 0, rejectedReasons: [], status: 'running', current: pending[0] };
     render();
     let failed = false;
     for (const chunkIndex of pending) {
@@ -120,7 +120,9 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
           if (!book.techniques?.cards?.some((item) => item.id === card.id)) { addTechniqueCard(book, card); added += 1; }
         } catch { /* 单张卡不合格时跳过，保留其它结果 */ }
       }
-      state.progress = { ...state.progress, done: state.progress.done + 1, added: state.progress.added + added };
+      const rejectedNow = Number.isSafeInteger(result.value?.rejected) ? result.value.rejected : 0;
+      const reasons = Array.isArray(result.value?.rejectedReasons) ? result.value.rejectedReasons : [];
+      state.progress = { ...state.progress, done: state.progress.done + 1, added: state.progress.added + added, rejected: (state.progress.rejected ?? 0) + rejectedNow, rejectedReasons: [...new Set([...(state.progress.rejectedReasons ?? []), ...reasons])].slice(0, 5) };
       if (added) {
         try { await saveBook(book); }
         catch (error) { failed = true; state.progress = { ...state.progress, status: 'failed', failedChunk: chunkIndex, error: error?.message || '保存失败' }; break; }

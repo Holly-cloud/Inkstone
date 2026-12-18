@@ -680,7 +680,7 @@ function registerHandlers() {
         cards.push(card);
       }
       store.markSourceExtracted(technique.projectId, technique.sourceId, technique.chunkIndex);
-      return { value: { items: cards, rejected: check.rejected, chunkIndex: technique.chunkIndex } };
+      return { value: { items: cards, rejected: check.rejected, chunkIndex: technique.chunkIndex, ...(Array.isArray(check.rejectedReasons) && check.rejectedReasons.length ? { rejectedReasons: check.rejectedReasons.slice(0, 5) } : {}) } };
     };
     const callModel = (modelInput) => runModel(config, task, modelInput, controller.signal, trace, transport ?? testTransports?.lineCheckTransport, !transport && connection?.source !== 'cloud' ? (record) => recordDiagnosis(config.line, record) : undefined, inspectReply);
     try {

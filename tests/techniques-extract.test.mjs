@@ -90,3 +90,12 @@ test('提取校验：缺失必填逻辑字段、公式含禁用词或证据中�
   const quotedFormula = validateTechniqueExtraction({ items: [item({ evidence: [{ paragraph: 1, quote: '他大喊「青岚秘卷」' }], logic: { ...item().logic, formula: '套用青岚秘卷反打' } })] }, quotedChunk);
   assert.equal(quotedFormula.items.length, 0, '公式不得含证据中带引号专名');
 });
+
+test('无效编码、空字符与高比例替换字符明确报错，不进入可保存预览', () => {
+  assert.throws(() => decodeSourceBytes(new Uint8Array(64).fill(0xff)), /无法识别文本编码|疑似乱码|空字符/u);
+  assert.throws(() => decodeSourceBytes(new Uint8Array([0x41, 0x00, 0x42, 0x43])), /空字符/u, 'NUL 字节不是可保存纯文本');
+  const badUtf16 = new Uint8Array([0xff, 0xfe, ...Buffer.from('正常', 'utf16le'), 0x00, 0xd8]);
+  assert.throws(() => decodeSourceBytes(badUtf16), /无法识别文本编码/u, '损坏的 UTF-16 代理对拒绝');
+  const replacement = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('\ufffd'.repeat(10), 'utf8')]);
+  assert.throws(() => decodeSourceBytes(new Uint8Array(replacement)), /疑似乱码/u, '大量替换字符按乱码拒绝');
+});

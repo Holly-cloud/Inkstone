@@ -106,6 +106,7 @@ try {
   await extractConfirm.locator('[data-action="technique-extract-confirm"]').click();
   await page.locator('.technique-progress').filter({ hasText: '提取完成' }).waitFor();
   assert.match(await page.locator('.technique-progress').innerText(), /新增 1 张草稿卡/u);
+  assert.match(await page.locator('.technique-progress').innerText(), /拒收 1 条未通过校验的条目/u, '部分条目不合法只拒收该条并提示被拒条数');
   await page.waitForFunction(() => [...document.querySelectorAll('.technique-source-card')].some((el) => el.textContent.includes('已提取 1 块')));
 
   // 技法卡：草稿 → 可用、证据短引、总开关、单卡启停
@@ -196,7 +197,13 @@ try {
   assert.match(await page.locator('#dialog').innerText(), /将以重写稿替换本章现有正文，旧正文保存在版本历史，可回退/u);
   await page.locator('#dialog button[type="submit"]').click();
   await page.waitForFunction(() => !document.querySelector('#dialog[open]') && !document.querySelector('.candidate-preview'));
-  await until('重写稿替换正文并留历史', (saved) => saved.chapters[0].state === '已完成' && saved.chapters[0].body === rewriteText + '（作者微调）' && saved.chapters[0].history?.[0]?.body === originalBody, { read: () => readProject(profile) });
+  await until('重写稿替换正文并留历史并记录已用技法', (saved) => saved.chapters[0].state === '已完成' && saved.chapters[0].body === rewriteText + '（作者微调）' && saved.chapters[0].history?.[0]?.body === originalBody && saved.chapters[0].techniquesUsed?.[0]?.title === '公开验伪反打', { read: () => readProject(profile) });
+  await page.locator('.context-button').click();
+  await page.locator('.techniques-dock').waitFor();
+  assert.match(await page.locator('.techniques-dock').innerText(), /本章技法 · 公开验伪反打〔认知反转〕/u);
+  assert.match(await page.locator('.techniques-dock').innerText(), /本章爽点技法/u);
+  await page.locator('.context-button').click();
+  await page.waitForFunction(() => !document.querySelector('#tool-dock'));
 
   // 助手只读列出技法卡（只含标题/类型/启停，不含逻辑、原文、证据或禁用词）
   await page.locator('.assistant-ball').click();
@@ -207,6 +214,13 @@ try {
   const assistantText = await page.locator('.messages').innerText();
   assert.match(assistantText, /公开验伪反打（认知反转，已启用）/u);
   for (const banned of [marker, '示例禁词', '建立偏见', '第一章 旧港来信']) assert.equal(assistantText.includes(banned), false, '助手回答不应含 ' + banned);
+  // 助手直接保存正文也要过硬性原创性闸：模型给出的改写含范本长句，阻断且正本不动
+  await page.locator('#assistant-input').fill('把正文写入重合片段');
+  await page.locator('#composer button[type="submit"]').click();
+  await page.waitForFunction(() => Boolean(document.querySelector('.messages [data-action="apply-artifact"]')), null, { timeout: 20000 });
+  await page.locator('.messages [data-action="apply-artifact"]').last().click();
+  await page.waitForFunction(() => document.querySelector('.messages')?.textContent.includes('硬性原创性冲突'), null, { timeout: 20000 });
+  assert.equal(readProject(profile).chapters[0].body, rewriteText + '（作者微调）', '助手硬重合写入被阻断，正本不动');
 
   // 正式档生成确认：单章带入技法卡且注明不含范本原文与短引
   await page.locator('.topbar .brand').click();

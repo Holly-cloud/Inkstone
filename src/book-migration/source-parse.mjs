@@ -12,21 +12,29 @@ const CN_UNITS = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
 export function decodeSourceBytes(bytes) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (data.length > MAX_SOURCE_BYTES) throw new Error('文本超过 8 MiB，无法导入。');
-  if (data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) {
-    return { text: new TextDecoder('utf-8').decode(data.subarray(3)), encoding: 'utf-8' };
-  }
-  if (data[0] === 0xff && data[1] === 0xfe) {
-    return { text: new TextDecoder('utf-16le').decode(data.subarray(2)), encoding: 'utf-16le' };
-  }
-  if (data[0] === 0xfe && data[1] === 0xff) {
-    return { text: new TextDecoder('utf-16be').decode(data.subarray(2)), encoding: 'utf-16be' };
-  }
+  const denied = () => new Error('无法识别文本编码（仅支持 UTF-8、UTF-16、GB18030），文件可能损坏或不是纯文本。');
+  let text, encoding;
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
-    if (!text.includes('\ufffd')) return { text, encoding: 'utf-8' };
-  } catch {}
-  try { return { text: new TextDecoder('gb18030', { fatal: true }).decode(data), encoding: 'gb18030' }; }
-  catch { return { text: new TextDecoder('gb18030').decode(data), encoding: 'gb18030' }; }
+    if (data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(3)); encoding = 'utf-8';
+    } else if (data[0] === 0xff && data[1] === 0xfe) {
+      text = new TextDecoder('utf-16le', { fatal: true }).decode(data.subarray(2)); encoding = 'utf-16le';
+    } else if (data[0] === 0xfe && data[1] === 0xff) {
+      text = new TextDecoder('utf-16be', { fatal: true }).decode(data.subarray(2)); encoding = 'utf-16be';
+    } else {
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); encoding = 'utf-8'; }
+      catch { try { text = new TextDecoder('gb18030', { fatal: true }).decode(data); encoding = 'gb18030'; } catch { throw denied(); } }
+    }
+  } catch (error) {
+    if (error?.message?.startsWith('无法识别文本编码')) throw error;
+    throw denied();
+  }
+  if (text.includes('\u0000')) throw new Error('文本包含空字符，无法作为纯文本导入；请确认文件编码为 UTF-8、UTF-16 或 GB18030。');
+  const bad = (text.match(/\ufffd/gu) ?? []).length;
+  if (bad > 0 && (bad >= 8 || bad / Math.max(1, text.length) >= 0.005)) {
+    throw new Error('文本疑似乱码或包含大量无效字符，无法导入；请确认文件编码为 UTF-8、UTF-16 或 GB18030。');
+  }
+  return { text, encoding };
 }
 
 function chineseNumber(raw) {

@@ -21,7 +21,9 @@ async techniqueTransport(_endpoint, options) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ items: [item('伪造的原文短引没有出现')] }) }, finish_reason: 'stop' }] });
   }
   const quote = text.slice(0, Math.min(16, text.length));
-  return Response.json({ choices: [{ message: { content: JSON.stringify({ items: quote ? [item(quote)] : [] }) }, finish_reason: 'stop' }] });
+  const items = quote ? [item(quote)] : [];
+  if (process.env.ZHIJIAN_TECHNIQUE_STUB === 'repair-once') items.push(item('伪造的原文短引没有出现'));
+  return Response.json({ choices: [{ message: { content: JSON.stringify({ items }) }, finish_reason: 'stop' }] });
 },
 async draftTransport(_endpoint, options) {
   const body = JSON.parse(options.body);
@@ -31,11 +33,19 @@ async draftTransport(_endpoint, options) {
   return Response.json({ choices: [{ message: { content: text }, finish_reason: 'stop' }] });
 },
 async assistantTransport(_endpoint, options) {
-  assistantCalls += 1;
-  const text = process.env.ZHIJIAN_ASSISTANT_STUB === 'list-techniques'
-    ? assistantCalls === 1 ? JSON.stringify({ kind: 'tool', tool: 'list-techniques' }) : JSON.stringify({ kind: 'message', text: '本作品技法卡：公开验伪反打（认知反转，已启用）。' })
-    : JSON.stringify({ kind: 'message', text: '好的。' });
-  return Response.json({ choices: [{ message: { content: text }, finish_reason: 'stop' }] });
+  const body = JSON.parse(options.body);
+  let input = null;
+  try { input = JSON.parse(body.messages.at(-1).content); } catch {}
+  const mode = process.env.ZHIJIAN_ASSISTANT_STUB || '';
+  if (mode === 'list-techniques' && input?.request?.includes('写入重合')) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ kind: 'tool', tool: 'save-manuscript', id: input.currentChapter, fields: { body: '开头。雨夜旧港的钟楼响了三声，林岚把父亲留下的旧信放进铁盒，信纸边缘还留着潮气。' } }) }, finish_reason: 'stop' }] });
+  }
+  if (mode === 'list-techniques' && input?.request?.includes('列出本作品')) {
+    assistantCalls += 1;
+    const text = assistantCalls === 1 ? JSON.stringify({ kind: 'tool', tool: 'list-techniques' }) : JSON.stringify({ kind: 'message', text: '本作品技法卡：公开验伪反打（认知反转，已启用）。' });
+    return Response.json({ choices: [{ message: { content: text }, finish_reason: 'stop' }] });
+  }
+  return Response.json({ choices: [{ message: { content: JSON.stringify({ kind: 'message', text: '好的。' }) }, finish_reason: 'stop' }] });
 },
 async formalTransport(endpoint, options) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
