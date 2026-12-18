@@ -1,7 +1,7 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { batchLabels, nextFormalBatch, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from './formal-production.js';
+import { batchLabels, nextFormalBatch, nextFormalRequest, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from './formal-production.js';
 import { materialBrief, resolveMaterialUsage } from './material.js';
 import { formalContinuationSummary, formalMaterialBlock, formalWrittenScopeNote } from './material-context.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
@@ -360,7 +360,7 @@ export function preparationOverview(book, ui, embedded = false) {
 export function formalView(book, ui) {
   const p = book.production, candidate = p.pendingPlan, plan = p.plan;
   const released = ['ready', 'writing'].includes(p.phase);
-  const batch = released ? null : nextFormalBatch(book), errors = released ? [] : validateFormalPlan(book);
+  const batch = released ? null : nextFormalRequest(book), errors = released ? [] : validateFormalPlan(book);
   const wrapBlocked = !ui.running && p.preparation?.state === 'blocked' && !p.preparation.kind;
   const state = capabilityState(book, null, { activeTask: ui.running, otherTaskRunning: Boolean(ui.otherTaskRunning), hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors,
     showRestart: candidate && (errors.some(e => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked) });

@@ -52,6 +52,21 @@ test('素材上下文：各批次按预算取对应范围，六类筹备都接�
   assert.ok(MATERIAL_BATCH_BYTES.volumes < MATERIAL_BATCH_BYTES.story);
 });
 
+test('素材上下文：叙事段批次按实际 20 章范围完整覆盖对应章节素材', () => {
+  const raw = Array.from({ length: 60 }, (_, i) => '第' + (i + 1) + '章 标题' + (i + 1) + '\n' + ('第' + (i + 1) + '章正文事件。').repeat(25)).join('\n\n');
+  const book = formalProject({ title: '分段范围', genre: '悬疑', premise: '查清旧案。' }, 'formal60');
+  book.material = materialFromInput({ rawText: raw, kind: 'manuscript' });
+  book.production.pendingPlan = {};
+  const segment = formalInput(book, { kind: 'segments', start: 20, end: 40 }).authorMaterial;
+  assert.equal(segment.coverage, 'excerpts');
+  for (let n = 21; n <= 40; n++) {
+    const row = segment.excerpts.find((item) => item.title === '第' + n + '章 标题' + n);
+    assert.ok(row, '覆盖第 ' + n + ' 章');
+    assert.ok(!row.range.includes('节选') && row.text.endsWith('。'), '第 ' + n + ' 章完整覆盖，不被边界章挤占预算');
+  }
+  assert.ok(!segment.excerpts.some((row) => row.title === '第60章 标题60'), '预算优先本段范围');
+});
+
 test('素材上下文：无素材原样返回，含素材预算预留 8 KiB 且超限可预检不扣额度', () => {
   const base = { kind: 'story', title: '预算' };
   assert.equal(withFormalMaterial(base, formalProject({ title: '无素材' }), { kind: 'story' }), base, '无素材对象不复制、不添加字段');

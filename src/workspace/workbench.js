@@ -1062,18 +1062,21 @@ function showProjectEditor(book) {
     }
     if (analysis.sections.length) {
       html += '<p class="material-preview-count">识别到 ' + analysis.sections.length + ' ' + unit + ' · 共 ' + analysis.chars + ' 字</p><ol class="material-section-list">';
-      for (const [index, section] of analysis.sections.slice(0, 8).entries()) {
+      for (const [index, section] of analysis.sections.entries()) {
         html += '<li data-material-section="' + index + '"><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + (section.tail && section.tail !== section.head ? ' … ' + escape(section.tail) : '') + '</p></li>';
       }
-      if (analysis.sections.length > 8) html += '<li class="material-section-more">…另有 ' + (analysis.sections.length - 8) + ' ' + unit + '</li>';
       html += '</ol>';
     } else {
       html += '<p class="material-preview-count">' + (kind === 'manuscript' ? '未识别到独立章标题 · 共 ' + analysis.chars + ' 字' : kind === 'script' ? '未识别到独立场次标题 · 共 ' + analysis.chars + ' 字' : '按整份大纲处理 · 共 ' + analysis.chars + ' 字') + '</p>';
       if (kind === 'manuscript') html += '<p class="material-preview-note">自由写作可选择整篇作为第 1 章或仅作素材；计划写作仅作素材。</p>';
     }
-    if (kind === 'manuscript' && usage === 'continuation' && isMaterialFormal() && analysis.sections.length) {
+    if (kind === 'manuscript' && isMaterialFormal() && analysis.sections.length) {
       const target = formalModes[modeValue()] ?? 0;
-      if (analysis.sections.length < target) html += '<p class="material-preview-note" data-material-import-plan>目标 ' + target + ' 章：导入前 ' + analysis.sections.length + ' 章作为已写正文，第 ' + (analysis.sections.length + 1) + '–' + target + ' 章后续规划续写。</p>';
+      if (analysis.sections.length !== target) {
+        const fewer = analysis.sections.length < target;
+        html += '<p class="material-preview-note" data-material-scale-note>已有正文识别到 ' + analysis.sections.length + ' 章，与目标 ' + target + ' 章规模不一致：' + (fewer ? '少于目标，后续章节需扩写' : '多于目标，内容需压缩或合并') + '。' + (usage === 'reference' ? '范本参考不算已写章节，仍按目标章数从第一章规划。' : '正文续写需调整规格、删减原稿或改用范本参考。') + '</p>';
+      }
+      if (usage === 'continuation' && analysis.sections.length < target) html += '<p class="material-preview-note" data-material-import-plan>目标 ' + target + ' 章：导入前 ' + analysis.sections.length + ' 章作为已写正文，第 ' + (analysis.sections.length + 1) + '–' + target + ' 章后续规划续写。</p>';
     }
     if (analysis.anomalies.length) html += '<ul class="material-anomalies">' + analysis.anomalies.slice(0, 6).map((item) => '<li>' + escape(item) + '</li>').join('') + (analysis.anomalies.length > 6 ? '<li>…另有 ' + (analysis.anomalies.length - 6) + ' 项</li>' : '') + '</ul>';
     materialPreview.innerHTML = html;
@@ -1213,8 +1216,8 @@ function showMaterialView(book) {
 
 function materialImportListHtml(sections) {
   if (!sections.length) return '';
-  const rows = sections.slice(0, 30).map((section) => '<li><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + (section.tail && section.tail !== section.head ? ' … ' + escape(section.tail) : '') + '</p></li>').join('');
-  return '<ol class="material-import-list">' + rows + (sections.length > 30 ? '<li>…另有 ' + (sections.length - 30) + ' 章</li>' : '') + '</ol>';
+  const rows = sections.map((section) => '<li><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + (section.tail && section.tail !== section.head ? ' … ' + escape(section.tail) : '') + '</p></li>').join('');
+  return '<ol class="material-import-list">' + rows + '</ol>';
 }
 
 async function importMaterialChapters(book, rows, finalize) {
@@ -1572,7 +1575,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const book = project(), p = book.production;
   const decision = capabilityPolicy('production-chain', capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm');
   if (!decision.allowed) { if (decision.message) notice(decision.message); return; }
-  const batch = nextFormalBatch(book);
+  const batch = nextFormalRequest(book);
   if (!batch) return;
   if (isFirstPreparation(p)) {
     if (!book.material) { void runFormalBatches(book, { chain: true }); return; }
@@ -1587,6 +1590,10 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     const firstContext = () => JSON.stringify([formalBasis(book), p]);
     const firstBefore = firstContext();
     const firstRoute = roleLineLabel('plan');
+    const manuscriptReference = book.material.kind === 'manuscript' && usage === 'reference';
+    const scaleLine = book.material.kind === 'manuscript' && brief.sectionCount && brief.sectionCount !== p.targetCount
+      ? `已识别 ${brief.sectionCount} 章已有正文，与目标 ${p.targetCount} 章规模不一致：${brief.sectionCount < p.targetCount ? '少于目标，后续章节需扩写' : '多于目标，内容需压缩或合并'}。`
+      : '';
     const opening = imported && usage === 'continuation' ? [
       `已保存开书素材：${escape(brief.kindLabel)} · ${escape(brief.usageLabel)} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
       `已导入前 ${summary.count} 章已有正文（完整正文共 ${summary.bytes} 字节，受保护，不参与 AI 重写），占用总章数 ${p.targetCount} 章的前 ${summary.count} 个名额；第 ${summary.count + 1}–${p.targetCount} 章为后续规划。`,
@@ -1594,6 +1601,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       '全部候选校验通过后不会自动发布：请在「产出与发布」核对后手动发布；发布后需完成已导入章节的事实与交接提取，且无必需交接待核对，才可从第 ' + (summary.count + 1) + ' 章续写。本次不生成正文。',
     ] : [
       `已保存开书素材：${escape(brief.kindLabel)}${brief.usage ? ' · ' + escape(brief.usageLabel) : ''} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : ''}${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
+      ...(manuscriptReference ? ['你提供的已有正文仅作范本参考，不算已写章节，系统仍从第一章规划和生成，不会把原稿当作已写章节。'] : []),
+      ...(scaleLine ? [scaleLine] : []),
       `模型会分批收到故事主线、素材摘要及相关原文片段；长素材不会整份发送。首批「${escape(formalBatchLabel(batch))}」发送范围：${escape(preview?.note ?? '按批次字段说明发送')}`,
       '全部候选校验通过后发布计划；本次不生成正文。',
     ];
@@ -1641,7 +1650,7 @@ function confirmFormal(action) {
   const opening = capabilityPolicy(name, state, 'confirm');
   if (!opening.allowed) { if (opening.message) notice(opening.message); return; }
   const releasing = action === 'release', restarting = action === 'restart';
-  const batch = restarting ? { kind: 'story' } : nextFormalBatch(book);
+  const batch = restarting ? { kind: 'story' } : nextFormalRequest(book);
   if (releasing) {
     const errors = validateFormalPlan(book);
     const decision = capabilityPolicy(name, { ...state, errors }, 'confirm');

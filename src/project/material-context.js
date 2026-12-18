@@ -68,10 +68,9 @@ function priorityOrder(units, { scope, totalChapters }) {
     const end = Number.isSafeInteger(scope.end) ? scope.end : start + 1;
     const total = Math.max(1, Number.isSafeInteger(totalChapters) && totalChapters > 0 ? totalChapters : end);
     if (units.section) {
-      add(start - 1);
       const from = Math.floor(start / total * count), to = Math.max(from + 1, Math.ceil(end / total * count));
       for (let i = from; i < to; i++) add(i);
-      add(to);
+      add(from - 1); add(to);
       add(0); add(count - 1);
     } else {
       const from = Math.floor(start / total * count), to = Math.max(from + 1, Math.ceil(end / total * count));

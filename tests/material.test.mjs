@@ -6,6 +6,7 @@ import {
   materialFromInput, materialTextIssue, normalizeMaterialText, resolveMaterialUsage, takeUtf8, utf8Bytes,
 } from '../src/project/material.js';
 import { editProject, projectPage } from '../src/project/project-view.js';
+import { editChapter } from '../src/chapters/chapter-views.js';
 import { formalProject } from '../src/project/formal-production.js';
 import { writeBody } from '../src/chapters/chapter-model.js';
 import { exportText, mergeBackup, parseBackup } from '../src/project-transfer/backup.js';
@@ -267,6 +268,29 @@ const importedBook = () => {
   });
   return book;
 };
+
+test('导入已有正文后新建下一章前提示上一章未定稿', () => {
+  const book = {
+    id: 'f-next', title: '续写提示', intro: '', premise: '', guide: '', entries: [],
+    chapters: [{ id: 'c1', title: '第三章 原稿结尾', state: '写作中', body: '已有正文。', version: 1, goal: 2500, beat: '', referenceIds: [], history: [] }],
+    material: materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'continuation' }),
+  };
+  let markup = '';
+  const capture = { showDialog: (_title, html) => { markup = html; }, openChapter() {} };
+  editChapter(book, undefined, capture);
+  assert.match(markup, /data-previous-unfinalized/u);
+  assert.match(markup, /上一章「第三章 原稿结尾」尚未定稿/u);
+  assert.match(markup, /确认现稿通过/u);
+  editChapter(book, book.chapters[0], capture);
+  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '编辑已有章节不提示');
+  book.chapters[0].state = '已完成';
+  editChapter(book, undefined, capture);
+  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '前章已定稿不再提示');
+  book.material = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'reference' });
+  book.chapters[0].state = '写作中';
+  editChapter(book, undefined, capture);
+  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '范本参考不导入正文，不显示导入定稿提示');
+});
 
 test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64 KiB 上限', () => {
   const material = materialFromInput({ rawText: chapterText(3), kind: 'manuscript', usage: 'continuation' });

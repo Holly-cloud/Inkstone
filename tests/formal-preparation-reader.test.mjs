@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formalView } from '../src/project/formal-view.js';
 import { formalProject, formalBasis, formalChainLabel, formalPreparationKinds } from '../src/project/formal-production.js';
+import { materialFromInput } from '../src/project/material.js';
 
 const bookWith = () => {
   const book = formalProject({ title: '筹备阅读', genre: '悬疑', premise: '选择的代价', defaultGoal: 2500 }, 'formal60');
@@ -61,6 +62,21 @@ test('六个横向标签按真实批次排序，运行中默认选中当前批�
   assert.match(timeline, /1 件事件 · 1 条伏笔/u);
   assert.match(timeline, /缺失的第二枚印章/u);
   assert.match(timeline, /航标员保留了另一半/u);
+});
+
+test('素材预览：叙事段下一批按实际 20 章范围显示发送覆盖', () => {
+  const b = bookWith();
+  b.production.usedCalls = 4;
+  b.production.pendingPlan.timeline = { events: [], threads: [] };
+  b.production.pendingPlan.volumes = [];
+  b.production.pendingPlan.segmentDraft = [{ id: 'seg-1', title: '第一段', firstChapterId: b.chapters[0].id, lastChapterId: b.chapters[19].id }];
+  const raw = Array.from({ length: 60 }, (_, i) => '第' + (i + 1) + '章 标题' + (i + 1) + '\n' + ('第' + (i + 1) + '章正文事件。').repeat(25)).join('\n\n');
+  b.material = materialFromInput({ rawText: raw, kind: 'manuscript' });
+  const html = formalView(b, { running: false, resultTab: '' }).prep.html;
+  const line = html.match(/data-material-coverage>([\s\S]*?)<\/p>/u)?.[1] ?? '';
+  assert.match(line, /下一批发送范围/u);
+  assert.match(line, /第20章 标题20/u);
+  assert.match(line, /第21章 标题21/u, '第二段从第 21 章起取素材');
 });
 
 test('失败默认选中失败批并给出原因与重试；暂停同样提供继续，不覆盖已保存候选', () => {
