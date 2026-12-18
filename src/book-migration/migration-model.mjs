@@ -499,6 +499,18 @@ export function buildMigrationBrief(book, batch) {
 }
 
 // ---------- 三方节奏对照（仅提示，不评分） ----------
+const CN_INTERVAL_DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+function intervalChapters(raw) {
+  const values = [...String(raw ?? '').normalize('NFKC').matchAll(/\d+(?:\.\d+)?|[零〇一二两三四五六七八九十]+/gu)].map(([token]) => {
+    if (/^\d/u.test(token)) return Number(token);
+    if (!token.includes('十')) return CN_INTERVAL_DIGITS[token] ?? NaN;
+    const [tens, ones] = token.split('十');
+    return (tens ? CN_INTERVAL_DIGITS[tens] ?? NaN : 1) * 10 + (ones ? CN_INTERVAL_DIGITS[ones] ?? NaN : 0);
+  }).filter(value => Number.isFinite(value) && value > 0);
+  if (!values.length) return null;
+  // 「第1-4章」「两到三章」这类区间按覆盖章数计，单个数字（如「五章左右」）直接取该值。
+  return values.length >= 2 ? Math.abs(values[0] - values[1]) + 1 : values[0];
+}
 export function rhythmComparison(book, plan) {
   const notes = [];
   if (!isMigrationProject(book) || !plan) return notes;
@@ -526,7 +538,7 @@ export function rhythmComparison(book, plan) {
   if (lowRun >= 3) notes.push('节奏对照：第 ' + lowStart + '–' + (lowStart + lowRun - 1) + ' 章计划强度连续偏低（≤4），核对是否需要蓄力、小高潮或兑现。');
   const chains = profile?.payoffChains ?? [];
   if (chains.length >= 2) {
-    const intervals = chains.map(item => Number(String(item.interval ?? '').replace(/[^0-9.]/gu, ''))).filter(value => Number.isFinite(value) && value > 0);
+    const intervals = chains.map(item => intervalChapters(item.interval)).filter(value => value != null);
     if (intervals.length >= 2) notes.push('兑现间隔参考：蓝图记录的爽点兑现间隔约 ' + Math.round(intervals.reduce((a, b) => a + b, 0) / intervals.length) + ' 章；原书节奏为估计值，仅作对照。');
   }
   const bodies = book.chapters.filter(chapter => chapter.body?.trim());

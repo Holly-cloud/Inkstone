@@ -224,4 +224,19 @@ test('目标章落点绑定章节 ID；节奏三方对照只给提示不评分',
   for (const note of notes) assert.doesNotMatch(note, /分$|评分/u);
   assert.ok(booksAreNoop());
 });
+test('兑现间隔对照按区间覆盖章数或单值解析，不把章号区间拼成巨大数字', () => {
+  const { book } = migratedBook();
+  const base = book.migration.profile.payoffChains[0];
+  book.migration.profile.payoffChains = [
+    { ...base, id: 'p1', interval: '第1-4章' },
+    { ...base, id: 'p2', interval: '第3-8章' },
+    { ...base, id: 'p3', interval: '两到三章' },
+    { ...base, id: 'p4', interval: '五章左右' },
+  ];
+  const notes = rhythmComparison(book, { segments: [] });
+  const line = notes.find(note => note.startsWith('兑现间隔参考'));
+  assert.ok(line, '应给出兑现间隔参考');
+  const value = Number(line.match(/约 (\d+) 章/u)[1]);
+  assert.ok(value >= 2 && value <= 8, line);
+});
 function booksAreNoop() { return true; }
