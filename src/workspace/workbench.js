@@ -48,7 +48,7 @@ import { createMigrationController } from '../book-migration/migration-client.js
 import { isMigrationChoice, isMigrationProject, migrationReadyFor } from '../book-migration/migration-model.mjs';
 import { migrationRailGroup } from '../book-migration/migration-view.js';
 import { techniquePromptInput, techniqueDigestOf, techniquesOf, setChapterOverride, clearChapterOverride, techniqueUsage } from '../techniques/model.mjs';
-import { originalityFindingKey, ackOriginality, originalityBlocked, chapterOriginalityReport } from '../techniques/originality.mjs';
+import { originalityFindingKey, ackOriginality, originalityBlocked, chapterOriginalityReport, originalityGate } from '../techniques/originality.mjs';
 import { ensureTechniqueSources } from '../techniques/source-cache.mjs';
 import { createTechniqueEditor } from '../techniques/technique-editor.js';
 
@@ -2323,6 +2323,9 @@ async function previewContinuation(book, current, draft, signal) {
   const { proposal } = await draft(signal);
   signal.throwIfAborted();
   if (project() !== book || chapter() !== current) throw new Error('工作区位置已变，请重新请求。');
+  await ensureTechniqueSources(book);
+  const gate = originalityGate(book, current, proposal.body);
+  if (gate.blocked) throw new Error(gate.message);
   const write = prepareAssistantWrite({ kind: 'tool', tool: 'save-manuscript', id: current.id, fields: { body: proposal.body } }, book, current);
   return { artifact: { ...write, title: (current.body.trim() ? '续写草稿 · ' : '初稿 · ') + current.title, async apply() {
     if (!draftIsCurrent(book, current, proposal)) throw new Error('正文或续写依据已变化，请重新生成。');
@@ -2592,7 +2595,11 @@ const actions = {
   'save-manuscript': async (_key, { body }) => {
     const book = project(), current = chapter();
     if (!current || current.pendingDraft || current.body === body) return;
+    if (typeof body !== 'string') throw new Error('正文内容无效。');
     if (protectedSecrets(project(), current).some((secret) => body.includes(secret) && !current.body.includes(secret))) throw new Error('正文包含尚未到回收时点的伏笔真相。');
+    await ensureTechniqueSources(book);
+    const gate = originalityGate(book, current, body);
+    if (gate.blocked) throw new Error(gate.message);
     const previous = structuredClone(book);
     if (current.body.trim()) replaceChapterBody(book, current, body);
     else recordBodyWrite(book.id, current, body, { op: 'adopt', label: '采纳 AI 初稿', snapshot: '采纳 AI 初稿前' });

@@ -118,7 +118,29 @@ export function checkOriginality(body, { cards = [], sources = new Map(), ownNam
         matched: clean.length, message: '正文出现了禁用照搬清单中的词句，请核对是否取自范本。' });
     }
   }
+  // §13.4：禁用清单命中与任意原文重合同现时合并升级为硬性阻断；单独禁用清单仍只提示。
+  const hasOverlap = findings.some((item) => item.rule === 'originality-overlap');
+  const hasAvoid = findings.some((item) => item.rule === 'originality-avoid');
+  if (hasOverlap && hasAvoid) {
+    for (const item of findings) {
+      item.level = 'hard';
+      if (item.rule === 'originality-avoid') item.message = '正文出现了禁用照搬清单中的词句，并与范本原文重合同现，已合并为硬性阻断；请改写命中句段或调整技法卡。';
+      else item.message = item.message.replace(/。$/u, '') + '；同时命中禁用照搬清单，已并入硬性阻断。';
+    }
+  }
   return { findings, acks: {} };
+}
+
+// 助手保存/续写与正式修复共用的硬性原创性闸；ack 级提示与禁用清单单独命中不阻断。
+export function originalityGate(book, chapter, body) {
+  const report = chapterOriginalityReport(book, chapter, body);
+  if (!originalityBlocked(report)) return { blocked: false, report, message: '' };
+  const hard = report.findings.filter((item) => item.level === 'hard');
+  const overlapMax = hard.filter((item) => item.rule === 'originality-overlap').reduce((max, item) => Math.max(max, item.matched || 0), 0);
+  const detail = overlapMax
+    ? '最长重合 ' + overlapMax + ' 字' + (hard.some((item) => item.rule === 'originality-avoid') ? '并命中禁用清单' : '')
+    : '含禁用清单硬项';
+  return { blocked: true, report, message: '正文与已存范本存在硬性原创性冲突（' + detail + '），未写入正本；请改写命中句段，或停用相关技法卡后重试。' };
 }
 
 // 以本章实际带入的卡（经投影白名单）和本机缓存的范本原文做检查；原文已删或手工卡只做禁用清单检查。

@@ -81,3 +81,24 @@ test('通过 source-cache 的原文参与整章检查；原文删除后只保留
   assert.equal(noted.acks[key], '通用场景描述');
   assert.throws(() => ackOriginality(hard, originalityFindingKey(hard.findings[0]), '不'), /不需要保留理由/);
 });
+
+test('禁用清单命中与原文重合同现时合并升级为 hard；单独命中仍为 ack', () => {
+  const filler = '无关长文'.repeat(160);
+  const softBody = filler + c30.slice(0, 20) + '范本禁词。';
+  const comboSoft = checkOriginality(softBody, { cards: [card({ avoid: ['范本禁词'] })], sources, ownNames: [] });
+  assert.equal(originalityBlocked(comboSoft), true, '15–29 字重合 + 禁用词命中应阻断');
+  assert.equal(comboSoft.findings.length, 2);
+  assert.equal(comboSoft.findings.every((item) => item.level === 'hard'), true, '所有命中共现时都升级为 hard');
+  assert.equal(comboSoft.findings.find((item) => item.rule === 'originality-overlap').message.includes('禁用照搬清单'), true, '保留重合说明并注明合并');
+  assert.equal(comboSoft.findings.find((item) => item.rule === 'originality-avoid').message.includes('硬性阻断'), true, '保留禁用清单说明');
+  const comboHard = checkOriginality(c30 + '范本禁词。', { cards: [card({ avoid: ['范本禁词'] })], sources, ownNames: [] });
+  assert.equal(originalityBlocked(comboHard), true);
+  assert.equal(comboHard.findings.length, 2);
+  assert.equal(comboHard.findings.every((item) => item.level === 'hard'), true, '30 字硬重合 + 禁用词不降级');
+  assert.equal(comboHard.findings.find((item) => item.rule === 'originality-overlap').matched >= 30, true);
+  const avoidOnly = checkOriginality('桌上留着一块原作专名。', { cards: [card({ avoid: ['原作专名'] })], sources, ownNames: [] });
+  assert.equal(avoidOnly.findings.length, 1);
+  assert.equal(avoidOnly.findings[0].level, 'ack', '单独禁用词命中仍按既定 ack');
+  const overlapOnly = checkOriginality(filler + c30.slice(0, 20) + '。', { cards: [card()], sources, ownNames: [] });
+  assert.equal(overlapOnly.findings[0].level, 'ack', '单独 15–29 字重合仍按既定 ack');
+});

@@ -257,3 +257,12 @@ export function techniqueUsage(book, chapter) {
 export function techniqueDigestOf(book, chapter) {
   return techniqueProjection(book, chapter)?.digest ?? null;
 }
+
+// 已采纳的使用记录只展示仍存在、可用且单卡启用的技法；已删除或停用的卡不再显示为已用。
+export function visibleTechniquesUsed(book, used) {
+  const cards = new Map(techniquesOf(book).cards.map((card) => [card.id, card]));
+  return (Array.isArray(used) ? used : []).filter((item) => {
+    const card = cards.get(item?.id);
+    return Boolean(card && card.enabled && card.status === 'ready');
+  });
+}

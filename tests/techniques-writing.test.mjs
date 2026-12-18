@@ -5,9 +5,11 @@ import { seed } from '../src/project/example-project.js';
 import { formalWritingInput, proseRepairInput, writingFingerprint } from '../src/project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
 import { stageDraft, queueDraft, approveChapter, draftIsCurrent } from '../src/manuscript/draft-workflow.js';
-import { updateTechniqueCard, setTechniquesEnabled } from '../src/techniques/model.mjs';
+import { updateTechniqueCard, setTechniquesEnabled, setCardEnabled, removeTechniqueCard, visibleTechniquesUsed } from '../src/techniques/model.mjs';
 import { setTechniqueSourceTexts, clearTechniqueSourceTexts } from '../src/techniques/source-cache.mjs';
 import { checkChapter } from '../src/manuscript/prose-check/index.mjs';
+import { originalityGate } from '../src/techniques/originality.mjs';
+import { techniquesUsedLine } from '../src/techniques/technique-view.js';
 
 const C32 = 'abcdefghijklmnopqrstuvwxyz012345';
 const SOURCE = '范本绝密前缀MARKER' + C32 + '范本绝密后缀MARKER';
@@ -135,6 +137,16 @@ test('自由档整章重写：候选整章替换而非追加，通过后旧正�
     assert.equal(chapter.history[0].body, originalBody, '旧正文保存在版本历史');
     assert.equal(chapter.state, '已完成');
     assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
+    assert.equal(chapter.techniquesUsed[0].id, 'tech-1', '采纳后复制本次实际使用技法');
+    assert.equal(chapter.techniquesUsed[0].title, '反打卡');
+    assert.match(techniquesUsedLine(chapter.techniquesUsed, book), /本章技法 · 反打卡〔认知反转〕/u);
+    setCardEnabled(book, 'tech-1', false);
+    assert.equal(visibleTechniquesUsed(book, chapter.techniquesUsed).length, 0, '停用的卡不再展示为已用');
+    assert.equal(techniquesUsedLine(chapter.techniquesUsed, book), '');
+    setCardEnabled(book, 'tech-1', true);
+    assert.equal(visibleTechniquesUsed(book, chapter.techniquesUsed).length, 1);
+    removeTechniqueCard(book, 'tech-1');
+    assert.equal(visibleTechniquesUsed(book, chapter.techniquesUsed).length, 0, '已删除的卡不再展示为已用');
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const invalid = freeFixture('free-stale');
@@ -179,4 +191,81 @@ test('自由档原创性：≥30 字硬重合阻断采纳，作者编辑后重�
     assert.equal(approveChapter(ack.book, ack.chapter), true, '较轻重合只提示不阻断');
     assert.equal(ack.chapter.body.endsWith(soft), true);
   } finally { clearTechniqueSourceTexts(ack.book.id); }
+});
+
+test('自由档续写采纳也复制 techniquesUsed 到章节，供资料栏显示', () => {
+  const { book, chapter } = freeFixture('free-append-used');
+  const original = chapter.body;
+  const proposal = stageDraft(book, chapter, '她又添了一句。');
+  assert.equal(proposal.techniquesUsed[0].id, 'tech-1');
+  assert.equal(queueDraft(book, chapter, proposal), true);
+  assert.equal(approveChapter(book, chapter), true);
+  assert.equal(chapter.body.endsWith('她又添了一句。'), true);
+  assert.equal(chapter.body.startsWith(original), true);
+  assert.equal(chapter.techniquesUsed[0].id, 'tech-1');
+  assert.match(techniquesUsedLine(chapter.techniquesUsed, book), /本章技法 · 反打卡/u);
+});
+
+test('禁用词命中 + 15–29 字重合：正式队列进入修复回路，自由档与整章重写同样阻断', async () => {
+  const { book, batch, chapter } = formalFixture();
+  const filler = Array.from({ length: 80 }, (_, i) => '第' + i + '刻平静叙述').join('，');
+  const comboBody = '开头。' + C32.slice(0, 20) + '，' + filler + '。她摸到范本禁词。';
+  setTechniqueSourceTexts(book.id, { 'ref-1': SOURCE });
+  try {
+    let repairs = 0;
+    await runFormalWriting(book, batch, { save: async () => {}, extract: async () => ({ handoffs: [], facts: [] }),
+      generate: async () => ({ text: comboBody }),
+      repair: async () => { repairs += 1; return { paragraphs: [{ paragraph: 1, text: '她推门进屋，把旧信放在桌上。' }] }; } });
+    assert.equal(repairs, 1, '较轻重合与禁用清单同现升级为硬项，进入修复回路');
+    assert.equal(batch.state, 'done', batch.reason);
+    assert.equal(chapter.body, '她推门进屋，把旧信放在桌上。');
+  } finally { clearTechniqueSourceTexts(book.id); }
+
+  const blockedFormal = formalFixture();
+  setTechniqueSourceTexts(blockedFormal.book.id, { 'ref-1': SOURCE });
+  try {
+    await runFormalWriting(blockedFormal.book, blockedFormal.batch, { save: async () => {}, extract: async () => { throw new Error('不应提取'); }, generate: async () => ({ text: comboBody }) });
+    assert.equal(blockedFormal.batch.state, 'paused', '没有修复回调时硬项暂停不写入');
+    assert.equal(blockedFormal.chapter.body, '');
+  } finally { clearTechniqueSourceTexts(blockedFormal.book.id); }
+
+  const free = freeFixture('free-combo');
+  setTechniqueSourceTexts(free.book.id, { 'ref-1': SOURCE });
+  try {
+    const before = free.chapter.body;
+    assert.equal(queueDraft(free.book, free.chapter, stageDraft(free.book, free.chapter, comboBody)), true);
+    assert.equal(free.chapter.pendingDraft.originality.findings.every((item) => item.level === 'hard'), true);
+    assert.equal(approveChapter(free.book, free.chapter), false);
+    assert.equal(free.chapter.body, before);
+  } finally { clearTechniqueSourceTexts(free.book.id); }
+
+  const rewrite = freeFixture('free-combo-rewrite');
+  setTechniqueSourceTexts(rewrite.book.id, { 'ref-1': SOURCE });
+  try {
+    const before = rewrite.chapter.body;
+    assert.equal(queueDraft(rewrite.book, rewrite.chapter, stageDraft(rewrite.book, rewrite.chapter, comboBody, 2, { rewrite: true })), true);
+    assert.equal(rewrite.chapter.pendingDraft.rewrite, true);
+    assert.equal(approveChapter(rewrite.book, rewrite.chapter), false, '整章重写组合同样阻断');
+    assert.equal(rewrite.chapter.body, before);
+  } finally { clearTechniqueSourceTexts(rewrite.book.id); }
+});
+
+test('助手保存/续写共用原创性闸：硬项与组合阻断，单条较重提示放行，提示不贴范本原文', () => {
+  const { book, chapter } = freeFixture('free-gate');
+  setTechniqueSourceTexts(book.id, { 'ref-1': SOURCE });
+  try {
+    const filler = Array.from({ length: 80 }, (_, i) => '第' + i + '刻平静叙述').join('，');
+    const soft = '开头。' + C32.slice(0, 20) + '，' + filler + '。';
+    const hard = '开头。' + C32 + '。';
+    const combo = soft + '范本禁词。';
+    assert.equal(originalityGate(book, chapter, soft).blocked, false, '单独 15–29 字只提示');
+    assert.equal(originalityGate(book, chapter, '她推门进屋，把信收好。').blocked, false);
+    const hardGate = originalityGate(book, chapter, hard);
+    assert.equal(hardGate.blocked, true);
+    assert.match(hardGate.message, /硬性原创性冲突/u);
+    assert.match(hardGate.message, /未写入正本/u);
+    assert.equal(hardGate.message.includes('MARKER'), false);
+    assert.equal(originalityGate(book, chapter, combo).blocked, true, '禁用词 + 较轻重合同样阻断助手写入');
+    assert.equal(originalityGate(book, chapter, combo).message.includes('范本禁词'), false, '提示不含禁用具体词');
+  } finally { clearTechniqueSourceTexts(book.id); }
 });

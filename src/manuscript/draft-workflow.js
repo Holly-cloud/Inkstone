@@ -5,7 +5,7 @@ import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
 import { checkChapter, proseCheckBlocked } from './prose-check/index.mjs';
-import { techniqueDigestOf, techniqueUsage } from '../techniques/model.mjs';
+import { normalizeTechniqueUsage, techniqueDigestOf, techniqueUsage } from '../techniques/model.mjs';
 import { chapterOriginalityReport, originalityBlocked } from '../techniques/originality.mjs';
 
 export function stageDraft(project, chapter, text, contextVersion = 2, options = {}) {
@@ -80,5 +80,7 @@ export function applyDraft(project, proposal) {
   const chapter = project.chapters.find((item) => item.id === proposal.chapterId);
   if (!chapter || !draftIsCurrent(project, chapter, proposal)) return false;
   recordBodyWrite(project.id, chapter, proposal.body, { op: 'adopt', batchId: proposal.batchId ?? '', label: '采纳 AI 稿件', snapshot: '采纳 AI 稿件前' });
+  const used = normalizeTechniqueUsage(proposal.techniquesUsed);
+  if (used.length) chapter.techniquesUsed = used; else delete chapter.techniquesUsed;
   return true;
 }

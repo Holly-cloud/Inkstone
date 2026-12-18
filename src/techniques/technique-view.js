@@ -1,13 +1,14 @@
 // 范本与爽点面板与章节折叠区的纯展示函数；不取原文、不发请求，只读传入的视图数据。
 import { escape, badge, button } from '../shared/ui/dom.js';
-import { SCOPE_LABELS, MAX_PROMPT_CARDS, MAX_SOURCE_CHARS, MAX_TECHNIQUE_CARDS, techniquesOf } from './model.mjs';
+import { SCOPE_LABELS, MAX_PROMPT_CARDS, MAX_SOURCE_CHARS, MAX_TECHNIQUE_CARDS, techniquesOf, visibleTechniquesUsed } from './model.mjs';
 import { originalityBlocked, originalityFindingKey } from './originality.mjs';
 
 export const techniqueUsageText = (used) => (Array.isArray(used) && used.length
   ? used.map((item) => item.title + '〔' + item.type + '〕').join('、') : '');
 
-export function techniquesUsedLine(used) {
-  const text = techniqueUsageText(used);
+export function techniquesUsedLine(used, book) {
+  const visible = book ? visibleTechniquesUsed(book, used) : (Array.isArray(used) ? used : []);
+  const text = techniqueUsageText(visible);
   return text ? `<p class="technique-use">本章技法 · ${escape(text)}</p>` : '';
 }
 
@@ -100,7 +101,7 @@ export function techniquePanel(book, vm) {
     </section>`;
   })() : '';
   const progressHtml = progress ? `<section class="technique-progress" role="status">
-      <strong>${progress.status === 'running' ? `正在提取第 ${progress.done + 1}/${progress.total} 块…` : progress.status === 'done' ? `提取完成：${progress.total} 块，新增 ${progress.added ?? 0} 张草稿卡` : progress.status === 'cancelled' ? `已取消提取：已完成 ${progress.done}/${progress.total} 块，已完成的草稿卡保留` : `第 ${progress.failedChunk + 1} 块提取失败：${escape(progress.error || '未知错误')}；已完成 ${progress.done} 块保留`}</strong>
+      <strong>${progress.status === 'running' ? `正在提取第 ${progress.done + 1}/${progress.total} 块…` : progress.status === 'done' ? `提取完成：${progress.total} 块，新增 ${progress.added ?? 0} 张草稿卡${progress.rejected ? `；拒收 ${progress.rejected} 条未通过校验的条目（证据不命中或字段不合规，仅保存通过校验的卡）` : ''}` : progress.status === 'cancelled' ? `已取消提取：已完成 ${progress.done}/${progress.total} 块，已完成的草稿卡保留` : `第 ${progress.failedChunk + 1} 块提取失败：${escape(progress.error || '未知错误')}；已完成 ${progress.done} 块保留`}</strong>
       <div class="technique-actions">${progress.status === 'running' ? button('取消提取', 'technique-extract-cancel', { style: 'ghost subtle' }) : ''}${progress.status === 'failed' ? button('重试剩余块', 'technique-extract-retry', { value: progress.sourceId, style: 'toolbar' }) : ''}</div>
     </section>` : '';
   const confirmDelete = confirm?.type === 'source-delete' ? (() => {
