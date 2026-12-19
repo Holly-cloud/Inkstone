@@ -151,7 +151,7 @@ test('正文防泄漏检查：禁用词与原文重合硬拦，16–29 字提示
   const unavailable = checkCandidateBody('林阿九推门而入。', '', forbidden);
   assert.equal(unavailable.available, false);
   assert.equal(unavailable.hard, true);
-  assert.match(unavailable.unavailableNote, /重合检查不可用/);
+  assert.match(unavailable.unavailableNote, /旧书原文比对不可用/);
   const unavailableClean = checkCandidateBody('雨夜里，少年收好行囊。', '', forbidden);
   assert.equal(unavailableClean.available, false);
   assert.equal(unavailableClean.hard, false);
@@ -169,7 +169,7 @@ test('目标章落点：按原书规模逐章对齐，压缩到 20 章给出警�
   assert.equal(same.warnings.length, 0);
   const compressed = computeChapterTargets(profile, 20, { sourceChapters: 2 });
   assert.equal(compressed.targets.length, 20);
-  assert.ok(compressed.warnings.some(w => w.includes('多于原书')));
+  assert.ok(compressed.warnings.some(w => w.includes('多于旧书')));
   const big = computeChapterTargets({ ...profile, payoffChains: Array.from({ length: 25 }, (_, i) => ({ ...profile.payoffChains[0], id: 'payoff-' + i })), rhythm: { chapters: Array.from({ length: 300 }, (_, i) => ({ index: i + 1, intensity: (i % 10) + 1, tension: '推进', emotion: '紧' })) } }, 20, { sourceChapters: 300 });
   assert.ok(big.warnings.some(w => w.includes('压缩')));
   assert.ok(big.warnings.some(w => w.includes('可舍弃项')));
@@ -234,9 +234,9 @@ test('兑现间隔对照按区间覆盖章数或单值解析，不把章号区�
     { ...base, id: 'p4', interval: '五章左右' },
   ];
   const notes = rhythmComparison(book, { segments: [] });
-  const line = notes.find(note => note.startsWith('兑现间隔参考'));
+  const line = notes.find(note => note.startsWith('期待与回报的间隔参考'));
   assert.ok(line, '应给出兑现间隔参考');
-  const value = Number(line.match(/约 (\d+) 章/u)[1]);
+  const value = Number(line.match(/每隔 (\d+) 章/u)[1]);
   assert.ok(value >= 2 && value <= 8, line);
 });
 function booksAreNoop() { return true; }

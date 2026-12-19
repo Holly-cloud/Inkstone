@@ -8,7 +8,7 @@ const ranges = batches => batches.map(batch => [batch.start, batch.end, batch.st
 test('批次视图按真实序列展开叙事段与章纲的批次范围', () => {
   const view = formalBatchView(bookOf());
   assert.deepEqual(view.stages.map(stage => stage.kind), ['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
-  assert.deepEqual(view.stages.map(stage => stage.label), ['故事骨架', '人物关系与世界规则', '时间线与伏笔', '分卷', '叙事段', '章纲与短简报']);
+  assert.deepEqual(view.stages.map(stage => stage.label), ['故事主线', '人物与世界设定', '事件与伏笔', '分卷', '按剧情分段', '每章写作安排']);
   assert.deepEqual(view.progress, { done: 0, remaining: 19, total: 19 });
   assert.equal(view.state, 'pending');
   assert.deepEqual(ranges(view.stages[4].batches), [[0, 20, 'pending'], [20, 40, 'pending'], [40, 60, 'pending']]);

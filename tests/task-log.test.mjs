@@ -176,7 +176,7 @@ test('重启派生筹备失败或暂停任务，保留批次与诊断', () => {
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0].kind, 'formal-prepare');
   assert.equal(tasks[0].status, 'failed');
-  assert.match(tasks[0].phase, /第 3\/19 批 · 时间线与伏笔 · 等待重试/u);
+  assert.match(tasks[0].phase, /第 3\/19 批 · 事件与伏笔 · 等待重试/u);
   assert.equal(tasks[0].progress.batchIndex, 3);
   assert.equal(tasks[0].progress.callsUsed, 5);
   assert.equal(tasks[0].error.diagnostic.parseError.reason, '请将 result 改为本批契约要求的非空对象。');

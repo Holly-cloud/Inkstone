@@ -3,12 +3,12 @@ import { trialDirectory } from '../project/trial-production.js';
 
 // 向导语料是模板，不调模型：一句「做什么」、一句「为什么现在做」，只读作品状态。
 const why = {
-  story: '人物、关系和世界观都由它长出来，后面分卷、分段和章纲都要用它。',
-  world: '分卷、分段和章纲都要引用这些人物与规则，缺了它们只能靠猜。',
-  timeline: '时间线与伏笔决定每章「谁知道什么」，章纲要按它排先后。',
-  volumes: '卷先定下每段的起止与高潮位置，段和章纲才落得下去。',
-  segments: '段定下每 20 章一块的走向与情绪，章纲才有依据。',
-  outlines: '一章一纲，正文就按它写；缺一章壳子，后面就少一环。',
+  story: '人物、关系和世界设定都由它长出来，后面分卷、按剧情分段和每章写作安排都要用它。',
+  world: '分卷、按剧情分段和每章写作安排都要引用这些人物与规则，缺了它们只能靠猜。',
+  timeline: '事件与伏笔决定每章「谁知道什么」，每章写作安排要按它排先后。',
+  volumes: '卷先定下每段的起止与高潮位置，分段和每章写作安排才落得下去。',
+  segments: '每段定下每 20 章一块的走向与情绪，每章写作安排才有依据。',
+  outlines: '一章一份安排，正文就按它写；缺一章壳子，后面就少一环。',
 };
 
 const number = (book, chapter) => book.chapters.indexOf(chapter) + 1;
@@ -26,7 +26,7 @@ function formalStep(book) {
   if (!['ready', 'writing'].includes(p.phase)) {
     const batch = nextFormalBatch(book);
     if (batch && p.usedCalls >= p.callLimit) return { key: 'plan:limit',
-      text: '准备的调用次数已经用完（' + p.usedCalls + '/' + p.callLimit + '），还能接着做的批次已经点不动了。\n为什么先说这个：这是规划好的预算，用完就停；已经保存的候选不会丢。' };
+      text: '准备的 AI 使用次数已经用完（' + p.usedCalls + '/' + p.callLimit + '），还能接着做的批次已经点不动了。\n为什么先说这个：这是计划好的次数上限，用完就停；已经保存的候选不会丢。' };
     if (batch) {
       const label = batch.kind === 'outlines'
         ? '「' + batchLabels.outlines + '」第 ' + (batch.start + 1) + '–' + batch.end + ' 章'
@@ -35,8 +35,8 @@ function formalStep(book) {
     }
     const errors = validateFormalPlan(book);
     if (errors.length) return { key: 'plan:fix',
-      text: '候选还不能放行：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或重建这一批，再发布；缺项的章纲放行后，每章壳子会带着空白进正文。' };
-    return { key: 'plan:release', text: '准备已齐：核对缺项后在「写作准备」点「发布并放行」。\n放行后每章壳子与章纲才定下来，正文才能按章生成。' };
+      text: '候选还不能定稿：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或用当前资料重新生成，再定稿；缺项的写作安排定稿后，每章壳子会带着空白进正文。' };
+    return { key: 'plan:release', text: '准备已齐：核对缺项后在「写作准备」点「定稿并使用」。\n定稿后每章壳子与每章写作安排才定下来，正文才能按章生成。' };
   }
   const rechecks = book.chapters.filter((chapter) => chapter.recheck?.some((item) => item.hard));
   if (rechecks.length) {
@@ -50,16 +50,16 @@ function formalStep(book) {
     text: '主干已经走完：全书定稿。\n接下来只剩续篇（追加章节并生成续篇章纲）或收尾整理。' };
   const next = book.chapters.find((chapter) => chapter.state !== '已完成'), n = number(book, next);
   return { key: 'write:' + next.id,
-    text: '可以开写第 ' + n + ' 章：章纲和短简报都在这一章里。\n为什么现在写：' + (n === 1 ? '计划刚放行，依据最齐' : '前 ' + (n - 1) + ' 章已定稿，事实依据齐了') + '；生成后进待审，定稿由你决定。' };
+    text: '可以开写第 ' + n + ' 章：每章写作安排都在这一章里。\n为什么现在写：' + (n === 1 ? '计划刚定稿，依据最齐' : '前 ' + (n - 1) + ' 章已定稿，事实依据齐了') + '；生成后进待审，定稿由你决定。' };
 }
 
 function manualStep(book) {
   const review = reviewStep(book);
   if (review) return review;
   if (!book.chapters.length) return { key: 'manual:chapter',
-    text: '先建第一章：点顶部「正文」，新建第一章并写清这一章要发生什么。\n为什么先建壳子：正文按章纲写，先有壳子才好往里填，后面补资料也不乱。' };
+    text: '先建第一章：点顶部「正文」，新建第一章并写清这一章要发生什么。\n为什么先建壳子：正文按每章写作安排写，先有壳子才好往里填，后面补资料也不乱。' };
   if (unwritten(book) && !book.entries?.length) return { key: 'manual:prepare',
-    text: '先把基本内容补齐：在「写作准备」的「故事资料」里写清主要人物、关系和世界观。\n为什么先做它：人物和规则是每章的依据；基本内容立住了，正文随时可以基于它重写。' };
+    text: '先把基本内容补齐：在「写作准备」的「故事资料」里写清主要人物、关系和世界设定。\n为什么先做它：人物和规则是每章的依据；基本内容立住了，正文随时可以基于它重写。' };
   return null;
 }
 
@@ -68,7 +68,7 @@ export function guideStep(book, model, { desktop = false } = {}) {
   if (!book || model?.mode === 'loading') return null;
   if (book.production?.mode === trialDirectory) return null;
   if (desktop && model?.mode !== 'live') return { key: 'model',
-    text: '先确认模型线路可用：点右上角的模型按钮，填入本机密钥或登录云端。\n为什么先做它：准备批次和每章正文都要调用模型；线路没通，后面的准备落不了地。' };
+    text: '先确认模型设置可用：点右上角的模型按钮，填入本机密钥或登录云端。\n为什么先做它：准备批次和每章正文都要用 AI；模型没通，后面的准备落不了地。' };
   return isFormal(book) ? formalStep(book) : manualStep(book);
 }
 

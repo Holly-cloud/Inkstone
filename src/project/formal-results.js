@@ -1,84 +1,87 @@
-import { badge, escape } from '../shared/ui/dom.js';
+import { escape } from '../shared/ui/dom.js';
+import { STORY_FIELDS, resolvePlanValue, resolveTimeline, sortTimelineEvents, sortedOutlines, worldGroups } from './prep-drawer.js';
+import { prepExpand, prepText, PREP_CHEV } from './prep-ui.js';
 
-const storyFields = [['命题','proposition'],['冲突','conflict'],['代价','stakes'],['开局','opening'],['转折','turningPoint'],['高潮','climax'],['结局','ending']];
-const rows = value => Array.isArray(value) ? value.filter(item => item && typeof item === 'object') : [];
-const textValue = value => typeof value === 'string' ? value.trim() : '';
+const rows = (value) => Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : [];
+const textValue = (value) => typeof value === 'string' ? value.trim() : '';
 
-// 筹备内容只读呈现：按批次 kind 取候选优先、正式计划兜底的数据，不写库、不改候选。
+// 准备内容只读呈现：按候选优先、正式计划兜底取数据，不写库、不改候选。
 export function preparationContent(book, display, kind) {
-  const copy = value => escape(display(value));
-  const { pendingPlan: pending, plan, targetCount } = book.production;
-  const pick = key => pending?.[key] ?? plan?.[key];
+  const copy = (value) => escape(display(value));
   const order = new Map(book.chapters.map((chapter, index) => [chapter.id, index + 1]));
-  const num = id => order.get(id) ?? 0;
-  const chapter = id => num(id) ? '第 ' + num(id) + ' 章' : '未指定章节';
-  const range = row => num(row.firstChapterId) && num(row.lastChapterId) ? '第 ' + num(row.firstChapterId) + '–' + num(row.lastChapterId) + ' 章' : '范围未定';
-  const world = pick('world');
-  const entries = rows(world?.entries);
-  const names = new Map(entries.map(row => [row.id, row.name]));
-  const name = id => names.get(id) ?? '未知条目';
-  const fields = items => '<dl class="proposal-diff">' + items.filter(([, value]) => textValue(value)).map(([label, value]) => '<dt>' + label + '</dt><dd>' + copy(value) + '</dd>').join('') + '</dl>';
-  // 展开的标签内容直接可读；标题行不重复一段预览。
-  const card = (title, body, tag = '') => '<div class="result-item"><p class="result-item-head">' + (tag ? badge(tag, 'chapter-state') + ' ' : '') + '<strong>' + copy(title) + '</strong></p>' + body + '</div>';
-
-  const candidateValue = kind === 'segments'
-    ? (pending?.segments ?? (pending?.segmentDraft?.length ? pending.segmentDraft : null))
-    : kind === 'outlines' ? (pending?.outlines?.length ? pending.outlines : null)
-      : pending?.[kind] ?? null;
-  const planValue = kind === 'segments' ? (plan?.segments ?? null)
-    : kind === 'outlines' ? (plan?.outlines?.length ? plan.outlines : null)
-      : plan?.[kind] ?? null;
-  const value = candidateValue ?? planValue;
-  const candidate = Boolean(candidateValue);
-  const partial = kind === 'segments' && !pending?.segments && Boolean(pending?.segmentDraft?.length);
+  const num = (id) => order.get(id) ?? 0;
+  const chapter = (id) => num(id) ? '第 ' + num(id) + ' 章' : '未指定章节';
+  const range = (row) => num(row.firstChapterId) && num(row.lastChapterId) ? '第 ' + num(row.firstChapterId) + '–' + num(row.lastChapterId) + ' 章' : '范围未定';
+  const value = resolvePlanValue(book, kind);
+  const p = book.production ?? {};
 
   if (!value) return { summary: '', content: '', candidate: false, hasContent: false, partial: false };
   let summary = '', content = '';
 
   if (kind === 'story') {
-    const fieldsReady = storyFields.filter(([, key]) => textValue(value?.[key])).length;
-    summary = fieldsReady + '/7 项 · ' + (value?.closed ? '主线已收束' : '主线未收束');
-    content = '<div class="formal-story-grid">' + storyFields.map(([label, key]) => textValue(value[key])
-      ? card(label, '<p>' + copy(value[key]) + '</p>') : '<p class="empty">' + label + ' · 暂缺</p>').join('') + '</div>';
+    const fieldsReady = STORY_FIELDS.filter(([, key]) => textValue(value?.[key])).length;
+    summary = fieldsReady + '/7 项 · ' + (value?.closed ? '主线有结局' : '主线还没有结局');
+    content = '<div class="prep-grid-2 prep-field-grid">' + STORY_FIELDS.map(([label, key]) => {
+      const text = display(value[key] ?? '');
+      if (!textValue(text)) return '<div class="prep-field-card is-empty"><span class="prep-field-label">' + escape(label) + '</span><span class="prep-field-text">暂缺</span></div>';
+      return '<button type="button" class="prep-field-card" data-action="prep-drawer" data-drawer="story-field" data-field="' + key + '"><span class="prep-field-label">' + escape(label) + '<span class="prep-field-more">查看全文 ›</span></span><span class="prep-field-text">' + copy(text) + '</span></button>';
+    }).join('') + '</div>';
     const looseEnds = rows(value?.looseEnds);
-    if (looseEnds.length) content += card('续篇留白 · ' + looseEnds.length + ' 条', fields(looseEnds.map(({ text }) => ['留白', text])));
+    if (looseEnds.length) content += '<details class="prep-acc prep-gap-top"><summary><span class="prep-acc-title">留给续篇的悬念</span><span class="prep-acc-meta">' + looseEnds.length + ' 条</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body"><ul class="prep-notes-list">' + looseEnds.map(({ text }) => '<li>' + copy(text ?? '') + '</li>').join('') + '</ul></div></details>';
   } else if (kind === 'world') {
-    const groups = Map.groupBy(entries, row => row.group || '其他');
+    const groups = worldGroups(rows(value?.entries));
     const relations = rows(value?.relations);
-    summary = groups.size + ' 组 · ' + entries.length + ' 条设定 · ' + relations.length + ' 条关系';
-    content = [...groups].map(([group, list]) => card(group + ' · ' + list.length + ' 条', list.map(row => card(row.name || '未命名条目', fields([
-      ['设定', row.description], ['锚点', row.character?.anchor], ['口吻', row.character?.voice], ['弧线', row.character?.arc],
-    ]))).join(''))).join('');
-    if (relations.length) content += card('关系 · ' + relations.length + ' 条', '<ul class="volume-list">' + relations.map(row => '<li>' + copy(name(row.from)) + ' → ' + copy(name(row.to)) + ' · ' + copy(row.label) + (row.description ? '：' + copy(row.description) : '') + '</li>').join('') + '</ul>');
+    summary = groups.length + ' 组 · ' + rows(value?.entries).length + ' 条设定 · ' + relations.length + ' 条关系';
+    content = groups.map(([group, list], gi) => '<details class="prep-acc"' + (gi === 0 ? ' open' : '') + '><summary><span class="prep-acc-title">' + escape(group) + '</span><span class="prep-acc-meta">' + list.length + ' 条</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body"><div class="prep-entry-grid">' + list.map((row) => '<button type="button" class="prep-entry-card" data-action="prep-drawer" data-drawer="world-entry" data-entry-id="' + escape(row.id) + '"><span class="prep-entry-name">' + copy(row.name || '未命名条目') + '</span><span class="prep-entry-desc">' + copy(row.description ?? '') + '</span></button>').join('') + '</div></div></details>').join('');
+    if (relations.length) content += '<button type="button" class="prep-row-btn prep-gap-top" data-action="prep-drawer" data-drawer="world-relations"><span class="prep-row-btn-main"><strong>人物关系</strong> <span class="prep-acc-meta">' + relations.length + ' 条</span></span><span class="prep-acc-right">查看详情' + PREP_CHEV + '</span></button>';
   } else if (kind === 'timeline') {
-    const events = rows(value?.events).sort((a, b) => a.day - b.day || num(a.chapterId) - num(b.chapterId));
-    const threads = rows(value?.threads);
-    summary = events.length + ' 件事件 · ' + threads.length + ' 条伏笔' + (events.length ? ' · 第 ' + events[0].day + '–' + events.at(-1).day + ' 天' : '');
-    if (events.length) content += card('按故事时间查看事件', '<ol class="volume-list">' + events.map(row => '<li>' + badge('第 ' + row.day + ' 天') + ' ' + badge(chapter(row.chapterId)) + '<p>' + copy(textValue(row.event)) + '</p>' + (Array.isArray(row.subjectIds) && row.subjectIds.length ? '<p>参与：' + copy(row.subjectIds.map(name).join('、')) + '</p>' : '') + '</li>').join('') + '</ol>');
-    if (threads.length) content += card('查看埋设与回收对照', threads.map(row => '<div class="review-item"><strong>' + copy(row.title) + '</strong><dl class="thread-plan formal-thread-pair"><div><dt>埋设 · ' + chapter(row.setupId) + '</dt><dd>' + copy(row.clue) + '</dd></div><div><dt>回收 · ' + (row.payoffId ? chapter(row.payoffId) : row.closureIntent === 'carry' ? '留待续篇' : '未安排') + '</dt><dd>' + copy(row.secret) + '</dd></div></dl></div>').join(''));
+    const { events, threads } = resolveTimeline(book);
+    const ordered = sortTimelineEvents(book, events);
+    summary = ordered.length + ' 件事 · ' + threads.length + ' 条伏笔' + (ordered.length ? ' · 第 ' + ordered[0].day + '–' + ordered[ordered.length - 1].day + ' 天' : '');
+    const rowHtml = (row, i) => '<li><button type="button" class="prep-time-row" data-action="prep-drawer" data-drawer="timeline-event" data-event-index="' + i + '"><span class="prep-day-chip">第 ' + escape(row.day ?? '') + ' 天</span><span class="prep-seg-main"><span class="prep-time-ch">' + chapter(row.chapterId) + ' · ' + escape(book.chapters[num(row.chapterId) - 1]?.title ?? '') + '</span><span class="prep-time-text">' + copy(row.event ?? '') + '</span></span>' + PREP_CHEV + '</button></li>';
+    content = '<div class="prep-card prep-inner-card"><h3 class="prep-sub-title">按故事发生顺序</h3><ol class="prep-time-list">' + ordered.slice(0, 6).map((row, i) => rowHtml(row, i)).join('') + '</ol>'
+      + (ordered.length > 6 ? '<details class="prep-more"><summary>展开其余 ' + (ordered.length - 6) + ' 件事</summary><ol class="prep-time-list prep-more-list">' + ordered.slice(6).map((row, i) => rowHtml(row, i + 6)).join('') + '</ol></details>' : '')
+      + '</div>';
+    if (threads.length) content += '<button type="button" class="prep-row-btn prep-gap-top" data-action="prep-drawer" data-drawer="timeline-threads"><span class="prep-row-btn-main"><strong>伏笔：埋在哪、在哪回收</strong> <span class="prep-acc-meta">' + threads.length + ' 条</span></span><span class="prep-acc-right">查看详情' + PREP_CHEV + '</span></button>';
   } else if (kind === 'volumes') {
     const volumes = rows(value);
     summary = volumes.length + ' 卷';
-    content = volumes.map(row => card(row.title || '未命名卷', fields([['功能', row.function], ['事件', row.coreEvent], ['入卷', row.entryState], ['出卷', row.exitState], ['兑现', row.payoff]]), range(row))).join('');
+    content = volumes.map((row) => '<section class="prep-card prep-inner-card"><div class="prep-card-head"><h2 class="prep-card-title">' + copy(row.title || '未命名卷') + '</h2>' + (range(row) !== '范围未定' ? '<span class="prep-tag">' + escape(range(row)) + '</span>' : '') + (textValue(row.function) ? '<span class="prep-tag">' + copy(row.function) + '</span>' : '') + '</div>'
+      + '<div class="prep-field-block"><p class="prep-field-label">主要事件</p>' + prepText(display(textValue(row.coreEvent) || '（未填）'), 2) + '</div>'
+      + '<div class="prep-grid-2 prep-gap-top">'
+      + '<div class="prep-card prep-inner-card prep-field-card"><p class="prep-field-label">开卷时的状态</p>' + prepText(display(textValue(row.entryState) || '（未填）'), 2) + '</div>'
+      + '<div class="prep-card prep-inner-card prep-field-card"><p class="prep-field-label">收卷时的状态</p>' + prepText(display(textValue(row.exitState) || '（未填）'), 2) + '</div>'
+      + '</div>'
+      + '<div class="prep-field-block"><p class="prep-field-label">这一卷的结果</p>' + prepText(display(textValue(row.payoff) || '（未填）'), 2) + '</div></section>').join('');
   } else if (kind === 'segments') {
-    const volumes = rows(pick('volumes'));
+    const volumes = rows(p.pendingPlan?.volumes ?? p.plan?.volumes);
     const segments = rows(value);
+    const partial = kind === 'segments' && !p.pendingPlan?.segments && Boolean(p.pendingPlan?.segmentDraft?.length);
     summary = volumes.length + ' 卷 · ' + segments.length + ' 段' + (partial ? ' · 已生成部分' : '');
-    if (volumes.length) content += card('分卷 · ' + volumes.length + ' 卷', volumes.map(row => card(row.title, fields([['功能', row.function], ['事件', row.coreEvent], ['入卷', row.entryState], ['出卷', row.exitState], ['兑现', row.payoff]]), range(row))).join(''));
-    content += segments.map(row => card(row.title || '未命名叙事段', fields([
-      ['所属卷', volumes.find(volume => volume.id === row.volumeId)?.title], ['段目标', row.goal], ['转折', row.turn], ['入段', row.entryState], ['落点', row.exitState], ['读者期待', row.readerExpectation],
-      ...Object.entries({ quarter: '起势', midpoint: '中点', threeQuarter: '后段转折', climax: '高潮' }).map(([key, label]) => [label, row.beats?.[key] && chapter(row.beats[key])]),
-    ]), range(row), row.exitState && '落点：' + row.exitState)).join('');
+    if (volumes.length) content += '<details class="prep-acc prep-seg-volumes"><summary><span class="prep-acc-title">分卷</span><span class="prep-acc-meta">' + volumes.length + ' 卷</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body">' + volumes.map((row) => '<div class="prep-inner-row"><strong>' + copy(row.title || '未命名卷') + '</strong><p>' + copy(textValue(row.coreEvent) || '（未填）') + '</p></div>').join('') + '</div></details>';
+    content += segments.map((row) => '<section class="prep-card prep-inner-card"><div class="prep-card-head"><h2 class="prep-card-title">' + copy(row.title || '未命名段落') + '</h2>' + (range(row) !== '范围未定' ? '<span class="prep-tag">' + escape(range(row)) + '</span>' : '') + (volumes.find((volume) => volume.id === row.volumeId)?.title ? '<span class="prep-tag">' + copy(volumes.find((volume) => volume.id === row.volumeId).title) + '</span>' : '') + '</div>'
+      + '<div class="prep-field-block"><p class="prep-field-label">这一段的目标</p>' + prepText(display(textValue(row.goal) || '（未填）'), 2) + '</div>'
+      + '<div class="prep-grid-2 prep-gap-top">'
+      + '<div class="prep-card prep-inner-card prep-field-card"><p class="prep-field-label">转折变化</p>' + prepText(display(textValue(row.turn) || '（未填）'), 2) + '</div>'
+      + '<div class="prep-card prep-inner-card prep-field-card"><p class="prep-field-label">读者期待看到</p>' + prepText(display(textValue(row.readerExpectation) || '（未填）'), 2) + '</div>'
+      + '</div>'
+      + '<details class="prep-acc prep-gap-top"><summary><span class="prep-acc-title">开头与结尾状态</span><span class="prep-acc-meta">开头 / 结尾</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body"><div class="prep-field-block"><p class="prep-field-label">开头状态</p><p class="prep-body-text">' + copy(textValue(row.entryState) || '（未填）') + '</p></div><div class="prep-field-block"><p class="prep-field-label">结尾状态</p><p class="prep-body-text">' + copy(textValue(row.exitState) || '（未填）') + '</p></div></div></details>'
+      + ((row.beats && Object.values(row.beats).some(Boolean)) ? '<details class="prep-acc prep-gap-top"><summary><span class="prep-acc-title">关键节点</span><span class="prep-acc-meta">4 个</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body">' + Object.entries({ quarter: '起势', midpoint: '中点', threeQuarter: '后段转折', climax: '高潮' }).filter(([key]) => row.beats?.[key]).map(([key, label]) => '<div class="prep-tool-row"><div><strong>' + escape(label) + '</strong><p class="prep-note">' + escape(chapter(row.beats[key])) + '</p></div></div>').join('') + '</div></details>' : '')
+      + '</section>').join('');
   } else if (kind === 'outlines') {
-    const outlines = rows(value).slice().sort((a, b) => num(a.id) - num(b.id));
-    summary = outlines.length + '/' + targetCount + ' 章已有章纲';
-    // 按筹备的 20 章段分组，默认不铺开全部条目。
-    for (const batch of Map.groupBy(outlines, row => Math.floor((num(row.id) - 1) / 20)).values()) {
-      content += card(chapter(batch[0].id) + (batch.length > 1 ? ' – ' + chapter(batch.at(-1).id) : ''), batch.map(row => card(row.title || '未命名章纲', fields([
-        ['节拍', row.beat], ['本章兑现', row.mustDeliver], ['暂留', row.hold], ['视角', row.povId && name(row.povId)], ['地点', row.placeId && name(row.placeId)],
-        ...rows(row.actions).map(action => ['行动', [action.actorId && name(action.actorId), action.action, action.cause].filter(Boolean).join(' · ')]), ['写作简报', row.writingBrief],
-      ]), chapter(row.id), row.mustDeliver)).join(''));
-    }
+    const outlines = sortedOutlines(book, rows(value));
+    summary = outlines.length + '/' + (p.targetCount ?? 0) + ' 章已有安排';
+    const groups = [];
+    for (let i = 0; i < outlines.length; i += 5) groups.push(outlines.slice(i, i + 5));
+    content = groups.map((group, gi) => {
+      const first = num(group[0]?.id) || 1;
+      const last = num(group[group.length - 1]?.id) || (first + group.length - 1);
+      return '<details class="prep-acc"' + (gi === 0 ? ' open' : '') + '><summary><span class="prep-acc-title">第 ' + first + '–' + last + ' 章</span><span class="prep-acc-meta">' + group.length + ' 章</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body"><div class="prep-chapter-list">' + group.map((row) => {
+        const n = num(row.id) || (outlines.indexOf(row) + 1);
+        return '<button type="button" class="prep-chapter-row" data-action="prep-drawer" data-drawer="outline" data-outline-id="' + escape(row.id) + '"><span class="prep-ch-no">第 ' + n + ' 章</span><span class="prep-ch-main"><strong>' + copy(row.title || '未命名章节') + '</strong><span class="prep-ch-beat">' + copy(textValue(row.beat) || '暂无剧情预览') + '</span></span>' + PREP_CHEV + '</button>';
+      }).join('') + '</div></div></details>';
+    }).join('');
+    content += '<p class="prep-note">每 5 章一组，默认只展开第一组；点任意一章查看完整安排。</p>';
   }
-  return { summary, content, candidate, hasContent: true, partial };
+  return { summary, content, candidate: Boolean(p.pendingPlan && resolvePlanValue(book, kind) === (kind === 'outlines' ? (p.pendingPlan?.outlines?.length ? p.pendingPlan.outlines : null) : kind === 'segments' ? (p.pendingPlan?.segments ?? (p.pendingPlan?.segmentDraft?.length ? p.pendingPlan.segmentDraft : null)) : p.pendingPlan?.[kind])), hasContent: true, partial: kind === 'segments' && !p.pendingPlan?.segments && Boolean(p.pendingPlan?.segmentDraft?.length) };
 }

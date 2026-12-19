@@ -31,9 +31,9 @@ export function formalProject(details, mode = 'formal60') {
 
 export const formalTask = 'formal-prepare';
 // 连续筹备在助手任务视图里的名字：界面与执行侧共用一处，不各写一份。
-export const formalChainLabel = '全书基础筹备';
-export const batchLabels = { story: '故事骨架', world: '人物关系与世界规则', timeline: '时间线与伏笔', volumes: '分卷', segments: '叙事段', outlines: '章纲与短简报' };
-const baseSendingScope = '书名、题材、创作意图、目标字数、当前手填资料、本批章号与必需的前序候选；正文生成时若启用爽点技法，另带入抽象技法卡（不含范本原文、短引或禁用词表）；不含正文、其他作品或密钥。';
+export const formalChainLabel = '全书基础准备';
+export const batchLabels = { story: '故事主线', world: '人物与世界设定', timeline: '事件与伏笔', volumes: '分卷', segments: '按剧情分段', outlines: '每章写作安排' };
+const baseSendingScope = '书名、题材、写作意图、目标字数、当前填写的资料、本批涉及的章节，以及前面已经生成的内容；写作时会参考吸引读者的写法（不带范本原文、引用句或不想保留的旧书内容）；不含正文、其他作品或密钥。';
 export function sendingScope(book, context = 'prepare') {
   if (!book?.material) return baseSendingScope;
   if (context === 'release') return '';
@@ -43,7 +43,7 @@ export function sendingScope(book, context = 'prepare') {
     const base = baseSendingScope.replace('不含正文、其他作品或密钥。', '');
     return context === 'writing'
       ? base + '已导入的前 ' + summary.count + ' 章已有正文作为前情（仅带入相关前章章尾、计划交接与确认事实）；不含旧稿、其他作品或密钥。'
-      : base + '本作开书时已导入前 ' + summary.count + ' 章已有正文：故事、人物关系与世界规则、时间线及覆盖其范围的叙事段和章纲会收到这些章节的当前完整正文（共 ' + summary.bytes + ' 字节，不截断）；其余 ' + Math.max(0, summary.total - summary.count) + ' 章为后续规划；不含未导入原稿的摘要片段、其他作品或密钥。';
+      : base + '本作新建作品时已导入前 ' + summary.count + ' 章已有正文：故事主线、人物与世界设定、事件与伏笔，以及覆盖其范围的按剧情分段和每章写作安排会收到这些章节的当前完整正文（共 ' + summary.bytes + ' 字节，不截断）；其余 ' + Math.max(0, summary.total - summary.count) + ' 章为后续规划；不含未导入原稿的摘要片段、其他作品或密钥。';
   }
   const extra = context === 'writing'
     ? '对应章节的原文片段（最多约 6 KiB，经未揭晓伏笔过滤；无可靠对应片段时不附）'
@@ -174,7 +174,7 @@ export function formalInput(book, batch) {
 export function formalInputProblem(book, batch) {
   if (!book?.material) return '';
   let input;
-  try { input = formalInput(book, batch); } catch (error) { return error?.message || '筹备输入无法构造，请检查资料。'; }
+  try { input = formalInput(book, batch); } catch (error) { return error?.message || '准备输入无法构造，请检查资料。'; }
   const bytes = utf8Bytes(JSON.stringify(input));
   const limit = MODEL_INPUT_LIMIT - MODEL_INPUT_RESERVE;
   if (bytes > limit) {
@@ -182,7 +182,7 @@ export function formalInputProblem(book, batch) {
       const summary = formalContinuationSummary(book);
       return '已导入前 ' + summary.count + ' 章完整正文与本批基础资料合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），不会截断历史；请先缩减已导入正文或故事资料；未扣调用额度。';
     }
-    return '本批基础资料与开书素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未扣调用额度。';
+    return '本批基础内容与作品素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未扣调用额度。';
   }
   return '';
 }

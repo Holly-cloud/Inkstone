@@ -198,14 +198,14 @@ test('正文：迁书落点进入写作输入；禁用词/重合硬项拦下写�
   const guard = { available: true, sourceText: SOURCE_TEXT, forbidden: ['林阿九'] };
   assert.doesNotThrow(() => validateGeneratedBody(book, book.chapters[0], cleanText, guard));
   const bad = '林阿九推门进来，把伞靠在墙边。\n\n屋里的人抬起头，谁也没有说话。';
-  assert.throws(() => validateGeneratedBody(book, book.chapters[0], bad, guard), error => error.failureCode === 'semantic' && /迁书防泄漏检查未通过/.test(error.message) && !error.message.includes('林阿九'));
+  assert.throws(() => validateGeneratedBody(book, book.chapters[0], bad, guard), error => error.failureCode === 'semantic' && /新旧内容重复检查未通过/.test(error.message) && !error.message.includes('林阿九'));
   const overlap = SOURCE_SENTENCE.repeat(2) + '他停下脚步，看向远处。';
-  assert.throws(() => validateGeneratedBody(book, book.chapters[0], overlap, guard), error => /迁书防泄漏检查未通过/.test(error.message) && !error.message.includes('青岚宗'));
+  assert.throws(() => validateGeneratedBody(book, book.chapters[0], overlap, guard), error => /新旧内容重复检查未通过/.test(error.message) && !error.message.includes('青岚宗'));
   // 原书不在：仅保留禁用词检查，重合检查不可用但放行干净正文
   const unavailable = migrationCheckFor(book, book.chapters[0], cleanText, { available: false, sourceText: '', forbidden: ['林阿九'] });
   assert.equal(unavailable.available, false);
   assert.equal(unavailable.hard, false);
-  assert.match(unavailable.unavailableNote, /重合检查不可用/);
+  assert.match(unavailable.unavailableNote, /旧书原文比对不可用/);
   const unavailableBad = migrationCheckFor(book, book.chapters[0], bad, { available: false, sourceText: '', forbidden: ['林阿九'] });
   assert.equal(unavailableBad.hard, true);
   // 草稿检查结果与采纳闸
@@ -225,7 +225,7 @@ test('正文：迁书落点进入写作输入；禁用词/重合硬项拦下写�
   const hardCheck = { ...migrationCheckFor(book, book.chapters[0], bad, guard), revision: book.chapters[0].version };
   book.chapters[0].migrationCheck = hardCheck;
   assert.equal(currentMigrationCheck(book.chapters[0]).hard, true);
-  assert.throws(() => finalizeFormal(book, book.chapters[0]), /迁书检查仍有硬项/);
+  assert.throws(() => finalizeFormal(book, book.chapters[0]), /新旧内容重复检查仍有严重问题/);
   const state = capabilityState(book, book.chapters[0], { activeTask: false, otherTaskRunning: false, closing: false });
   assert.equal(capabilityPolicy('production-finalize', state, 'formal').clickable, false);
   replaceFormalManually(book, book.chapters[0], cleanText);
@@ -278,7 +278,7 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
     await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: bad }), extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guard });
     assert.equal(batch.state, 'paused');
     assert.equal(batch.failureCode, 'semantic');
-    assert.match(batch.reason, /迁书防泄漏检查未通过/);
+    assert.match(batch.reason, /新旧内容重复检查未通过/);
     assert.equal(book.chapters[0].body, '');
     assert.equal(book.chapters[0].migrationCheck, undefined);
     assert.equal(JSON.stringify(book).includes('林阿九'), false, '硬项原因不把原书专名写进快照');
@@ -306,7 +306,7 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
     assert.equal(batch.state, 'done', batch.reason);
     const check = currentMigrationCheck(book.chapters[0]);
     assert.equal(check.available, false);
-    assert.match(check.unavailableNote, /重合检查不可用/);
+    assert.match(check.unavailableNote, /旧书原文比对不可用/);
     assert.equal(check.hard, false);
   }
 });
@@ -368,7 +368,7 @@ test('备份保留并校验迁书检查与评审字段；畸形字段拒绝整�
   }
 });
 
-test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导按钮；计划锁定后仍可重新导入同一原书', async () => {
+test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导按钮；计划锁定后仍可重新导入同一本旧书', async () => {
   const noop = () => {};
   const base = { generate: async () => ({}), roleLineLabel: () => '', notice: noop, render: noop, showDialog: noop, dialog: null, saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false };
   // 浏览器预览（无 zhijianDesktop）：首导不显示选择按钮，文案说明需桌面版
@@ -378,8 +378,8 @@ test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导�
   assert.equal(emptyVm.desktop, false);
   const emptyHtml = renderMigrationCard(emptyVm);
   assert.doesNotMatch(emptyHtml, /data-action="migration-choose-source"/);
-  assert.match(emptyHtml, /浏览器预览不能保存迁书原书/);
-  // 桌面版：计划已发布且原书已清除时，「重新导入同一原书」按钮仍在
+  assert.match(emptyHtml, /浏览器预览不能保存旧书/);
+  // 桌面版：计划已发布且原书已清除时，「重新导入同一本旧书」按钮仍在
   const desktop = { migrationChooseSource: async () => ({ ok: true, value: null }), migrationSourceStatus: async () => ({ ok: true, value: { exists: false, verified: false } }), migrationIndex: async () => ({ ok: true, value: null }) };
   const lockedBook = migrationProject({ title: '已放行迁书', genre: '' }, 'migration20');
   lockedBook.migration.source = { sourceId: 'src-locked', fileName: '原书.txt', sha256: 'c'.repeat(64), encoding: 'utf-8', bytes: 100, chapterCount: 20, indexCount: 20, charCount: 200, totalChars: 220, parserVersion: 1, importedAt: '2026-12-17T00:00:00.000Z', copyState: 'cleared' };
@@ -392,9 +392,9 @@ test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导�
   assert.equal(lockedVm.planLocked, true);
   assert.equal(lockedVm.desktop, true);
   const lockedHtml = renderMigrationCard(lockedVm);
-  assert.match(lockedHtml, /data-action="migration-choose-source"[\s\S]*重新导入同一原书|重新导入同一原书/);
-  assert.match(lockedHtml, /重新导入同一原书/);
-  assert.match(lockedHtml, /重合检查不可用/);
+  assert.match(lockedHtml, /data-action="migration-choose-source"[\s\S]*重新导入同一本旧书|重新导入同一本旧书/);
+  assert.match(lockedHtml, /重新导入同一本旧书/);
+  assert.match(lockedHtml, /旧书原文比对不可用/);
 });
 
 test('重构方案缺核心叙事字段：界面点名缺项并禁用确认，手改补齐后才可确认', () => {
@@ -409,12 +409,12 @@ test('重构方案缺核心叙事字段：界面点名缺项并禁用确认，�
   const vm = desk.buildVm(book);
   assert.equal(vm.step, 3);
   const html = renderMigrationCard(vm);
-  assert.match(html, /缺少核心叙事字段：冲突成因、解决手段、胜利代价、后续影响/);
+  assert.match(html, /缺少核心内容：主要冲突、如何解决、胜利的代价、留下的影响/);
   assert.match(html, /data-action="migration-confirm-mapping"[^>]*disabled/);
   const filled = structuredClone(book);
   filled.migration.mapping.draft = normalizeMappingDraft({ ...draft, conflict: '旧案冲突', solutions: '逐条复原', costs: '永久失忆', consequences: '总署追查' });
   const filledHtml = renderMigrationCard(desk.buildVm(filled));
-  assert.doesNotMatch(filledHtml, /缺少核心叙事字段/);
+  assert.doesNotMatch(filledHtml, /缺少核心内容/);
   assert.doesNotMatch(filledHtml, /data-action="migration-confirm-mapping"[^>]*disabled/);
 });
 

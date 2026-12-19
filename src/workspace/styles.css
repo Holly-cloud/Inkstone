@@ -5,6 +5,7 @@
 @import url("./ui/primitives/focus.css");
 @import url("./ui/patterns/page-shell.css");
 @import url("./ui/patterns/page-rail.css");
+@import url("./ui/patterns/prep-page.css");
 @import url("./ui/patterns/card-section.css");
 @import url("./ui/patterns/feedback.css");
 @import url("./ui/patterns/empty-state.css");

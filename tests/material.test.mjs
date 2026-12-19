@@ -198,7 +198,8 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
 test('准备页：素材只读摘要与无简介启动起步方案；导入章节后不再提供起步方案', () => {
   const book = { id: 'f1', title: '续写书', intro: '', premise: '', guide: '', chapters: [], entries: [], relations: [], threads: [], material: materialFromInput({ rawText: outline, kind: 'outline', createdAt: '2026-12-18T00:00:00.000Z' }) };
   const page = projectPage(book);
-  assert.match(page, /<dt>开书素材<\/dt><dd>小说大纲 · /u);
+  assert.match(page, /prep-card-title">作品素材<\/h2>/u);
+  assert.match(page, /小说大纲 · /u);
   assert.match(page, /查看原文/u);
   assert.match(page, /生成起步方案/u);
   assert.match(page, /素材发送/u);
@@ -211,7 +212,7 @@ test('准备页：素材只读摘要与无简介启动起步方案；导入章�
   formal.material = materialFromInput({ rawText: manuscript, kind: 'manuscript' });
   const formalUi = { prep: { note: '未开始', todo: true, html: '' }, results: { note: '无', todo: true, html: '' } };
   const formalPage = projectPage(formal, { formal: formalUi, group: 'basics' });
-  assert.match(formalPage, /开书素材/u);
+  assert.match(formalPage, /作品素材/u);
   assert.match(formalPage, /已有正文 · /u);
 });
 

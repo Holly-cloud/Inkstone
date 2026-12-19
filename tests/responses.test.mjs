@@ -255,7 +255,7 @@ test('正式筹备区分本机中止、上游 504、取消与凭据拒绝', asyn
   const trace = { enabled: () => true, start: () => 'id', finish(_id, row) { Object.assign(this, row); } };
   const prepare = (transport, signal) => runModel(assistantConfig, 'formal-prepare', { kind: 'timeline' }, signal, trace, transport);
   await assert.rejects(prepare(async () => new Response('gateway timeout', { status: 504 })), {
-    status: 504, message: /时间线与伏笔.*等待约 .* 秒.*上游.*HTTP 504.*已保存的候选不受影响/u,
+    status: 504, message: /事件与伏笔.*等待约 .* 秒.*上游.*HTTP 504.*已保存的候选不受影响/u,
   });
   assert.equal(trace.timeoutSource, 'upstream');
   assert.equal(trace.httpStatus, 504);
@@ -266,7 +266,7 @@ test('正式筹备区分本机中止、上游 504、取消与凭据拒绝', asyn
   await assert.rejects(prepare(async (_url, { signal }) => {
     timeout.abort();
     signal.throwIfAborted();
-  }), { status: 504, message: /时间线与伏笔.*300 秒.*本机超时.*已保存的候选不受影响.*重试本批/u });
+  }), { status: 504, message: /事件与伏笔.*300 秒.*本机超时.*已保存的候选不受影响.*重试本批/u });
   assert.equal(trace.timeoutSource, 'local');
   assert.equal(trace.httpStatus, null);
   assert.equal(trace.responseBytes, null);

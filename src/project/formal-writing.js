@@ -577,7 +577,7 @@ export function confirmHandoff(book, chapter, rowIndexes, factIndexes, character
 export function finalizeFormal(book, chapter, rows = []) {
   if (!chapter.body.trim() || protectedChapter(chapter) || chapter.recheck?.some(row => row.hard)) throw new Error('本章有待审候选、硬冲突、空正文或已定稿。');
   const check = currentMigrationCheck(chapter);
-  if (check?.hard) throw new Error('本章迁书检查仍有硬项（命中原书专名或与原书长重合），请先改写并重新检查，再定稿。');
+  if (check?.hard) throw new Error('本章新旧内容重复检查仍有严重问题（命中不想保留的旧书内容，或与旧书原文大段重合），请先改写并重新检查，再定稿。');
   const plan = outgoingHandoffs(book, chapter);
   // 逐条填写是旧路径；未填写时只定稿，交接留给定稿后的提取与作者确认。
   if (rows.length) {
@@ -605,7 +605,7 @@ export function migrationBodyProblem(book, chapter, body, guard = null) {
   const check = migrationCheckFor(book, chapter, body, guard);
   if (!check?.hard) return { problem: '', check };
   const hard = check.findings.filter(item => item.level === 'hard');
-  return { problem: '迁书防泄漏检查未通过：' + hard.map(item => item.message.replace(/。$/u, '')).join('；') + '。本章候选未写入正本，请改写命中处或重写本章。', check };
+  return { problem: '新旧内容重复检查未通过：' + hard.map(item => item.message.replace(/。$/u, '')).join('；') + '。本章候选未写入正本，请改写命中处或重写本章。', check };
 }
 
 export function validateGeneratedBody(book, chapter, body, guard = null) {

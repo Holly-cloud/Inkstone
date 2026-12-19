@@ -7,13 +7,13 @@ export const PROFILE_LIMITS = Object.freeze({
   relationArcs: 40, knowledgeGaps: 24, sizeBytes: 512 * 1024, briefBytes: 6000,
 });
 export const MIGRATION_CHOICES = Object.freeze({
-  migration20: { value: 'migration20', mode: 'formal20', count: 20, label: '迁书写作 · 20 章', targetCount: 20 },
-  migration60: { value: 'migration60', mode: 'formal60', count: 60, label: '迁书写作 · 60 章', targetCount: 60 },
-  migration80: { value: 'migration80', mode: 'formal80', count: 80, label: '迁书写作 · 80 章', targetCount: 80 },
-  migrationSource: { value: 'migrationSource', mode: 'migrationSource', count: 0, label: '迁书写作 · 遵循原书规模', targetCount: 0 },
+  migration20: { value: 'migration20', mode: 'formal20', count: 20, label: '参考旧书写新书 · 20 章', targetCount: 20 },
+  migration60: { value: 'migration60', mode: 'formal60', count: 60, label: '参考旧书写新书 · 60 章', targetCount: 60 },
+  migration80: { value: 'migration80', mode: 'formal80', count: 80, label: '参考旧书写新书 · 80 章', targetCount: 80 },
+  migrationSource: { value: 'migrationSource', mode: 'migrationSource', count: 0, label: '参考旧书写新书 · 遵循旧书规模', targetCount: 0 },
 });
 export const MIGRATION_CHOICE_LIST = Object.freeze(Object.values(MIGRATION_CHOICES));
-export const migrationStageLabels = Object.freeze({ import: '未导入原书', parsed: '已解析原书', analyzed: '蓝图已确认', confirmed: '新设定已确认', cleared: '原书已清除', none: '非迁书作品' });
+export const migrationStageLabels = Object.freeze({ import: '未导入旧书', parsed: '旧书已导入', analyzed: '旧书结构已确认', confirmed: '新书设定已确认', cleared: '旧书副本已删除', none: '非参考旧书作品' });
 export const migrationStageSteps = Object.freeze(['import', 'analyzed', 'confirmed']);
 
 export function isMigrationChoice(choice) { return Object.hasOwn(MIGRATION_CHOICES, choice); }
@@ -52,7 +52,7 @@ export function formalPreparationEstimateForCount(count) {
 
 export function migrationProject(details, choice) {
   const spec = MIGRATION_CHOICES[choice];
-  if (!spec) throw new Error('请选择迁书档位。');
+  if (!spec) throw new Error('请选择参考旧书写新书的档位。');
   const count = spec.targetCount;
   const chapters = Array.from({ length: count }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), goal: details.defaultGoal ?? 2500 }));
   const callLimit = spec.mode === 'migrationSource' ? 0 : migrationCallLimitFor(choice, count);
@@ -318,22 +318,22 @@ export function checkCandidateBody(body, sourceText, forbidden = []) {
     if (term.length < 2) continue;
     const n = normalizeTerm(term);
     if ((n.length >= 2 && normLower.includes(n)) || (term.length >= 2 && rawLower.includes(term.toLowerCase()))) {
-      findings.push({ level: 'hard', kind: 'forbidden', message: '命中原书专名或禁用元素（硬项），禁止采纳，请改写或重写本章。' });
+      findings.push({ level: 'hard', kind: 'forbidden', message: '命中不想保留的旧书内容（严重问题），禁止采纳，请改写或重写本章。' });
     }
     if (findings.length >= 20) break;
   }
   if (!hasSource) {
     return { version: 1, checkedAt, bodyHash, available: false, hard: findings.some(item => item.level === 'hard'), findings,
-      unavailableNote: '原书不在，重合检查不可用；仅保留禁用词检查。' };
+      unavailableNote: '旧书不在，旧书原文比对不可用；仍检查不想保留的旧书内容。' };
   }
   const sourceNorm = normalizeForOverlap(sourceText);
   const maxRun = longestCommonRun(norm, sourceNorm, { limit: 30 });
-  if (maxRun >= 30) findings.push({ level: 'hard', kind: 'overlap', maxRun, message: '与原书连续重合约 ' + maxRun + ' 字（阈值 30 字），禁止采纳，请改写或重写本章。' });
-  else if (maxRun >= 16) findings.push({ level: 'warn', kind: 'overlap', maxRun, message: '与原书连续重合约 ' + maxRun + ' 字（16–29 字提示区间），建议说明或改写。' });
+  if (maxRun >= 30) findings.push({ level: 'hard', kind: 'overlap', maxRun, message: '与旧书原文连续重合约 ' + maxRun + ' 字（阈值 30 字），禁止采纳，请改写或重写本章。' });
+  else if (maxRun >= 16) findings.push({ level: 'warn', kind: 'overlap', maxRun, message: '与旧书原文连续重合约 ' + maxRun + ' 字（16–29 字提示区间），建议说明或改写。' });
   else if (norm.length >= 200) {
     const ratio = gramOverlapRatio(norm, sourceNorm, 8);
-    if (ratio >= 0.35) findings.push({ level: 'hard', kind: 'overlap', ratio, message: '与原书的 8 字片段重合比例约 ' + Math.round(ratio * 100) + '%，禁止采纳，请改写或重写本章。' });
-    else if (ratio >= 0.15) findings.push({ level: 'warn', kind: 'overlap', ratio, message: '与原书的 8 字片段重合比例约 ' + Math.round(ratio * 100) + '%，建议核对是否过度贴近原文。' });
+    if (ratio >= 0.35) findings.push({ level: 'hard', kind: 'overlap', ratio, message: '与旧书原文的 8 字片段重合比例约 ' + Math.round(ratio * 100) + '%，禁止采纳，请改写或重写本章。' });
+    else if (ratio >= 0.15) findings.push({ level: 'warn', kind: 'overlap', ratio, message: '与旧书原文的 8 字片段重合比例约 ' + Math.round(ratio * 100) + '%，建议核对是否过度贴近原文。' });
   }
   return { version: 1, checkedAt, bodyHash, available: true, hard: findings.some(item => item.level === 'hard'), findings };
 }
@@ -387,7 +387,7 @@ export function computeChapterTargets(profile, targetCount, { sourceChapters = 0
   const rhythm = profile?.rhythm?.chapters ?? [];
   const N = Math.max(sourceChapters || 0, rhythm.length ? Math.max(...rhythm.map(r => r.index || 0)) : 0, 0);
   const warnings = [];
-  if (!T || !profile) return { targets: [], warnings: ['尚未解析原书或没有已确认蓝图。'] };
+  if (!T || !profile) return { targets: [], warnings: ['尚未分析旧书或没有已确认的旧书结构。'] };
   const rowAt = n => rhythm.find(row => row.index === n) ?? rhythm[Math.min(rhythm.length - 1, Math.max(0, n - 1))] ?? { intensity: 5, tension: '推进', emotion: '紧', hookIn: '', hookOut: '', pressure: '', payoff: '' };
   const segmentFor = n => (profile.structure?.segments ?? []).find(seg => n >= seg.sourceRange[0] && n <= seg.sourceRange[1]) ?? null;
   const targets = [];
@@ -404,8 +404,8 @@ export function computeChapterTargets(profile, targetCount, { sourceChapters = 0
     const end = Math.max(start, Math.min(N, Math.floor((index + 1) * N / T)));
     return { range: [start, end], peak: start };
   };
-  if (N && T < N) warnings.push('目标 ' + T + ' 章少于原书 ' + N + ' 章：会压缩支线与次要爽点，建议改选 60/80 章或「遵循原书规模」，或确认接受压缩。');
-  if (N && T > N) warnings.push('目标 ' + T + ' 章多于原书 ' + N + ' 章：部分原书章节会展开到多章。');
+  if (N && T < N) warnings.push('目标 ' + T + ' 章少于旧书 ' + N + ' 章：会压缩支线与次要情节，建议改选 60/80 章或「遵循旧书规模」，或确认接受压缩。');
+  if (N && T > N) warnings.push('目标 ' + T + ' 章多于旧书 ' + N + ' 章：部分旧书章节会展开到多章。');
   const unmatched = N && T < N && (profile.payoffChains?.length ?? 0) > 0
     ? (profile.payoffChains ?? []).slice(Math.max(1, T)).map(item => item.id + '（' + (item.type || '爽点') + '）') : [];
   if (unmatched.length) warnings.push('以下次要爽点链可能排不进目标章数，列为可舍弃项，不强行塞入：' + unmatched.slice(0, 8).join('、') + (unmatched.length > 8 ? ' 等 ' + unmatched.length + ' 条' : '') + '。');
@@ -527,7 +527,7 @@ export function rhythmComparison(book, plan) {
     if (sourcePeak && planPeak && targets.length >= 6) {
       const sourcePos = (sourcePeak.index - 1) / Math.max(1, Math.max(...sourceRows.map(r => r.index)) - 1);
       const planPos = (planPeak.index - 1) / Math.max(1, planned.length - 1);
-      if (Math.abs(sourcePos - planPos) >= 0.25) notes.push('节奏对照：原书强度峰值约在 ' + Math.round(sourcePos * 100) + '% 进度处，当前计划强度峰值在第 ' + planPeak.index + ' 章（约 ' + Math.round(planPos * 100) + '% 进度）：核对高潮位置是否符合新设定。');
+      if (Math.abs(sourcePos - planPos) >= 0.25) notes.push('节奏对照：旧书最紧张的部分大约在 ' + Math.round(sourcePos * 100) + '% 进度处，当前计划最紧张的地方在第 ' + planPeak.index + ' 章（约 ' + Math.round(planPos * 100) + '% 进度）：可以检查高潮位置是否合适。');
     }
   }
   let lowRun = 0, lowStart = 0;
@@ -539,7 +539,7 @@ export function rhythmComparison(book, plan) {
   const chains = profile?.payoffChains ?? [];
   if (chains.length >= 2) {
     const intervals = chains.map(item => intervalChapters(item.interval)).filter(value => value != null);
-    if (intervals.length >= 2) notes.push('兑现间隔参考：蓝图记录的爽点兑现间隔约 ' + Math.round(intervals.reduce((a, b) => a + b, 0) / intervals.length) + ' 章；原书节奏为估计值，仅作对照。');
+    if (intervals.length >= 2) notes.push('期待与回报的间隔参考：旧书记录的回报大约每隔 ' + Math.round(intervals.reduce((a, b) => a + b, 0) / intervals.length) + ' 章出现一次；旧书数据是估算值，只作参考。');
   }
   const bodies = book.chapters.filter(chapter => chapter.body?.trim());
   if (bodies.length) {
@@ -550,7 +550,7 @@ export function rhythmComparison(book, plan) {
     });
     const avgWords = Math.round(stats.reduce((sum, item) => sum + item.words, 0) / stats.length);
     const avgDialogue = Math.round(stats.reduce((sum, item) => sum + item.dialogueRatio, 0) / stats.length * 100);
-    notes.push('正文统计对照：已写 ' + bodies.length + ' 章，平均 ' + avgWords + ' 字/章，对话占比约 ' + avgDialogue + '%；与原书抽象节奏仅作进度对照，不评分。');
+    notes.push('正文统计：已写 ' + bodies.length + ' 章，平均每章 ' + avgWords + ' 字，对话约占 ' + avgDialogue + '%；和旧书节奏只作进度对照，不打分。');
   }
   return notes.slice(0, 8);
 }
@@ -564,10 +564,10 @@ export function currentMigrationCheck(chapter) {
 }
 
 export function migrationModeLabel(mode) {
-  return mode === 'migrationSource' ? '遵循原书规模' : mode === 'formal20' ? '20 章' : mode === 'formal60' ? '60 章' : mode === 'formal80' ? '80 章' : String(mode ?? '');
+  return mode === 'migrationSource' ? '遵循旧书规模' : mode === 'formal20' ? '20 章' : mode === 'formal60' ? '60 章' : mode === 'formal80' ? '80 章' : String(mode ?? '');
 }
 export function migrationSourceCostNote(count) {
-  if (!count) return '「遵循原书规模」按原稿有效章数生成同等数量的章纲与正文：调用次数、耗时与费用随原书章数明显增加，远高于 80 章档；解析原稿后给出估算。';
+  if (!count) return '「遵循旧书规模」按原稿有效章数生成同等数量的章节安排与正文：AI 使用次数、耗时与费用随旧书章数明显增加，远高于 80 章档；解析原稿后给出估算。';
   const estimate = formalPreparationEstimateForCount(count);
-  return '「遵循原书规模」将按原稿 ' + count + ' 章生成 ' + count + ' 章计划与正文：筹备约 ' + estimate.batches + ' 批、调用上限约 ' + estimate.callLimit + ' 次；调用次数、耗时与费用随原书章数明显增加，远高于 80 章档。';
+  return '「遵循旧书规模」将按原稿 ' + count + ' 章生成 ' + count + ' 章计划与正文：约分 ' + estimate.batches + ' 批生成、AI 使用次数上限约 ' + estimate.callLimit + ' 次；AI 使用次数、耗时与费用随旧书章数明显增加，远高于 80 章档。';
 }

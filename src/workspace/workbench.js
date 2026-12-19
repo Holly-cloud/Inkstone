@@ -50,6 +50,7 @@ import { traceView } from '../model-access/trace-structure.mjs';
 import { createMigrationController } from '../book-migration/migration-client.js';
 import { isMigrationChoice, isMigrationProject, migrationReadyFor } from '../book-migration/migration-model.mjs';
 import { migrationRailGroup } from '../book-migration/migration-view.js';
+import { prepDrawerContent } from '../project/prep-drawer.js';
 import { techniquePromptInput, techniqueDigestOf, techniquesOf, setChapterOverride, clearChapterOverride, techniqueUsage } from '../techniques/model.mjs';
 import { originalityFindingKey, ackOriginality, originalityBlocked, chapterOriginalityReport, originalityGate } from '../techniques/originality.mjs';
 import { ensureTechniqueSources } from '../techniques/source-cache.mjs';
@@ -128,6 +129,8 @@ let directoryOpen = false;
 let directoryQuery = '';
 let resultTab = '';
 let prepGroup = '';
+let prepDrawer = null;
+let prepDrawerTrigger = null;
 let modelGroup = '';
 // 放行后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
 let resetScroll = false;
@@ -216,12 +219,56 @@ function refreshResultsReader(book) {
   card.replaceWith(next);
   if (scroller) scroller.scrollTop = top;
   if (tabFocused) next.querySelector('[data-action="prep-result-tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  if (prepDrawer) syncPrepDrawer();
 }
 // 筹备运行中：只在筹备进度组整页刷新；其他分组与其他页面只做任务面板/计时/产出阅读区的局部刷新。
 function refreshFormalProgress(book) {
   if (showsPreparationProgress(book)) { render(); return; }
   syncFormalChrome();
   if (view === 'project' && project() === book && prepGroup === 'results') refreshResultsReader(book);
+}
+function prepDrawerMarkup(book) {
+  let migrationVm = null;
+  try { if (book.migration) migrationVm = migrationController.buildVm(book); } catch {}
+  const info = prepDrawerContent(book, prepDrawer, { migrationVm });
+  const close = button('', 'prep-drawer-close', { graphic: 'close', title: '关闭详情', style: 'icon-button prep-drawer-close' });
+  return '<div class="prep-drawer-backdrop" data-action="prep-drawer-close" aria-hidden="true"></div>'
+    + '<aside class="prep-drawer" role="dialog" aria-modal="true" aria-labelledby="prep-drawer-title">'
+    + '<header class="prep-drawer-head"><div><p class="prep-drawer-eyebrow">' + escape(info.eyebrow) + '</p><h2 class="prep-drawer-title" id="prep-drawer-title">' + escape(info.title) + '</h2></div>' + close + '</header>'
+    + '<div class="prep-drawer-body">' + info.html + '</div></aside>';
+}
+function syncPrepDrawer(focusClose = false, restoreSection = '') {
+  const existing = document.getElementById('prep-drawer-root');
+  if (!prepDrawer) { existing?.remove(); return; }
+  const book = project();
+  if (!book || view !== 'project') { prepDrawer = null; prepDrawerTrigger = null; existing?.remove(); return; }
+  let root = existing;
+  if (!root) { root = document.createElement('div'); root.id = 'prep-drawer-root'; root.className = 'prep-drawer-root'; app.appendChild(root); }
+  root.innerHTML = prepDrawerMarkup(book);
+  if (focusClose) document.querySelector('#prep-drawer-root .prep-drawer-close')?.focus();
+  else if (restoreSection) document.querySelector('#prep-drawer-root [data-drawer="blueprint"][data-section="' + CSS.escape(restoreSection) + '"]')?.focus();
+}
+function openPrepDrawer(drawer) {
+  if (!prepDrawer) prepDrawerTrigger = document.activeElement;
+  prepDrawer = drawer;
+  syncPrepDrawer(true);
+}
+function closePrepDrawer() {
+  if (!prepDrawer) return;
+  prepDrawer = null;
+  document.getElementById('prep-drawer-root')?.remove();
+  const trigger = prepDrawerTrigger;
+  prepDrawerTrigger = null;
+  if (trigger && document.contains(trigger)) { try { trigger.focus({ preventScroll: true }); } catch {} }
+}
+function trapPrepDrawerFocus(event) {
+  const panel = document.querySelector('#prep-drawer-root .prep-drawer');
+  if (!panel) return;
+  const items = Array.from(panel.querySelectorAll('button, [href], summary, select, textarea, input, [tabindex]:not([tabindex="-1"])')).filter((el) => !el.disabled && el.getClientRects().length);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 }
 let modalSubmit;
 let creationResizeAnim = null;
@@ -794,6 +841,7 @@ function workflowState(book, current) {
 }
 
 function render({ restoreFocus = false } = {}) {
+  if (view !== 'project' && prepDrawer) { prepDrawer = null; prepDrawerTrigger = null; document.getElementById('prep-drawer-root')?.remove(); }
   if (view === 'home') {
     home ??= mountHome(app, { onDelete: requestDeleteProject });
     home.update(normalDb, workspaceInitialized);
@@ -896,6 +944,7 @@ function render({ restoreFocus = false } = {}) {
   const returnPara = reviewUi.returnFocusParaId;
   reviewUi.returnFocusParaId = null;
   if (returnPara) document.querySelector(`[data-para-id="${CSS.escape(returnPara)}"] [data-review="text"]`)?.focus({ preventScroll: true });
+  syncPrepDrawer();
 }
 
 function showDialog(title, contents, submit = null, submitLabel = title, foot = '', kind = submit ? 'form' : 'view', resultAction = '') {
@@ -2259,6 +2308,8 @@ function selectProject(key) {
   editorMemory = bookmark?.editor?.chapterId === db.chapterId ? bookmark.editor : null;
   group = '人物';
   prepGroup = '';
+  prepDrawer = null;
+  prepDrawerTrigger = null;
   reviewMode = false;
   reviewState = null;
   resetReviewUi(reviewUi);
@@ -3412,7 +3463,21 @@ const actions = {
   switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('开书', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
-  'prep-group': (key) => { prepGroup = key; render(); },
+  'prep-group': (key) => { if (prepDrawer) { prepDrawer = null; prepDrawerTrigger = null; } prepGroup = key; render(); },
+  'prep-drawer': (key, data = {}) => {
+    const type = data.drawer || key;
+    const next = { type };
+    if (data.section) next.section = data.section;
+    if (data.index !== undefined) next.index = data.index;
+    if (data.field) next.field = data.field;
+    if (data.entryId) next.entryId = data.entryId;
+    if (data.eventIndex !== undefined) next.eventIndex = data.eventIndex;
+    if (data.outlineId) next.outlineId = data.outlineId;
+    const restore = prepDrawer ? data.section || '' : '';
+    if (prepDrawer) { prepDrawer = next; syncPrepDrawer(false, restore); }
+    else openPrepDrawer(next);
+  },
+  'prep-drawer-close': () => closePrepDrawer(),
   'prep-result-tab': (key) => {
     if (!key) return;
     resultTab = key;
@@ -4006,6 +4071,10 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (prepDrawer && !dialog.open && !rulesEditor.open) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePrepDrawer(); return; }
+    if (event.key === 'Tab') { trapPrepDrawerFocus(event); return; }
+  }
   if (event.key === 'Escape' && !dialog.open && !rulesEditor.open) {
     if (switching || view === 'home' && dock !== 'assistant') return;
     if (dock) actions['close-dock']();
