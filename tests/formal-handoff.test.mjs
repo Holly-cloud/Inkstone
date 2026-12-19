@@ -74,3 +74,26 @@ test('级联到第二跳：上游交接变了，中游与下游都标重核，�
   assert.equal(b.body, '本节正文。');
   assert.equal(c.body, '');
 });
+
+test('交接候选原句容忍引号差异并安全截到 400 字，仍可确认', () => {
+  const { book, chapters: [a] } = fixture();
+  a.body = '「往下之前。」他抬起头，「第二条完了。名册呢。」' + '长句。'.repeat(200);
+  finalizeFormal(book, a);
+  const longQuote = a.body.slice(0, 470);
+  const review = stageHandoff(book, a, {
+    handoffs: [
+      { key: 'c0:章尾预定结果', status: 'same', value: '找到证据', quote: '“往下之前。”他抬起头，“第二条完了。名册呢。”' },
+      { key: 'c0:前章时间地点', status: 'same', value: '1 / port', quote: longQuote },
+    ],
+    facts: [],
+  });
+  assert.equal(review.rows[0].status, 'same');
+  assert.equal(review.rows[0].quote, '「往下之前。」他抬起头，「第二条完了。名册呢。」', '存正文里的实际引号');
+  assert.equal(review.rows[1].status, 'same');
+  assert.equal(review.rows[1].quote.length, 400);
+  assert.ok(a.body.includes(review.rows[1].quote), '截断后的前缀仍是正文原句');
+  a.handoffReview = review;
+  confirmHandoff(book, a, [0, 1], [], [], []);
+  assert.equal(a.confirmedHandoff.rows.length, 2);
+  assert.ok(a.confirmedHandoff.rows.every((row) => row.status === 'same' && a.body.includes(row.quote)));
+});

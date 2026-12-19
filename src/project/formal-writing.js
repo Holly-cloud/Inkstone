@@ -520,8 +520,7 @@ export function stageHandoff(book, chapter, result, body = chapter.body) {
   const returned = new Map(result.handoffs.filter(item => item && typeof item.key === 'string').map(item => [item.key, item]));
   const rows = outgoingHandoffs(book, chapter).map(plan => {
     const item = returned.get(plan.key);
-    const raw = typeof item?.quote === 'string' ? item.quote.trim() : '';
-    const quote = raw && raw.length <= 400 && chapter.body.includes(raw) ? raw : '';
+    const quote = quoteFromBody(chapter.body, item?.quote);
     const value = typeof item?.value === 'string' ? item.value.trim().slice(0, 400) : '';
     // 没有正文原句的候选一律降级为未核对，避免把计划值伪装成实际发生。
     const status = quote && ['same', 'different', 'missing'].includes(item?.status) && (item.status !== 'different' || (value && canonical(value) !== canonical(plan.value))) ? item.status : 'unknown';
