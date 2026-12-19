@@ -1,7 +1,8 @@
 import test from 'node:test';
 import { responsesFixture } from './fixtures/responses-fixture.mjs';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { trialTemp } from './fixtures/trial-temp.mjs';
 import { createModelTrace, traceLimits } from '../src/desktop/storage/model-trace.mjs';
@@ -239,4 +240,81 @@ test('formal-prose-repair 与 formal-chapter 失败路径都收尾记录错误�
   assert.ok(row.finishedAt && Number.isFinite(row.durationMs) && row.durationMs >= 0);
   assert.equal(row.usage.total_tokens, 32, '已收到模型回包时失败也保留用量');
 });
+
+test('rename 偶发失败会重试成功并完成收尾', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-retry-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  const id = trace.start({ task: 'formal-chapter' });
+  let renames = 0;
+  const original = fs.renameSync;
+  fs.renameSync = (...args) => {
+    renames += 1;
+    if (renames <= 2) { const error = new Error('synthetic busy'); error.code = 'EBUSY'; throw error; }
+    return original(...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    const ok = trace.finish(id, { status: 'ok', finishedAt: '2026-12-19T00:00:00.000Z', durationMs: 5, usage: { total_tokens: 9 }, httpStatus: 200 });
+    assert.equal(ok, true);
+    assert.equal(renames, 3, '前两次失败后第三次改名成功');
+  } finally { fs.renameSync = original; syncBuiltinESMExports(); }
+  const row = trace.list()[0];
+  assert.equal(row.status, 'ok');
+  assert.equal(row.usage.total_tokens, 9);
+  assert.equal(row.httpStatus, 200);
+  assert.equal(row.finishedAt, '2026-12-19T00:00:00.000Z');
+  assert.equal(row.durationMs, 5);
+});
+
+test('写盘持续失败时收尾结果留在内存，下一次保存合并写回且不双记', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-pending-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  const file = join(dir, 'developer', 'model-traces.json');
+  const id = trace.start({ task: 'formal-prose-repair' });
+  let fail = true;
+  const original = fs.renameSync;
+  fs.renameSync = (...args) => { if (fail) { const error = new Error('synthetic busy'); error.code = 'EBUSY'; throw error; } return original(...args); };
+  syncBuiltinESMExports();
+  const result = { status: 'ok', finishedAt: '2026-12-19T00:00:00.000Z', durationMs: 12, usage: { total_tokens: 21 }, httpStatus: 200 };
+  try {
+    assert.equal(trace.finish(id, result), false, '四次改名都失败时不抛并保留待补全');
+    const memoryRow = trace.list()[0];
+    assert.equal(memoryRow.status, 'ok');
+    assert.equal(memoryRow.usage.total_tokens, 21);
+    assert.equal(memoryRow.httpStatus, 200);
+    const onDisk = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(onDisk.find((row) => row.id === id).status, 'sent', '写盘失败时磁盘仍是 sent');
+    fail = false;
+    const nextId = trace.start({ task: 'formal-chapter' });
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(saved.length, 2);
+    const repaired = saved.find((row) => row.id === id);
+    assert.equal(repaired.status, 'ok', '下一次保存把待补全结果合并写回');
+    assert.equal(repaired.usage.total_tokens, 21);
+    assert.equal(repaired.finishedAt, result.finishedAt);
+    assert.equal(repaired.durationMs, 12);
+    assert.equal(saved.find((row) => row.id === nextId).status, 'sent');
+    assert.equal(trace.list().find((row) => row.id === id).status, 'ok');
+  } finally { fs.renameSync = original; syncBuiltinESMExports(); }
+});
+
+test('诊断回调抛异常时 trace 仍正常收尾并记录状态与用量', async (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-onresult-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  const key = 'synthetic-onresult-key';
+  const config = liveConfig('deepseek', key);
+  const transport = async () => Response.json(responsesFixture(config.model, JSON.stringify({ paragraphs: [{ paragraph: 1, text: '改写后' }] })));
+  const result = await runModel(config, 'formal-prose-repair', { round: 1, targets: [] }, undefined, trace, transport, () => { throw new Error('synthetic diagnosis failure'); });
+  assert.ok(Array.isArray(result.paragraphs));
+  const row = trace.list()[0];
+  assert.equal(row.task, 'formal-prose-repair');
+  assert.equal(row.status, 'ok');
+  assert.equal(row.httpStatus, 200);
+  assert.ok(row.finishedAt && Number.isFinite(row.durationMs) && row.durationMs >= 0);
+  assert.equal(row.usage.total_tokens, 32);
+});
+
 
