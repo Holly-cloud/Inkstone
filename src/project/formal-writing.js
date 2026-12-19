@@ -293,10 +293,10 @@ export function refreshWritingChecks(book) {
       } else if (!actual && (ref.source === 'confirmed' || source?.confirmedHandoff?.rows.some(row => row.key === ref.key && row.status !== 'unknown'))) {
         reason = '交接来源已改动，需作者复核。';
       }
-      // 来源章自己被标重核，引用它的章同样要复核；按章序前推即可传到第二跳及更深。
-      if (!reason && source?.recheck?.length) {
+      // 只把来源章的硬性重核沿硬交接引用传到下游（第二跳及更深也要阻塞）；软提醒只留在根因章，不再逐条复制成引用链噪音。
+      if (!reason && ref.hard && source?.recheck?.some(row => row.hard)) {
         reason = '来源章需重核，本章引用需复核。';
-        hard = Boolean(ref.hard && source.recheck.some(row => row.hard));
+        hard = true;
       }
       if (reason) {
         const key = JSON.stringify([ref.chapterId, ref.key]);
@@ -316,8 +316,35 @@ export function refreshWritingChecks(book) {
         if (planned.some(name => !names.has(name))) flag('计划中的本章角色未出现在角色状态里，需补全或确认。');
       }
     }
-    if (flags.size) chapter.recheck = [...flags.values()]; else delete chapter.recheck;
+    const acks = Array.isArray(chapter.recheckAcks) ? chapter.recheckAcks : [];
+    let rows = [...flags.values()];
+    if (acks.length) {
+      const planVersion = planVersionOf(book), matched = new Set();
+      rows = rows.filter(row => {
+        if (row.hard) return true;
+        const ack = acks.find(item => item && item.key === row.key && (item.chapterId ?? '') === (row.chapterId ?? '')
+          && item.reason === row.reason && item.revision === chapter.version && item.planVersion === planVersion);
+        if (!ack) return true;
+        matched.add(ack);
+        return false;
+      });
+      const kept = acks.filter(item => matched.has(item));
+      if (kept.length) chapter.recheckAcks = kept; else delete chapter.recheckAcks;
+    } else if (chapter.recheckAcks !== undefined) delete chapter.recheckAcks;
+    if (rows.length) chapter.recheck = rows; else delete chapter.recheck;
   }
+}
+
+const planVersionOf = book => (Number.isSafeInteger(book.production?.planVersion) ? book.production.planVersion : 0);
+
+// 作者确认一条软提醒：只记确认，不改正文、计划或版本；版本、计划或重新提取变化后确认自动失效，硬项不能确认掉。
+export function acknowledgeRecheck(book, chapter, key, chapterId = chapter.id) {
+  const row = (chapter.recheck ?? []).find(item => item && !item.hard && item.key === key && (item.chapterId ?? '') === (chapterId ?? ''));
+  if (!row) throw new Error('这条提醒已不存在或属于硬性重核，不能确认清除。');
+  const ack = { key: row.key, chapterId: row.chapterId ?? chapter.id, reason: row.reason, revision: chapter.version, planVersion: planVersionOf(book), decidedAt: new Date().toISOString() };
+  chapter.recheckAcks = [...(Array.isArray(chapter.recheckAcks) ? chapter.recheckAcks : []).filter(item => !(item && item.key === ack.key && (item.chapterId ?? '') === ack.chapterId && item.reason === ack.reason)), ack];
+  refreshWritingChecks(book);
+  return ack;
 }
 
 // 页面在暂停的消费章上重算当前是否仍被硬交接挡住，用于显示详情与裁决入口。
@@ -399,6 +426,7 @@ export function adoptFormal(book, chapters, lock) {
     if (originality?.findings?.length) chapter.originality = { ...originality, revision: chapter.version }; else delete chapter.originality;
     delete chapter.pendingDraft;
     delete chapter.handoffReview;
+    delete chapter.recheckAcks;
   }
   refreshWritingChecks(book);
 }
@@ -414,6 +442,7 @@ export function rollbackFormal(book, chapter, snapshotId = chapter.adoption?.sna
   delete chapter.writingInputs;
   delete chapter.adoption;
   delete chapter.handoffReview;
+  delete chapter.recheckAcks;
   refreshWritingChecks(book);
 }
 
@@ -441,13 +470,26 @@ export function formalHandoffInput(book, chapter, body = chapter.body) {
   return { chapterId: chapter.id, revision: chapter.version, planVersion: book.production.planVersion, excerpt, keys, present: [...presentNames(book, chapter)], ...(currentLibrary && { currentLibrary }) };
 }
 
+// 正文原句证据：只认正文里真实出现的片段；模型把引号写成「」或“”等变体时仍按正文实际片段收，超长原句截到存储上限。
+function quoteFromBody(body, raw, limit = 400) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text || text.length > limit * 5) return '';
+  let at = body.indexOf(text);
+  if (at < 0) {
+    const fold = value => value.replace(/[“”„‟‘’「」『』"']/gu, '"');
+    at = fold(body).indexOf(fold(text));
+  }
+  if (at < 0) return '';
+  const quote = body.slice(at, at + text.length).slice(0, limit);
+  return /[\ud800-\udbff]$/u.test(quote) ? quote.slice(0, -1) : quote;
+}
+
 // 角色状态候选：每条必须命中本章正文原句，否则不进候选，避免把模型自报的状态当成实际发生。
 function characterCandidates(result, body) {
   const seen = new Set();
   return (Array.isArray(result?.characters) ? result.characters : []).slice(0, 16).flatMap(item => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 80) : '';
-    const raw = typeof item?.quote === 'string' ? item.quote.trim() : '';
-    const quote = raw && raw.length <= 400 && body.includes(raw) ? raw : '';
+    const quote = quoteFromBody(body, item?.quote);
     const state = Object.fromEntries(characterStateFields.map(key => [key, stateText(item?.[key]).slice(0, 240)]));
     if (!name || seen.has(name) || !quote || !Object.values(state).some(Boolean)) return [];
     seen.add(name);
@@ -460,8 +502,7 @@ function mentionCandidates(result, body, present) {
   const seen = new Set();
   return (Array.isArray(result?.mentions) ? result.mentions : []).slice(0, 8).flatMap(item => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 80) : '';
-    const raw = typeof item?.quote === 'string' ? item.quote.trim() : '';
-    const quote = raw && raw.length <= 400 && body.includes(raw) ? raw : '';
+    const quote = quoteFromBody(body, item?.quote);
     const by = typeof item?.by === 'string' ? item.by.trim().slice(0, 80) : '';
     const clue = typeof item?.clue === 'string' ? item.clue.trim().slice(0, 240) : '';
     // 本人在场时以在场为准，转述不再单独入账。
@@ -530,6 +571,7 @@ export function confirmHandoff(book, chapter, rowIndexes, factIndexes, character
   if (facts.length) book.facts = [...(book.facts ?? []), ...facts];
   delete chapter.handoffReview;
   delete chapter.handoffAttempt;
+  delete chapter.recheckAcks;
   refreshWritingChecks(book);
 }
 
@@ -644,6 +686,7 @@ export function applyFormalHandoff(book, chapter, review) {
   chapter.characterMentions = { revision, entries: review.mentions };
   delete chapter.handoffReview;
   delete chapter.handoffAttempt;
+  delete chapter.recheckAcks;
   refreshWritingChecks(book);
 }
 

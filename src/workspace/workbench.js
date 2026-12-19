@@ -2,7 +2,7 @@ import { dialogCopy } from '../shared/ui/dialog.js';
 import { failureCode, failureError, failureText, failureDiagnosticText, isInvalidResponseFailure, redactDiagnosticText } from '../model-access/failures.js';
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
 import { htmlToPlainText, nativePlainText, normalizePastedText } from './clipboard-text.js';
-import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict } from '../project/formal-writing.js';
+import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict, acknowledgeRecheck } from '../project/formal-writing.js';
 import { handoffConflictHtml } from '../shared/ui/handoff-conflict.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
@@ -79,6 +79,8 @@ for (const book of db.projects) {
   }
   // 旧版暂停状态没有存冲突详情：启动时按当前章节重算一次，控制台与任务面板才能显示具体原因。
   refreshPausedConflict(book);
+  // 旧档可能存着旧版逐条扩散的软提醒：打开时按当前规则重算一遍（仅软项收敛，硬项语义不变）。
+  if (isFormal(book)) refreshWritingChecks(book);
   const importedHandoff = book.production?.importedHandoff;
   if (importedHandoff?.state === 'running') {
     importedHandoff.state = 'paused';
@@ -3392,6 +3394,18 @@ const actions = {
     const current = chapter();
     if (!isFormal(project()) || !current?.previousBody) return;
     showDialog('查看旧稿 · ' + current.title, '<textarea class="manuscript" aria-label="旧稿" rows="16" readonly>\n' + escape(current.previousBody) + '</textarea>');
+  },
+  'recheck-ack': (key) => {
+    const book = project(), current = chapter();
+    if (!book || !current || typeof key !== 'string') return;
+    if (formalJob || session().job) { notice('任务运行中，稍后再确认提醒。'); return; }
+    let parsed;
+    try { parsed = JSON.parse(key); } catch { return; }
+    if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== 'string' || typeof parsed[1] !== 'string') return;
+    try {
+      acknowledgeRecheck(book, current, parsed[0], parsed[1]);
+      saveAndRender('已确认该提醒；正文、计划和版本未改。');
+    } catch (error) { notice(error.message); }
   },
   ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','handoff-adopt','finalize','reopen','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),

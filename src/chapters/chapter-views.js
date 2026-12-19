@@ -15,9 +15,10 @@ export function formalChapterStatus(book, chapter) {
   return chapter.body.trim() ? '写作中' : '未生成';
 }
 
+// 软提醒不影响章节目录的状态显示（已定稿只显示已定稿）；只有硬项阻塞才标出来。
 function formalStatusText(book, chapter) {
   const checks = chapter.recheck ?? [];
-  return formalChapterStatus(book, chapter) + (checks.length ? (checks.some(item => item.hard) ? ' · 需重核（阻塞）' : ' · 需重核') : '');
+  return formalChapterStatus(book, chapter) + (checks.some(item => item.hard) ? ' · 需重核（阻塞）' : '');
 }
 
 export function outlinePage(book) {

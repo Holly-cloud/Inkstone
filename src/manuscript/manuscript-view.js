@@ -138,6 +138,8 @@ function formalWorkflow(book, current, feedback, flags = {}) {
     return row ? `<div class="${className}" role="group" aria-label="${label}">${row}</div>` : '';
   };
   const checks = current.recheck ?? [];
+  const hardChecks = checks.filter(item => item.hard);
+  const softChecks = checks.filter(item => !item.hard);
   const tail = append ? book.chapters.find(chapter => chapter.id === append.baseTailId) : book.chapters.at(-1);
   const continuation = append || tail?.state === '已完成';
   const appendState = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
@@ -157,7 +159,8 @@ function formalWorkflow(book, current, feedback, flags = {}) {
       ${conflict ? handoffConflictHtml(conflict, { actions: [conflict.canAdopt ? action('采信正文实际', 'handoff-adopt', 'console-main') : '', conflict.sourceChapterId ? button('去上一章处理', 'write', { value: conflict.sourceChapterId, style: 'console-action' }) : ''].filter(Boolean).join('') }) : batch?.reason ? `<p class="${batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled') ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
       ${!conflict && adopted.length ? adoptedHandoffHtml(adopted) : ''}
       ${handoff ? `<div class="console-job" role="status"><span class="task-dot" aria-hidden="true"></span><span class="console-job-copy"><span>正在重新提取事实与角色状态…</span><span class="console-job-meta">最近活动：<time data-task-clock="${escape(handoff.lastAt)}">${escape(relativeTime(handoff.lastAt, Date.now()))}</time></span></span>${button('取消', 'task-cancel', { value: handoff.taskId, style: 'ghost subtle' })}</div>` : handoffStale(state) ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
-      ${checks.length ? `<div class="console-row console-checks"><p class="${state.hard ? 'console-error' : 'console-meta'}" role="status">${state.hard ? '需重核，暂不能定稿。已保存的正文不变。' : '有重核提醒。'}</p>${consoleHelp('重核详情', '<ul>' + checks.map(item => '<li>' + (item.hard ? '阻塞' : '提醒') + ' · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
+      ${hardChecks.length ? `<div class="console-row console-checks"><p class="console-error" role="status">需重核，暂不能定稿。已保存的正文不变。</p>${consoleHelp('重核详情', '<ul>' + hardChecks.map(item => '<li>阻塞 · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
+      ${softChecks.length ? `<details class="console-checks console-soft"><summary>提醒 ${softChecks.length} 条 · 不影响定稿${current.state === '已完成' ? '（已定稿）' : ''}</summary><ul>${softChecks.map(item => `<li><span>${escape(item.reason)}</span> ${button('确认已知悉', 'recheck-ack', { value: JSON.stringify([item.key, item.chapterId ?? current.id]), style: 'ghost subtle' })}</li>`).join('')}</ul></details>` : ''}
       ${feedback ? `<p class="console-meta" role="status">${escape(feedback)}</p>` : ''}
     </section>
     <section class="console-layer console-book" aria-label="全书">全书 <span class="console-num">${book.chapters.filter(chapter => chapter.body.trim()).length}/${book.chapters.length}</span> 章</section>

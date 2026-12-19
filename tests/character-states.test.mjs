@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
-import { confirmHandoff, finalizeFormal, formalWritingInput, refreshWritingChecks, stageHandoff } from '../src/project/formal-writing.js';
+import { acknowledgeRecheck, applyFormalHandoff, confirmHandoff, finalizeFormal, formalWritingInput, refreshWritingChecks, stageHandoff } from '../src/project/formal-writing.js';
+import { formalProject } from '../src/project/formal-production.js';
+import { directoryRows } from '../src/chapters/chapter-views.js';
 import { parseBackup } from '../src/project-transfer/backup.js';
 
 // 小样：每章视角都是许灯；南星只在按需引用时才算在场。
@@ -267,4 +269,96 @@ test('导出再导入：角色状态与转述逐字段保留，坏字段被拒',
   const future = structuredClone(sample);
   future.chapters[0].characterMentions.revision = 9;
   assert.throws(() => parseBackup(JSON.stringify(future)), /他人转述版本/, '版本不能超过正文版本');
+});
+
+test('角色状态原句：引号样式不同仍按正文实际片段收录，超长原句截到上限，不入正文的不收', () => {
+  const { book, chapters: [a] } = fixture();
+  a.body = '「往下之前。」他抬起头，「第二条完了。名册呢。」' + '长句。'.repeat(200);
+  finalizeFormal(book, a);
+  const longQuote = a.body.slice(0, 470);
+  const review = stageHandoff(book, a, { handoffs: [], facts: [], characters: [
+    candidate({ name: '许灯', quote: '“往下之前。”他抬起头，“第二条完了。名册呢。”' }),
+    candidate({ name: '宁舟', quote: longQuote }),
+    candidate({ name: '南星', quote: '正文里没有的句子。' }),
+  ] });
+  assert.deepEqual(review.characters.map((row) => row.name), ['许灯', '宁舟']);
+  assert.equal(review.characters[0].quote, '「往下之前。」他抬起头，「第二条完了。名册呢。」', '存正文里的实际引号');
+  assert.ok(a.body.includes(review.characters[0].quote));
+  assert.equal(review.characters[1].quote.length, 400);
+  assert.ok(a.body.includes(review.characters[1].quote));
+});
+
+test('软提醒只留在根因章，不再沿引用链扩散成引用章的重核行', () => {
+  const { book, chapters: [a, b] } = fixture();
+  a.body = quote;
+  a.state = '已完成';
+  a.characterStates = { revision: a.version, entries: [candidate()] };
+  a.planMeta = { relativeTime: 1, placeId: 'port', threadIds: [], mustDeliver: '找到证据', hold: '暂时保密', actions: [{ actorId: 'guard', action: '开门', cause: '必须放行' }] };
+  b.body = '本章正文。';
+  b.state = '已完成';
+  b.writingInputs = [{ key: '章尾片段', chapterId: a.id, source: 'tail', revision: a.version, value: a.body.slice(-600), hard: true }];
+  refreshWritingChecks(book);
+  assert.ok(a.recheck.some((row) => !row.hard && /计划中的本章角色/.test(row.reason)), '根因章保留软提醒');
+  assert.equal((b.recheck ?? []).filter((row) => /来源章需重核/.test(row.reason)).length, 0, '引用章不再复制软提醒');
+});
+
+test('作者确认软提醒后清晰收起并持久化，不改正文/计划/版本；硬项不能确认；改版或重提取后失效', () => {
+  const { book, chapters: [a] } = fixture();
+  a.body = quote;
+  a.state = '已完成';
+  a.characterStates = { revision: a.version, entries: [candidate()] };
+  a.planMeta = { relativeTime: 1, placeId: 'port', threadIds: [], mustDeliver: '找到证据', hold: '暂时保密', actions: [{ actorId: 'guard', action: '开门', cause: '必须放行' }] };
+  refreshWritingChecks(book);
+  const row = a.recheck.find((item) => !item.hard);
+  assert.ok(row && /计划中的本章角色/.test(row.reason));
+  const before = JSON.stringify({ body: a.body, version: a.version, state: a.state, plan: book.production.plan });
+  const ack = acknowledgeRecheck(book, a, row.key, row.chapterId);
+  assert.equal(ack.key, row.key);
+  assert.equal(a.recheck, undefined, '确认后软提醒收起');
+  assert.equal(a.recheckAcks.length, 1);
+  assert.equal(JSON.stringify({ body: a.body, version: a.version, state: a.state, plan: book.production.plan }), before, '不改正文、计划或版本');
+  refreshWritingChecks(book);
+  assert.equal(a.recheck, undefined, '重算后仍保持已确认');
+  assert.equal(a.recheckAcks.length, 1);
+
+  const formalBook = formalProject({ title: '备份检查', genre: '悬疑', premise: '校验' }, 'formal20');
+  const backupAck = { ...a.recheckAcks[0], chapterId: formalBook.chapters[0].id };
+  formalBook.chapters[0].recheckAcks = [backupAck];
+  const restored = parseBackup(JSON.stringify(formalBook)).projects[0].chapters[0];
+  assert.equal(restored.recheckAcks.length, 1, '备份导出导入保留确认');
+  assert.deepEqual(restored.recheckAcks[0], backupAck);
+  const plain = formalProject({ title: '旧作', genre: '悬疑', premise: '校验' }, 'formal20');
+  assert.equal(parseBackup(JSON.stringify(plain)).projects[0].chapters[0].recheckAcks, undefined, '旧作品无字段照常打开');
+
+  applyFormalHandoff(book, a, { rows: [], facts: [], characters: a.characterStates.entries, mentions: [] });
+  assert.equal(a.recheckAcks, undefined, '重新提取后旧确认清理');
+  assert.ok(a.recheck?.some((item) => /计划中的本章角色/.test(item.reason)), '重新提取后仍缺角色则重新提醒');
+  const secondRow = a.recheck.find((item) => !item.hard);
+  const again = acknowledgeRecheck(book, a, secondRow.key, secondRow.chapterId);
+  assert.equal(again.key, secondRow.key);
+
+  a.version += 1;
+  a.characterStates.revision = a.version;
+  refreshWritingChecks(book);
+  assert.ok(a.recheck?.some((item) => /计划中的本章角色/.test(item.reason)), '改版后旧确认失效，提醒重新出现');
+  assert.equal(a.recheckAcks, undefined, '失效确认被清理');
+
+  a.recheck.push({ key: '硬项', chapterId: a.id, hard: true, reason: '硬性冲突' });
+  assert.throws(() => acknowledgeRecheck(book, a, '硬项', a.id), /硬性重核/);
+  assert.ok(a.recheck.some((item) => item.hard), '硬项不被确认清除');
+});
+
+test('已定稿章的目录状态不显示软提醒，硬项仍标阻塞', () => {
+  const formal = formalProject({ title: '目录状态', genre: '悬疑', premise: '校验' }, 'formal20');
+  const chapter = formal.chapters[0];
+  chapter.state = '已完成';
+  chapter.body = '正文。';
+  chapter.version = 1;
+  chapter.recheck = [{ key: '角色状态', chapterId: chapter.id, hard: false, reason: '需补全角色' }];
+  let html = directoryRows(formal, chapter, '');
+  assert.match(html, /已定稿/);
+  assert.doesNotMatch(html, /需重核/);
+  chapter.recheck = [{ key: '硬项', chapterId: chapter.id, hard: true, reason: '硬阻塞' }];
+  html = directoryRows(formal, chapter, '');
+  assert.match(html, /已定稿 · 需重核（阻塞）/);
 });

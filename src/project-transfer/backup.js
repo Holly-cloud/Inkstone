@@ -227,6 +227,17 @@ function normalizeWriting(value, book) {
       const { key, hard, chapterId, reason } = object(item, '重核标记');
       return { key: text(key, '重核标记', 1000, true), hard: boolean(hard, '重核标记'), chapterId: chapterRef(chapterId, '重核章节'), reason: text(reason, '重核原因', 2000, true) };
     }), '重核标记', row => JSON.stringify([row.chapterId, row.key]));
+    if (row.recheckAcks !== undefined) {
+      const acks = unique(array(row.recheckAcks, '提醒确认', 50).map(item => {
+        const { key, chapterId, reason, revision, planVersion, decidedAt } = object(item, '提醒确认');
+        const at = text(decidedAt, '提醒确认时间', 80, true);
+        if (!Number.isFinite(Date.parse(at))) invalid('提醒确认时间');
+        return { key: text(key, '提醒确认', 1000, true), chapterId: chapterRef(chapterId, '提醒确认章节'),
+          reason: text(reason, '提醒确认原因', 2000, true), revision: integer(revision, '提醒确认版本', 0, chapter.version),
+          planVersion: integer(planVersion, '提醒确认计划版本', 0, 100000), decidedAt: at };
+      }), '提醒确认', item => JSON.stringify([item.chapterId, item.key, item.reason]));
+      if (acks.length) chapter.recheckAcks = acks;
+    }
     if (row.confirmedHandoff !== undefined) chapter.confirmedHandoff = handoff(row.confirmedHandoff, chapter, '确认交接');
     if (row.handoffReview !== undefined) chapter.handoffReview = handoff(row.handoffReview, chapter, '交接审阅');
     if (row.handoffDecisions !== undefined) {

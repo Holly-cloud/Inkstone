@@ -165,6 +165,11 @@
 .writing-control :is(.console-main, .console-action, summary):focus-visible { outline: 2px solid var(--proof-ink); outline-offset: 2px; }
 .console-layer p + p, .console-layer .console-actions + p, .console-checks { margin-top: 6px; }
 .console-error { color: var(--proof-red); overflow-wrap: anywhere; }
+.console-soft { color: var(--proof-muted); font-size: 12px; }
+.console-soft summary { cursor: pointer; }
+.console-soft ul { margin: 4px 0 0; padding-inline-start: 16px; }
+.console-soft li { margin-top: 2px; overflow-wrap: anywhere; }
+.console-soft button { margin-inline-start: 6px; }
 .console-help { position: relative; flex: none; }
 .console-help summary { display: grid; place-items: center; cursor: pointer; width: 22px; height: 22px; border: 1px solid var(--proof-rule); border-radius: 50%; font: 12px/1 ui-monospace, monospace; }
 .console-help summary::-webkit-details-marker { display: none; }

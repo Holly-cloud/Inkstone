@@ -38,11 +38,11 @@ function formalStep(book) {
       text: '候选还不能放行：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或重建这一批，再发布；缺项的章纲放行后，每章壳子会带着空白进正文。' };
     return { key: 'plan:release', text: '准备已齐：核对缺项后在「写作准备」点「发布并放行」。\n放行后每章壳子与章纲才定下来，正文才能按章生成。' };
   }
-  const rechecks = book.chapters.filter((chapter) => chapter.recheck?.length);
+  const rechecks = book.chapters.filter((chapter) => chapter.recheck?.some((item) => item.hard));
   if (rechecks.length) {
-    const chapter = rechecks[0], row = chapter.recheck.find((item) => item.hard) ?? chapter.recheck[0];
+    const chapter = rechecks[0], row = chapter.recheck.find((item) => item.hard);
     return { key: 'recheck:' + chapter.id,
-      text: '先处理需重核的第 ' + number(book, chapter) + ' 章（' + (row.hard ? '阻塞' : '提醒') + '）：' + row.reason + '\n为什么先说它：后面的章会引用这一章，带着冲突往下写会把问题传下去。' };
+      text: '先处理需重核的第 ' + number(book, chapter) + ' 章（阻塞）：' + row.reason + '\n为什么先说它：后面的章会引用这一章，带着冲突往下写会把问题传下去。' };
   }
   const review = reviewStep(book);
   if (review) return review;
