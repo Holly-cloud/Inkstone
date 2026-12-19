@@ -158,3 +158,85 @@ test('开发者目录联接不会被读取或写入', (t) => {
   assert.throws(() => trace.setEnabled(true), /Unsafe developer directory/);
   assert.equal(readFileSync(join(outside, 'settings.json'), 'utf8'), 'true');
 });
+
+test('旧版停在 sent 的记录只读兼容：不改状态、不编造用量', (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-legacy-sent-');
+  t.after(cleanup);
+  const file = join(dir, 'developer', 'model-traces.json');
+  mkdirSync(join(dir, 'developer'), { recursive: true });
+  writeFileSync(file, JSON.stringify([{ id: 'old-sent', task: 'formal-chapter', status: 'sent', startedAt: '2026-12-19T05:10:28.440Z', finishedAt: null, durationMs: null, response: '', usage: null, httpStatus: null }]));
+  const rows = createModelTrace(dir).list();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, 'sent');
+  assert.equal(rows[0].finishedAt, null);
+  assert.equal(rows[0].durationMs, null);
+  assert.equal(rows[0].usage, null);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8'))[0].status, 'sent', '不擅改旧记录');
+});
+
+test('formal-prose-repair 与 formal-chapter 成功路径都收尾记录状态、耗时和用量', async (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-formal-ok-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  const key = 'synthetic-formal-trace-key';
+  const config = liveConfig('deepseek', key);
+  let reply = JSON.stringify({ paragraphs: [{ paragraph: 1, text: '改写后的段落' }] });
+  t.mock.method(globalThis, 'fetch', async () => Response.json(responsesFixture(config.model, reply)));
+  const repaired = await runModel(config, 'formal-prose-repair', { round: 1, targets: [] }, undefined, trace);
+  assert.ok(Array.isArray(repaired.paragraphs));
+  let row = trace.list()[0];
+  assert.equal(row.task, 'formal-prose-repair');
+  assert.equal(row.status, 'ok');
+  assert.equal(row.httpStatus, 200);
+  assert.ok(row.finishedAt && Number.isFinite(Date.parse(row.finishedAt)));
+  assert.ok(Number.isFinite(row.durationMs) && row.durationMs >= 0);
+  assert.equal(row.usage.total_tokens, 32);
+  assert.ok(!JSON.stringify(row).includes(key), '记录不含密钥');
+
+  reply = JSON.stringify({ text: '正式正文。' });
+  const chapter = await runModel(config, 'formal-chapter', { part: 1, parts: 1 }, undefined, trace);
+  assert.equal(chapter.text, '正式正文。');
+  row = trace.list()[0];
+  assert.equal(row.task, 'formal-chapter');
+  assert.equal(row.status, 'ok');
+  assert.equal(row.httpStatus, 200);
+  assert.ok(row.finishedAt && Number.isFinite(row.durationMs) && row.durationMs >= 0);
+  assert.equal(row.usage.total_tokens, 32);
+});
+
+test('formal-prose-repair 与 formal-chapter 失败路径都收尾记录错误状态与耗时', async (t) => {
+  const { dir, cleanup } = trialTemp(root, 'trace-formal-fail-');
+  t.after(cleanup);
+  const trace = createModelTrace(dir);
+  const key = 'synthetic-formal-trace-key';
+  const config = liveConfig('deepseek', key);
+  let respond = () => Response.json(responsesFixture(config.model, '不是合法 JSON'));
+  t.mock.method(globalThis, 'fetch', async () => respond());
+  await assert.rejects(runModel(config, 'formal-prose-repair', { round: 1, targets: [] }, undefined, trace), { failureCode: 'syntax' });
+  let row = trace.list()[0];
+  assert.equal(row.task, 'formal-prose-repair');
+  assert.equal(row.status, 'error');
+  assert.equal(row.httpStatus, 200);
+  assert.equal(row.failureCode, 'syntax');
+  assert.ok(row.finishedAt && Number.isFinite(row.durationMs) && row.durationMs >= 0);
+  assert.equal(row.usage.total_tokens, 32, '已收到模型回包时失败也保留用量');
+
+  respond = () => new Response('{"error":"bad"}', { status: 502 });
+  await assert.rejects(runModel(config, 'formal-chapter', { part: 1, parts: 1 }, undefined, trace), { status: 502 });
+  row = trace.list()[0];
+  assert.equal(row.task, 'formal-chapter');
+  assert.equal(row.status, 'error');
+  assert.equal(row.httpStatus, 502);
+  assert.ok(row.finishedAt && Number.isFinite(row.durationMs) && row.durationMs >= 0);
+
+  respond = () => Response.json(responsesFixture(config.model, JSON.stringify({})));
+  await assert.rejects(runModel(config, 'formal-chapter', { part: 1, parts: 1 }, undefined, trace), { failureCode: 'structure' });
+  row = trace.list()[0];
+  assert.equal(row.task, 'formal-chapter');
+  assert.equal(row.status, 'error');
+  assert.equal(row.httpStatus, 200);
+  assert.equal(row.failureCode, 'structure');
+  assert.ok(row.finishedAt && Number.isFinite(row.durationMs) && row.durationMs >= 0);
+  assert.equal(row.usage.total_tokens, 32, '已收到模型回包时失败也保留用量');
+});
+

@@ -15,7 +15,16 @@ function write(path, text) {
   const temp = path + '.tmp';
   if (!inspectStoreFiles(dirname(path), { names: [basename(path), basename(temp)] }).ok) throw new Error('Unsafe diagnostics file');
   writeFileSync(temp, text, { encoding: 'utf8', mode: 0o600, flush: true });
-  renameSync(temp, path);
+  let failure;
+  // Windows 上目标文件被短暂占用时 rename 会失败；重试几次，仍失败由调用方保留待补全结果。
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try { renameSync(temp, path); return; }
+    catch (error) {
+      failure = error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (attempt + 1));
+    }
+  }
+  throw failure;
 }
 
 function read(path, fallback) {
@@ -72,13 +81,27 @@ export function createModelTrace(directory, recording) {
   // 开发者模式默认开启；只有本机明确存过 false（作者关过）才按关闭处理。
   try { prepare(legacySettingName, settingName); enabled = read(setting, true) !== false; } catch { writeFailed = true; }
   try { prepare(traceName, traceName); } catch { writeFailed = true; }
-  const entries = () => { prepare(traceName, traceName); return read(path, []); };
+  // 写盘偶发失败时先留在内存：下一次读取/保存会把收尾结果合并进记录，不把调用永远留在 sent。
+  const pending = new Map();
+  const entries = () => {
+    prepare(traceName, traceName);
+    const rows = read(path, []);
+    for (const row of rows) {
+      const done = row?.id && pending.get(row.id);
+      if (!done) continue;
+      Object.assign(row, done);
+      fitEntry(row);
+    }
+    for (const id of [...pending.keys()]) if (!rows.some((row) => row?.id === id)) pending.delete(id);
+    return rows;
+  };
   function save(rows) {
     prepare(traceName, traceName, true);
     const records = rows.slice(-traceLimits.maxEntries).map((record) => JSON.stringify(record));
     let bytes = records.reduce((total, record) => total + Buffer.byteLength(record) + 1, 2);
     while (bytes > traceLimits.maxFileBytes) bytes -= Buffer.byteLength(records.shift()) + 1;
     write(path, '[' + records.join(',') + ']');
+    for (const id of [...pending.keys()]) if (rows.some((row) => row?.id === id)) pending.delete(id);
   }
   return {
     enabled: () => enabled,
@@ -86,7 +109,7 @@ export function createModelTrace(directory, recording) {
     writeFailed: () => enabled && writeFailed,
     setEnabled(value) { prepare(legacySettingName, settingName, true); write(setting, JSON.stringify(value)); enabled = value; return enabled; },
     list: () => entries().reverse(),
-    clear: () => save([]),
+    clear: () => { pending.clear(); save([]); },
     start(context) {
       if (!(recording?.() ?? enabled)) return null;
       const id = randomUUID();
@@ -94,12 +117,17 @@ export function createModelTrace(directory, recording) {
       return id;
     },
     finish(id, result) {
-      if (!id || !(recording?.() ?? enabled)) return;
-      const rows = entries();
-      const entry = rows.find((row) => row.id === id);
-      if (!entry) return;
-      fitEntry(Object.assign(entry, result));
-      save(rows);
+      if (!id || !(recording?.() ?? enabled)) return false;
+      pending.set(id, result);
+      try {
+        const rows = entries();
+        const entry = rows.find((row) => row.id === id);
+        if (!entry) { pending.delete(id); return false; }
+        fitEntry(Object.assign(entry, result));
+        pending.set(id, entry);
+        save(rows);
+        return true;
+      } catch { return false; }
     },
   };
 }

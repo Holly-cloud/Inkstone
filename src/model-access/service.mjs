@@ -692,7 +692,10 @@ function createResponsesStreamAccumulator(redact) {
     diagnosticError = transportFailureCopy(failureCode, hint)[0] + (failure.authorDetail ? ' ' + failure.authorDetail : '');
     throw failure;
   } finally {
-    if (sent) onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) });
+    if (sent) {
+      try { onResult?.({ ok: !errorCode, httpStatus, reason: diagnosticError, durationMs: Math.round(performance.now() - started) }); }
+      catch { /* 线路诊断回调失败不能跳过调用记录收尾 */ }
+    }
     if (traceId) {
       try { trace.finish(traceId, { response, responseBytes, usage, httpStatus, errorCode, timeoutSource, failureCode, transportStage: errorCode ? transportStage : null, transportCode, ...(privateTask && { inputHash, responseHash, redacted: true }), ...(diagnostic && { diagnostic }), ...(replyCheck && { replyCheck }), status: errorCode === 499 ? 'cancelled' : errorCode === 504 ? 'timeout' : errorCode ? 'error' : 'ok', finishedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - started) }); }
       catch { console.warn('纸间：无法补全本机模型调用记录。'); }
