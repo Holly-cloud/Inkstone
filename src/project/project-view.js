@@ -140,7 +140,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
     + '<p class="rail-foot">所有内容只保存在这台电脑上。点左侧项目切换，右侧一次只显示一项。</p></nav>';
   // 左栏是骨架：切组只换右侧的卡，主区顶部基线不动。
   return '<div class="page-shell prep-shell">' + rail
-    + '<div class="page-main"><div class="page-body prep-main">' + shown.html + '</div></div></div>';
+    + '<div class="page-main" tabindex="-1"><div class="page-body prep-main">' + shown.html + '</div></div></div>';
 }
 
 function materialFromValues(values) {

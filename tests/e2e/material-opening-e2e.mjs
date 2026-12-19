@@ -216,7 +216,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await page.locator('#dialog button[type="submit"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
     await page.locator('.page-main').waitFor();
-    assert.match(await page.locator('.page-body').innerText(), /开书素材/u);
+    assert.match(await page.locator('.page-body').innerText(), /作品素材/u);
     assert.match(await page.locator('.page-body').innerText(), /生成起步方案/u);
     await page.locator('[data-action="ai-bootstrap"]').click();
     await page.locator('[data-action="apply-artifact"]').first().waitFor();
@@ -282,30 +282,31 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await page.fill('[name="materialText"]', longOutline);
     await page.fill('[name="materialSummary"]', '全书摘要：从旧信查到真相。');
     await page.waitForTimeout(150);
-    assert.match(await page.locator('[data-material-note]').innerText(), /筹备全书，模型会分批收到摘要与相关原文片段/u);
+    assert.match(await page.locator('[data-material-note]').innerText(), /准备全书，模型会分批收到摘要与相关原文片段/u);
     await page.locator('#dialog button[type="submit"]').click();
     await page.locator('#formal-preparation-card').waitFor();
     let book = load();
     assert.equal(book.production.usedCalls, 0, '创建和保存素材不调用模型');
     assert.equal(book.material.kind, 'outline');
     assert.equal(book.material.summary, '全书摘要：从旧信查到真相。');
+    await page.locator('#formal-preparation-card .prep-scope summary').click();
     const coverage = await page.locator('#formal-preparation-card [data-material-coverage]').innerText();
-    assert.match(coverage, /开书素材：小说大纲/u);
+    assert.match(coverage, /作品素材：小说大纲/u);
     assert.match(coverage, /不是全文/u);
     assert.match(await page.locator('#formal-preparation-card').innerText(), /未做全书 AI 忠实度校验/u);
     // 首次启动有素材：先弹明确发送确认；取消不扣额度。
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     const confirm = page.locator('#dialog[open]');
     await confirm.waitFor();
     const confirmText = await confirm.innerText();
-    assert.match(confirmText, /会按开书素材开始筹备/u);
+    assert.match(confirmText, /会按作品素材开始准备/u);
     assert.match(confirmText, /发送范围：/u);
     assert.match(confirmText, /不是全文/u);
     assert.match(confirmText, /本次不生成正文/u);
     assert.match(confirmText, /共 9 批/u);
     await confirm.getByRole('button', { name: '取消' }).click();
     assert.equal(load().production.usedCalls, 0, '取消首次确认不扣调用');
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await page.locator('#dialog[open]').getByRole('button', { name: '确认发送并启动' }).click();
     await poll(() => load().production.phase === 'ready', '素材正式档筹备未放行', 60000);
     book = load();
@@ -369,9 +370,10 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.ok(reference.chapters.every((chapter) => !chapter.body && !chapter.imported), '范本参考不导入正文');
     assert.equal(reference.material.kind, 'manuscript');
     assert.equal(reference.material.usage, 'reference');
+    await page.locator('#formal-preparation-card .prep-scope summary').click();
     assert.match(await page.locator('#formal-preparation-card [data-material-coverage]').innerText(), /已有正文 · 范本参考/u);
-    // 首次启动筹备再次显示范本参考声明，并提示规模差异；取消不扣额度。
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    // 首次开始准备再次显示范本参考声明，并提示规模差异；取消不扣额度。
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     const refConfirm = page.locator('#dialog[open]');
     await refConfirm.waitFor();
     const refConfirmText = await refConfirm.innerText();
@@ -409,17 +411,18 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.ok(cont.chapters.slice(0, 3).every((chapter) => chapter.imported?.locked === true && chapter.state === '已完成' && chapter.body.length > 0), '前 K 章导入并占名额');
     assert.equal(cont.chapters[3].imported, undefined);
     assert.equal(cont.chapters[3].body, '');
+    await page.locator('#formal-preparation-card .prep-scope summary').click();
     const coverageText = await page.locator('#formal-preparation-card [data-material-coverage]').innerText();
     assert.match(coverageText, /已有正文 · 正文续写 · .*已导入前 3 章/u);
     assert.match(coverageText, /已导入前 3 章已有正文（当前正文共 \d+ 字节，完整提供、不截断）/u);
     assert.match(await page.locator('#formal-preparation-card [data-material-check]').innerText(), /前 3 章为作者原稿并受保护，不会由 AI 重写/u);
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await page.locator('#dialog[open]').waitFor();
     const contConfirmText = await page.locator('#dialog[open]').innerText();
     assert.match(contConfirmText, /已导入前 3 章已有正文（完整正文共 \d+ 字节，受保护，不参与 AI 重写）/u);
     assert.match(contConfirmText, /第 4–20 章为后续规划/u);
-    assert.match(contConfirmText, /全部候选校验通过后不会自动发布/u);
-    assert.match(contConfirmText, /核对后手动发布/u);
+    assert.match(contConfirmText, /全部内容检查通过后不会自动定稿/u);
+    assert.match(contConfirmText, /核对后手动定稿/u);
     await page.locator('#dialog[open]').getByRole('button', { name: '确认发送并启动' }).click();
     await poll(() => load().production.pendingPlan?.status === 'review' && !load().production.plan, '含导入正文未停在待发布', 60000);
     cont = load();
@@ -455,10 +458,10 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.match(await handoffPanel.innerText(), /已导入前 3 章的事实与交接提取完成，可从第 4 章续写/u);
     // 从第 4 章续写；生成后前 3 章原稿逐字不变。
     await page.locator('.page-rail-item[data-value="results"]').click();
-    await page.getByRole('button', { name: '前往正文', exact: true }).click();
+    await page.getByRole('button', { name: '去写正文', exact: true }).click();
     await page.waitForSelector('.writing-console');
     assert.match(await page.locator('#chapter-heading').innerText(), /核验第 4 份港务记录/u);
-    assert.match(await page.locator('.material-import-banner').innerText(), /已导入开书已有正文前 3 章（受保护，AI 不会重写）；后续从第 4 章续写/u);
+    assert.match(await page.locator('.material-import-banner').innerText(), /已导入作品素材中的已有正文前 3 章（受保护，AI 不会重写）；后续从第 4 章续写/u);
     const importedBodies = cont.chapters.slice(0, 3).map((chapter) => chapter.body);
     await page.locator('[data-action="production-single"]').click();
     await page.locator('#dialog[open]').waitFor();

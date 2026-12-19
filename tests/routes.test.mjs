@@ -184,7 +184,7 @@ test('runModel：润色将草稿与结构化写法指令分开', async (context)
 });
 
 test('runModel：未配置、未知任务、模型空回复都被拒绝', async () => {
-  await assert.rejects(() => runModel({ mode: 'unavailable' }, 'revise', {}), /没有可用模型线路，无法生成/);
+  await assert.rejects(() => runModel({ mode: 'unavailable' }, 'revise', {}), /模型设置里没有可用模型，无法生成/);
   await assert.rejects(() => runModel({ mode: 'live', model: 'm', endpoint: 'http://127.0.0.1:1/v1/chat/completions' }, 'nope', {}), /任务或创作资料格式不正确/);
   const server = createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: '   ' }, finish_reason: 'stop' }] }));
@@ -210,7 +210,7 @@ test('预览 HTTP：无线路拒绝普通生成，有线路也拒绝正式和试
   try {
     const missing = await post('draft');
     assert.equal(missing.status, 503);
-    assert.deepEqual(await missing.json(), { error: '没有可用模型线路，无法生成。请检查 .env 后重启。' });
+    assert.deepEqual(await missing.json(), { error: '模型设置里没有可用模型，无法生成。请检查 .env 后重启。' });
     config = { mode: 'live', endpoint: 'http://127.0.0.1:0', model: 'test-only' };
     for (const task of ['formal-prepare', 'formal-chapter', 'formal-prose-repair', 'formal-handoff', 'trial-chapter']) {
       const response = await post(task);

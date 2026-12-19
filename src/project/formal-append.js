@@ -32,7 +32,7 @@ export function appendBaseline(book, purpose = '') {
 
 export function beginAppend(book, count, purpose = '') {
   const p = book.production;
-  if (!p?.plan || !['ready', 'writing'].includes(p.phase)) throw new Error('请先放行正式计划。');
+  if (!p?.plan || !['ready', 'writing'].includes(p.phase)) throw new Error('请先定稿并使用写作计划。');
   if (p.append) throw new Error('已有未发布的追加计划，请先发布或取消。');
   if (!Number.isSafeInteger(count) || count < 1 || count > 80) throw new Error('追加章数需为 1–80。');
   const baseline = appendBaseline(book, purpose);
@@ -123,7 +123,7 @@ export function validateAppendPlan(book) {
   const tail = book.chapters.find(chapter => chapter.id === append.baseTailId);
   fail(append.basePlanVersion === p.planVersion, '追加基线计划版本已变化，请重新计算基线。');
   fail(Boolean(tail) && tail.state === '已完成' && tail.version === append.baseTailVersion && !tail.recheck?.some(row => row.hard), '尾章版本已变化或未定稿，基线失效，请重新计算。');
-  fail(append.outlines.length === append.requestedCount && append.chapterIds.length === append.requestedCount && append.outlines.every((outline, index) => outline?.id === append.chapterIds[index]), '追加章数与章纲不匹配。');
+  fail(append.outlines.length === append.requestedCount && append.chapterIds.length === append.requestedCount && append.outlines.every((outline, index) => outline?.id === append.chapterIds[index]), '追加章数与每章写作安排不匹配。');
   fail(append.chapterIds.every(chapterId => {
     const chapter = book.chapters.find(item => item.id === chapterId);
     return chapter && chapter.state === '已规划' && !chapter.body.trim() && !chapter.pendingDraft && !chapter.history.length && !chapter.adoption;

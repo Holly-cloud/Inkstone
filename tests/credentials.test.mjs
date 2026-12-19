@@ -22,7 +22,7 @@ attach({
   },
 });
 
-const unknownLine = (error) => error.publicMessage === '找不到这个账号的模型线路。';
+const unknownLine = (error) => error.publicMessage === '找不到这个账号的模型设置。';
 
 test('没有保存密钥时不能生成；目录给出网关与四条线路', () => {
   cipher = null;
@@ -37,7 +37,7 @@ test('没有保存密钥时不能生成；目录给出网关与四条线路', ()
   ]);
   assert.ok(catalog.lines.every(({ available }) => available === true));
   assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'gateway', 'lineId', 'model', 'name', 'purpose']);
-  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ Pa 线路填写。');
+  return assert.rejects(credentials.resolve('draft'), (error) => error.publicMessage === 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ Pa 线路填写。');
 });
 
 test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原映射', async () => {
@@ -118,8 +118,8 @@ test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 
   setRoleLines({ plan: 'bl' });
   assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
   await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
-  await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'BL 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ BL 线路填写。');
-  assert.throws(() => credentials.resolveLocalLine('gc'), (error) => error.publicMessage === 'GC 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ GC 线路填写。');
+  await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'BL 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ BL 线路填写。');
+  assert.throws(() => credentials.resolveLocalLine('gc'), (error) => error.publicMessage === 'GC 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ GC 线路填写。');
   assert.deepEqual(credentials.localMissingLines(), [
     { id: 'gc', name: 'GC 线路', mode: 'unavailable' },
     { id: 'bl', name: 'BL 线路', mode: 'unavailable' },

@@ -104,7 +104,7 @@ test('助手只读工具 list-techniques 只返回标题/类型/启停，不含�
   assert.doesNotThrow(() => validateTool(plan, context));
   assert.deepEqual(nativeReadPlan({ name: 'list-techniques', arguments: '{}' }, context), plan);
   const { label, text } = readData(plan, { book });
-  assert.match(label, /爽点技法/u);
+  assert.match(label, /吸引读者的写法/u);
   assert.match(text, /公开验伪反打/u);
   assert.match(text, /认知反转/u);
   assert.match(text, /未启用/u, '草稿卡显示未启用');

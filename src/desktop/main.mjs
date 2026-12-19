@@ -122,7 +122,7 @@ function recordDiagnosis(line, result) {
 }
 
 function lineDiagnosis(line) {
-  if (typeof line !== 'string' || !Object.hasOwn(lines, line)) fail('模型线路不存在。');
+  if (typeof line !== 'string' || !Object.hasOwn(lines, line)) fail('找不到对应的模型设置。');
   const { model, endpoint, protocol } = lineConfig(line, '');
   const key = offlineTrial ? { selected: 'builtin', mode: 'unavailable' } : credentials.localKeyStatus(lines[line].gateway);
   const { last, successAt } = store.lineDiagnosis(line);
@@ -254,19 +254,19 @@ function registerHandlers() {
   });
   const migrationBook = (projectId) => {
     const book = JSON.parse(store?.getSnapshot() ?? 'null')?.projects.find((item) => item.id === projectId);
-    if (!book?.migration) fail('当前作品不是迁书作品。');
+    if (!book?.migration) fail('当前作品不是参考旧书作品。');
     return book;
   };
-  const migrationSourceId = (value) => { if (typeof value !== 'string' || !/^[a-f0-9-]{8,64}$/iu.test(value)) fail('迁书来源标识无效。'); return value; };
+  const migrationSourceId = (value) => { if (typeof value !== 'string' || !/^[a-f0-9-]{8,64}$/iu.test(value)) fail('旧书来源标识无效。'); return value; };
   const mRoot = () => migrationRoot(app.getPath('userData'));
   handle('migration:choose-source', async () => {
-    const choice = await dialog.showOpenDialog(win, { title: '选择原书 TXT', filters: [{ name: 'TXT 文本', extensions: ['txt', 'md'] }], properties: ['openFile'] });
+    const choice = await dialog.showOpenDialog(win, { title: '选择旧书 TXT', filters: [{ name: 'TXT 文本', extensions: ['txt', 'md'] }], properties: ['openFile'] });
     if (choice.canceled || !choice.filePaths?.length) return null;
     return stageSourceFile(mRoot(), choice.filePaths[0]);
   });
   handle('migration:import-text', (fileName, bytes) => {
     if (!bytes || typeof bytes !== 'object' || typeof bytes.length !== 'number') fail('读取的文件无效。');
-    return stageSourceBytes(mRoot(), new Uint8Array(bytes), { fileName: typeof fileName === 'string' ? fileName.slice(0, 200) : '原书.txt' });
+    return stageSourceBytes(mRoot(), new Uint8Array(bytes), { fileName: typeof fileName === 'string' ? fileName.slice(0, 200) : '旧书.txt' });
   });
   handle('migration:discard-stage', (token) => { discardStaged(mRoot(), token); return true; });
   handle('migration:save-source', (payload) => {
@@ -279,7 +279,7 @@ function registerHandlers() {
   });
   handle('migration:save-index', (projectId, chapters) => {
     const book = migrationBook(projectId);
-    if (book.production?.plan) fail('计划已发布，迁书资料只读。');
+    if (book.production?.plan) fail('写作计划已可使用，参考旧书资料只能查看。');
     const sourceId = migrationSourceId(book.migration.source?.sourceId);
     return updateSourceIndex(mRoot(), book.id, sourceId, chapters);
   });
@@ -450,7 +450,7 @@ function registerHandlers() {
     return roleCatalog();
   });
   handle('model:set-line-model', (lineId, model) => {
-    if (!isLineModel(lineId, model)) fail('模型线路或模型不存在。');
+    if (!isLineModel(lineId, model)) fail('模型设置里找不到这个模型。');
     const lineModels = setLineModels({ ...appConfig.get().lineModels, [lineId]: model });
     appConfig.update({ lineModels });
     return roleCatalog();
@@ -464,7 +464,7 @@ function registerHandlers() {
   handle('model:logout', async () => { await credentials.logout(); return true; });
   handle('model:configure', async (action, key, gateway = 'pa') => {
     if (offlineTrial) fail('离线试用不保存模型密钥；如需真实使用，请运行 npm run trial -- --live。');
-    if (!Object.hasOwn(gateways, gateway)) fail('模型线路不存在。');
+    if (!Object.hasOwn(gateways, gateway)) fail('找不到对应的模型设置。');
     const setKeySource = (source) => {
       if (gateway === 'pa') appConfig.update({ localKeySource: source });
       else appConfig.update({ gatewayKeySources: { ...appConfig.get().gatewayKeySources, [gateway]: source } });
@@ -554,7 +554,7 @@ function registerHandlers() {
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
       const p = book?.production, batch = p?.writingBatch;
       const attempt = batch?.attempt;
-      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts) || !batch.parts.every(part => typeof part === 'string' && part.trim())) fail('正式正文未到已放行并保存的批次检查点。');
+      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts) || !batch.parts.every(part => typeof part === 'string' && part.trim())) fail('正式正文未到已定稿并保存的批次检查点。');
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
       if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
       if (!chapter || chapter.planVersion !== batch.planVersion || !attempt || attempt.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式正文调用无效或已使用。');
@@ -571,7 +571,7 @@ function registerHandlers() {
       if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正文修复输入格式无效。');
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
       const p = book?.production, batch = p?.writingBatch, repair = batch?.repair;
-      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已放行并保存的批次检查点。');
+      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已定稿并保存的批次检查点。');
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
       if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
       if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
@@ -591,7 +591,7 @@ function registerHandlers() {
       const appendBatch = isFormal(book) && p?.append ? nextAppendBatch(book) : null;
       const batch = appendBatch ?? (p?.phase === 'plan' ? nextFormalRequest(book) : null);
       const basis = appendBatch ? p?.append?.basis : p?.pendingPlan?.basis;
-      if (migrationNeedsMapping(book)) fail('请先在「写作准备」的「迁书」里确认新题材、新设定与重构映射，再开始筹备。');
+      if (migrationNeedsMapping(book)) fail('请先在「写作准备」的「参考旧书写新书」里确认新书设定，再开始准备。');
       if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
       input = appendBatch ? appendInput(book, appendBatch) : formalInput(book, batch);
       if (!appendBatch) inspectReply = text => inspectFormalReply(book, batch, text);
@@ -633,11 +633,11 @@ function registerHandlers() {
     const migrationTask = typeof task === 'string' && task.startsWith('migration-');
     if (migrationTask) {
       const allowed = ['migration-extract', 'migration-merge', 'migration-abstract', 'migration-map', 'migration-review'];
-      if (!allowed.includes(task) || trial || !input || typeof input !== 'object' || Array.isArray(input) || typeof input.projectId !== 'string') fail('迁书模型请求无效。');
+      if (!allowed.includes(task) || trial || !input || typeof input !== 'object' || Array.isArray(input) || typeof input.projectId !== 'string') fail('旧书分析模型请求无效。');
       const book = JSON.parse(store?.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
-      if (!book?.migration) fail('当前作品不是迁书作品。');
-      if (['migration-map', 'migration-review'].includes(task) && !book.migration.profile?.confirmedAt) fail('迁书蓝图尚未确认。');
-      if (task === 'migration-review' && !book.production?.plan) fail('计划放行后才能评审正文。');
+      if (!book?.migration) fail('当前作品不是参考旧书作品。');
+      if (['migration-map', 'migration-review'].includes(task) && !book.migration.profile?.confirmedAt) fail('旧书结构尚未确认。');
+      if (task === 'migration-review' && !book.production?.plan) fail('写作计划定稿后才能点评正文。');
     }
     const transport = stub ? testTransports.trialTransport
       : techniqueTask ? testTransports?.techniqueTransport : migrationTask ? testTransports?.migrationTransport : task === 'draft' ? testTransports?.draftTransport : task === 'assistant' ? testTransports?.assistantTransport : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
@@ -727,7 +727,7 @@ function registerHandlers() {
         const code = failure.failureCode;
         const reason = failure.transportHint ? transportFailureCopy(code, failure.transportHint)[0] : failure.message;
         const lineName = line && Object.hasOwn(lines, line) ? lineLabel(line) : name;
-        const formatLabel = task === 'technique-extract' ? '范本拆解' : '迁书';
+        const formatLabel = task === 'technique-extract' ? '范本拆解' : '旧书分析';
         const detailText = ['syntax', 'structure', 'incomplete'].includes(code) ? '模型回包未通过' + formatLabel + '格式校验（去内容化诊断）。' : '';
         const cleanDiagnostic = { failureCode: code, code, task, lineLabel: lineName, model: lineModel(line), httpStatus: failure.diagnostic?.httpStatus ?? null, responseBytes: failure.diagnostic?.responseBytes ?? null, redacted: true };
         fail(lineName ? `${lineName}：${reason}` : reason, code, failure.transportHint, detailText, cleanDiagnostic, withRoute ? { modelRoute: route } : undefined);

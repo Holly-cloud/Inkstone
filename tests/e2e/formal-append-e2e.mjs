@@ -71,13 +71,13 @@ try {
   await page.fill('[name="title"]', '潮门续篇专项');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');
-  await page.getByRole('button', { name: '开书', exact: true }).click();
+  await page.getByRole('button', { name: '新建作品', exact: true }).click();
   await saved();
 
-  await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+  await page.getByRole('button', { name: '开始准备', exact: true }).click();
   const released = await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await page.locator('.page-rail-item[data-value="results"]').click();
-  await page.getByRole('button', { name: '前往正文', exact: true }).click();
+  await page.getByRole('button', { name: '去写正文', exact: true }).click();
   const originalIds = released.chapters.map((chapter) => chapter.id);
 
   // 尾章定稿：续写基线只读取最后定稿章及版本。
@@ -147,7 +147,7 @@ try {
   assert.ok(staged.chapters.slice(80).every((chapter) => !chapter.body && chapter.state === '已规划'));
 
   await action('production-append-release').click();
-  await dialog().getByRole('button', { name: '发布新计划版', exact: true }).click();
+  await dialog().getByRole('button', { name: '定稿新写作计划', exact: true }).click();
   const published = await until('计划 v2 已发布', (book) => book.production.planVersion === 2 && !book.production.append);
   assert.equal(published.production.plan.kind, 'append');
   assert.equal(published.production.plan.outlines.length, 100);
@@ -175,7 +175,7 @@ try {
   assert.equal(single.production.append.segments.length, 0);
   assert.equal(single.chapters.length, 101);
   await action('production-append-release').click();
-  await dialog().getByRole('button', { name: '发布新计划版', exact: true }).click();
+  await dialog().getByRole('button', { name: '定稿新写作计划', exact: true }).click();
   const final = await until('计划 v3 已发布', (book) => book.production.planVersion === 3 && !book.production.append);
   assert.equal(final.production.plan.outlines.length, 101);
   assert.equal(final.production.plan.segments.length, 5);

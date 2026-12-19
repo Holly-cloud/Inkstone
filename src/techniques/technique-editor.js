@@ -324,7 +324,7 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
   async function show() {
     const book = project();
     if (!book) return;
-    if (!desktop?.techniqueListSources) { notice('范本与爽点需要在桌面应用中打开。'); return; }
+    if (!desktop?.techniqueListSources) { notice('「吸引读者的写法」需要在桌面应用中打开。'); return; }
     if (state.open) return;
     state.open = true; state.book = book; state.error = ''; state.confirm = null; state.progress = null;
     state.extractPlan = null; state.viewingSource = null; state.editingCard = null; state.cardDraft = null;

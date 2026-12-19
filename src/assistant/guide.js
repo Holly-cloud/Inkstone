@@ -47,7 +47,7 @@ function formalStep(book) {
   const review = reviewStep(book);
   if (review) return review;
   if (book.chapters.every((chapter) => chapter.state === '已完成')) return { key: 'done',
-    text: '主干已经走完：全书定稿。\n接下来只剩续篇（追加章节并生成续篇章纲）或收尾整理。' };
+    text: '主干已经走完：全书定稿。\n接下来只剩续篇（追加章节并生成续篇每章写作安排）或收尾整理。' };
   const next = book.chapters.find((chapter) => chapter.state !== '已完成'), n = number(book, next);
   return { key: 'write:' + next.id,
     text: '可以开写第 ' + n + ' 章：每章写作安排都在这一章里。\n为什么现在写：' + (n === 1 ? '计划刚定稿，依据最齐' : '前 ' + (n - 1) + ' 章已定稿，事实依据齐了') + '；生成后进待审，定稿由你决定。' };

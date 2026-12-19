@@ -34,7 +34,7 @@ function host({ own = null, builtin = null } = {}) {
 test('没有内置也没有自己的密钥：明确不可用', async () => {
   host();
   assert.deepEqual(status(), { mode: 'unavailable' });
-  assert.throws(() => resolve('draft'), (error) => error.publicMessage === 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ Pa 线路填写。');
+  assert.throws(() => resolve('draft'), (error) => error.publicMessage === 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ Pa 线路填写。');
 });
 
 test('有内置密钥、自己没填过时直接可用，界面与状态拿不到裸密钥', async () => {

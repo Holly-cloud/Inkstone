@@ -31,7 +31,7 @@ function actionFor(task, state) {
     }
     return '';
   }
-  const label = task.kind === 'formal-prepare' ? '查看筹备'
+  const label = task.kind === 'formal-prepare' ? '查看准备进度'
     : task.kind === 'formal-append' ? '查看续篇'
     : task.kind === 'review-generate' ? '查看批注'
     : task.kind === 'review-apply' ? '查看修订'

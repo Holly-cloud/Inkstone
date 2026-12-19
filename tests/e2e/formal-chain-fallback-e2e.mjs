@@ -30,8 +30,8 @@ test('筹备主线路不合规时临时用基础岗位模型重试成功，后�
     await page.fill('[name="title"]', '潮门 · 基础回退');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '开书', exact: true }).click();
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '新建作品', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '基础岗位重试后没有跑到放行');
     const state = load().production;
     assert.equal(state.usedCalls, 19, '回退只算原任务一次调用，后续批次正常各计一次');
@@ -77,8 +77,8 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
     await page.fill('[name="title"]', '潮门 · 回退失败');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '开书', exact: true }).click();
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '新建作品', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => load().production.preparation, '没有留下失败现场');
     const state = load().production;
     assert.equal(state.usedCalls, 1, '两个模型都失败后停止，不叠加旧重试额度');
@@ -93,13 +93,13 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
     assert.ok(notices.includes(fallbackFailedNotice), '基础岗位也失败后的说明：' + JSON.stringify(notices));
     const diagnostic = diagnosticText(state.preparation.diagnostic);
     assert.match(diagnostic, /降级提示：AI刚才流口水了，正在让deepseek接手。/u);
-    assert.match(diagnostic, /原模型尝试：BL 线路 · GPT · gpt-6\.2-sol.*错误码 syntax/u);
+    assert.match(diagnostic, /原模型尝试：BL 线路 · GPT · gpt-6\.3-astra.*错误码 syntax/u);
     assert.match(diagnostic, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash.*错误码 structure/u);
     const card = page.locator('#formal-preparation-card');
     await card.getByText('错误码：syntax', { exact: true }).waitFor();
     await card.locator('.failure-attempts').waitFor();
     const attemptsText = await card.locator('.failure-attempts').innerText();
-    assert.match(attemptsText, /主岗位[\s\S]*BL 线路 · GPT · gpt-6\.2-sol[\s\S]*→ syntax[\s\S]*基础岗位[\s\S]*Pa 线路 · DeepSeek · deepseek-flash[\s\S]*→ structure/u);
+    assert.match(attemptsText, /主岗位[\s\S]*BL 线路 · GPT · gpt-6\.3-astra[\s\S]*→ syntax[\s\S]*基础岗位[\s\S]*Pa 线路 · DeepSeek · deepseek-flash[\s\S]*→ structure/u);
     assert.match(await card.locator('.failure-fallback').innerText(), /^AI刚才流口水了，正在让deepseek接手。$/u);
     await card.locator('details[data-error-probe] summary').click();
     const probe = await card.locator('details[data-error-probe] pre').innerText();
@@ -113,15 +113,15 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
     const detail = await card.locator('details.failure-diagnostic pre').innerText();
     assert.match(detail, /重试情况：模型未按要求返回，已尝试基础岗位重试仍失败/u);
     assert.match(detail, /降级提示：AI刚才流口水了，正在让deepseek接手。/u);
-    assert.match(detail, /原模型尝试：BL 线路 · GPT · gpt-6\.2-sol/u);
+    assert.match(detail, /原模型尝试：BL 线路 · GPT · gpt-6\.3-astra/u);
     assert.match(detail, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash/u);
     await page.locator('.task-trigger').click();
     await page.locator('.task-panel').waitFor();
-    const failedTask = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '筹备基础资料' }).first();
+    const failedTask = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '准备基础内容' }).first();
     await failedTask.waitFor();
     const taskText = await failedTask.innerText();
     assert.match(taskText, /基础岗位/u);
-    assert.match(taskText, /BL 线路 · GPT · gpt-6\.2-sol[\s\S]*Pa 线路 · DeepSeek · deepseek-flash/u);
+    assert.match(taskText, /BL 线路 · GPT · gpt-6\.3-astra[\s\S]*Pa 线路 · DeepSeek · deepseek-flash/u);
     assert.match(taskText, /AI刚才流口水了，正在让deepseek接手。/u);
     const rows = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value
       .filter((row) => row.task === 'formal-prepare').reverse();

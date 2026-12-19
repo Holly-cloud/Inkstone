@@ -1,7 +1,7 @@
 // 核心链路端到端：在真实运行的应用里走一遍（双重隔离：工作区内假 profile + 试用标记）
 // 载入一章 → 建批注 → 生成修订提案 → 行内与双栏对比 → 接受即写入 → 撤销 → 拒绝并填理由 → 再生成 → 修订记录可查，
 // 并核对「未经接受，正文不变」与「原文改动后批注 stale、旧提案作废」。
-// 修订用离线假实现；真实线路只验证「没有密钥时会打开模型线路对话框、不发请求」。
+// 修订用离线假实现；真实线路只验证「没有密钥时会打开模型设置对话框、不发请求」。
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
@@ -567,12 +567,12 @@ await run('面板接管 AI 控制区那一列', async () => {
   check('关闭面板后 AI 控制区滚动位置与展开状态保留', closed.aiScroll === before.aiScroll && closed.aiExpanded === before.aiExpanded, `滚动 ${before.aiScroll}→${closed.aiScroll} / 展开 ${before.aiExpanded}→${closed.aiExpanded}`);
 });
 
-await run('真实线路：没有密钥时跳到模型线路页，不生成提案', async () => {
+await run('真实线路：没有密钥时跳到模型设置页，不生成提案', async () => {
   await openPanel(page);
   check('默认修订模型是纸间线路', (await page.inputValue('#review-provider')) === 'zhijian');
   await cardOf(page, styleAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.nav [data-value="models"][aria-current="page"]');
-  check('没有密钥时跳到模型线路页而非打开弹窗', (await page.locator('dialog[open]').count()) === 0);
+  check('没有密钥时跳到模型设置页而非打开弹窗', (await page.locator('dialog[open]').count()) === 0);
   await page.locator('.nav [data-value="write"]').click();
   await waitFor(page, '.review-paragraphs .review-para');
   await openPanel(page);

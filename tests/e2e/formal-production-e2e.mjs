@@ -16,12 +16,12 @@ import { lineConfig, lineFor } from '../../src/model-access/routes.js';
 const root = resolve(fileURLToPath(new URL('../../',import.meta.url)));
 // 横向标签与真实批次一一对应：每个标签直接显示候选内容或空态。
 const results = [
-  ['story', /7\/7 项/u, '命题', /承担|代价/u],
-  ['world', /条设定.*条关系/u, '关系', /许灯.*宁舟/su],
-  ['timeline', /件事件.*条伏笔/u, '按故事时间', /发现半枚印章.*完成返港交接/su],
+  ['story', /7\/7 项/u, '核心主题', /承担|代价/u],
+  ['world', /条设定.*条关系/u, '人物', /许灯.*宁舟/su],
+  ['timeline', /件事.*条伏笔/u, '按故事发生顺序', /发现半枚印章.*完成返港交接/su],
   ['volumes', /\d+ 卷/u, '潮门开局', /开篇.*推进证据链|全书收束/su],
   ['segments', /卷.*段/u, '疑案开局', /第 1–20 章/su],
-  ['outlines', /章已有章纲/u, '第 1 章', /核验第 1 份港务记录/su],
+  ['outlines', /章已有安排/u, '第 1 章', /核验第 1 份港务记录/su],
 ];
 async function checkResults(page, badge, empty = false) {
   await page.locator('.page-rail-item[data-value="results"]').click();
@@ -35,9 +35,8 @@ async function checkResults(page, badge, empty = false) {
     } else {
       await panel.locator('.badge').filter({ hasText: badge }).waitFor();
       assert.match(await panel.innerText(), summary);
-      await panel.locator('.result-item-head').filter({ hasText: detail }).first().waitFor();
-      assert.match(await panel.innerText(), body);
-      assert.equal(await panel.locator('details').count(), 0, '内容直接可读，内部不再折叠');
+      await panel.getByText(detail).first().waitFor();
+      assert.match(await panel.innerText(), body);
     }
   }
   // 看完产出回到筹备组，后面的筹备操作都在那张卡上。
@@ -85,7 +84,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
     await page.waitForFunction(() => { const node = document.getElementById('dialog'); return node && !node.classList.contains('is-resizing') && node.dataset.creationLayout === 'wide'; });
     assert.equal(await page.locator('[data-mode-hint], [data-call-hint], details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
     assert.ok(await page.locator('.create-ext').isVisible());
-    assert.ok(await page.getByRole('textbox', { name: '全书创作指导' }).isVisible());
+    assert.ok(await page.getByRole('textbox', { name: '全书写作指导' }).isVisible());
     const creationBox = await page.locator('#dialog').evaluate(node => { const r = node.getBoundingClientRect(); return { w: Math.round(r.width), cx: (r.left + r.right) / 2, inner: innerWidth }; });
     assert.equal(creationBox.w, 840);
     assert.ok(Math.abs(creationBox.cx - creationBox.inner / 2) <= 1, JSON.stringify(creationBox));
@@ -98,12 +97,12 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
       await openHomeProject(page, boundary.title);
       await page.click('[data-action="production-run"]');
       await page.locator('#dialog').getByRole('button', {name:'准备下一批', exact:true}).click();
-      await page.locator('.preparation-progress').filter({ hasText: '调用：84/84' }).waitFor();
+      await page.locator('.preparation-progress').filter({ hasText: 'AI 已用 84 / 84 次' }).waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       assert.equal(load().production.usedCalls, 84);
       assert.ok(load().production.pendingPlan.story);
       assert.equal(await page.locator('[data-action="production-run"]').count(), 0);
-      await page.locator('.preparation-blocker').filter({ hasText: '调用上限已用尽' }).waitFor();
+      await page.locator('.preparation-blocker').filter({ hasText: 'AI 生成次数已用完' }).waitFor();
       await page.locator('[data-action="home"]').first().click();
     }
     await openHomeProject(page, title);
@@ -114,8 +113,8 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
       await checkResults(page, '暂无结果', true);
       assert.deepEqual(load(), before);
       for (const [view, copy] of [
-        ['threads', /筹备放行后，如有伏笔安排/u],
-        ['outline', /章纲将在筹备放行后显示/u],
+        ['threads', /准备完成并定稿后，如有伏笔安排/u],
+        ['outline', /每章写作安排将在准备完成并定稿后显示/u],
       ]) {
         await openPage(page, view);
         const content = page.locator('.page');
@@ -126,7 +125,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
         await page.keyboard.press('Escape');
       }
       await page.locator('.nav [data-value="write"]').press('Enter');
-      await page.getByText('计划放行后才能生成正文。').waitFor();
+      await page.getByText('写作计划定稿后才能生成正文。').waitFor();
       assert.equal(await page.locator('#formal-preparation-card').count(), 0);
       await page.locator('.nav [data-value=project]').click();
       await page.locator('.page-rail-item[data-value="prep"]').click();
@@ -165,9 +164,9 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
         assert.equal((await load()).production.usedCalls,0);
         await run.click();
       }
-      await dialog.getByRole('button',{name:i === 0 && offset ? '按当前资料重建候选' : '准备下一批',exact:true}).click({timeout:4000});
+      await dialog.getByRole('button',{name:i === 0 && offset ? '用当前资料重新生成' : '准备下一批',exact:true}).click({timeout:4000});
       const calls = i + 1 + offset + (i >= 4 ? count / 20 - 1 : 0);
-      const progress = page.locator('.preparation-progress').filter({hasText: new RegExp('^调用：'+calls+'/')});
+      const progress = page.locator('.preparation-progress').filter({hasText: new RegExp('^AI 已用 ' + calls + ' \\/ ')});
       await progress.waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
@@ -182,7 +181,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
         await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
         await page.locator('.page-rail-item[data-value="results"]').click();
         await page.locator('.prep-tab[data-value="outlines"]').click();
-        await page.locator('#formal-results-card .prep-content').getByText(/5\/\d+ 章已有章纲/u).waitFor();
+        await page.locator('#formal-results-card .prep-content').getByText(/5\/\d+ 章已有安排/u).waitFor();
         await page.locator('.page-rail-item[data-value="prep"]').click();
       }
       const book=await load();
@@ -216,7 +215,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
     const pending = await exportBook(pendingPath);
     assert.deepEqual(pending.production.pendingPlan, load().production.pendingPlan);
     const beforeReading = load().production;
-    await checkResults(page, '候选 · 待发布');
+    await checkResults(page, '候选 · 待定稿');
     assert.deepEqual(load().production, beforeReading, '读取候选不写库、不增加调用');
     if (count === 60) {
       await page.locator('.page-rail-item[data-value="results"]').click();
@@ -225,22 +224,22 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
       await page.screenshot({ path: join(root, '.tmp', 'preparation-evidence', 'page-shell.png'), fullPage: true });
       await page.locator('.page-rail-item[data-value="prep"]').click();
       const card = page.locator('#formal-preparation-card');
-      assert.match(await card.innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
-      assert.equal(await card.locator('.preparation-state').innerText(), '筹备完成，待放行');
-      assert.equal(await card.locator('.preparation-progress').innerText(), '调用：20/90');
+      assert.match(await card.innerText(), /AI 将使用哪些内容/u, '发送范围收在折叠块里');
+      assert.equal(await card.locator('.preparation-state').innerText(), '已生成，等待定稿');
+      assert.equal(await card.locator('.preparation-progress').innerText(), 'AI 已用 20 / 90 次');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);
-      assert.equal(await card.locator('.button.primary').count(), 0, '发布主按钮只在产出与发布页');
+      assert.equal(await card.locator('.button.primary').count(), 0, '定稿主按钮只在生成结果页');
       await page.locator('.page-rail-item[data-value="results"]').click();
       const resultCard = page.locator('#formal-results-card');
       assert.equal(await resultCard.locator('.prep-footer .button.primary').count(), 1);
-      assert.equal(await resultCard.locator('.prep-footer .button.primary').innerText(), '发布并放行');
+      assert.equal(await resultCard.locator('.prep-footer .button.primary').innerText(), '定稿并使用');
       mkdirSync(join(root, '.tmp', 'formal-chain-evidence'), { recursive: true });
       await page.screenshot({ path: join(root, '.tmp', 'formal-chain-evidence', '05-ready-to-release.png') });
     }
     await page.locator('.page-rail-item[data-value="results"]').click();
     await page.click('[data-action="production-release"]');
-    await page.locator('#dialog').getByRole('button',{name:'发布并放行',exact:true}).click();
-    await page.getByRole('button', { name: '前往正文', exact: true }).click();
+    await page.locator('#dialog').getByRole('button',{name:'定稿并使用',exact:true}).click();
+    await page.getByRole('button', { name: '去写正文', exact: true }).click();
     const writing = page.locator('.writing-control');
     await writing.getByText(new RegExp('全书 0/' + count + ' 章')).waitFor();
     assert.doesNotMatch(await writing.innerText(), /计划 v1|放行/u, '正文页不夹筹备信息');
@@ -254,7 +253,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
     assert.equal(book.production.plan.segments.length,count/20);
     assert.ok(book.chapters.every(c=>c.goal===2600&&c.writingBrief&&!c.body));
     await page.locator('.nav [data-value="project"]').click();
-    await checkResults(page, '已发布计划 v1');
+    await checkResults(page, '写作计划 第 1 版');
     assert.deepEqual(load().production, book.production, '读取已发布计划不写库、不增加调用');
     const ready = await exportBook(readyPath);
     assert.deepEqual(ready.production.plan, book.production.plan);
@@ -330,7 +329,7 @@ test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产',
         trial: await d.generate(crypto.randomUUID(), 'trial-chapter', {}),
         trialData: await d.load('trial20') };
     }, request);
-    const unavailable = { ok: false, failureCode: 'no-route', transportHint: undefined, error: 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型线路」→ Pa 线路填写。' };
+    const unavailable = { ok: false, failureCode: 'no-route', transportHint: undefined, error: 'Pa 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ Pa 线路填写。' };
     assert.deepEqual(result, { testTransports: false, status: 'unavailable', formal: unavailable, draft: unavailable,
       trial: { ok: false, error: '此入口不支持试用生产。', failureCode: 'operation', transportHint: undefined }, trialData: { ok: true, value: null } });
     assert.deepEqual(await app.evaluate(() => globalThis.testCalls), []);

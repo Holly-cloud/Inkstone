@@ -67,7 +67,7 @@ try {
   assert.doesNotMatch(guideText, /「大纲」/u, '向导不再指向已移出顶部导航的旧入口');
   await closeAssistant(page);
   assert.match(await page.locator('.page-rail').innerText(), /缺简介、主线与结局、创作指导/u);
-  await page.locator('.page-body [data-action="edit-project"]').click();
+  await page.getByRole('button', { name: '编辑作品', exact: true }).click();
   await page.getByRole('heading', { name: '编辑作品' }).waitFor();
   assert.equal(await page.locator('#dialog [name="premise"]').count(), 1, '自由作品也能补填主线与结局');
   await page.fill('#dialog [name="intro"]', '一个关于旧案与亲情的悬疑故事。');

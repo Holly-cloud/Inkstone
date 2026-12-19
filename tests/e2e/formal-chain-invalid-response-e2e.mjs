@@ -83,13 +83,13 @@ test('筹备 invalid-response 自动重试后仍格式失败：共享两次重�
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-then-bad'; });
     await openHomeProject(page, seeded.title);
     await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
-    await page.locator('#dialog').getByRole('button', { name: '继续筹备', exact: true }).click();
+    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
     await until(() => load().production.preparation, '未到达停止现场');
     const stopped = load().production;
     assert.equal(stopped.usedCalls, 5, '预置 2 次加本批 3 次：响应异常重试与格式修正共享 2 次自动重试');
     assert.equal(stopped.preparation.state, 'failed');
     assert.equal(stopped.preparation.failureCode, 'structure');
-    assert.match(stopped.preparation.reason, /第 3\/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）/u);
+    assert.match(stopped.preparation.reason, /第 3\/19 批「事件与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）/u);
     assert.match(stopped.preparation.reason, /已自动重试 2 次仍未通过/u);
     assert.match(stopped.preparation.diagnostic.parseError.reason, /日序必须是正整数/u);
     assert.equal(stopped.pendingPlan.timeline, undefined);

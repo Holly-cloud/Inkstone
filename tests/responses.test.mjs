@@ -80,7 +80,7 @@ test('4xx 拒绝保留线路与上游错误摘要，不冒充网络失败也不�
     assert.match(error.authorDetail, /HTTP 400 · invalid_request_error · 请求被拒绝/u);
     const message = failureText(error.failureCode, 'writing', error.authorDetail, error.transportHint);
     assert.match(message, /模型服务拒绝了本次请求/u);
-    assert.match(message, /请到「模型线路」检查这条线路的密钥、模型名和权限/u);
+    assert.match(message, /请到「模型设置」检查这条线路的密钥、模型名和权限/u);
     assert.match(message, /更换岗位所用线路/u);
     assert.match(message, /请求被拒绝/u);
     assert.doesNotMatch(message, /没有提供有效响应/u);

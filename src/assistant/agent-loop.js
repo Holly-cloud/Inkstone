@@ -7,7 +7,7 @@ export const maxSteps = 4;
 
 // 正式档不走 changes：简介、指导与章纲由「准备」批次生成，这里直接说下一步，不让作者停在兜底句。
 export function formalChangesText() {
-  return '正式档作品的简介、全书指导与章纲由「准备」批次生成，助手不能直接替你改。下一步：按 AI 控制区里「现在先做」那一条继续。作品没有改动。';
+  return '正式档作品的简介、写作指导与每章写作安排由「准备」批次生成，助手不能直接替你改。下一步：按 AI 控制区里「现在先做」那一条继续。作品没有改动。';
 }
 
 export function nextAction(plan, { used = 0, limit = maxSteps, formal = false } = {}) {

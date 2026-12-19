@@ -119,8 +119,9 @@
 .prep-fact-label { margin: 0 0 3px; color: var(--muted); font-size: 11.5px; }
 .prep-fact-value { margin: 0; color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .prep-fact-value small { color: var(--muted); font-size: 11.5px; font-weight: 500; }
-.prep-budget-bar { height: 4px; margin-top: 5px; overflow: hidden; border-radius: 4px; background: #ece6ee; }
-.prep-budget-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+progress.prep-budget-bar { display: block; width: 100%; height: 4px; margin-top: 5px; border: 0; border-radius: 4px; overflow: hidden; background: #ece6ee; -webkit-appearance: none; appearance: none; }
+progress.prep-budget-bar::-webkit-progress-bar { background: #ece6ee; border-radius: 4px; }
+progress.prep-budget-bar::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
 .prep-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .prep-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .prep-gap-top { margin-top: 10px; }
@@ -239,7 +240,8 @@
 .prep-expand { display: block; }
 .prep-expand > summary { display: block; list-style: none; cursor: pointer; }
 .prep-expand > summary::-webkit-details-marker { display: none; }
-.prep-expand .prep-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--prep-lines, 2); overflow: hidden; }
+.prep-expand .prep-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.prep-expand[data-lines="3"] .prep-clamp { -webkit-line-clamp: 3; }
 .prep-expand .prep-full { display: none; margin: 0; white-space: pre-wrap; }
 .prep-expand[open] .prep-clamp { display: none; }
 .prep-expand[open] .prep-full { display: block; color: var(--ink); font-size: 13px; line-height: 1.7; }
@@ -327,9 +329,10 @@
 .prep-status-state { color: var(--muted); font-size: 12px; font-weight: 600; }
 .prep-progress-meta { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .prep-progress-meta strong { color: var(--ink); font-size: 12.5px; }
-.prep-progress-bar { height: 6px; margin-top: 7px; overflow: hidden; border-radius: 6px; background: #ece7e0; }
-.prep-progress-bar span { display: block; height: 100%; border-radius: 6px; background: var(--accent); }
-.prep-status-card[data-state="done"] .prep-progress-bar span, .prep-progress-bar[data-tone="ok"] span { background: var(--color-success); }
+progress.prep-progress-bar { display: block; width: 100%; height: 6px; margin-top: 7px; border: 0; border-radius: 6px; overflow: hidden; background: #ece7e0; -webkit-appearance: none; appearance: none; }
+progress.prep-progress-bar::-webkit-progress-bar { background: #ece7e0; border-radius: 6px; }
+progress.prep-progress-bar::-webkit-progress-value { background: var(--accent); border-radius: 6px; }
+.prep-status-card[data-state="done"] progress.prep-progress-bar::-webkit-progress-value { background: var(--color-success); }
 .prep-shell .prep-blocker { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--color-danger-soft); border-radius: 11px; background: #fff7f5; color: var(--color-danger-ink); font-size: 12.5px; line-height: 1.65; }
 .prep-shell .prep-blocker h3 { margin: 0 0 4px; font-size: 13px; }
 .prep-shell .prep-blocker ul { margin: 0; padding-left: 18px; }

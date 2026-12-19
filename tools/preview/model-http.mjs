@@ -54,7 +54,7 @@ export async function handleAi(request, response, route, config, origins) {
     return;
   }
   if (config.mode !== 'live') {
-    jsonResponse(response, 503, { error: '没有可用模型线路，无法生成。请检查 .env 后重启。' });
+    jsonResponse(response, 503, { error: '模型设置里没有可用模型，无法生成。请检查 .env 后重启。' });
     return;
   }
   const controller = new AbortController();

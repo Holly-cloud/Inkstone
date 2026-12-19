@@ -6,7 +6,7 @@ import { responsesText } from './responses.js';
 // 输入字段 -> 产生它的功能
 const fieldSources = {
   book: '作品资料', genre: '作品资料', intro: '作品资料', guide: '作品资料', premise: '作品资料', intent: '作品资料', project: '作品资料',
-  title: '章纲', goal: '章纲', beat: '章纲', note: '章纲', chapter: '章纲', nextBeat: '章纲', chapterContract: '章纲', required: '章纲', hold: '章纲', actions: '章纲',
+  title: '每章写作安排', goal: '每章写作安排', beat: '每章写作安排', note: '每章写作安排', chapter: '每章写作安排', nextBeat: '每章写作安排', chapterContract: '每章写作安排', required: '每章写作安排', hold: '每章写作安排', actions: '每章写作安排',
   references: '人物与世界观资料', entries: '人物与世界观资料', relations: '人物与世界观资料', settingText: '人物与世界观资料', characterCards: '人物与世界观资料', protagonist: '人物与世界观资料',
   threads: '伏笔',
   writingRules: '写作规则', rules: '写作规则',
@@ -56,7 +56,7 @@ const receiveFields = {
   'formal-chapter': { text: ['正文', '通过检查及事实提取后写入正本'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
   'formal-prose-repair': { paragraphs: ['段落改写', '只替换命中段落后复验整章'] },
   'formal-handoff': { handoffs: ['交接候选', '按正文原句核验，成功后写入'], facts: ['事实候选', '按正文原句核验后更新事实账本'], characters: ['角色状态候选', '按正文原句核验后更新角色状态'], mentions: ['他人转述候选', '按正文原句核验后更新转述线索'] },
-  'formal-prepare': { result: ['计划候选', '进入待审计划，作者确认后才替换章纲'] },
+  'formal-prepare': { result: ['计划候选', '进入待审计划，作者确认后才替换每章写作安排'] },
   assistant: {
     message: ['助手回复', '直接显示给作者'],
     changes: ['修改提议', '写入前必须经作者确认'],
@@ -86,7 +86,7 @@ const textDestinations = {
   'formal-prose-repair': ['段落改写', '只替换命中段落后复验整章'],
   draft: ['正文候选', '进入本章待审区，未写入正文'],
   review: ['审阅建议', '只给作者看，不通过也不退回'],
-  outline: ['章纲候选', '进入待审计划，作者确认后才替换章纲'],
+  outline: ['每章写作安排候选', '进入待审计划，作者确认后才替换每章写作安排'],
   brainstorm: ['构思建议', '只给作者看，供作者挑选'],
   dialogue: ['台词正文', '给作者看，不自动写入正文'],
   intro: ['简介候选', '作为简介修改项，等作者确认'],
@@ -139,10 +139,10 @@ export function traceSend(row = {}) {
   const parts = Array.isArray(row.systemParts) ? row.systemParts : [];
   if (parts.length) {
     for (const part of parts) {
-      blocks.push({ title: String(part?.label ?? '系统说明'), source: '模型线路（固定说明）', destination: null, text: String(part?.text ?? ''), note: '' });
+      blocks.push({ title: String(part?.label ?? '系统说明'), source: '模型设置（固定说明）', destination: null, text: String(part?.text ?? ''), note: '' });
     }
   } else {
-    blocks.push({ title: '系统说明（这条记录没分块）', source: '模型线路（固定说明）', destination: null, text: String(row.system ?? ''), note: '老记录：整段显示' });
+    blocks.push({ title: '系统说明（这条记录没分块）', source: '模型设置（固定说明）', destination: null, text: String(row.system ?? ''), note: '老记录：整段显示' });
   }
   const input = parseJson(String(row.user ?? ''));
   if (isPlainObject(input)) {

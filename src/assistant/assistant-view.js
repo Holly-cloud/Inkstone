@@ -24,7 +24,7 @@ export function planArtifact(book, proposal) {
     title: bootstrap ? '新书起步方案' : proposal.changes.length === 1 ? proposal.changes[0].label : '作品变更方案',
     type: bootstrap ? '起步方案' : '作品变更',
     summary: bootstrap ? proposal.chapters.length + ' 章 · ' + proposal.entries.length + ' 条资料' : proposal.changes.length + ' 项变更',
-    contents: '<p>影响范围：' + escape(book.title) + (bootstrap ? '（新建章纲与资料）' : '（以下所列项目）') + '。不改正文。</p>' + details,
+    contents: '<p>影响范围：' + escape(book.title) + (bootstrap ? '（新建每章写作安排与资料）' : '（以下所列项目）') + '。不改正文。</p>' + details,
   };
 }
 
@@ -60,8 +60,8 @@ export function assistantDock(book, currentSession, desktop, modelConnection, { 
       ? `云端 · ${modelConnection.account?.username ?? '匿名设备'}`
       : modelConnection.cloud ? '本机线路 · 云端未连接' : desktop ? `已配置 · ${missingText || '四条任务线路'}` : `已配置 · ${modelConnection.model}`
     : null;
-  const connection = configured ?? (modelConnection.mode === 'loading' ? '正在检查模型设置' : '没有可用模型线路，无法生成');
-  return `<div class="assistant-scroll" id="assistant-scroll"><div class="dock-intro"><span class="assistant-symbol">${icon('sparkle')}</span><p class="eyebrow model-status">${escape(connection)}</p><h3>你的写作助手</h3><p>${modelConnection.mode === 'live' ? '执行 AI 任务时，所需的作品片段会发送给配置的模型服务。所有写入都由你确认。' : '你仍可查看章节资料。'}</p>${!configured && desktop ? button('模型线路', 'model-settings', { style: 'toolbar' }) : ''}</div>
+  const connection = configured ?? (modelConnection.mode === 'loading' ? '正在检查模型设置' : '模型设置里没有可用模型，无法生成');
+  return `<div class="assistant-scroll" id="assistant-scroll"><div class="dock-intro"><span class="assistant-symbol">${icon('sparkle')}</span><p class="eyebrow model-status">${escape(connection)}</p><h3>你的写作助手</h3><p>${modelConnection.mode === 'live' ? '执行 AI 任务时，所需的作品片段会发送给配置的模型服务。所有写入都由你确认。' : '你仍可查看章节资料。'}</p>${!configured && desktop ? button('模型设置', 'model-settings', { style: 'toolbar' }) : ''}</div>
     ${currentSession.messages.length ? `<div class="assistant-session"><span>已带入最近 ${toHistory(currentSession.messages).turns.length} 轮</span>${button('新会话', 'new-assistant-session', { style: 'ghost' })}</div><div class="messages" aria-live="polite">${currentSession.messages.map(({ role, text, artifact }, index) => `<div class="message ${role}">${escape(text)}${artifact ? artifactCard(artifact, index, !onHome) : ''}</div>`).join('')}</div>` : `<div class="suggestions">${button('查看章节资料', 'chapter-context', { graphic: 'arrow', style: 'suggestion' })}${configured && !book.production ? button('预览本章续写', 'preview-continuation', { graphic: 'arrow', style: 'suggestion' }) : ''}</div>`}
     ${taskPanel(currentSession)}</div>
     <form class="composer" id="composer"><label class="sr-only" for="assistant-input">给助手的指令</label><textarea rows="2" id="assistant-input" name="prompt" placeholder="给助手一个指令…" required>${escape(currentSession.draft)}</textarea>${button('', '', { graphic: 'send', title: '发送指令', style: 'primary icon-button', type: 'submit' })}</form>${onHome ? `<p class="assistant-home-note">发送指令时会返回《${escape(book.title)}》。</p>` : ''}`;

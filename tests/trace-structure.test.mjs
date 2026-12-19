@@ -12,8 +12,8 @@ test('发送侧按系统分块与输入字段切块，并标出产生它的功�
   };
   const send = traceSend(row);
   assert.deepEqual(send.blocks.map((block) => block.title), ['任务契约', '连贯性约束', '章节标题', '本章梗概', '本章引用资料', '写作规则', '场景简报', '本章已写结尾', '未登记字段']);
-  assert.equal(send.blocks[0].source, '模型线路（固定说明）');
-  assert.equal(send.blocks[2].source, '章纲');
+  assert.equal(send.blocks[0].source, '模型设置（固定说明）');
+  assert.equal(send.blocks[2].source, '每章写作安排');
   assert.equal(send.blocks[4].source, '人物与世界观资料');
   assert.equal(send.blocks[5].source, '写作规则');
   assert.equal(send.blocks[6].source, '场景简报（资料与事实账本）');
@@ -30,7 +30,7 @@ test('发送侧按系统分块与输入字段切块，并标出产生它的功�
 test('老记录没有分块也不报错：整段系统说明、整段输入、空回包', () => {
   const send = traceSend({ task: 'intro', system: '旧系统说明', user: '{"text":"旧输入"}' });
   assert.deepEqual(send.blocks.map((block) => [block.title, block.source]), [
-    ['系统说明（这条记录没分块）', '模型线路（固定说明）'],
+    ['系统说明（这条记录没分块）', '模型设置（固定说明）'],
     ['作者输入', '作者输入'],
   ]);
   const broken = traceSend({ task: 'intro', system: 'x', user: '{"text":"被截' });

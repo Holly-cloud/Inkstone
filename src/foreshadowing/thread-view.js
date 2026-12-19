@@ -14,7 +14,7 @@ export function threadsPage(book) {
   return page(state.formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建伏笔', 'edit-thread', { graphic: 'plus', style: 'primary' }),
     `<div class="thread-list">${book.threads.map((thread) => `<article class="sheet thread-card"><div class="card-head"><div><h2>${escape(thread.title)}</h2><p>${escape(thread.clue || '没有填写线索。')}</p></div><div class="row-actions">${badge(thread.status)}${action('', 'edit-thread', { value: thread.id, graphic: 'pen', title: `编辑${thread.title}`, style: 'icon-button' })}</div></div>
     <dl class="thread-plan"><div><dt>计划埋设</dt><dd>${escape(chapterLabel(book, thread.setupId))}</dd></div><div><dt>计划回收</dt><dd>${escape(chapterLabel(book, thread.payoffId))}</dd></div><div><dt>实际回收</dt><dd>${escape(chapterLabel(book, thread.actualId))}</dd></div></dl>
-    ${payoffConflict(book, thread) ? '<p class="warning">实际回收早于计划，建议检查相关正文；原稿未改动。</p>' : ''}</article>`).join('') || `<p class="empty">${state.formal && !state.released ? '筹备放行后，如有伏笔安排会在此显示。' : '还没有伏笔。'}</p>`}</div>`);
+    ${payoffConflict(book, thread) ? '<p class="warning">实际回收早于计划，建议检查相关正文；原稿未改动。</p>' : ''}</article>`).join('') || `<p class="empty">${state.formal && !state.released ? '准备完成并定稿后，如有伏笔安排会在此显示。' : '还没有伏笔。'}</p>`}</div>`);
 }
 
 export function editThread(book, current, showDialog) {

@@ -12,9 +12,9 @@ const within = (parent, child) => { const rel = relative(parent, child); return 
 export function migrationRoot(userData) { return join(userData, migrationFolder); }
 
 function safeChild(root, ...parts) {
-  for (const part of parts) if (typeof part !== 'string' || !safeKey.test(part)) throw new Error('迁书资料标识无效。');
+  for (const part of parts) if (typeof part !== 'string' || !safeKey.test(part)) throw new Error('旧书资料标识无效。');
   const path = resolve(root, ...parts);
-  if (!within(root, path)) throw new Error('迁书资料路径无效。');
+  if (!within(root, path)) throw new Error('旧书资料路径无效。');
   return path;
 }
 
@@ -31,26 +31,26 @@ function atomicWrite(path, data) {
 function writeJson(path, value) { atomicWrite(path, JSON.stringify(value)); }
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw new Error('迁书资料损坏或无法读取。'); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw new Error('旧书资料损坏或无法读取。'); }
 }
 
 export function sourceDir(root, projectId, sourceId) { return safeChild(root, projectId, sourceId); }
 export function stagingDir(root) { return join(root, '.staging'); }
 
-export function stageSourceBytes(root, bytes, { fileName = '原书.txt', originPath = '' } = {}) {
+export function stageSourceBytes(root, bytes, { fileName = '旧书.txt', originPath = '' } = {}) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (data.length > MAX_SOURCE_BYTES) throw new Error('文本超过 8 MiB，无法导入。');
   const { text, encoding } = decodeSourceBytes(data);
   const normalized = text.replace(/^\ufeff/u, '');
   const parsed = parseSourceText(normalized);
-  if (!parsed.ok) throw new Error(parsed.reason || '原书文本无法解析。');
+  if (!parsed.ok) throw new Error(parsed.reason || '旧书文本无法解析。');
   const token = randomUUID();
   const dir = stagingDir(root);
   ensureDir(dir);
   atomicWrite(join(dir, token + '.bin'), Buffer.from(data));
-  writeJson(join(dir, token + '.json'), { token, fileName: String(fileName || '原书.txt').slice(0, 200), originPath: String(originPath || '').slice(0, 600),
+  writeJson(join(dir, token + '.json'), { token, fileName: String(fileName || '旧书.txt').slice(0, 200), originPath: String(originPath || '').slice(0, 600),
     bytes: data.length, encoding, sha256: sha256(Buffer.from(data)), textSha: sha256(Buffer.from(normalized, 'utf8')), stagedAt: new Date().toISOString() });
-  return { token, fileName: String(fileName || '原书.txt').slice(0, 200), encoding, bytes: data.length, sha256: sha256(Buffer.from(data)),
+  return { token, fileName: String(fileName || '旧书.txt').slice(0, 200), encoding, bytes: data.length, sha256: sha256(Buffer.from(data)),
     parserVersion: PARSER_VERSION, totalChapters: parsed.totalChapters, chapterCount: parsed.chapterCount, charCount: parsed.charCount,
     totalChars: parsed.totalChars, chapters: parsed.chapters, warnings: parsed.warnings };
 }
@@ -63,7 +63,7 @@ export function stageSourceFile(root, filePath) {
     if (stat.size > MAX_SOURCE_BYTES) throw new Error('文本超过 8 MiB，无法导入。');
     data = readFileSync(filePath);
   } catch (error) { if (error.message?.includes('8 MiB') || error.message?.includes('TXT')) throw error; throw new Error('无法读取所选文件。'); }
-  const base = filePath.split(/[\\/]/u).pop() || '原书.txt';
+  const base = filePath.split(/[\\/]/u).pop() || '旧书.txt';
   return stageSourceBytes(root, data, { fileName: base, originPath: filePath });
 }
 
@@ -78,7 +78,7 @@ export function commitStagedSource(root, { projectId, sourceId, token, chapters,
   const dir = stagingDir(root);
   const meta = readJson(join(dir, token + '.json'));
   if (!meta) throw new Error('待保存的导入文件已失效，请重新选择 TXT。');
-  if (expectedSha && meta.sha256 !== expectedSha) throw new Error('所选原书的 SHA-256 与原书记录不一致；如需换书，请先清除原书与迁书分析资料。');
+  if (expectedSha && meta.sha256 !== expectedSha) throw new Error('所选旧书的 SHA-256 与旧书记录不一致；如需换书，请先删除旧书副本和分析结果。');
   const raw = readFileSync(join(dir, token + '.bin'));
   const { text } = decodeSourceBytes(new Uint8Array(raw));
   const normalized = text.replace(/^\ufeff/u, '');
@@ -112,7 +112,7 @@ function sourceMeta(sourceId, ref, chapters, totalChars) {
 export function updateSourceIndex(root, projectId, sourceId, chapters) {
   const dir = sourceDir(root, projectId, sourceId);
   const text = readSourceText(root, projectId, sourceId);
-  if (text === null) throw new Error('原书副本不在，无法修改切章结果；请先重新导入原书。');
+  if (text === null) throw new Error('旧书副本不在，无法修改章节结果；请先重新导入同一本旧书。');
   const requested = normalizeIndex(chapters, text);
   if (!requested) throw new Error('切章范围不连续或不完整，未保存。');
   const finalChapters = applyIndexOps(text, requested, []);
@@ -156,8 +156,8 @@ export function sourceStatus(root, projectId, sourceId) {
 export function readSourceRange(root, projectId, sourceId, start, end) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) throw new Error('读取范围无效。');
   const text = readSourceText(root, projectId, sourceId);
-  if (text === null) throw new Error('原书不在，请重新导入同一原书。');
-  if (end > text.length) throw new Error('读取范围超出原书长度。');
+  if (text === null) throw new Error('旧书不在，请重新导入同一本旧书。');
+  if (end > text.length) throw new Error('读取范围超出旧书长度。');
   return text.slice(start, end);
 }
 
@@ -166,7 +166,7 @@ export function readSourceChapter(root, projectId, sourceId, chapterIndex) {
   const chapter = index?.chapters?.[chapterIndex];
   if (!chapter) throw new Error('章节索引无效。');
   const text = readSourceText(root, projectId, sourceId);
-  if (text === null) throw new Error('原书不在，请重新导入同一原书。');
+  if (text === null) throw new Error('旧书不在，请重新导入同一本旧书。');
   return { title: chapter.title, index: chapterIndex, ignored: Boolean(chapter.ignored), text: text.slice(chapter.start, chapter.end), words: chapter.words };
 }
 
@@ -194,7 +194,7 @@ export function removeSourceData(root, projectId, sourceId) {
 }
 
 function cachePath(root, projectId, sourceId, key) {
-  if (typeof key !== 'string' || !cacheKeyPattern.test(key)) throw new Error('迁书分析缓存标识无效。');
+  if (typeof key !== 'string' || !cacheKeyPattern.test(key)) throw new Error('旧书分析缓存标识无效。');
   return join(sourceDir(root, projectId, sourceId), 'analysis', key + '.json');
 }
 
@@ -205,7 +205,7 @@ export function cacheGet(root, projectId, sourceId, key) {
 
 export function cacheSet(root, projectId, sourceId, key, value) {
   const text = JSON.stringify(value);
-  if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new Error('迁书分析中间体超过本机缓存上限。');
+  if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new Error('旧书分析中间结果超过本机缓存上限。');
   writeJson(cachePath(root, projectId, sourceId, key), value);
   return true;
 }

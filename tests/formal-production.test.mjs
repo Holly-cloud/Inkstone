@@ -107,7 +107,7 @@ for (const kind of ['world', 'timeline', 'segments']) test('筹备定位诊断�
     original[0].beats.midpoint = foreign;
     original[0].arc[0].chapterId = foreign;
     const errors = validateBatch(book, kind, original, false).join(' ');
-    assert.match(errors, /第 1 段「疑案开局」.*范围不得超过连续 20 章.*范围与其他叙事段重叠/u);
+    assert.match(errors, /第 1 段「疑案开局」.*范围不得超过连续 20 章.*范围与其他按剧情分段重叠/u);
     assert.match(errors, /第 1 段「疑案开局」.*中点落点.*beats.midpoint/u);
     assert.match(errors, /第 1 段「疑案开局」.*情绪弧线落点.*arc\[0\].chapterId/u);
     assert.ok(!errors.includes(foreign));
@@ -133,7 +133,7 @@ for (const count of [20,60,80]) test('正式 '+count+' 章：批次候选至放�
 });
 for (const [name,mutate,pattern] of [
   ['缺角色',c=>delete c.outlines[0].actions[0].actorId,/缺少有效角色/],
-  ['时间冲突',c=>c.outlines[2].day=1,/章纲时间冲突/],
+  ['时间冲突',c=>c.outlines[2].day=1,/每章写作安排时间冲突/],
   ['越界引用',c=>c.outlines[0].referenceIds=['other-book'],/引用越界/],
   ['伏笔早收',c=>{c.timeline.threads[0].setupId=c.outlines[1].id;c.timeline.threads[0].payoffId=c.outlines[0].id;},/回收早于埋设/],
   ['一章一纲',c=>c.outlines.pop(),/一章一纲/],

@@ -104,7 +104,7 @@ test('响应超过大小上限独立归类并记录已读字节与上限', async
       const message = failureText('too-large', 'prepare', error.authorDetail, error.transportHint);
       assert.match(message, /模型返回的响应超过本机大小上限/u);
       assert.match(message, new RegExp('已读取 ' + error.diagnostic.responseBytes + ' 字节，上限 ' + maxStreamOutput + ' 字节', 'u'));
-      assert.match(message, /此前已保存的候选和已发布计划不变/u);
+      assert.match(message, /此前已保存的候选和已定稿的写作计划不变/u);
       return true;
     });
   assert.equal(trace.failureCode, 'too-large');

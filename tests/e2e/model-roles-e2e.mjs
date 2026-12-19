@@ -204,9 +204,9 @@ try {
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [node.dataset.gateway, node.querySelector('code').textContent])),
     [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.gateway-models strong')].map((item) => item.textContent))),
-    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT']], '单模型线路写明模型，BL 线路名称旁提供切换');
+    [['Gemini · gemini-4-neon', 'DeepSeek · deepseek-flash'], ['GPT · gpt-6.2-sol'], ['GPT']], '单模型设置写明模型，BL 线路名称旁提供切换');
   assert.equal(await page.locator('.gateway-models .line-model-select').count(), 1, '只有 BL 线路有多个模型可选');
-  assert.equal(await page.locator('.gateway-models').getByText('仅此模型', { exact: true }).count(), 3, '单模型线路明确标出仅此模型');
+  assert.equal(await page.locator('.gateway-models').getByText('仅此模型', { exact: true }).count(), 3, '单模型设置明确标出仅此模型');
   assert.deepEqual(await page.locator('[data-line-model="bl"] option').evaluateAll((nodes) => nodes.map((node) => node.textContent)), ['gpt-6.2-sol', 'gpt-6.3-astra']);
   assert.equal(await page.locator('[data-line-model="bl"]').inputValue(), 'gpt-6.2-sol', '上方切换后此处保持所选模型');
   await showGroup(page, 'roles');

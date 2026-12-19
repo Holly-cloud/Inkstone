@@ -6,7 +6,7 @@ import { lineFor, lines } from '../routes.js';
 // subject 取 local、device 或 account:<id>；来源决定由哪个实现出凭据，本机密钥只在 local 用。
 let config = { get: () => ({ modelSource: 'local', cloudBaseUrl: '' }) };
 
-const unknownSubject = () => Object.assign(new Error('未知的凭据主体。'), { publicMessage: '找不到这个账号的模型线路。' });
+const unknownSubject = () => Object.assign(new Error('未知的凭据主体。'), { publicMessage: '找不到这个账号的模型设置。' });
 
 function checked(subject) {
   if (subject == null || subject === 'local' || subject === 'device' || /^account:[A-Za-z0-9_-]{1,64}$/u.test(subject)) return subject;

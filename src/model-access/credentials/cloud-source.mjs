@@ -23,7 +23,7 @@ function cloudError(status, code, message, fallbackLocal = false) {
   return error;
 }
 
-const unknownSubject = () => cloudError(404, 'unknown_subject', '找不到这个账号的模型线路。');
+const unknownSubject = () => cloudError(404, 'unknown_subject', '找不到这个账号的模型设置。');
 const unknownTask = () => cloudError(400, 'unknown_task', '模型任务无法启动。');
 
 function apiError(status, payload) {

@@ -23,7 +23,7 @@ export function prepFact(label, value) {
 }
 export function prepExpand(text, lines = 2) {
   const value = String(text ?? '');
-  return '<details class="prep-expand" style="--prep-lines:' + lines + '"><summary><span class="prep-clamp">' + escape(value) + '</span><span class="prep-more"><span class="prep-more-open">展开全文</span><span class="prep-more-close">收起</span></span></summary><p class="prep-full">' + escape(value) + '</p></details>';
+  return '<details class="prep-expand" data-lines="' + lines + '"><summary><span class="prep-clamp">' + escape(value) + '</span><span class="prep-more"><span class="prep-more-open">展开全文</span><span class="prep-more-close">收起</span></span></summary><p class="prep-full">' + escape(value) + '</p></details>';
 }
 export function prepText(text, lines = 2) {
   const value = String(text ?? '');

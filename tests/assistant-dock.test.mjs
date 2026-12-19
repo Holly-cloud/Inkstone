@@ -7,7 +7,7 @@ const session = { messages: [], draft: '' };
 
 test('无模型线路时助手只保留本地资料入口，不展示续写和专属建议', () => {
   const offline = assistantDock(book, session, true, { mode: 'unavailable' }, { onHome: true });
-  assert.match(offline, /没有可用模型线路，无法生成/u);
+  assert.match(offline, /模型设置里没有可用模型，无法生成/u);
   assert.match(offline, /data-action="model-settings"/u);
   assert.match(offline, /data-action="chapter-context"/u);
   assert.match(offline, /发送指令时会返回《旧作品》/u);

@@ -128,9 +128,9 @@ async function runDialogs() {
         await openHomeProject(page, book.title);
         await page.locator('.page-rail-item[data-value="results"]').click();
         await action('production-release').click();
-        await proof('02-release', '发布并放行', 'confirm', '.dialog-actions button');
-        await footer().getByRole('button', { name: '发布并放行' }).click();
-        await page.getByRole('button', { name: '前往正文' }).click();
+        await proof('02-release', '定稿并使用', 'confirm', '.dialog-actions button');
+        await footer().getByRole('button', { name: '定稿并使用' }).click();
+        await page.getByRole('button', { name: '去写正文' }).click();
         await action('production-single').click();
         await proof('01-generate', '生成本章', 'confirm', '.dialog-actions button');
         await page.keyboard.press('Shift+Tab');

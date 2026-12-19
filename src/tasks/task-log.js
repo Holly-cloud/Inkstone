@@ -126,10 +126,10 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       kind: 'formal-append', action: '追加章节',
       projectId: book.id, projectTitle: book.title, chapterId,
       chapterLabel: chapterId ? chapterLabel(book, chapterId) : '',
-      status: 'interrupted', phase: '上次追加章纲生成中断',
+      status: 'interrupted', phase: '上次追加每章写作安排生成中断',
       progress: { done, total: append.requestedCount, unit: '章',
         callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0 },
-      error: { code: 'interrupted', message: '上次追加章纲没有完成；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' },
+      error: { code: 'interrupted', message: '上次追加每章写作安排没有完成；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' },
       source: { type: 'append', id: append.id || '' },
       target: { view: 'write', continuation: true },
       unread: true, at,
@@ -141,7 +141,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
     const status = prep.state === 'paused' ? 'paused' : 'failed';
     const stage = prep.state === 'failed' ? '等待重试' : prep.state === 'paused' ? '已暂停' : '未完成';
     tasks.push(createTask({
-      kind: 'formal-prepare', action: '筹备基础资料',
+      kind: 'formal-prepare', action: '准备基础内容',
       projectId: book.id, projectTitle: book.title, status,
       phase: '第 ' + prep.index + '/' + prep.total + ' 批' + (prep.kind && batchLabels[prep.kind] ? ' · ' + batchLabels[prep.kind] : '') + ' · ' + stage,
       progress: { batchIndex: prep.index, batchTotal: prep.total, done: Math.max(0, prep.index - 1), total: prep.total,

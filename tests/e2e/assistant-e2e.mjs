@@ -273,11 +273,11 @@ try {
   console.log('✓ 资料产物：取数后出卡，全文仅在可滚动预览，支持关闭和键盘重开');
 
   await send('准备章纲');
-  const outlineCard = chat.locator('.assistant-artifact').filter({ hasText: '章纲 · 雾抵达之前' });
+  const outlineCard = chat.locator('.assistant-artifact').filter({ hasText: '每章写作安排 · 雾抵达之前' });
   await outlineCard.waitFor();
   assert.doesNotMatch(await chat.innerText(), /合成章纲新内容/);
   await outlineCard.locator('[data-action="view-artifact"]').click();
-  const outline = page.getByRole('dialog', { name: '章纲 · 雾抵达之前' });
+  const outline = page.getByRole('dialog', { name: '每章写作安排 · 雾抵达之前' });
   await outline.getByText('合成章纲新内容。', { exact: true }).waitFor();
   await outline.getByRole('button', { name: '确认使用' }).click();
   await outline.waitFor({ state: 'hidden' });
@@ -380,7 +380,7 @@ try {
   await send('安排二');
   // 准备批次走它自己的确认框：作品、阶段、批次、影响范围、发送范围、调用上限。
   const batchDialog = page.getByRole('dialog', { name: '准备下一批' });
-  await batchDialog.locator('.dialog-summary').getByText('故事骨架', { exact: false }).waitFor();
+  await batchDialog.locator('.dialog-summary').getByText('故事主线', { exact: false }).waitFor();
   assert.match(await batchDialog.innerText(), /只保存本批候选，不改正典。/u);
   await batchDialog.getByRole('button', { name: '取消' }).click();
   assert.equal(await snapshot(), beforeFormal);
@@ -456,11 +456,11 @@ async function runAssistantResponses() {
   const title = 'Responses 助手：顺序回喂四次取数，拒绝第五次并保留进度';
   const prompt = '请读取章节资料并整理线索';
   const summaries = [
-    '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n章纲：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
-    '【第 3 章《地图上的空白》】\n状态：已规划 · 目标 2600 字\n章纲：林岚叠比旧地图，并查出三号栈桥与旧邮局的关系。\n正文开头：（尚无正文）',
-    '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n章纲：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
-    '【第 3 章《地图上的空白》】\n状态：已规划 · 目标 2600 字\n章纲：林岚叠比旧地图，并查出三号栈桥与旧邮局的关系。\n正文开头：（尚无正文）',
-    '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n章纲：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
+    '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n每章写作安排：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
+    '【第 3 章《地图上的空白》】\n状态：已规划 · 目标 2600 字\n每章写作安排：林岚叠比旧地图，并查出三号栈桥与旧邮局的关系。\n正文开头：（尚无正文）',
+    '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n每章写作安排：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
+    '【第 3 章《地图上的空白》】\n状态：已规划 · 目标 2600 字\n每章写作安排：林岚叠比旧地图，并查出三号栈桥与旧邮局的关系。\n正文开头：（尚无正文）',
+    '【第 1 章《雾抵达之前》】\n状态：写作中 · 目标 2500 字\n每章写作安排：林岚重返雾港，发现地图上不存在的三号栈桥，在那里收到落款为父亲的信。\n正文开头：雾是从海上来的，但最先消失的是街灯。',
   ];
   const pair = (index, id, summary) => {
     const call_id = 'call_' + index;

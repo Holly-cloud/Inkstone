@@ -10,7 +10,7 @@ import {
 const MAX_BATCH_CHARS = 30000;
 const MERGE_INPUT_LIMIT = 45000;
 
-const unwrap = async (promise, message = '本机迁书操作失败。') => {
+const unwrap = async (promise, message = '本机旧书操作失败。') => {
   const result = await promise;
   if (!result?.ok) throw new Error(result?.error || message);
   return result.value;
@@ -79,7 +79,7 @@ function groupByJson(items, limit) {
 function genericFailure(error) {
   const code = failureCode(error?.failureCode);
   const [happened] = transportFailureCopy(code, error?.transportHint);
-  return happened + ' 迁书进度已保存在本机，可点「继续分析」重试；已发出的调用可能已计费。';
+  return happened + ' 旧书分析进度已保存在本机，可点「继续分析」重试；已发出的调用可能已计费。';
 }
 
 export function createMigrationController({ desktop, generate, roleLineLabel, notice, render, showDialog, dialog, saveBook, getBook, getCurrentChapter, canDraft }) {
@@ -116,7 +116,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     if (guards.has(book.id)) return guards.get(book.id);
     if (!desktop?.migrationGuard) { const fallback = { available: false, sourceText: '', forbidden: [] }; guards.set(book.id, fallback); return fallback; }
     try {
-      const value = await unwrap(desktop.migrationGuard(book.id), '无法读取本机原书副本。');
+      const value = await unwrap(desktop.migrationGuard(book.id), '无法读取本机旧书副本。');
       const guard = { available: Boolean(value?.available), sourceText: typeof value?.sourceText === 'string' ? value.sourceText : '', forbidden: Array.isArray(value?.forbidden) ? value.forbidden : [] };
       guards.set(book.id, guard);
       return guard;
@@ -155,7 +155,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const p = book.production, mode = p.mode;
     if (mode === 'migrationSource') return { costNote: migrationSourceCostNote(p.targetCount || book.migration.source?.chapterCount || 0), migrationSource: true };
     const labels = { formal20: '20 章', formal60: '60 章', formal80: '80 章' };
-    return { costNote: '正式筹备沿用「' + (labels[mode] ?? mode) + '」档：调用上限 ' + p.callLimit + ' 次（迁书分析不占此额度）；生成输入只带蓝图约束切片，不带原书原文。', migrationSource: false };
+    return { costNote: '准备流程沿用「' + (labels[mode] ?? mode) + '」档：AI 生成次数上限 ' + p.callLimit + ' 次（旧书分析次数另算）；生成输入只带旧书结构要点，不带旧书原文。', migrationSource: false };
   }
 
   function currentSettings(book, ui) {
@@ -211,7 +211,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       currentChapter: chapterNow ? { id: chapterNow.id, title: chapterNow.title, hasBody: Boolean(chapterNow.body?.trim()), review: chapterNow.migrationReview ?? null,
         check: currentMigrationCheck(chapterNow), staleCheck: Boolean(chapterNow.migrationCheck && !currentMigrationCheck(chapterNow)) } : null,
       canReview: Boolean(chapterNow?.body?.trim() && book.production?.plan),
-      stageNote: stage === 'parsed' ? '原书已留存本机；下一步分析原书蓝图。' : stage === 'analyzed' ? '下一步：填写新题材与新设定。' : stage === 'confirmed' ? '可启动正式筹备。' : stage === 'cleared' ? '外部原文件未改动。' : '',
+      stageNote: stage === 'parsed' ? '旧书已保存在这台电脑；下一步分析旧书结构。' : stage === 'analyzed' ? '下一步：填写新书设定。' : stage === 'confirmed' ? '可以开始准备了。' : stage === 'cleared' ? '原文件未改动。' : '',
     };
     vm.canReview &&= Boolean(vm.draftable);
     return vm;
@@ -234,7 +234,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     if (!file) return;
     const book = getBook?.();
     if (!book?.migration) return;
-    if (!desktop?.migrationImportText) { notice('浏览器预览不能保存迁书原书；请在桌面版导入 TXT。'); return; }
+    if (!desktop?.migrationImportText) { notice('浏览器预览不能保存旧书；请在桌面版导入 TXT。'); return; }
     if (file.size > 8 * 1024 * 1024) { notice('文本超过 8 MiB，无法导入。'); return; }
     try {
       const buffer = await file.arrayBuffer();
@@ -272,16 +272,16 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
   }
 
   async function commitSource(book, ui, indexOnly) {
-    if (!desktop?.migrationSaveSource && !indexOnly) { notice('当前为浏览器预览，迁书保存需在桌面版使用。'); return; }
-    if (indexOnly && planLocked(book)) { notice('计划已发布，迁书切章只读。'); return; }
-    if (indexOnly && book.migration.profile) { notice('已生成蓝图后不能直接修改切章；如需大改，请先清除原书与迁书分析资料后重新导入分析。'); return; }
+    if (!desktop?.migrationSaveSource && !indexOnly) { notice('当前为浏览器预览，保存旧书需在桌面版使用。'); return; }
+    if (indexOnly && planLocked(book)) { notice('写作计划已可使用，章节和标题只能查看。'); return; }
+    if (indexOnly && book.migration.profile) { notice('已生成旧书结构后不能直接修改章节；如需大改，请先删除旧书副本和分析结果，再重新导入分析。'); return; }
     if (!Array.isArray(ui.working) || !ui.working.length) return;
     ui.busy = true; render();
     try {
       const sourceId = book.migration.source?.sourceId || crypto.randomUUID();
       const result = indexOnly
         ? await unwrap(desktop.migrationSaveIndex(book.id, ui.working), '切章结果未能保存。')
-        : await unwrap(desktop.migrationSaveSource({ projectId: book.id, sourceId, token: ui.previewToken, chapters: ui.working }), '原书未能保存。');
+        : await unwrap(desktop.migrationSaveSource({ projectId: book.id, sourceId, token: ui.previewToken, chapters: ui.working }), '旧书未能保存。');
       const source = { ...result.source, sourceId: book.migration.source?.sourceId || sourceId };
       // 快照只存轻量元数据，不存切章索引与原文。
       delete source.chapters;
@@ -295,30 +295,30 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       ui.step = 2;
       ui.busy = false;
       await saveBook(book);
-      notice('已保存切章结果；原书已留存本机迁书资料区，外部原文件未改动。');
+      notice('已保存章节结果；旧书已保存在这台电脑的旧书资料里，原文件未改动。');
     } catch (error) { ui.busy = false; render(); notice(error.message); }
   }
 
   async function startAnalyzeFlow(book) {
     const m = book.migration, source = m.source;
-    if (!source?.sourceId) { notice('请先导入原书 TXT。'); return; }
-    if (source.copyState === 'cleared' || uiOf(book).copyMissing) { notice('原书不在，请先在 ① 重新导入同一原书。'); return; }
+    if (!source?.sourceId) { notice('请先导入旧书 TXT。'); return; }
+    if (source.copyState === 'cleared' || uiOf(book).copyMissing) { notice('旧书不在，请先在 ① 重新导入同一本旧书。'); return; }
     const chapters = await ensureChapters(book);
-    if (!chapters?.length) { notice('无法读取切章索引，请重新导入原书。'); return; }
+    if (!chapters?.length) { notice('无法读取章节清单，请重新导入旧书。'); return; }
     const estimate = estimateMigrationCalls(chapters);
     const limit = m.analysis?.callLimit ?? estimate.callLimit;
     const used = m.analysis?.usedCalls ?? 0;
     const route = migrationRoleLabel() || 'DeepSeek 线路（默认）';
     const profileCandidate = Boolean(m.profile && !m.profile.confirmedAt);
-    if (profileCandidate) { notice('蓝图候选已生成，请检查并确认蓝图，或先在 ③ 前重新分析。'); return; }
-    showDialog('确认发送原书并开始分析', dialogCopy('会把原书正文发送给当前线路（' + escapeHtml(route) + '）的模型服务，仅用于本次结构化分析；结果存本机。', [
-      '发送范围：本机常驻原书副本中参与分析章节的正文，分 ' + estimate.extract + ' 批抽取；原文只用于本次分析。',
-      '预计调用约 ' + estimate.estimated + ' 次（片段抽取 ' + estimate.extract + ' · 合并 ' + estimate.merge + ' · 抽象 ' + estimate.abstract + ' · 新设定映射 ' + estimate.map + '）。',
-      '迁书分析使用单独预算与上限，不占正式档 callLimit；本次预算上限 ' + limit + ' 次' + (used ? '（已用 ' + used + ' 次）' : '') + '，触顶暂停，不自动扩额。',
-      '原书原文、逐批中间体与指纹索引只存本机迁书资料区，不进快照、备份、导出、故事资料或助手；调用记录与错误诊断对迁书任务只留元信息。',
-      '可在「模型线路 → 按岗位选模型」把「迁书分析」切到其它线路；已保存的手动选择不覆盖。',
+    if (profileCandidate) { notice('旧书结构已生成，请核对并确认，或先在 ③ 前重新分析。'); return; }
+    showDialog('确认发送旧书并开始分析', dialogCopy('会把旧书正文发送给当前线路（' + escapeHtml(route) + '）的模型服务，仅用于本次分析旧书结构；结果保存在这台电脑上。', [
+      '发送范围：本机保存的旧书副本中参与分析章节的正文，分 ' + estimate.extract + ' 批抽取；原文只用于本次分析。',
+      '预计使用 AI 约 ' + estimate.estimated + ' 次（片段抽取 ' + estimate.extract + ' · 合并 ' + estimate.merge + ' · 抽象 ' + estimate.abstract + ' · 新书设定 ' + estimate.map + '）。',
+      '旧书分析使用单独的 AI 分析次数与上限，不占用写作计划的生成次数；本次 AI 分析次数上限 ' + limit + ' 次' + (used ? '（已用 ' + used + ' 次）' : '') + '，触顶暂停，不自动扩额。',
+      '旧书原文、中间结果与校验索引只保存在这台电脑的旧书资料里，不进入作品备份、导出、故事资料或助手；调用记录与错误诊断对旧书分析只留元信息。',
+      '可在「模型设置 → 按岗位选模型」把「旧书分析」切到其它线路；已保存的手动选择不覆盖。',
     ]), async () => {
-      if (book.migration !== m || source.copyState === 'cleared') throw new Error('作品或原书状态已变化，请重新确认。');
+      if (book.migration !== m || source.copyState === 'cleared') throw new Error('作品或旧书状态已变化，请重新确认。');
       if (m.analysis && !['paused','failed'].includes(m.analysis.state)) throw new Error('分析正在进行或已结束。');
       if (!m.analysis) m.analysis = { callLimit: estimate.callLimit, usedCalls: 0, reviewCalls: 0, state: 'queued', reason: '', progress: {} };
       dialog.close();
@@ -344,13 +344,13 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const paused = async (reason, state = signal.aborted ? 'paused' : 'failed') => { stop(state, reason); jobs.delete(book.id); await saveBook(book).catch(() => {}); };
     try {
       const chapters = await ensureChapters(book);
-      if (!chapters?.length) return await paused('无法读取切章索引，请重新导入原书。');
+      if (!chapters?.length) return await paused('无法读取章节清单，请重新导入旧书。');
       await saveBook(book);
       const cacheGet = async key => { try { return await unwrap(desktop.migrationCacheGet(projectId, sourceId, key)); } catch { return null; } };
-      const cacheSet = async (key, value) => { await unwrap(desktop.migrationCacheSet(projectId, sourceId, key, value), '无法保存迁书分析中间体。'); };
+      const cacheSet = async (key, value) => { await unwrap(desktop.migrationCacheSet(projectId, sourceId, key, value), '无法保存旧书分析中间结果。'); };
       const call = async (task, input) => {
         if (signal.aborted) throw Object.assign(new Error('已暂停'), { migrationStop: true, stopReason: '已暂停；已保存的批次保留，可点「继续分析」。' });
-        if (analysis.usedCalls >= analysis.callLimit) throw Object.assign(new Error('预算'), { migrationStop: true, stopState: 'paused', stopReason: '迁书分析预算已用尽（上限 ' + analysis.callLimit + ' 次），已暂停，不自动扩额。' });
+        if (analysis.usedCalls >= analysis.callLimit) throw Object.assign(new Error('预算'), { migrationStop: true, stopState: 'paused', stopReason: 'AI 分析次数已用完（上限 ' + analysis.callLimit + ' 次），已暂停，不会自动增加。' });
         analysis.usedCalls += 1;
         recordModel(book, task);
         await saveBook(book);
@@ -377,7 +377,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         for (const piece of batch.pieces) {
           const chapter = chapters.find(item => item.index === piece.chapterIndex);
           if (!chapter) continue;
-          const text = await unwrap(desktop.migrationReadRange(projectId, sourceId, piece.start, piece.end), '无法读取原书副本。');
+          const text = await unwrap(desktop.migrationReadRange(projectId, sourceId, piece.start, piece.end), '无法读取旧书副本。');
           entries.push({ chapter: chapter.index + 1, title: chapter.title, part: piece.part, of: piece.of, text });
         }
         const result = await call('migration-extract', { projectId, batch: i + 1, total: batches.length, chapters: entries });
@@ -424,14 +424,14 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         if (groups.length === 1) { merged = outputs[0]; break; }
         levelItems = outputs; level += 1;
       }
-      if (!merged) throw Object.assign(new Error('合并层数过多，未得到蓝图中间结果。'), { failureCode: 'structure' });
+      if (!merged) throw Object.assign(new Error('合并层数过多，未得到旧书结构中间结果。'), { failureCode: 'structure' });
       const mergedForSave = { ...merged, exclusiveNames: merged.exclusiveNames.slice(0, 300) };
       await cacheSet('merged', { analysis: mergedForSave, at: new Date().toISOString() });
       const names = mergedForSave.exclusiveNames.slice(0, 300);
 
       // 3) 抽象蓝图 + 本地泄漏校验。
       const guard = await guardFor(book);
-      if (!guard.available || !guard.sourceText) throw Object.assign(new Error('原书副本不可用'), { migrationStop: true, stopReason: '原书副本不可用，无法完成蓝图泄漏校验；请重新导入同一原书。' });
+      if (!guard.available || !guard.sourceText) throw Object.assign(new Error('旧书副本不可用'), { migrationStop: true, stopReason: '旧书副本不可用，无法完成旧书结构检查；请重新导入同一本旧书。' });
       const forbidden = forbiddenTerms([], names);
       const mergedHash = stableHash(JSON.stringify(mergedForSave));
       const cachedAbstract = await cacheGet('abstract');
@@ -446,16 +446,16 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         for (let attempt = 0; attempt < 2 && !profile; attempt++) {
           const result = await call('migration-abstract', { projectId, analysis: mergedForSave, avoidNames: names, previousProblem: problem });
           const candidate = normalizeProfile(result);
-          if (profileAllEmpty(candidate)) { problem = '上一次输出没有有效蓝图条目，请按固定字段输出完整叙事蓝图。'; continue; }
+          if (profileAllEmpty(candidate)) { problem = '上一次输出没有有效的旧书结构条目，请按固定字段输出完整的旧书结构。'; continue; }
           if (new TextEncoder().encode(JSON.stringify(candidate)).length > PROFILE_LIMITS.sizeBytes) {
-            throw Object.assign(new Error('蓝图过大'), { migrationStop: true, stopReason: '抽象蓝图超过快照上限（' + Math.round(PROFILE_LIMITS.sizeBytes / 1024) + ' KiB），未写入候选。' });
+            throw Object.assign(new Error('旧书结构过大'), { migrationStop: true, stopReason: '旧书结构超过保存上限（' + Math.round(PROFILE_LIMITS.sizeBytes / 1024) + ' KiB），未保存。' });
           }
           const leak = checkProfileLeak(candidate, guard.sourceText, forbidden);
           if (!leak.hard) { profile = candidate; break; }
-          problem = '上一次输出与原文重合或包含原书专名（本地泄漏校验未通过）。请进一步抽象，不得出现原书专名、原句或具体场景复述。';
+          problem = '上一次输出与旧书原文重合或包含旧书专名（未通过检查）。请进一步抽象，不得出现旧书专名、原句或具体场景复述。';
         }
         if (!profile) {
-          throw Object.assign(new Error('蓝图未通过泄漏校验'), { migrationStop: true, stopReason: '蓝图抽象未通过本地泄漏校验（与原书重合或含原书专名），未写入候选。可点「继续分析」重试抽象步骤。' });
+          throw Object.assign(new Error('旧书结构未通过检查'), { migrationStop: true, stopReason: '旧书结构未通过检查（与旧书原文重合或含旧书专名），未保存。可点「继续分析」重试。' });
         }
         await cacheSet('abstract', { inputHash: mergedHash, profile, at: new Date().toISOString() });
       }
@@ -467,7 +467,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       finished = true;
       jobs.delete(book.id);
       await saveBook(book);
-      notice('蓝图候选已生成，请检查并确认蓝图。');
+      notice('旧书结构已生成，请核对并确认。');
     } catch (error) {
       if (jobs.get(book.id) === job) jobs.delete(book.id);
       if (error?.migrationStop) await paused(error.stopReason, error.stopState === 'paused' || signal.aborted ? 'paused' : 'failed');
@@ -485,7 +485,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
   async function confirmBlueprint(book) {
     const ui = uiOf(book), m = book.migration, profile = m.profile;
     if (!profile || profile.confirmedAt) return;
-    if (planLocked(book)) { notice('计划已发布，迁书资料只读。'); return; }
+    if (planLocked(book)) { notice('写作计划已可使用，参考旧书资料只能查看。'); return; }
     const boxes = typeof document !== 'undefined' ? [...document.querySelectorAll('[data-migration-drop]')] : [];
     let dropped = Array.isArray(profile.droppedIds) ? profile.droppedIds : [];
     if (boxes.length) dropped = boxes.filter(box => !box.checked).map(box => box.dataset.migrationDrop);
@@ -493,13 +493,13 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     ui.busy = true; render();
     try {
       const confirmed = confirmProfile(profile, { droppedIds: dropped, note, at: new Date().toISOString() });
-      if (new TextEncoder().encode(JSON.stringify(confirmed)).length > PROFILE_LIMITS.sizeBytes) throw new Error('蓝图超过快照上限，请剔除部分条目后再确认。');
+      if (new TextEncoder().encode(JSON.stringify(confirmed)).length > PROFILE_LIMITS.sizeBytes) throw new Error('旧书结构超过保存上限，请剔除部分条目后再确认。');
       book.migration.profile = confirmed;
       if (!book.migration.confirmedMapping?.confirmedAt) { book.migration.mapping = null; }
       clearGuard(book.id);
       ui.step = 3; ui.busy = false; ui.mapEditing = false;
       await saveBook(book);
-      notice('蓝图已确认；请填写新题材与新设定。');
+      notice('旧书结构已确认；请填写新书设定。');
     } catch (error) { ui.busy = false; render(); notice(error.message); }
   }
 
@@ -513,18 +513,18 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const ui = uiOf(book), m = book.migration;
     if (ui.mapBusy) return;
     const profile = m.profile;
-    if (!profile?.confirmedAt) { notice('请先确认蓝图。'); return; }
-    if (planLocked(book)) { notice('计划已发布，迁书资料只读。'); return; }
+    if (!profile?.confirmedAt) { notice('请先确认旧书结构。'); return; }
+    if (planLocked(book)) { notice('写作计划已可使用，参考旧书资料只能查看。'); return; }
     if (!settings.newGenre.trim() || !settings.premise.trim()) { notice('请先填写新题材与新主线与结局。'); return; }
     if (!m.analysis) m.analysis = { callLimit: estimateMigrationCalls(ui.chapters ?? []).callLimit || 10, usedCalls: 0, reviewCalls: 0, state: 'done', progress: {} };
-    if (m.analysis.usedCalls >= m.analysis.callLimit) { notice('迁书分析预算已用尽（' + m.analysis.usedCalls + '/' + m.analysis.callLimit + ' 次），不能生成映射。'); return; }
+    if (m.analysis.usedCalls >= m.analysis.callLimit) { notice('AI 分析次数已用完（' + m.analysis.usedCalls + '/' + m.analysis.callLimit + ' 次），不能生成新书设定。'); return; }
     m.settingsSeed = settings;
-    showDialog('生成重构方案', dialogCopy('会调用模型 1 次生成重构方案草案。', [
-      '发送范围：已确认的抽象蓝图与新设定；不发送原书原文、逐批中间体或禁用词表。',
-      '迁书分析预算：本次确认后已用 ' + (m.analysis.usedCalls + 1) + ' / ' + m.analysis.callLimit + ' 次（单独预算，不占正式档 callLimit）。',
-      '生成后你可以修改新设定或重新生成，再确认映射。',
+    showDialog('生成新书设定', dialogCopy('会调用模型 1 次生成新书设定草案。', [
+      '发送范围：已确认的旧书结构与新书设定；不发送旧书原文、中间结果或不想保留的内容。',
+      '旧书分析次数：本次确认后已用 ' + (m.analysis.usedCalls + 1) + ' / ' + m.analysis.callLimit + ' 次（单独计算，不占用写作计划的生成次数）。',
+      '生成后你可以修改新书设定或重新生成，再确认。',
     ]), async () => {
-      if (book.migration !== m || m.profile?.hash !== profile.hash) throw new Error('蓝图已变化，请重新确认。');
+      if (book.migration !== m || m.profile?.hash !== profile.hash) throw new Error('旧书结构已变化，请重新确认。');
       dialog.close();
       await runMapping(book, settings);
       return false;
@@ -544,20 +544,20 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       const result = parseMigrationJson(raw, 'migration-map');
       const draft = normalizeMappingDraft(result);
       if (!draft.conflict && !draft.solutions && !draft.costs && !draft.consequences && !draft.worldRules.length && !draft.characters.length) {
-        throw Object.assign(new Error('模型回包缺少重构方案核心字段。'), { failureCode: 'structure' });
+        throw Object.assign(new Error('模型返回的新书设定缺少核心内容。'), { failureCode: 'structure' });
       }
       let warning = '', findings = null;
       const guard = await guardFor(book);
       if (guard.available && guard.sourceText) {
         const leak = checkPlanLeak(mappingDraftText(draft), guard.sourceText, guard.forbidden, { minRun: 12 });
         findings = { hard: leak.hard, maxRun: leak.maxRun, ratio: leak.ratio, forbiddenCount: leak.forbiddenHits.length };
-        if (leak.hard) warning = '重构方案与原书存在重合或命中禁用元素，更像换皮：建议重设冲突成因、解决方式与胜利代价后重新生成。';
+        if (leak.hard) warning = '新书设定与旧书存在重合或命中不想保留的内容，更像换皮：建议重设主要冲突、如何解决与胜利的代价后重新生成。';
       }
       m.mapping = { version: (m.mapping?.version ?? 0) + 1, profileHash: profile.hash, draft, warning, findings, settings, generatedAt: new Date().toISOString() };
       ui.mapBusy = false;
       ui.step = 3;
       await saveBook(book);
-      notice('重构方案草案已生成，请核对后确认新设定与映射。');
+      notice('新书设定草案已生成，请核对后确认新书设定。');
     } catch (error) {
       ui.mapBusy = false; render();
       notice(genericFailure(error));
@@ -566,14 +566,14 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
 
   async function confirmMapping(book) {
     const ui = uiOf(book), m = book.migration, profile = m.profile, mapped = mappingDraftFromBook(book);
-    if (!profile?.confirmedAt) { notice('请先确认蓝图。'); return; }
-    if (!mapped) { notice('请先生成重构方案草案。'); return; }
-    if (planLocked(book)) { notice('计划已发布，迁书资料只读。'); return; }
+    if (!profile?.confirmedAt) { notice('请先确认旧书结构。'); return; }
+    if (!mapped) { notice('请先生成新书设定草案。'); return; }
+    if (planLocked(book)) { notice('写作计划已可使用，参考旧书资料只能查看。'); return; }
     ui.busy = true; render();
     try {
       const settings = normalizeSettings(mapped.settings ?? m.settingsSeed ?? {});
       const targetCount = book.production?.targetCount ?? 0;
-      if (!targetCount) throw new Error('目标章数尚未确定，请先完成原书解析。');
+      if (!targetCount) throw new Error('计划章数尚未确定，请先完成旧书解析。');
       const computed = computeChapterTargets(profile, targetCount, { sourceChapters: m.source?.chapterCount ?? 0 });
       const chapterTargets = bindChapterTargets(computed.targets, book.chapters);
       const previous = m.confirmedMapping;
@@ -591,14 +591,14 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       // 映射版本变化后旧候选依据已经不同，主进程校验会要求重建；已发布计划保持不动。
       ui.step = 4; ui.busy = false; ui.mapEditing = false;
       await saveBook(book);
-      notice(previous ? '已更新新设定与重构映射（v' + mappingVersion + '）；旧候选需重建，已发布计划未改动。' : '新设定与重构映射已确认，可前往「筹备进度」开始筹备。');
+      notice(previous ? '已更新新书设定（第 ' + mappingVersion + ' 版）；旧候选需重建，已定稿的写作计划未改动。' : '新书设定已确认，可前往「准备进度」开始准备。');
     } catch (error) { ui.busy = false; render(); notice(error.message); }
   }
 
   async function runReview(book) {
     const ui = uiOf(book), m = book.migration, chapter = typeof getCurrentChapter === 'function' ? getCurrentChapter() : null;
     if (!chapter?.body?.trim()) { notice('当前章还没有正文。'); return; }
-    if (!book.production?.plan) { notice('计划放行后才能评审正文。'); return; }
+    if (!book.production?.plan) { notice('写作计划定稿后才能点评正文。'); return; }
     if (ui.reviewBusy) return;
     ui.reviewBusy = true; render();
     m.analysis ??= { callLimit: 0, usedCalls: 0, reviewCalls: 0, state: 'done', progress: {} };
@@ -620,7 +620,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       chapter.migrationReview = { revision: chapter.version, at: new Date().toISOString(), text: text.slice(0, 12000) };
       ui.reviewBusy = false;
       await saveBook(book);
-      notice('迁书评审建议已保存（仅建议，不通过也不拒绝，不改稿）。');
+      notice('点评建议已保存（只提建议，不影响能否继续写作，也不改稿）。');
     } catch (error) {
       ui.reviewBusy = false; render();
       notice(transportFailureCopy(failureCode(error?.failureCode), error?.transportHint)[0]);
@@ -641,12 +641,12 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       render();
       return true;
     }
-    if (busyAnalysis && !['migration-pause-analysis', 'migration-step'].includes(name)) { notice('迁书分析正在运行，请先暂停或等待完成。'); return true; }
+    if (busyAnalysis && !['migration-pause-analysis', 'migration-step'].includes(name)) { notice('旧书分析正在运行，请先暂停或等待完成。'); return true; }
     if (ui.busy || ui.mapBusy || ui.reviewBusy) return true;
     const locked = planLocked(book);
     switch (name) {
       case 'migration-choose-source': {
-        if (!desktop?.migrationChooseSource) { notice('浏览器预览不能保存迁书原书；请在桌面版导入或重新导入 TXT。'); return true; }
+        if (!desktop?.migrationChooseSource) { notice('浏览器预览不能保存旧书；请在桌面版导入或重新导入 TXT。'); return true; }
         try {
           const result = await desktop.migrationChooseSource();
           if (!result.ok) { notice(result.error); return true; }
@@ -688,10 +688,10 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       case 'migration-commit-source': await commitSource(book, ui, false); return true;
       case 'migration-commit-index': await commitSource(book, ui, true); return true;
       case 'migration-edit-index': {
-        if (locked) { notice('计划已发布，迁书资料只读。'); return true; }
-        if (m.profile) { notice('已生成蓝图后不能直接修改切章；如需大改，请先清除原书与迁书分析资料后重新导入分析。'); return true; }
+        if (locked) { notice('写作计划已可使用，参考旧书资料只能查看。'); return true; }
+        if (m.profile) { notice('已生成旧书结构后不能直接修改章节；如需大改，请先删除旧书副本和分析结果，再重新导入分析。'); return true; }
         const chapters = await ensureChapters(book);
-        if (!chapters) { notice('无法读取切章索引，请重新导入原书。'); return true; }
+        if (!chapters) { notice('无法读取章节清单，请重新导入旧书。'); return true; }
         const source = m.source;
         ui.preview = { token: null, editingIndex: true, fileName: source.fileName, encoding: source.encoding, bytes: source.bytes, sha256: source.sha256,
           totalChapters: chapters.length, chapterCount: chapters.filter(c => !c.ignored).length, charCount: source.charCount, chapters: chapters.map(c => ({ ...c })), warnings: [] };
@@ -699,7 +699,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         ui.splitAt = null; ui.reference = null; ui.step = 1; render(); return true;
       }
       case 'migration-reference': {
-        if (ui.copyMissing || m.source?.copyState === 'cleared') { notice('原书副本不在或已清除，请先重新导入同一原书。'); return true; }
+        if (ui.copyMissing || m.source?.copyState === 'cleared') { notice('旧书副本不在或已删除，请先重新导入同一本旧书。'); return true; }
         const chapters = await ensureChapters(book);
         ui.reference = { open: true, chapters: chapters ?? [], chapter: ui.reference?.chapter ?? null };
         render(); return true;
@@ -715,18 +715,18 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       case 'migration-reference-close': ui.reference = null; render(); return true;
       case 'migration-clear-source': {
         if (m.source?.copyState === 'cleared') return true;
-        showDialog('清除原书与迁书分析资料', dialogCopy('会清除本机迁书资料区里的原书副本、切章索引、分析中间体与重合索引。', [
-          '外部原文件不会被修改或删除，纸间不会碰它。',
-          '清除后：原书不可再参考，未完成的分析不能继续，正文重合检查不可用（禁用词检查保留）；已确认的蓝图、新设定与作品正文不受影响。',
-          '重新导入同一原书（按 SHA-256 关联）可恢复参考、再次提取与重合检查。',
+        showDialog('删除旧书副本和分析结果', dialogCopy('会删除这台电脑旧书资料里的旧书副本、章节清单、分析中间结果和原文比对索引。', [
+          '原文件不会被修改或删除，纸间不会碰它。',
+          '删除后：旧书不可再查看，未完成的分析不能继续，旧书原文比对不可用（不想保留的旧书内容检查保留）；已确认的旧书结构、新书设定与作品正文不受影响。',
+          '重新导入同一本旧书（按校验值关联）可恢复查看、再次分析和原文比对。',
         ]), async () => {
           if (book.migration !== m) throw new Error('作品已变化，请回作品重试。');
-          await unwrap(desktop.migrationClearSource(book.id), '未能清除原书副本。');
+          await unwrap(desktop.migrationClearSource(book.id), '未能删除旧书副本。');
           book.migration.source = { ...m.source, copyState: 'cleared' };
           ui.chapters = null; ui.chaptersSource = m.source.sourceId; ui.reference = null; ui.preview = null; ui.working = null; ui.copyMissing = false;
           clearGuard(book.id);
           await saveBook(book);
-          notice('已清除原书副本与迁书分析资料；外部原文件未改动。');
+          notice('已删除旧书副本和分析结果；原文件未改动。');
           return false;
         }, undefined, '', 'danger');
         return true;
@@ -743,25 +743,25 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       }
       case 'migration-edit-mapping': ui.mapEditing = true; render(); return true;
       case 'migration-save-mapping': {
-        if (locked) { notice('计划已发布，迁书资料只读。'); return true; }
+        if (locked) { notice('写作计划已可使用，参考旧书资料只能查看。'); return true; }
         const mapped = m.mapping;
-        if (!mapped?.draft) { notice('请先生成重构方案草案。'); return true; }
+        if (!mapped?.draft) { notice('请先生成新书设定草案。'); return true; }
         const val = id => (typeof document !== 'undefined' ? document.getElementById(id)?.value ?? '' : '');
         const lines = text => String(text).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
         const characters = lines(val('migration-map-characters')).map(line => { const [slotId = '', name = '', motivation = '', obstacle = '', arc = ''] = line.split('|').map(x => x.trim()); return { slotId, name, motivation, obstacle, arc }; });
         const payoffDesign = lines(val('migration-map-payoffs')).map(line => { const [chainId = '', setup = '', pressure = '', payoff = '', upgrade = ''] = line.split('|').map(x => x.trim()); return { chainId, setup, pressure, payoff, upgrade }; });
         const updated = normalizeMappingDraft({ worldRules: lines(val('migration-map-world')), conflict: val('migration-map-conflict'), solutions: val('migration-map-solutions'), costs: val('migration-map-costs'), consequences: val('migration-map-consequences'), characters, payoffDesign, notes: val('migration-map-notes') });
-        if (!updated.conflict && !updated.solutions && !updated.costs && !updated.consequences && !updated.worldRules.length && !updated.characters.length && !updated.payoffDesign.length) { notice('重构方案核心字段不能全空；可重新生成或至少填写冲突成因。'); return true; }
+        if (!updated.conflict && !updated.solutions && !updated.costs && !updated.consequences && !updated.worldRules.length && !updated.characters.length && !updated.payoffDesign.length) { notice('新书设定的核心内容不能全空；可重新生成或至少填写主要冲突。'); return true; }
         let warning = '', findings = mapped.findings ?? null;
         const guard = await guardFor(book);
         if (guard.available && guard.sourceText) {
           const leak = checkPlanLeak(mappingDraftText(updated), guard.sourceText, guard.forbidden, { minRun: 12 });
           findings = { hard: leak.hard, maxRun: leak.maxRun, ratio: leak.ratio, forbiddenCount: leak.forbiddenHits.length };
-          if (leak.hard) warning = '重构方案与原书存在重合或命中禁用元素，更像换皮：建议重设冲突成因、解决方式与胜利代价后重新生成。';
+          if (leak.hard) warning = '新书设定与旧书存在重合或命中不想保留的内容，更像换皮：建议重设主要冲突、如何解决与胜利的代价后重新生成。';
         }
         m.mapping = { ...mapped, draft: updated, warning, findings, editedAt: new Date().toISOString() };
         await saveBook(book);
-        notice('重构方案修改已保存；请核对后确认新设定与映射。');
+        notice('新书设定修改已保存；请核对后确认新书设定。');
         return true;
       }
       case 'migration-confirm-mapping': await confirmMapping(book); return true;
@@ -774,7 +774,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         const result = checkCandidateBody(current.body, guard?.sourceText ?? '', guard?.forbidden ?? []);
         current.migrationCheck = { ...result, revision: current.version };
         await saveBook(book);
-        notice(result.hard ? '本章迁书检查仍有硬项（命中原书专名或与原书长重合），请改写命中处后重新检查；硬项未处理不能定稿。' : !result.available ? '原书不在，重合检查不可用；已按本机禁用词表重新检查。' : result.findings.length ? '本章迁书检查有提示项，建议核对后改写。' : '本章迁书检查通过。');
+        notice(result.hard ? '本章新旧内容重复检查仍有严重问题（命中不想保留的旧书内容，或与旧书原文大段重合），请改写命中处后重新检查；问题未处理不能定稿。' : !result.available ? '旧书不在，旧书原文比对不可用；已按不想保留的旧书内容重新检查。' : result.findings.length ? '本章新旧内容重复检查有提示项，建议核对后改写。' : '本章新旧内容重复检查通过。');
         return true;
       }
       default: return false;

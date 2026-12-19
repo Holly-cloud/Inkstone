@@ -22,19 +22,19 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
     await page.fill('[name="title"]', twice ? '潮门 · 伏笔回灌' : '潮门 · 校验回灌');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '开书', exact: true }).click();
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '新建作品', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => { const p = load()?.production; return p?.preparation || p?.phase === 'ready'; }, '未到达校验停止或放行现场');
     const state = load().production;
     assert.equal(state.callLimit, 90);
     if (twice) {
-      await page.locator('#toast').filter({ hasText: '筹备停在第 3/19 批' }).waitFor();
+      await page.locator('#toast').filter({ hasText: '准备停在第 3/19 批' }).waitFor();
       assert.equal(state.phase, 'plan');
       assert.equal(state.usedCalls, 5);
       assert.equal(state.preparation.index, 3);
-      const reason = '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以点「重试本批」重新生成这一批。';
+      const reason = '第 3/19 批「事件与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的候选和已定稿的写作计划不变。 可以点「重试本批」重新生成这一批。';
       assert.equal(state.preparation.reason, reason);
-      const overview = page.getByRole('region', { name: '正式档筹备进度' });
+      const overview = page.getByRole('region', { name: '生成阶段' });
       await page.locator('.preparation-blocker').getByText(reason, { exact: false }).waitFor();
       assert.match(state.preparation.diagnostic.parseError.reason, /第 6 条伏笔「旧台图上的后院库房」.*回收章节.*payoffId/u);
       const traces = (await page.evaluate(() => window.zhijianDesktop.modelTraces())).value;
@@ -51,7 +51,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
       assert.equal(state.pendingPlan.timeline, undefined);
       await page.locator('.task-trigger').click();
       await page.locator('.task-panel').waitFor();
-      const failedPrep = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '筹备基础资料' }).first();
+      const failedPrep = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '准备基础内容' }).first();
       await failedPrep.waitFor();
       assert.match(await failedPrep.innerText(), /模型返回的格式不符合本批要求（不是你的操作问题）/u);
       assert.match(await failedPrep.innerText(), /错误码：structure/u);
@@ -90,7 +90,7 @@ for (const twice of [false, true]) test(twice ? 'world 连续坏回包自动重�
     };
     await retry();
     await until(() => load().production.preparation || load().production.pendingPlan?.world, 'world 未到达停止或保存现场');
-    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    const overview = page.getByRole('region', { name: '生成阶段' });
     if (twice) {
       assert.equal(load().production.pendingPlan.world, undefined);
       assert.match(load().production.preparation.reason, /模型返回的格式不符合本批要求/u);
@@ -130,7 +130,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
       await app.evaluate((_, value) => { process.env.ZHIJIAN_FORMAL_STUB = value; }, mode);
       await openHomeProject(view.page, '逐段筹备');
       await view.page.locator('#formal-preparation-card [data-action=production-chain]').click();
-      await view.page.locator('#dialog').getByRole('button', { name:'继续筹备', exact:true }).click();
+      await view.page.locator('#dialog').getByRole('button', { name:'继续准备', exact:true }).click();
       await view.until(() => {
         const state = view.load().production;
         return state.phase === 'ready' || (state.usedCalls > 7 && state.preparation) || (twice && mode.endsWith('twice') && state.preparation);
@@ -144,27 +144,30 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
       assert.equal(stopped.preparation.index, 6);
       assert.equal(stopped.preparation.total, 19);
       assert.equal(stopped.preparation.start, 20);
-      assert.match(stopped.preparation.reason, /第 6\/19 批「叙事段 · 第 21–40 章」：模型返回的格式不符合本批要求/u);
+      assert.match(stopped.preparation.reason, /第 6\/19 批「按剧情分段 · 第 21–40 章」：模型返回的格式不符合本批要求/u);
       assert.match(stopped.preparation.diagnostic.parseError.reason, /第 2 段「追查代价」的中点落点不在本段章节内/u);
       assert.equal(stopped.pendingPlan.segments, undefined);
       assert.equal(stopped.pendingPlan.segmentDraft.length, 1);
       [saved] = stopped.pendingPlan.segmentDraft;
-      await checkCard(view.page, /等待重试/u, /^调用：8\/90 · 本批未保存$/u, '重试本批', /第 6\/19 批「叙事段 · 第 21–40 章」：模型返回的格式不符合本批要求/u);
+      await checkCard(view.page, /等待重试/u, /^AI 已用 8 \/ 90 次 · 本批未保存$/u, '重试本批', /第 6\/19 批「按剧情分段 · 第 21–40 章」：模型返回的格式不符合本批要求/u);
       const bar = view.page.locator('.formal-overview-row');
-      assert.match(await bar.innerText(), /第 6\/19 批.*批次失败/u);
+      assert.match(await bar.innerText(), /第 6\/19 批.*本批未完成/u);
       assert.doesNotMatch(await bar.innerText(), /已完成/u);
-      const failedStage = view.page.locator('.formal-overview .batch-stage[data-kind="segments"]');
-      assert.equal(await failedStage.locator('.batch-radio').isChecked(), true, '失败阶段默认选中');
+      const failedGroup = view.page.locator('.formal-overview details.batch-group[data-kind="segments"]');
+      assert.equal(await failedGroup.evaluate(el => el.open), true, '失败阶段默认打开');
       const failedPanel = view.page.locator('.formal-overview .batch-panel[data-kind="segments"]');
       assert.equal(await failedPanel.isVisible(), true, '失败阶段右侧明细默认展示');
       const failedBatch = failedPanel.locator('.batch-item[data-state="failed"]');
       await failedBatch.getByText('第 21–40 章', { exact: true }).waitFor();
       assert.match(await failedBatch.innerText(), /模型返回的格式不符合本批要求/u, '失败的批写明作者可读原因');
       assert.equal(await failedBatch.locator('[data-action="production-run"]').isVisible(), true, '失败批接回现有重试入口');
-      assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^计划尚未放行/u);
+      assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^尚未定稿/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /候选待放行/u, '产出组现状在索引里就能看到');
-      assert.match(await view.page.locator('#formal-preparation-card').innerText(), /模型发送范围/u, '发送范围平铺，不用点开');
+      assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /待定稿/u, '生成结果现状在索引里就能看到');
+      const scope = view.page.locator('#formal-preparation-card .prep-scope');
+      assert.match(await scope.locator('summary').innerText(), /AI 将使用哪些内容/u, '发送范围收在折叠块里');
+      await scope.locator('summary').click();
+      assert.match(await scope.innerText(), /不含正文、其他作品或密钥/u, '点开后能看到完整发送范围');
       assert.equal(await view.page.locator(".page-shell .chapter-directory").count(), 0);
       const failedScreen = await view.page.evaluate(() => {
         const item = document.querySelector('.page-rail-item[data-value="results"]');
@@ -195,7 +198,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
     assert.deepEqual(state.plan.outlines[0].threadIds, []);
     assert.deepEqual(state.plan.outlines[1].referenceIds, ['port']);
     assert.deepEqual(validateReleasedPlan(view.load(), state.plan), []);
-    const overview = view.page.getByRole('region', { name:'正式档筹备进度' });
+    const overview = view.page.getByRole('region', { name:'生成阶段' });
     const shown = await overview.innerText();
     assert.doesNotMatch(shown, /失败回看|批次失败|模型返回的格式不符合本批要求|模型返回的内容不符合本次写作或计划约束|missing-reference/u, '已修复批次的旧失败与错误 ID 不挂到完成页');
     assert.ok(!shown.includes('missing-reference'), '错误 ID 只进入模型回灌');

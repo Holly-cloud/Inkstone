@@ -38,11 +38,11 @@ function buildChanges(project, items) {
       const chapter = outline ? project.chapters.find((candidate) => candidate.id === item.chapterId) : null;
       if (!text) return { problem: at + '缺少 text。' };
       if (text.length > 4000) return { problem: at + 'text 超过 4000 字。' };
-      if (outline && !chapter) return { problem: at + '章节 id ' + shown(item.chapterId) + ' 不在本作品；要改章纲请用 chapters 里的 id，不要用章节标题。' };
+      if (outline && !chapter) return { problem: at + '章节 id ' + shown(item.chapterId) + ' 不在本作品；要改每章写作安排请用 chapters 里的 id，不要用章节标题。' };
       const before = outline ? chapter.beat : project[item.action];
       if (text === before) return { problem: at + '与现有内容相同，没有可审阅的改动。' };
       change = { action: item.action, key: chapter?.id || '', before, after: text,
-        label: outline ? `章纲 · ${chapter.title}` : item.action === 'intro' ? '内容简介' : '全书创作指导' };
+        label: outline ? `每章写作安排 · ${chapter.title}` : item.action === 'intro' ? '内容简介' : '全书写作指导' };
     } else return { problem: at + '操作 ' + shown(item?.action) + ' 不在允许范围（intro、guide、outline、payoff）。' };
     const key = `${change.action}:${change.key}`;
     if (keys.has(key)) return { problem: at + '重复修改同一目标。' };

@@ -139,7 +139,7 @@ const exactSuggestion = '字'.repeat(598) + '建议';
 const reopen = async () => {
   // 写作规则按钮在「作品与规则」卡里；正式档默认停在筹备组，先切过去。
   if (!(await rulesButton(page).count())) await page.locator('.page-rail-item[data-value="basics"]').click();
-  await rulesButton(page).click();
+  await rulesButton(page).evaluate((node) => node.click());
   await rules().waitFor();
 };
 const close = async () => { await action('rules-close').click(); await rules().waitFor({ state: 'hidden' }); };

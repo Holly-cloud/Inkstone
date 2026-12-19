@@ -160,7 +160,7 @@ function migrationSlotFor(book, chapter, index) {
 export function formalWritingInput(book, chapter, batch) {
   if (chapter.imported?.locked === true) throw failureError('author-review', '本章是作者导入的已有正文，受保护，不能让 AI 重写；可编辑正文、重开或重新定稿。');
   const plan = book.production.plan;
-  if (!plan || plan.planVersion !== batch.planVersion || chapter.planVersion !== batch.planVersion || protectedChapter(chapter)) throw failureError('stale', '章节未放行或需要显式重开。');
+  if (!plan || plan.planVersion !== batch.planVersion || chapter.planVersion !== batch.planVersion || protectedChapter(chapter)) throw failureError('stale', '章节未定稿或需要显式重开。');
   const index = chapterNumber(book, chapter.id) - 1;
   const outline = plan.outlines[index];
   const secrets = protectedSecrets(book, chapter);

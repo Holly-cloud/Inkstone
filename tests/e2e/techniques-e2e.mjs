@@ -56,7 +56,7 @@ try {
 
   // 作品页入口与摘要
   assert.equal(await page.locator('[data-action="techniques-open"]').count(), 1, '作品与规则卡片提供范本与爽点入口');
-  assert.match(await page.locator('.prep-card').first().innerText(), /爽点技法\s+未开启 · 0 张技法卡/u);
+  assert.match(await page.locator('.prep-card[aria-label="写作规则与技巧"]').innerText(), /吸引读者的写法\s*未开启 · 0 条/u);
   await page.locator('[data-action="techniques-open"]').click();
   await page.locator('#techniques-dialog[open]').waitFor();
   assert.match(await page.locator('#techniques-dialog').innerText(), /外部范本原文与原文短引只保存在本机范本区，不进作品快照、导出或备份/u);
@@ -96,7 +96,7 @@ try {
 
   // 发送确认框与提取（主进程首次证据校验失败自动修正一次）
   await sourceA.locator('[data-action="technique-extract"]').click();
-  const extractConfirm = page.locator('#techniques-dialog [aria-label="确认提取爽点"]');
+  const extractConfirm = page.locator('#techniques-dialog [aria-label="确认提取吸引读者的写法"]');
   await extractConfirm.waitFor();
   const confirmText = await extractConfirm.innerText();
   assert.match(confirmText, /范本：《范本甲》 · \d+ 字 · 共 1 个分块/u);
@@ -140,7 +140,7 @@ try {
 
   await page.locator('#techniques-dialog [data-action="techniques-close"]').click();
   await page.waitForFunction(() => !document.querySelector('#techniques-dialog[open]'));
-  assert.match(await page.locator('.prep-card').first().innerText(), /爽点技法\s+已开启 · 1 张技法卡/u);
+  assert.match(await page.locator('.prep-card[aria-label="写作规则与技巧"]').innerText(), /吸引读者的写法\s*已开启 · 1 条/u);
 
   // 正文：按章选卡与整章重写入口
   await page.locator('.nav [data-value="write"]').click();
@@ -149,13 +149,13 @@ try {
     await page.getByRole('button', { name: '关闭面板' }).click();
     await page.waitForFunction(() => !document.querySelector('.assistant-floating'));
   }
-  assert.match(await page.locator('.workflow-card').innerText(), /将带入 1 张爽点技法卡（不含范本原文与短引）/u);
+  assert.match(await page.locator('.workflow-card').innerText(), /将带入 1 条吸引读者的写法（不含范本原文与短引）/u);
   assert.equal(await page.locator('[data-action="rewrite-chapter"]').count(), 1, '已有正文且无待审稿时提供整章重写');
   await page.locator('.context-button').click();
   await page.locator('.techniques-dock').waitFor();
   assert.match(await page.locator('.techniques-dock').innerText(), /本章将带入 1 张（不含范本原文与短引）：公开验伪反打〔认知反转〕/u);
   await page.locator('.techniques-dock [data-action="technique-chapter-disable"]').click();
-  await page.waitForFunction(() => document.querySelector('.techniques-dock')?.textContent.includes('本章已设为不用爽点技法'));
+  await page.waitForFunction(() => document.querySelector('.techniques-dock')?.textContent.includes('本章已设为不用吸引读者的写法'));
   await until('按章禁用保存', (saved) => saved.techniques.chapterOverrides?.[saved.chapters[0].id]?.disabled === true, { read: () => readProject(profile) });
   await page.locator('.techniques-dock [data-action="technique-chapter-inherit"]').click();
   await page.waitForFunction(() => document.querySelector('.techniques-dock')?.textContent.includes('本章将带入 1 张'));
@@ -201,7 +201,7 @@ try {
   await page.locator('.context-button').click();
   await page.locator('.techniques-dock').waitFor();
   assert.match(await page.locator('.techniques-dock').innerText(), /本章技法 · 公开验伪反打〔认知反转〕/u);
-  assert.match(await page.locator('.techniques-dock').innerText(), /本章爽点技法/u);
+  assert.match(await page.locator('.techniques-dock').innerText(), /本章吸引读者的写法/u);
   await page.locator('.context-button').click();
   await page.waitForFunction(() => !document.querySelector('#tool-dock'));
 
@@ -236,8 +236,8 @@ try {
   await page.locator('[data-action="production-single"]').first().click();
   await page.locator('#dialog[open]').waitFor();
   const formalConfirm = await page.locator('#dialog').innerText();
-  assert.match(formalConfirm, /爽点技法：第 1 章 · 潮门首章 带入 1 张 公开验伪反打〔认知反转〕/u);
-  assert.match(formalConfirm, /不含范本原文、短引与禁用词表/u);
+  assert.match(formalConfirm, /吸引读者的写法：第 1 章 · 潮门首章 带入 1 条 公开验伪反打〔认知反转〕/u);
+  assert.match(formalConfirm, /不含范本原文、短引与不想保留的内容/u);
   await page.locator('#dialog [data-action="close-dialog"]').last().click();
   await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
 

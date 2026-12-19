@@ -260,7 +260,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + migrationLine
     + (isMigrationSourceMode(book) && !released ? '<p class="prep-note mig-cost">' + escape(migrationSourceCostNote(p.targetCount)) + ' 共 ' + formalPreparationCallsForCount(p.targetCount) + ' 批，AI 生成次数上限 ' + p.callLimit + ' 次。</p>' : '')
     + '<div class="prep-progress-meta"><strong>' + escape(done) + ' / ' + escape(total) + ' 批已完成</strong><span class="preparation-progress">' + 'AI 已用 ' + p.usedCalls + ' / ' + p.callLimit + ' 次' + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</span></div>'
-    + '<div class="prep-progress-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>'
+    + '<progress class="prep-progress-bar" aria-hidden="true" max="100" value="' + pct + '"></progress>'
     + routeHint
     + live
     + diagnosticPanel
@@ -362,7 +362,7 @@ export function preparationOverview(book, ui, embedded = false) {
     + (embedded ? '' : button('查看准备进度', 'preparation-details', { style: 'toolbar' }))
     + (!embedded && shortcut ? button(shortcut[1], shortcut[0], { style: 'toolbar' }) : '')
     + '</div>'
-    + (stop || complete ? '' : '<div class="prep-progress-bar" aria-hidden="true"><span style="width:' + Math.round(done / Math.max(1, total) * 100) + '%"></span></div>')
+    + (stop || complete ? '' : '<progress class="prep-progress-bar" aria-hidden="true" max="100" value="' + Math.round(done / Math.max(1, total) * 100) + '"></progress>')
     + '<div class="prep-stages-list" aria-label="生成阶段">' + overviewStages(book, view, task, stop) + '</div>'
     + stopReason
     + (reason ? '<div class="formal-overview-failures" aria-label="' + (complete ? '生成记录' : '失败回看') + '">' + (complete ? '<p class="prep-note">以下是已经处理过的历史记录，不影响本次结果。</p>' : '') + reason + '</div>' : '') + '</section>';

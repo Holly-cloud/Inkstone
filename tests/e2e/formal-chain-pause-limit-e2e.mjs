@@ -28,13 +28,13 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     // 每批 1.5 秒：等第 3 批真的在等模型时再停，才叫「停在当前批」。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await openHomeProject(page, '可暂停筹备');
-    assert.equal(await page.getByRole('region', { name: '正式档筹备进度' }).count(), 0);
+    assert.equal(await page.getByRole('region', { name: '生成阶段' }).count(), 0);
     await page.click('[data-action="production-chain"]');
-    await page.locator('#dialog').getByRole('button', { name: '继续筹备', exact: true }).click();
+    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
     await until(() => load().production.usedCalls === 3 && load().production.attempt, '第 3 批没有进入等模型状态');
     await page.locator('[data-action="production-pause"]').click();
     await until(() => load().production.preparation, '暂停后没有留下现场');
-    await page.locator('#toast').filter({ hasText: '已暂停筹备：停在第 3/19 批。' }).waitFor();
+    await page.locator('#toast').filter({ hasText: '已暂停准备：停在第 3/19 批。' }).waitFor();
 
     const paused = load().production;
     assert.equal(paused.phase, 'plan', '暂停不放行');
@@ -43,18 +43,18 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     assert.equal(paused.attempt, undefined, '停下后不留半截额度占位');
     assert.ok(paused.pendingPlan.story && paused.pendingPlan.world, '已完成的两批照旧保留');
     assert.equal(paused.pendingPlan.timeline, undefined, '被打断的这批没有写进候选');
-    await checkCard(page, /等待继续/u, /调用：3\/90 · 预计剩余：跑完两批再估算/u, '继续筹备');
-    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await checkCard(page, /已暂停/u, /AI 已用 3 \/ 90 次 · 预计剩余：跑完两批再估算/u, '继续准备');
+    const overview = page.getByRole('region', { name: '生成阶段' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
     await page.locator('.task-trigger').click();
     await page.locator('.task-panel').waitFor();
-    const pausedPrep = page.locator('.task-panel .task-view[data-task-state="paused"]').filter({ hasText: '筹备基础资料' }).first();
+    const pausedPrep = page.locator('.task-panel .task-view[data-task-state="paused"]').filter({ hasText: '准备基础内容' }).first();
     await pausedPrep.waitFor();
     assert.match(await pausedPrep.innerText(), /已按你的操作停止/u);
     await page.locator('.task-panel [data-action="close-task-panel"]').click();
     await page.locator('.task-panel').waitFor({ state: 'detached' });
-    await page.locator('#formal-preparation-card').getByRole('button', { name: '继续筹备', exact: true }).first().click();
-    await page.getByRole('heading', { name: '继续筹备' }).waitFor();
+    await page.locator('#formal-preparation-card').getByRole('button', { name: '继续准备', exact: true }).first().click();
+    await page.getByRole('heading', { name: '继续准备' }).waitFor();
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.screenshot({ path: join(shots, '03-paused.png') });
     console.log('✓ 暂停停在第 3 批（等模型时取消），前 2 批候选保留，现场写明批次与原因');
@@ -82,7 +82,7 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     await page.click('[data-action="production-chain"]');
     const dialog = page.locator('#dialog');
     assert.match(await dialog.innerText(), /本次最多 1 次/u);
-    await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
+    await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
     await until(() => load().production.preparation, '触顶后没有留下现场');
 
     const stopped = load().production;
@@ -95,10 +95,10 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     assert.equal(stopped.preparation.kind, 'volumes');
     assert.match(stopped.preparation.reason, /已达本次调用上限/u);
     const card = page.locator('#formal-preparation-card');
-    await card.getByText('筹备未完成', { exact: true }).waitFor();
+    await card.locator('.preparation-state').filter({ hasText: '未能完成' }).waitFor();
     const text = await card.innerText();
-    assert.match(text, /调用上限已用尽，不能继续/u);
-    assert.match(text, /阻塞项.*目标章数与一章一纲不匹配/su);
+    assert.match(text, /AI 生成次数已用完，不能继续生成/u);
+    assert.match(text, /还不能继续.*目标章数与一章一纲不匹配/su);
     assert.equal(await card.locator('[data-action="production-chain"]').count(), 0, '额度用尽时不再给连续入口');
     await card.screenshot({ path: join(shots, '7-limit-card.png') });
     console.log('✓ 调用上限 3 次：第 3 批后用尽额度即停，第 4 批（分卷）没有请求');
@@ -140,10 +140,10 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const offer = await dialog.innerText();
     assert.match(offer, /剩余 17 批/u);
     assert.match(offer, /全作 90 次，已用 2 次/u);
-    assert.match(offer, /本批模型线路：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位/u, '继续筹备确认框写明本批线路');
-    await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
+    assert.match(offer, /本批模型：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位；可在「模型设置」切换）/u, '继续准备确认框写明本批线路');
+    await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
     await until(() => load().production.preparation, '失败后没有留下现场');
-    await page.locator('#toast').filter({ hasText: '筹备停在第 3/19 批' }).waitFor();
+    await page.locator('#toast').filter({ hasText: '准备停在第 3/19 批' }).waitFor();
 
     const stopped = load().production;
     assert.equal(stopped.phase, 'plan', '失败不放行');
@@ -158,8 +158,8 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.match(stopped.preparation.reason, /等待模型返回时，本机超时/u);
 
     const card = page.locator('#formal-preparation-card');
-    await checkCard(page, /等待重试/u, /^调用：3\/90 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
-    const overview = page.getByRole('region', { name: '正式档筹备进度' });
+    await checkCard(page, /等待重试/u, /^AI 已用 3 \/ 90 次 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
+    const overview = page.getByRole('region', { name: '生成阶段' });
     await page.locator('.page-rail-item[data-value="results"]').click();
     const panel = page.locator('#formal-results-card .prep-content');
     await panel.getByText('等待模型返回时，本机超时').waitFor();
@@ -167,8 +167,8 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(await panel.locator('[data-action="production-run"]').count(), 1, '失败标签保留重试入口');
     for (const kind of ['story', 'world']) {
       await page.locator('.prep-tab[data-value="' + kind + '"]').click();
-      await panel.getByText('候选 · 待发布').waitFor();
-      assert.match(await panel.innerText(), kind === 'story' ? /命题/u : /共同值守/u);
+      await panel.getByText('候选 · 待定稿').waitFor();
+      assert.match(await panel.innerText(), kind === 'story' ? /核心主题/u : /许灯/u);
     }
     for (const kind of ['volumes', 'segments', 'outlines']) {
       assert.match(await page.locator('.prep-tab[data-value="' + kind + '"]').innerText(), /未开始/u);
@@ -186,16 +186,16 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await until(() => load().production.pendingPlan?.timeline, '进度条没有重试本批');
     assert.equal(load().production.usedCalls, 4, '手动重试只占一次额度');
     await page.click('[data-action="production-chain"]');
-    await dialog.getByRole('button', { name: '继续筹备', exact: true }).click();
+    await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
     const resumed = load();
-    await overview.getByText(/成功完成 19\/19 批/u).waitFor();
+    await overview.getByText(/19 \/ 19 批全部完成/u).waitFor();
     // 历史记录平铺：不用点开就能读到；批次链没有折叠层。
     assert.doesNotMatch(await overview.innerText(), /已处理的历史记录|失败回看|等待模型返回时，本机超时/u, '重试成功并放行后旧失败不再挂到页面');
     assert.equal(await page.locator('#formal-preparation-card .preparation-blocker').count(), 0, '放行后不残留阻塞项');
-    assert.equal(await overview.locator('details').count(), 0, '批次链不再使用折叠层');
+    assert.equal(await overview.locator('details.batch-group').count(), 6, '生成阶段使用六个折叠块');
     assert.equal(await overview.locator('.batch-panel').count(), 6, '六个阶段明细都在 DOM');
-    assert.equal(await overview.locator('.batch-panel:visible').count(), 1, '宽屏只显示当前阶段的明细');
+    assert.equal(await overview.locator('.batch-panel:visible').count(), 1, '默认只展开当前阶段的明细');
     assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|重试本批/u);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);

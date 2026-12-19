@@ -163,7 +163,7 @@ export function parseSourceText(text) {
   }
   const numbered = chapters.filter(c => c.kind !== 'preface');
   if (numbered.length > MAX_SOURCE_CHAPTERS) {
-    return { ok: false, reason: '识别到 ' + numbered.length + ' 章，超过单部原书最多 ' + MAX_SOURCE_CHAPTERS + ' 章的解析与预算承载上限，未导入。' };
+    return { ok: false, reason: '识别到 ' + numbered.length + ' 章，超过单部旧书最多 ' + MAX_SOURCE_CHAPTERS + ' 章的解析与预算承载上限，未导入。' };
   }
   for (const item of chapters) {
     item.chars = Math.max(0, item.end - item.start);
@@ -180,7 +180,7 @@ export function parseSourceText(text) {
     const unfinishedTail = /(?:未完待续|待续|敬请期待|下一?章见|to\s*be\s*continued)[）)】\]」』]*$/iu.test(tail);
     const noClosing = !/[。！？!?…」』”"）)】\]]$/u.test(tail);
     if (unfinishedTail || noClosing || lastEffective.words < 80) {
-      warnings.push({ code: 'unfinished', message: '原书结尾可能未收束或未完结（疑似未完待续、结尾缺少收尾标点或末章过短）；仍可试做，分析会照常进行，收束可在蓝图中合并处理。' });
+      warnings.push({ code: 'unfinished', message: '旧书结尾可能未收束或未完结（疑似未完待续、结尾缺少收尾标点或末章过短）；仍可试做，分析会照常进行，收束可在旧书结构中合并处理。' });
     }
   }
   const effective = chapters.filter(c => !c.ignored);

@@ -140,8 +140,8 @@ test('正式资料可编辑，伏笔和章纲仍只读', () => {
     assert.match(pages[3], /data-action="ledger"/u);
     if (formal && phase === 'setup') {
       assert.match(pages[0], /还没有这类条目/u);
-      assert.match(pages[1], /筹备放行后，如有伏笔安排/u);
-      assert.match(pages[2], /章纲将在筹备放行后显示/u);
+      assert.match(pages[1], /准备完成并定稿后，如有伏笔安排/u);
+      assert.match(pages[2], /每章写作安排将在准备完成并定稿后显示/u);
     }
   }
 });

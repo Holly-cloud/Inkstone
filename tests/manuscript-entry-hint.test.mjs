@@ -22,5 +22,5 @@ test('正文说明只收在正式写作台的问号里，资料浮层默认没�
   assert.ok(contextDock(formal, formal.chapters[0]).includes('id="formal-context-action-hint" role="status"></p>'));
   const freeDock = contextDock(free, free.chapters[0]);
   assert.doesNotMatch(freeDock, /formal-context-action-hint|右侧「正式正文」/u);
-  assert.match(freeDock, /编辑章纲/u);
+  assert.match(freeDock, /编辑写作安排/u);
 });

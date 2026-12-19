@@ -177,7 +177,7 @@ export function formalContinuationSummary(book) {
 export function formalWrittenScopeNote(book) {
   const summary = formalContinuationSummary(book);
   if (!summary.count) return '正文续写尚无已导入章节；请先在「作品准备」核对并导入已有正文。';
-  return '已导入前 ' + summary.count + ' 章已有正文（当前正文共 ' + summary.bytes + ' 字节，完整提供、不截断）；故事/人物/时间线批次与覆盖其范围的叙事段/章纲会收到对应已导入章正文；第 ' + (summary.count + 1) + '–' + summary.total + ' 章为后续规划。';
+  return '已导入前 ' + summary.count + ' 章已有正文（当前正文共 ' + summary.bytes + ' 字节，完整提供、不截断）；故事/人物/视角批次与覆盖其范围的按剧情分段/每章写作安排会收到对应已导入章正文；第 ' + (summary.count + 1) + '–' + summary.total + ' 章为后续规划。';
 }
 
 // 正式筹备某批次的素材块（未考虑基础输入占用；实际发送由 withFormalMaterial 再按剩余预算收缩）。
@@ -312,7 +312,7 @@ export function chapterMaterialExcerpt(book, chapter, scrub = (text) => text) {
     kind: material.kind,
     range: section.title + ' · ' + materialKindLabel(material.kind) + (truncated ? ' · 节选' : ''),
     text: taken.text.trim(),
-    note: '取自作者开书素材的对应片段（最多约 6 KiB）；与已确认事实、计划交接、视角限制及作者写作规则冲突时，以它们为准。',
+    note: '取自作者作品素材的对应片段（最多约 6 KiB）；与已确认事实、计划交接、视角限制及作者写作规则冲突时，以它们为准。',
   };
 }
 

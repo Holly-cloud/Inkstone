@@ -1,4 +1,4 @@
-// 范本与爽点面板与章节折叠区的纯展示函数；不取原文、不发请求，只读传入的视图数据。
+// 吸引读者的写法面板与章节折叠区的纯展示函数；不取原文、不发请求，只读传入的视图数据。
 import { escape, badge, button } from '../shared/ui/dom.js';
 import { SCOPE_LABELS, MAX_PROMPT_CARDS, MAX_SOURCE_CHARS, MAX_TECHNIQUE_CARDS, techniquesOf, visibleTechniquesUsed } from './model.mjs';
 import { originalityBlocked, originalityFindingKey } from './originality.mjs';
@@ -63,7 +63,7 @@ export function techniqueCardsWorkspace(tech, vm) {
     ${area('期待建立 expectation', 'card-expectation', d.expectation)}${area('铺垫 setup', 'card-setup', d.setup)}${area('压力推进 pressure', 'card-pressure', d.pressure)}${input('情绪几拍（逗号分隔）', 'card-emotion', d.emotion)}${area('触发条件 trigger', 'card-trigger', d.trigger)}${area('兑现方式 payoff', 'card-payoff', d.payoff)}${area('可见变化 change', 'card-change', d.change)}${area('后续钩子 hook', 'card-hook', d.hook)}${input('节奏比例（整数逗号分隔）', 'card-rhythm', d.rhythm)}${input('建议篇幅 lengthHint', 'card-lengthHint', d.lengthHint, 'maxlength="60"')}${area('可迁移公式 formula（不含具体专名）', 'card-formula', d.formula)}${area('禁用照搬清单 avoid（逗号分隔，仅本机比对，不发模型）', 'card-avoid', d.avoid)}
     <div class="technique-actions">${button('保存技法卡', 'technique-card-save', { style: 'primary', disabled: busy })}${button('取消', 'technique-card-edit-cancel', { style: 'ghost' })}</div>
   </form>` : '';
-  return `<div class="techniques-intro"><div><p>技法只是可选结构建议，不会改动设定、章纲或事实；每章默认带入 1 张、最多 ${MAX_PROMPT_CARDS} 张。只有总开关开启、卡标为可用且单卡启用时才会进入正文生成输入。</p><p class="technique-meta">投影只含抽象形成逻辑，不含范本原文、短引、来源名、禁用词表或证据；每章投影总长 ≤1,200 字。</p></div>${button(tech.enabled ? '总开关：已开启' : '总开关：已关闭', 'techniques-toggle-enabled', { style: tech.enabled ? 'primary' : 'toolbar', pressed: tech.enabled, disabled: busy })}</div>
+  return `<div class="techniques-intro"><div><p>技法只是可选结构建议，不会改动设定、每章写作安排或事实；每章默认带入 1 条、最多 ${MAX_PROMPT_CARDS} 条。只有总开关开启、卡标为可用且单卡启用时才会进入正文生成输入。</p><p class="technique-meta">投影只含抽象形成逻辑，不含范本原文、短引、来源名、禁用词表或证据；每章投影总长 ≤1,200 字。</p></div>${button(tech.enabled ? '总开关：已开启' : '总开关：已关闭', 'techniques-toggle-enabled', { style: tech.enabled ? 'primary' : 'toolbar', pressed: tech.enabled, disabled: busy })}</div>
     <div class="techniques-row"><span>已保存技法卡 ${cards.length} / ${MAX_TECHNIQUE_CARDS} 张</span>${button('新建手工卡', 'technique-card-new', { style: 'toolbar', disabled: busy })}</div>
     ${vm.confirm?.type === 'card-delete' ? `<section class="technique-confirm" role="dialog" aria-label="确认删除技法卡"><p>删除技法卡会同时删除它的原文短引证据；不会改动作品设定或已写正文。</p><div class="technique-actions">${button('确认删除技法卡', 'technique-card-delete-confirm', { style: 'primary', disabled: busy })}${button('取消', 'technique-confirm-cancel', { style: 'ghost' })}</div></section>` : ''}
     ${editForm}
@@ -76,10 +76,10 @@ export function techniquePanel(book, vm) {
   const sources = vm.sources ?? [];
   const sourceList = sources.length ? sources.map((source) => `<article class="technique-source-card" data-source-id="${escape(source.id)}">
       <div class="technique-card-head"><strong>${escape(source.name)}</strong><span class="technique-meta">${escape(source.genre || '未填题材')}${source.note ? ' · ' + escape(source.note) : ''}</span></div>
-      <p class="technique-meta">${source.chars} 字 · 已提取 ${source.extracted?.length ?? 0} 块${source.hash ? ' · 指纹 ' + escape(source.hash.slice(0, 12)) : ''}</p>
+      <p class="technique-meta">${source.chars} 字 · 已提取 ${source.extracted?.length ?? 0} 块${source.hash ? ' · 校验值 ' + escape(source.hash.slice(0, 12)) : ''}</p>
       <div class="technique-actions">
         ${button('查看原文', 'technique-source-view', { value: source.id, style: 'ghost subtle' })}
-        ${button(source.extracted?.length ? '继续提取爽点' : '提取爽点', 'technique-extract', { value: source.id, style: 'toolbar', disabled: Boolean(vm.busy) })}
+        ${button(source.extracted?.length ? '继续提取吸引读者的写法' : '提取吸引读者的写法', 'technique-extract', { value: source.id, style: 'toolbar', disabled: Boolean(vm.busy) })}
         ${button('删除范本', 'technique-source-delete-ask', { value: source.id, style: 'ghost subtle', disabled: Boolean(vm.busy) })}
       </div>
       ${vm.viewingSource?.id === source.id ? `<details open class="technique-source-view"><summary>原文预览（仅本机）</summary><pre>${escape(vm.viewingSource.text)}</pre>${button('收起原文', 'technique-source-view-close', { style: 'ghost subtle' })}</details>` : ''}
@@ -91,11 +91,11 @@ export function techniquePanel(book, vm) {
   const confirmExtract = confirm?.type === 'extract' ? (() => {
     const plan = vm.extractPlan;
     const pending = plan?.pending ?? [];
-    return `<section class="technique-confirm" role="dialog" aria-label="确认提取爽点">
-      <h3>确认提取爽点</h3>
+    return `<section class="technique-confirm" role="dialog" aria-label="确认提取吸引读者的写法">
+      <h3>确认提取吸引读者的写法</h3>
       <p>范本：《${escape(plan?.name ?? '')}》 · ${plan?.chars ?? 0} 字 · 共 ${plan?.chunks?.length ?? 0} 个分块（每块约 6,000–8,000 字，相邻重叠约 200–300 字）。</p>
-      <p>待提取 ${pending.length} 块；每块 1 次提取 + 至多 1 次结构修正，预计最多 ${pending.length * 2} 次调用。提取额度独立，不占正式档 callLimit。</p>
-      <p>模型岗位：范本拆解（${escape(vm.roleLabel || '默认线路')}）；可在「模型线路」按岗位切换。</p>
+      <p>待提取 ${pending.length} 块；每块 1 次提取 + 至多 1 次结构修正，预计最多 ${pending.length * 2} 次调用。提取次数单独计算，不占用写作计划的生成次数。</p>
+      <p>模型岗位：范本拆解（${escape(vm.roleLabel || '默认线路')}）；可在「模型设置」按岗位切换。</p>
       <p>发送范围：仅所选范本原文片段与段落序号；不含本作品资料、正文、事实或伏笔。原文只存本机范本区，换机需重新导入。</p>
       <div class="technique-actions">${button('确认提取', 'technique-extract-confirm', { style: 'primary', disabled: Boolean(vm.busy) })}${button('取消', 'technique-confirm-cancel', { style: 'ghost' })}</div>
     </section>`;
@@ -108,7 +108,7 @@ export function techniquePanel(book, vm) {
     const source = sources.find((item) => item.id === confirm.id);
     return `<section class="technique-confirm" role="dialog" aria-label="确认删除范本"><h3>删除范本《${escape(source?.name ?? '')}》</h3><p>原文和原文短引会被删除；由它提取的技法卡会保留，但失去原文证据与照搬比对，只保留禁用清单。已写正文与作品设定不受影响。</p><div class="technique-actions">${button('确认删除范本', 'technique-source-delete-confirm', { style: 'primary', disabled: Boolean(vm.busy) })}${button('取消', 'technique-confirm-cancel', { style: 'ghost' })}</div></section>`;
   })() : '';
-  const sourcesHtml = `<div class="techniques-intro"><div><p>外部范本原文与原文短引只保存在本机范本区，不进作品快照、导出或备份；换机或恢复备份后需重新导入范本才能恢复原文比对与证据展示（技法卡与禁用清单仍在）。这里与「迁书」的原书侧车文件互不相通，迁书不会带出范本原文。单份范本上限 ${MAX_SOURCE_CHARS} 字。</p></div></div>
+  const sourcesHtml = `<div class="techniques-intro"><div><p>外部范本原文与原文短引只保存在本机范本区，不进作品快照、导出或备份；换机或恢复备份后需重新导入范本才能恢复原文比对与证据展示（技法卡与禁用清单仍在）。这里与「参考旧书写新书」的旧书资料互不相通，参考旧书写新书不会带出范本原文。单份范本上限 ${MAX_SOURCE_CHARS} 字。</p></div></div>
     <section class="technique-add" aria-label="添加范本">
       <h3>添加范本</h3>
       ${area('粘贴范本片段', 'technique-paste', vm.pasteText, 4, 'maxlength="120000" placeholder="粘贴一段外部作品片段…（保存前可预览原文与字数）"')}
@@ -121,9 +121,9 @@ export function techniquePanel(book, vm) {
     <section class="technique-sources" aria-label="本机范本列表"><h3>本机范本</h3>${sourceList}</section>`;
   const cardsHtml = techniqueCardsWorkspace(tech, vm);
   return `<div class="techniques-panel" data-panel="techniques">
-    <header class="rules-head"><div><p class="eyebrow">《${escape(book.title)}》 · 范本与爽点</p><h2 id="techniques-title">范本与爽点</h2></div>
-      <div class="rules-actions">${button('', 'techniques-close', { graphic: 'close', title: '关闭范本与爽点', style: 'icon-button' })}</div></header>
-    <nav class="techniques-tabs" role="tablist" aria-label="范本与爽点分区">
+    <header class="rules-head"><div><p class="eyebrow">《${escape(book.title)}》 · 吸引读者的写法</p><h2 id="techniques-title">吸引读者的写法</h2></div>
+      <div class="rules-actions">${button('', 'techniques-close', { graphic: 'close', title: '关闭吸引读者的写法', style: 'icon-button' })}</div></header>
+    <nav class="techniques-tabs" role="tablist" aria-label="吸引读者的写法分区">
       ${button('范本', 'techniques-tab', { value: 'sources', style: tab === 'sources' ? 'toolbar' : 'ghost', pressed: tab === 'sources' })}
       ${button('技法卡', 'techniques-tab', { value: 'cards', style: tab === 'cards' ? 'toolbar' : 'ghost', pressed: tab === 'cards' })}
       ${vm.error ? `<span class="form-error" role="alert">${escape(vm.error)}</span>` : ''}

@@ -407,8 +407,8 @@ export function computeChapterTargets(profile, targetCount, { sourceChapters = 0
   if (N && T < N) warnings.push('目标 ' + T + ' 章少于旧书 ' + N + ' 章：会压缩支线与次要情节，建议改选 60/80 章或「遵循旧书规模」，或确认接受压缩。');
   if (N && T > N) warnings.push('目标 ' + T + ' 章多于旧书 ' + N + ' 章：部分旧书章节会展开到多章。');
   const unmatched = N && T < N && (profile.payoffChains?.length ?? 0) > 0
-    ? (profile.payoffChains ?? []).slice(Math.max(1, T)).map(item => item.id + '（' + (item.type || '爽点') + '）') : [];
-  if (unmatched.length) warnings.push('以下次要爽点链可能排不进目标章数，列为可舍弃项，不强行塞入：' + unmatched.slice(0, 8).join('、') + (unmatched.length > 8 ? ' 等 ' + unmatched.length + ' 条' : '') + '。');
+    ? (profile.payoffChains ?? []).slice(Math.max(1, T)).map(item => item.id + '（' + (item.type || '读者期待与回报') + '）') : [];
+  if (unmatched.length) warnings.push('以下次要的读者期待与回报可能排不进目标章数，列为可舍弃项，不强行塞入：' + unmatched.slice(0, 8).join('、') + (unmatched.length > 8 ? ' 等 ' + unmatched.length + ' 条' : '') + '。');
   for (let index = 0; index < T; index++) {
     const { range, peak } = sourceFor(index);
     const row = rowAt(peak), segment = segmentFor(peak);

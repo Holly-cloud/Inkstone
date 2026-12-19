@@ -7,20 +7,20 @@ const workspaceLocked = new Set(['import','import-file','migrate','clear-data'])
 const otherTaskRunningText = '另一作品的任务正在运行，请等它结束或先切回暂停。';
 const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','approve-chapter','tweak-draft','review-ai','apply-plan','apply-proposal','specialist','edit-thread']);
 
-export const formalPremiseHint = '「编辑作品」可修改故事主线与结局；修改不会直接改动已发布的计划。';
+export const formalPremiseHint = '「编辑作品」可修改故事主线与结局；修改不会直接改动已定稿的写作计划。';
 
 function formalRefusal(name, released) {
   let message;
   switch (name) {
-    case 'edit-thread': message = (released ? '伏笔的埋设和回收已随计划发布，只供查看。' : '伏笔由正式筹备安排，不能手动添加或编辑。') + formalPremiseHint; break;
-    case 'edit-chapter': message = (released ? '章纲已随计划发布，不能单独修改。' : '正式档章纲由筹备生成，不能单独修改。') + formalPremiseHint; break;
-    case 'add-chapter': message = released ? '正式档不能直接插章。如需续写，请到「正文」的「续篇」使用「追加章节」，再发布新计划版。' : '筹备期间章节数按建项规格固定，放行后可在「正文」追加。'; break;
-    case 'reorder-up': case 'reorder-down': message = '正式档章序与章纲、伏笔和交接相连，不能手动调序。请到「大纲」核对章序。'; break;
-    case 'ai-bootstrap': case 'apply-plan': case 'apply-proposal': case 'specialist': message = '此入口属于自由写作，不能修改正式计划。请到「写作准备」查看正式筹备，或到「正文」写作。'; break;
+    case 'edit-thread': message = (released ? '伏笔的埋设和回收已随写作计划定稿，只能查看。' : '伏笔由正式准备生成，不能手动添加或编辑。') + formalPremiseHint; break;
+    case 'edit-chapter': message = (released ? '每章写作安排已随写作计划定稿，不能单独修改。' : '正式档每章写作安排由准备生成，不能单独修改。') + formalPremiseHint; break;
+    case 'add-chapter': message = released ? '正式档不能直接插章。如需续写，请到「正文」的「续篇」使用「追加章节」，再定稿并使用新的写作计划。' : '准备期间章节数按建项规格固定，定稿后可在「正文」追加。'; break;
+    case 'reorder-up': case 'reorder-down': message = '正式档章序与每章写作安排、伏笔和交接相连，不能手动调序。请到「大纲」核对章序。'; break;
+    case 'ai-bootstrap': case 'apply-plan': case 'apply-proposal': case 'specialist': message = '此入口属于自由写作，不能修改正式计划。请到「写作准备」查看准备进度，或到「正文」写作。'; break;
     case 'restore': message = '正式档版本历史只供查看。旧稿仅供阅览。'; break;
     case 'review-ai': message = '正式档不使用自由写作的审阅流程。请在「正文」查看正本。'; break;
-    case 'continue': message = '请在「正文」生成本章正文。若正式计划尚未放行，请先完成筹备。'; break;
-    case 'approve-chapter': message = '正文发布后可由作者定稿。'; break;
+    case 'continue': message = '请在「正文」生成本章正文。若写作计划尚未定稿，请先完成准备。'; break;
+    case 'approve-chapter': message = '正文生成后由作者定稿。'; break;
     default: message = '正式档不能用自由写作的手动微调入口。请在「正文」编辑正文或发起重写。';
   }
   return message;
@@ -89,7 +89,7 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       visible = s.formal && !['ready','writing'].includes(s.phase) && (action === 'pause' ? s.activeTask : !s.activeTask && (action === 'release' || (action === 'restart' ? s.showRestart : s.hasBatch && !s.budgetSpent)));
       enabled = action !== 'release' || !s.errors?.length;
       allowed = s.formal && !s.closing && (action === 'pause' ? s.activeTask : !s.activeTask && !s.otherTaskRunning && (action === 'release' ? enabled : (action === 'restart' ? !s.hasAppend && !s.resumable : !s.draftable && s.hasBatch) && !s.budgetSpent)) && (s.migrationReady !== false || ['pause', 'release'].includes(action));
-      if (s.migrationReady === false && !['pause', 'release'].includes(action) && !s.activeTask && !s.otherTaskRunning) message = '请先在「写作准备 → 迁书」确认新蓝图与新设定与重构映射，再开始筹备。';
+      if (s.migrationReady === false && !['pause', 'release'].includes(action) && !s.activeTask && !s.otherTaskRunning) message = '请先在「写作准备 → 参考旧书写新书」确认旧书结构、新书设定，再开始准备。';
       else if (action === 'release' && s.errors?.length && s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning) message = s.errors.join('；');
       else if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing) message = otherTaskRunningText;
     } else if (action === 'import-handoff') {

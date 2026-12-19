@@ -56,31 +56,31 @@ async function runTaskCenter() {
     await page.fill('[name="title"]', '任务聚合验收');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
-    await page.getByRole('button', { name: '开书', exact: true }).click();
+    await page.getByRole('button', { name: '新建作品', exact: true }).click();
     await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
     await stub('slow');
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
-    await toast().filter({ hasText: '已开始：筹备第 1/19 批' }).waitFor();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
+    await toast().filter({ hasText: '已开始：准备第 1/19 批' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
     await openPanel();
     const prepRun = page.locator('.task-panel .task-view[data-task-state="running"]');
     await prepRun.waitFor();
     const prepRunText = await prepRun.innerText();
-    assert.match(prepRunText, /筹备基础资料/);
+    assert.match(prepRunText, /准备基础内容/);
     assert.match(prepRunText, /第 \d+\/19 批/);
     assert.match(prepRunText, /本批已用/);
     assert.match(prepRunText, /已完成 \d+\/19 批/u);
     await page.waitForFunction(() => /^[1-9]/u.test(document.querySelector('.task-panel [data-task-elapsed]')?.textContent ?? ''), null, { timeout: 5000 });
     await closePanel();
     await until('准备放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
-    await toast().filter({ hasText: '全部基础内容已准备并放行' }).waitFor();
+    await toast().filter({ hasText: '全部基础内容已准备完成' }).waitFor();
     await openPanel();
-    const prepDone = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '筹备基础资料' }).first();
+    const prepDone = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '准备基础内容' }).first();
     await prepDone.waitFor();
-    assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已准备并放行/);
+    assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已准备完成/);
     await closePanel();
     await page.locator('.page-rail-item[data-value="results"]').click();
-    await page.getByRole('button', { name: '前往正文', exact: true }).click();
+    await page.getByRole('button', { name: '去写正文', exact: true }).click();
     await page.locator('.task-trigger').waitFor();
     assert.equal(await page.locator('.task-trigger .task-count, .task-trigger .task-pip').count(), 0, '已读完成后顶栏入口保持静默');
     console.log('✓ 筹备任务：开始 toast / 顶栏数字 / 面板批次与计时 / 完成条目');
@@ -215,7 +215,7 @@ async function runTaskCenter() {
     assert.match(panelText, /重新提取事实与角色状态/);
     assert.match(panelText, /上次提取中断/);
     assert.match(panelText, /追加章节/);
-    assert.match(panelText, /上次追加章纲没有完成；已生成的候选仍保留/);
+    assert.match(panelText, /上次追加每章写作安排没有完成；已生成的候选仍保留/);
     assert.match(panelText, /查看续篇/);
     await until('清理已随导航保存', (book) => !book.chapters[0].handoffAttempt && book.production.writingBatch?.state === 'paused' && !book.production.attempt && book.production.append?.status === 'draft');
     console.log('✓ 重启派生：运行中批次、残留交接与进行中的追加显示为中断任务并清理残留');
@@ -264,7 +264,7 @@ async function runAssistantTask() {
           return { ok: true, value: JSON.stringify({ kind: 'message', text: '合成夹具：两步都做完了。' }) };
         }
         // 走真实的失败通道：主进程回 ok:false，客户端抛错，界面显示干净的原因。
-        if (input.request === '坏') return { ok: false, error: '合成夹具：模型线路不可用。', failureCode: 'no-route' };
+        if (input.request === '坏') return { ok: false, error: '合成夹具：模型设置不可用。', failureCode: 'no-route' };
         return { ok: true, value: JSON.stringify({ kind: 'message', text: '合成夹具：只答一句。' }) };
       });
     });
@@ -324,7 +324,7 @@ async function runAssistantTask() {
     assert.equal(await task.locator('.task-step').count(), 1, '新的一次任务从空步骤开始，不继承上一次');
     assert.equal(await task.locator('.task-step.is-fail').count(), 1, '失败的那一步单独标记');
     assert.match(failed, /这一步没有完成/u);
-    assert.match(failed, /当前没有可用的模型线路。/u, '失败原因写在面板里');
+    assert.match(failed, /当前没有可用的模型。/u, '失败原因写在面板里');
     await shot(page, 'task-failed.png', task);
     console.log('✓ 失败：那一步标成失败并写明原因，成功步骤不会被混进来');
 
@@ -339,7 +339,7 @@ async function runAssistantTask() {
 
 await runAssistantTask();
 
-// 多作品任务隔离：两个作品各自造任务，面板与顶栏只看当前作品；查看筹备、复制诊断、暂停仍可用。
+// 多作品任务隔离：两个作品各自造任务，面板与顶栏只看当前作品；查看准备进度、复制诊断、暂停仍可用。
 async function runProjectTaskIsolation() {
   const { dir, cleanup } = trialTemp(root, 'task-isolation-e2e-');
   const profile = join(dir, 'profile');
@@ -365,8 +365,9 @@ async function runProjectTaskIsolation() {
       await page.fill('[name="title"]', title);
       await page.fill('[name="genre"]', '悬疑');
       await page.fill('[name="premise"]', '选择的代价');
-      await page.getByRole('button', { name: '开书', exact: true }).click();
+      await page.getByRole('button', { name: '新建作品', exact: true }).click();
       await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
+      if (await page.locator('.task-panel').count()) await page.locator('.task-panel [data-action="close-task-panel"]').click();
     };
     const ensurePanel = async () => {
       if (await page.locator('.task-panel').count() === 0) await page.locator('.task-trigger').click();
@@ -375,21 +376,21 @@ async function runProjectTaskIsolation() {
 
     await createProject('斗破');
     await stub('invalid-response');
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await page.locator('.task-trigger .task-pip').waitFor({ timeout: 30000 });
     await ensurePanel();
     let text = await page.locator('.task-panel').innerText();
     assert.match(text, /斗破/);
     assert.ok(!text.includes('斗破天穹'), '不同作品任务不混列');
     const failedItem = page.locator('.task-panel .task-view[data-task-state="failed"]').first();
-    await failedItem.locator('[data-action="task-jump"]').filter({ hasText: '查看筹备' }).waitFor();
+    await failedItem.locator('[data-action="task-jump"]').filter({ hasText: '查看准备进度' }).waitFor();
     await failedItem.locator('[data-action="copy-failure-diagnostic"]').click();
     await page.locator('#toast').filter({ hasText: '已复制诊断信息。' }).waitFor();
 
     await createProject('斗破天穹');
     await stub('slow');
-    await page.getByRole('button', { name: '启动筹备', exact: true }).click();
-    await page.locator('#toast').filter({ hasText: '已开始：筹备第 1/19 批' }).waitFor();
+    await page.getByRole('button', { name: '开始准备', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: '已开始：准备第 1/19 批' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
     await ensurePanel();
     text = await page.locator('.task-panel').innerText();
@@ -411,7 +412,7 @@ async function runProjectTaskIsolation() {
     assert.ok(!text.includes('斗破天穹'), '切换到另一作品后只显示该作品任务');
     assert.equal(await page.locator('.task-panel .task-view[data-task-state="failed"]').count(), 1);
     await stub('');
-    console.log('✓ 多作品任务隔离：面板与顶栏按当前作品过滤，查看筹备/复制诊断/暂停可用');
+    console.log('✓ 多作品任务隔离：面板与顶栏按当前作品过滤，查看准备进度/复制诊断/暂停可用');
   } finally {
     try { if (launched) await stopApp(launched.app, { viaExit: true }); } finally { cleanup(); }
   }

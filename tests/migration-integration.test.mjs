@@ -121,7 +121,7 @@ test('迁移作品：改映射后旧候选判依据变化；未确认映射时�
     const decision = capabilityPolicy(action, state, 'formal');
     assert.equal(decision.allowed, false, action + ' 应被迁书确认闸拦下');
   }
-  assert.match(capabilityPolicy('production-chain', state, 'formal').message, /迁书/);
+  assert.match(capabilityPolicy('production-chain', state, 'formal').message, /参考旧书写新书/);
   assert.equal(formalInput(draft, { kind: 'story' }).migrationBrief, undefined);
 });
 

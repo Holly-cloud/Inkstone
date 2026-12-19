@@ -43,7 +43,7 @@ export async function setRoleLine(roleId, lineId) {
 }
 
 export async function setLineModel(lineId, model) {
-  if (!globalThis.zhijianDesktop?.setLineModel) return { ok: false, error: '此入口不支持模型线路设置。' };
+  if (!globalThis.zhijianDesktop?.setLineModel) return { ok: false, error: '此入口不支持模型设置。' };
   return globalThis.zhijianDesktop.setLineModel(lineId, model);
 }
 

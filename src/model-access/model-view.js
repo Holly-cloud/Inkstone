@@ -61,7 +61,7 @@ export function modelPage({ roles = [], lines = [], gateways = [], keys = {}, ed
   ];
   const shown = groups.find((item) => item.id === group) ?? groups[0];
   return `<div class="page-shell model-page">
-    <nav class="page-rail" aria-label="模型线路分组">${groups.map((item) => `<button type="button" class="page-rail-item" data-action="model-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name">${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
+    <nav class="page-rail" aria-label="模型设置分组">${groups.map((item) => `<button type="button" class="page-rail-item" data-action="model-group" data-value="${item.id}"${item.id === shown.id ? ' aria-current="true"' : ''}><span class="rail-name">${item.label}</span><span class="rail-note">${escape(item.note)}</span></button>`).join('')}</nav>
     <div class="page-main">
       <div class="page-body">${shown.html}</div>
     </div>

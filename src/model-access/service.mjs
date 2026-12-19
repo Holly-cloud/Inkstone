@@ -361,7 +361,7 @@ function createResponsesStreamAccumulator(redact) {
     },
   };
 }export async function runModel(config, task, input, signal, trace, transport = fetch, onResult, inspectReply) {
-  if (config.mode !== 'live') throw new RequestError(503, '没有可用模型线路，无法生成。', 'no-route');
+  if (config.mode !== 'live') throw new RequestError(503, '模型设置里没有可用模型，无法生成。', 'no-route');
   if (typeof task !== 'string' || !Object.hasOwn(instructions, task) || !input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError(400, '模型任务或创作资料格式不正确。');
   // 历史作为独立的对话轮次发送，不塞进当前这句的内容里；没有历史时请求体与改动前逐字一致。
   const protocol = config.protocol ?? 'chat-completions';
@@ -440,7 +440,7 @@ function createResponsesStreamAccumulator(redact) {
         if (privateTask) {
           // 迁书与范本拆解任务：调用记录只留元信息、哈希与字节数，不记录原文、提示词或回包内容。
           inputHash = createHash('sha256').update(content).digest('hex');
-          const privateLabel = techniqueTask ? '范本拆解' : '迁书';
+          const privateLabel = techniqueTask ? '范本拆解' : '旧书分析';
           traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream }) }, system: '［' + privateLabel + '任务：不记录提示与原文］', systemParts: [], user: '［' + privateLabel + '任务：输入已去内容化］', inputHash, startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null, transportStage, redacted: true });
         } else {
           traceId = trace.start({ task, requestBytes: Buffer.byteLength(body), line: config.line ?? null, model: redact(config.model), parameters: { protocol, temperature: null, maxOutputTokens: null, timeoutMs, ...(!native && { stream }) }, system: redact(system), systemParts: systemBlocks.map((block) => ({ label: block.label, text: redact(block.text) })), user: JSON.stringify(traceUserInput(sanitize(JSON.parse(content)))), startedAt: new Date().toISOString(), finishedAt: null, durationMs: null, response: '', usage: null, errorCode: null, transportStage });
@@ -514,7 +514,7 @@ function createResponsesStreamAccumulator(redact) {
     if (traceId) {
       try {
         if (privateTask) {
-          response = techniqueTask ? '［范本拆解任务：回包已去内容化］' : '［迁书任务：回包已去内容化］';
+          response = techniqueTask ? '［范本拆解任务：回包已去内容化］' : '［旧书分析任务：回包已去内容化］';
           responseHash = createHash('sha256').update(typeof result === 'undefined' ? raw : JSON.stringify(result)).digest('hex');
           usage = { ...(result?.usage ?? result?.usageMetadata ?? null) };
         } else {
@@ -539,7 +539,7 @@ function createResponsesStreamAccumulator(redact) {
       if (upstream.status === 429) throw new RequestError(429, responses ? '模型服务限流或额度不足（HTTP 429）。' : '模型服务限流或额度不足。', 'rate-limit');
       if (upstream.status >= 400 && upstream.status < 500) {
         const authorDetail = `线路拒绝请求（HTTP ${upstream.status}${providerError ? ' · ' + providerError : ''}）`;
-        throw Object.assign(new RequestError(502, `模型服务拒绝了本次请求（HTTP ${upstream.status}）。请检查模型线路后重试。`, 'rejected'), { authorDetail });
+        throw Object.assign(new RequestError(502, `模型服务拒绝了本次请求（HTTP ${upstream.status}）。请检查模型设置后重试。`, 'rejected'), { authorDetail });
       }
       throw new RequestError(502, `模型服务返回 HTTP ${upstream.status}。请检查接口地址和模型名。`, upstream.status === 504 ? 'upstream-timeout' : 'network');
     }
@@ -651,12 +651,12 @@ function createResponsesStreamAccumulator(redact) {
     if (migrationTask) {
       const parsedMigration = parseReplyJson(text, { allowArray: task === 'migration-extract' });
       if (!parsedMigration.value) {
-        const failure = Object.assign(new RequestError(502, '迁书分析模型未返回合法 JSON。', 'syntax'), { authorDetail: '模型回包不是合法 JSON' });
+        const failure = Object.assign(new RequestError(502, '旧书分析模型返回的内容无法解析。', 'syntax'), { authorDetail: '模型回包不是合法 JSON' });
         throw failure;
       }
       const value = parsedMigration.value;
       if (task !== 'migration-review' && (value === null || typeof value !== 'object' || Array.isArray(value))) {
-        const failure = new RequestError(502, '迁书分析模型回包结构无效。', 'structure');
+        const failure = new RequestError(502, '旧书分析模型返回的内容格式无效。', 'structure');
         failure.authorDetail = '模型回包结构无效';
         throw failure;
       }

@@ -57,7 +57,7 @@ try {
   assert.equal(stale.ok, false);
   assert.match(stale.error, /保存冲突.*重新读取/);
 } finally { await app.close(); }
-console.log('✓ 正常入口加载旧库、保留升级前快照、无可用模型线路、IPC 保存');
+console.log('✓ 正常入口加载旧库、保留升级前快照、无可用模型设置、IPC 保存');
 
 app = await launch();
 try {
@@ -273,7 +273,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     assert.equal(await stages.count(), 2);
     assert.match(await stages.nth(0).locator('h3').innerText(), /即将发送/);
     assert.match(await stages.nth(1).locator('h3').innerText(), /刚刚收到/);
-    assert.match(await stages.nth(0).innerText(), /来自·模型线路（固定说明）/);
+    assert.match(await stages.nth(0).innerText(), /来自·模型设置（固定说明）/);
     const inputBlock = page.locator('.trace-list .trace-block').filter({ hasText: '来自·作者输入' }).first();
     assert.match(await inputBlock.locator('pre').textContent(), /完整的桩调用上下文/);
     assert.match(await stages.nth(1).innerText(), /去向·/);

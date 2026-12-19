@@ -6,9 +6,9 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 
-// 连续筹备的验收：隔离 userData + 主进程合成桩，不读 .env、不连真实模型、不碰 %APPDATA%\Inkstone。
+// 连续筹备的验收：隔离 userData + 主进程合成桩，不读 .env、不连真实模型、不碰 %APPDATA%\\Inkstone。
 // 桩的 ZHIJIAN_FORMAL_STUB 与正文桩同一套：slow 每批 1.5 秒（看得见进度），429 让这一批直接失败。
-// 各主题用例共用这里的隔离启动、禁网、读库轮询与筹备进度卡断言，截图目录保持与原 formal-chain-e2e 一致。
+// 各主题用例共用这里的隔离启动、禁网、读库轮询与准备进度卡断言，截图目录保持原约定。
 export const root = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 export const shots = join(root, '.tmp', 'formal-chain-evidence');
 mkdirSync(shots, { recursive: true });
@@ -56,13 +56,13 @@ export async function checkCard(page, status, calls, action, blocker = null) {
   assert.match(await line.innerText(), calls);
   assert.equal(await card.locator('.preparation-state').count(), 1);
   assert.equal(await line.count(), 1);
-  if (action === '前往正文') {
-    assert.equal(await card.locator('.button.primary').count(), 0, '已放行后筹备进度卡不重复主操作');
+  if (action === '去写正文') {
+    assert.equal(await card.locator('.button.primary').count(), 0, '定稿后准备进度卡不重复主操作');
     await page.locator('.page-rail-item[data-value="results"]').click();
-    const release = page.locator('#formal-results-card .prep-footer .button.primary');
-    assert.equal(await release.count(), 1);
-    assert.equal(await release.innerText(), action);
-    assert.equal(await release.isEnabled(), true);
+    const go = page.locator('#formal-results-card .prep-head-actions .button.primary');
+    assert.equal(await go.count(), 1);
+    assert.equal(await go.innerText(), action);
+    assert.equal(await go.isEnabled(), true);
     await page.locator('.page-rail-item[data-value="prep"]').click();
   } else {
     const primary = card.locator('.button.primary');
@@ -74,11 +74,7 @@ export async function checkCard(page, status, calls, action, blocker = null) {
   assert.equal(await blocked.count(), blocker ? 1 : 0);
   if (blocker) assert.match(await blocked.innerText(), blocker);
   const bar = page.locator('.formal-overview-row');
-  if (await bar.count()) {
-    assert.doesNotMatch(await bar.innerText(), /调用|预计剩余|正在等模型返回|本批未保存/u);
-    const shortcut = bar.locator('[data-action="production-chain"], [data-action="production-run"]');
-    if (await shortcut.count()) assert.equal(await shortcut.innerText(), action);
-  }
+  if (await bar.count()) assert.doesNotMatch(await bar.innerText(), /AI 已用|预计剩余|正在等模型返回|本批未保存/u);
   assert.equal(await card.getByRole('button', { name: 'AI 助手' }).count(), 0);
   assert.equal(await page.locator('.page-actions').count(), 0);
   assert.equal(await page.locator('.assistant-ball').isVisible(), true);

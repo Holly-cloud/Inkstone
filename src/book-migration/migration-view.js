@@ -157,7 +157,7 @@ function structureSummaryCard(vm, profile) {
     + '<div class="prep-facts prep-facts-3">'
     + prepFact('结构版本', '第 ' + escape(profile.version ?? 1) + ' 版')
     + prepFact('确认时间', profile.confirmedAt ? escape(fmtDateTime(profile.confirmedAt)) : '未记录')
-    + '<div class="prep-fact"><p class="prep-fact-label">AI 分析次数</p><p class="prep-fact-value">' + escape(used) + ' / ' + escape(total) + ' 次</p><div class="prep-budget-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>'
+    + '<div class="prep-fact"><p class="prep-fact-label">AI 分析次数</p><p class="prep-fact-value">' + escape(used) + ' / ' + escape(total) + ' 次</p><progress class="prep-budget-bar" aria-hidden="true" max="' + total + '" value="' + used + '"></progress></div>'
     + '</div></section>';
 }
 

@@ -264,7 +264,7 @@ export function normalizeFormalResult(book, batch, result) {
 
 export function validateSegmentRequest(book, batch, result, includeIds = true) {
   const prefix = rowLabel(batch.start / segmentSize, '段', result?.[0]?.title);
-  if (!Array.isArray(result) || result.length !== 1 || !objectRow(result[0])) return [prefix + '：result 必须是仅含一个叙事段对象的数组。'];
+  if (!Array.isArray(result) || result.length !== 1 || !objectRow(result[0])) return [prefix + '：result 必须是仅含一个按剧情分段对象的数组。'];
   const [row] = result, scope = segmentScope(book, batch), p = book.production.pendingPlan;
   const errors = formalCopyErrors({ segments: result });
   const check = (ok, field, rule, expected) => {
@@ -333,7 +333,7 @@ export function validateBatch(book, kind, result, includeIds = true, markSemanti
   const ids = book.chapters.map(c => c.id), errors = new Set(formalCopyErrors({ [kind]: result }));
   const candidate = { ...p, [kind]: result };
   if (kind === 'outlines') {
-    if (result.length !== batch.end - batch.start) return ['请按 chapters 原序返回恰好 ' + (batch.end - batch.start) + ' 条章纲。'];
+    if (result.length !== batch.end - batch.start) return ['请按 chapters 原序返回恰好 ' + (batch.end - batch.start) + ' 条每章写作安排。'];
     candidate.outlines = [...list(p.outlines), ...result];
     result.forEach((row, i) => {
       const at = batch.start + i, prefix = '第 ' + (at + 1) + ' 章';
@@ -399,7 +399,7 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
       if (at >= 0 && validDay && kind === 'timeline') issue(day === at + 1, 'events.day', '日序须等于对应章序 ' + (at + 1));
       if (i && at >= 0) issue(at >= index(previous?.chapterId), 'chapterId', '章节不得早于上一条事件');
       if (i && validDay) issue(day >= previous?.day, 'events.day', '日序不得早于上一条事件');
-      if (at >= 0 && rows[at]) issue(rows[at].day === day, 'events.day', '日序须与对应章纲一致');
+      if (at >= 0 && rows[at]) issue(rows[at].day === day, 'events.day', '日序须与对应每章写作安排一致');
       issue(filled(e?.event), 'event', '事件描述不能为空');
       const subjects = list(e?.subjectIds);
       issue(subjects.length, 'subjectIds', '人物列表至少需要一位本书人物');
@@ -442,11 +442,11 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
       }
     }
     if (first >= 0 && last >= first) for (let j = first; j <= last; j++) {
-      if (check('segments')) issue(!covered.has(j), 'firstChapterId/lastChapterId', '范围与其他叙事段重叠');
+      if (check('segments')) issue(!covered.has(j), 'firstChapterId/lastChapterId', '范围与其他按剧情分段重叠');
       covered.set(j, s?.id);
     }
   });
-  if (check('segments') && p.kind !== 'append') fail(segments.length === Math.ceil(ids.length / 20) && covered.size === ids.length && [...covered.keys()].every((_, i) => covered.has(i)), '叙事段数量与目标章数不符：每段应覆盖连续 20 章（末段最多 20 章），覆盖全书。');
+  if (check('segments') && p.kind !== 'append') fail(segments.length === Math.ceil(ids.length / 20) && covered.size === ids.length && [...covered.keys()].every((_, i) => covered.has(i)), '按剧情分段数量与目标章数不符：每段应覆盖连续 20 章（末段最多 20 章），覆盖全书。');
   // 卷是可选的上一层：老作品没有 volumes 就整段跳过，读写、校验与放行照旧。
   const volumes = list(p.volumes);
   if (volumes.length && (check('volumes') || check('segments'))) {
@@ -519,8 +519,8 @@ export function validatePlanStructure(book, p, ids, errors, kind, start = 0, inc
     }
     list(c?.actions).forEach((a, at) => reference(people.has(a?.actorId), 'actions[' + at + '].actorId', a?.actorId, people, '缺少有效角色（引用越界）'));
     fail(list(c?.actions).length && c.actions.every(a => filled(a?.action) && filled(a?.cause)), '第 ' + (i + 1) + ' 章 actions：关键动作缺少因果依据，请写 action/cause。');
-    fail(Number.isSafeInteger(c?.day) && c.day >= 1 && (!i || c.day >= rows[i-1]?.day), '章纲时间冲突：请以正整数 day 按章递增或持平。');
-    fail(['title','beat','writingBrief','mustDeliver','hold'].every(k => filled(c?.[k])), '章纲或可执行短简报缺项：请补齐 title、beat、writingBrief、mustDeliver、hold。');
+    fail(Number.isSafeInteger(c?.day) && c.day >= 1 && (!i || c.day >= rows[i-1]?.day), '每章写作安排时间冲突：请以正整数 day 按章递增或持平。');
+    fail(['title','beat','writingBrief','mustDeliver','hold'].every(k => filled(c?.[k])), '每章写作安排缺项：请补齐 title、beat、writingBrief、mustDeliver、hold。');
   }
 }
 

@@ -4,7 +4,7 @@ import { createRedaction } from '../service.mjs';
 // 本机密钥只服务 local 主体；账号主体在 index 里转到云端实现，不会落到这里。
 const subjectOf = (subject) => {
   if (subject == null || subject === 'local') return 'local';
-  throw Object.assign(new Error('未知的凭据主体。'), { publicMessage: '找不到这个账号的模型线路。' });
+  throw Object.assign(new Error('未知的凭据主体。'), { publicMessage: '找不到这个账号的模型设置。' });
 };
 
 let host;
@@ -22,7 +22,7 @@ const preference = (gateway = 'pa') => {
 };
 
 // 报错点名线路：每条线路各有各的密钥，只说「没有可用密钥」会让作者不知道去填哪一条。
-const unreadable = (name) => `${name}的密钥保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可到「模型线路」→ ${name}清除后重新输入；作品数据不受影响。`;
+const unreadable = (name) => `${name}的密钥保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可到「模型设置」→ ${name}清除后重新输入；作品数据不受影响。`;
 
 // 旧版只有一把密钥，就是 Pa 线路的；其余线路的密钥按网关各存一行，互不覆盖。
 const blobOf = (gateway) => (gateway === 'pa' ? host.store.getCredential() : host.store.getGatewayCredential(gateway));
@@ -104,7 +104,7 @@ export function resolveLine(line) {
   } catch {
     throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable(name) });
   }
-  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: `${name}还没有可用的 API 密钥，无法生成。请到「模型线路」→ ${name}填写。` });
+  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: `${name}还没有可用的 API 密钥，无法生成。请到「模型设置」→ ${name}填写。` });
   return { ...lineConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
 }
 

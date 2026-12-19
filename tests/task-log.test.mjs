@@ -146,7 +146,7 @@ test('筹备任务在面板显示当前批次、已完成数、计时与诊断�
   assert.match(failedHtml, /模型返回的格式不符合本批要求/u);
   assert.match(failedHtml, /错误码：structure/u);
   assert.match(failedHtml, /查看诊断详情/u);
-  assert.match(failedHtml, /查看筹备/u);
+  assert.match(failedHtml, /查看准备进度/u);
   assert.match(failedHtml, /data-action="task-jump"/);
   assert.doesNotMatch(failedHtml, /failure-attempts|降级提示/u, '旧任务没有 attempts 时不新增区块');
 });
@@ -210,7 +210,7 @@ test('重启派生进行中的追加候选为中断任务，清掉残留尝试�
   assert.equal(task.kind, 'formal-append');
   assert.equal(task.action, '追加章节');
   assert.equal(task.status, 'interrupted');
-  assert.equal(task.phase, '上次追加章纲生成中断');
+  assert.equal(task.phase, '上次追加每章写作安排生成中断');
   assert.equal(task.chapterId, 'c81');
   assert.match(task.error.message, /已生成的候选仍保留/u);
   assert.deepEqual(task.progress, { done: 0, total: 20, unit: '章', callsUsed: 7, callLimit: 800 });

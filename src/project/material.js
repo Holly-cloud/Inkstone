@@ -64,7 +64,7 @@ export function materialTextIssue(rawText) {
     if (code < 0x20 && !'\n\t'.includes(char)) controls++;
   }
   if (controls > Math.max(2, Math.floor(text.length * 0.01))) {
-    return { blocking: '内容含大量不可见控制字符，疑似二进制或损坏文本，无法保存为开书素材。', warning: '' };
+    return { blocking: '内容含大量不可见控制字符，疑似二进制或损坏文本，无法保存为作品素材。', warning: '' };
   }
   const replacement = (text.match(/\uFFFD/gu) ?? []).length;
   const garbled = /锟斤拷|烫烫|屯屯|Ã.|Â./u.test(text);

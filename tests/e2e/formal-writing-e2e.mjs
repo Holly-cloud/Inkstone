@@ -104,7 +104,7 @@ try {
   assert.doesNotMatch(await context.innerText(), /正文档|右侧「正式正文」/u);
   await context.getByRole('heading', { name: '本章伏笔' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(artifacts, 'entry-hint-free-context.png'), animations: 'disabled' });
-  await context.getByRole('button', { name: '编辑章纲', exact: true }).click();
+  await context.getByRole('button', { name: '编辑写作安排', exact: true }).click();
   await dialog().locator('[name="beat"]').waitFor();
   await page.screenshot({ path: join(artifacts, 'entry-free-outline-edit.png') });
   await page.keyboard.press('Escape');
@@ -114,22 +114,22 @@ try {
   await page.fill('[name="title"]', '潮门正文专项');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');
-  await page.getByRole('button', { name: '开书', exact: true }).click();
+  await page.getByRole('button', { name: '新建作品', exact: true }).click();
   await saved();
 
-  await page.getByRole('button', { name: '启动筹备', exact: true }).click();
+  await page.getByRole('button', { name: '开始准备', exact: true }).click();
   await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await action('model-settings').click();
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
   await page.locator('.page-rail-item[data-value="results"]').click();
-  await page.getByRole('button', { name: '前往正文', exact: true }).click();
+  await page.getByRole('button', { name: '去写正文', exact: true }).click();
 
   const published = load();
   for (const [view, editor, message] of [
-    ['threads', 'edit-thread', /伏笔的埋设和回收已随计划发布/u],
-    ['outline', 'edit-chapter', /章纲已随计划发布/u],
+    ['threads', 'edit-thread', /伏笔的埋设和回收已随写作计划定稿/u],
+    ['outline', 'edit-chapter', /每章写作安排已随写作计划定稿/u],
   ]) {
     await openPage(page, view);
     const content = page.locator('.page');

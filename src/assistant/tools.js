@@ -26,19 +26,19 @@ const definitions = {
   'search-chapters': ['read', '搜索章节', '搜索文本', text(100)],
   group: ['read', '浏览故事资料', '资料类别', oneOf('人物', '世界观', '组织', '关系')],
   'chapter-context': ['read', '打开章节资料与伏笔', '当前章节 ID', current],
-  'get-chapter': ['read', '读取章节资料（标题、章纲、状态、正文开头）', '章节 ID', (id, { book }) => member(book.chapters, id)],
+  'get-chapter': ['read', '读取章节资料（标题、每章写作安排、状态、正文开头）', '章节 ID', (id, { book }) => member(book.chapters, id)],
   'get-thread': ['read', '读取伏笔线索（埋设、回收、现状）', '伏笔 ID', (id, { book }) => member(book.threads, id)],
   'get-entry': ['read', '读取人物卡与设定', '人物卡 ID', (id, { book }) => member(book.entries, id)],
   'search-text': ['read', '在当前作品正文中检索一段文字', '', null, { query: (value) => text(100)(value) && !!value.trim() }],
-  'list-techniques': ['read', '列出爽点技法卡（仅标题、类型与启停）'],
+  'list-techniques': ['read', '列出吸引读者的写法（仅标题、类型与启停）'],
   history: ['read', '查看章节版本历史', '当前章节 ID', current],
   'rules-open': ['read', '打开写作规则'],
   switcher: ['read', '打开作品选择器'],
   'production-status': ['read', '查看正式档准备与正文进度', '当前作品 ID', formal],
   'production-check': ['read', '查看正式档缺项、阻塞与重核', '当前作品 ID', formal],
   'production-prepare': ['write', '生成下一批准备资料候选', '当前作品 ID', (id, ctx) => formal(id,ctx) && nextFormalBatch(ctx.book)?.kind !== 'outlines' && !!nextFormalBatch(ctx.book)],
-  'production-outline': ['write', '生成下一批章纲和短简报候选', '当前作品 ID', (id, ctx) => formal(id,ctx) && nextFormalBatch(ctx.book)?.kind === 'outlines'],
-  'production-release': ['write', '发布并放行正式准备包', '当前作品 ID', formal],
+  'production-outline': ['write', '生成下一批每章写作安排', '当前作品 ID', (id, ctx) => formal(id,ctx) && nextFormalBatch(ctx.book)?.kind === 'outlines'],
+  'production-release': ['write', '定稿并使用写作计划', '当前作品 ID', formal],
   'production-single': ['write', '生成本章全文候选', '当前章节 ID', productionChapter],
   'production-range': ['write', '从本章起连续生成 1–80 章的全文候选', '起始章节 ID（当前章）', productionChapter, { count: n => Number.isInteger(n) && n >= 1 && n <= 80 }],
   'production-all': ['write', '生成全部未生成章的全文候选', '当前作品 ID', productionBook],
@@ -53,7 +53,7 @@ const definitions = {
   'production-rewrite': ['write', '重写本章并保存全文候选', '当前章节 ID', productionChapter],
   'production-rollback': ['write', '将本章回退到采纳前的快照', '当前章节 ID', productionChapter],
   'production-close': ['write', '收口本批正文审阅', '当前作品 ID', productionBook],
-  'production-append': ['write', '追加章节并生成续篇章纲候选', '当前作品 ID', formal, { count: n => Number.isInteger(n) && n >= 1 && n <= 80 }],
+  'production-append': ['write', '追加章节并生成续篇每章写作安排', '当前作品 ID', formal, { count: n => Number.isInteger(n) && n >= 1 && n <= 80 }],
   'production-append-release': ['write', '发布追加后的新计划版', '当前作品 ID', formal],
   'production-append-cancel': ['write', '取消尚未发布的追加计划', '当前作品 ID', formal],
   continue: ['write', '准备本章初稿或续写供预览，作者确认使用后写入正文', '当前章节 ID', (id, ctx) => current(id,ctx) && formalCanDraft(ctx.book) && !isFormal(ctx.book)],
@@ -143,7 +143,7 @@ export function readData(plan, { book }) {
   if (plan.tool === 'list-techniques') {
     const tech = techniquesOf(book);
     const lines = tech.cards.map((card) => '· 《' + card.title + '》 · ' + card.type + ' · ' + (tech.enabled && card.enabled && card.status === 'ready' ? '已启用' : '未启用'));
-    return { label, text: clipStep((lines.length ? '本作品爽点技法卡（仅标题、类型与启停）：\n' + lines.join('\n') : '本作品还没有爽点技法卡。') + '\n总开关：' + (tech.enabled ? '已开启' : '已关闭')) };
+    return { label, text: clipStep((lines.length ? '本作品吸引读者的写法（仅标题、类型与启停）：\n' + lines.join('\n') : '本作品还没有吸引读者的写法。') + '\n总开关：' + (tech.enabled ? '已开启' : '已关闭')) };
   }
   if (plan.tool === 'get-chapter') {
     const item = book.chapters.find((one) => one.id === plan.id);
@@ -151,7 +151,7 @@ export function readData(plan, { book }) {
     return { label, text: clipStep([
       '【' + atChapter(book, item.id) + '】',
       '状态：' + (item.state ?? '未标注') + ' · 目标 ' + (item.goal ?? 0) + ' 字',
-      '章纲：' + (oneLine(item.beat) || '（无）'),
+      '每章写作安排：' + (oneLine(item.beat) || '（无）'),
       '正文开头：' + (opening || '（尚无正文）'),
     ].join('\n')) };
   }
