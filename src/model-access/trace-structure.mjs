@@ -23,12 +23,12 @@ const fieldSources = {
   planVersion: '软件定位标识', revision: '软件定位标识', version: '格式版本',
   targets: '形态校验命中', round: '任务参数',
   part: '任务参数', parts: '任务参数', kind: '任务参数', count: '任务参数', start: '任务参数', end: '任务参数', ordinal: '任务参数', limits: '任务参数',
-  seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '开书素材', sourceExcerpt: '开书素材片段',
+  seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '作品素材', sourceExcerpt: '作品素材片段',
 };
 
 // 字段 -> 作者看得懂的名字
 const fieldLabels = {
-  book: '书名', genre: '题材', intro: '简介', guide: '创作指导', premise: '全书走向', intent: '创作意图', project: '作品',
+  book: '书名', genre: '题材', intro: '内容简介', guide: '全书写作指导', premise: '故事主线与结局', intent: '创作意图', project: '作品',
   title: '章节标题', goal: '目标字数', beat: '本章梗概', note: '本章写作简报', chapter: '本章', nextBeat: '下一章梗概',
   chapterContract: '本章契约', required: '必须交付', hold: '暂不揭示', actions: '计划动作',
   references: '本章引用资料', entries: '资料条目', relations: '人物关系', settingText: '引用设定原文', characterCards: '角色状态卡', protagonist: '主角设定',
@@ -48,7 +48,7 @@ const fieldLabels = {
   planVersion: '计划版本', revision: '章节版本', version: '格式版本',
   targets: '命中段落与规则', round: '修复轮次',
   part: '本章第几段', parts: '本章分段数', kind: '批次类型', count: '数量', start: '起始序号', end: '结束序号', ordinal: '第几章', limits: '范围上限',
-  seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '开书素材（类型、长度与片段数量）', sourceExcerpt: '开书素材对应片段（仅元信息）',
+  seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '作品素材（类型、长度与片段数量）', sourceExcerpt: '作品素材对应片段（仅元信息）',
 };
 
 // 各任务回包里，软件认得的字段 -> [结构名, 接下来去哪儿]

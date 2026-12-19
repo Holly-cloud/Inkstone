@@ -114,7 +114,7 @@ test('章节目录只在事实与角色状态未重新提取的正式档章节�
 test('空作品有且只有一个主操作，且读取不改作品', () => {
   const book = { title: '<新作>', chapters: [], entries: [], relations: [], threads: [] };
   const html = projectPage(book);
-  assert.match(html, /先在「编辑作品」里填写简介/u);
+  assert.match(html, /作品信息还没填；可在「编辑作品」里补齐/u);
   assert.doesNotMatch(html, /class="page-head"|class="page-title"|id="preparation-heading"/);
   assert.doesNotMatch(html, /&lt;新作&gt;|暂无题材/);
   assert.equal((html.match(/class="button primary/g) ?? []).length, 1);

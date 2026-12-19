@@ -326,7 +326,7 @@ progress.prep-budget-bar::-webkit-progress-value { background: var(--accent); bo
 
 /* ---------- 准备进度：状态卡、进度条与阶段折叠 ---------- */
 .prep-status-card .prep-lede { margin-top: 8px; font-size: 15px; font-weight: 700; }
-.prep-status-state { color: var(--muted); font-size: 12px; font-weight: 600; }
+.prep-status-state.prep-pill { margin: 0; font-size: 11px; font-weight: 600; }
 .prep-progress-meta { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .prep-progress-meta strong { color: var(--ink); font-size: 12.5px; }
 progress.prep-progress-bar { display: block; width: 100%; height: 6px; margin-top: 7px; border: 0; border-radius: 6px; overflow: hidden; background: #ece7e0; -webkit-appearance: none; appearance: none; }

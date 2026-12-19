@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formalProject } from '../src/project/formal-production.js';
+import { formalProject, formalProgress } from '../src/project/formal-production.js';
+import { formalView } from '../src/project/formal-view.js';
+import { projectPage } from '../src/project/project-view.js';
 import { prepDrawerContent } from '../src/project/prep-drawer.js';
 import { migrationRailGroup } from '../src/book-migration/migration-view.js';
 
@@ -79,4 +81,35 @@ test('参考旧书详情抽屉：旧书结构分区、段落和完整新书设�
   assert.equal(rail.label, '参考旧书写新书');
   assert.equal(rail.badge, '待设定');
   assert.equal(rail.detail, '旧书结构已确认，等待新书设定');
+});
+
+test('已定稿作品进度回退正式计划：准备页与左栏显示 9 / 9，状态卡只有一枚状态', () => {
+  const book = formalProject({ title: '已完成作品', genre: '悬疑', premise: '选择的代价' }, 'formal20');
+  const p = book.production;
+  p.phase = 'ready'; p.planVersion = 1; p.usedCalls = 9; p.pendingPlan = null;
+  p.plan = {
+    story: { proposition: '甲', conflict: '乙', stakes: '丙', opening: '丁', turningPoint: '戊', climax: '己', ending: '庚', closed: true },
+    world: { entries: [], relations: [] }, timeline: { events: [], threads: [] },
+    volumes: [{}], segments: [{}], outlines: Array.from({ length: 20 }, () => ({ id: 'o' })),
+  };
+  assert.deepEqual(formalProgress(book), { done: 9, remaining: 0, total: 9 }, '已定稿后 pendingPlan 清空也按 plan 计数');
+  const view = formalView(book, { resultTab: '' });
+  assert.equal(view.prep.badge, '已完成');
+  assert.match(view.prep.detail, /^9 \/ 9 批完成 · AI 已用 9\/30 次/u);
+  assert.match(view.prep.html, /<strong>9 \/ 9 批已完成<\/strong>/u);
+  assert.match(view.prep.html, /<span class="preparation-progress">AI 已用 9 \/ 30 次/u);
+  const stateHead = view.prep.html.match(/完成情况<\/h2>([\s\S]*?)<\/div>/u)?.[1] ?? '';
+  assert.equal((stateHead.match(/class="prep-pill/g) ?? []).length, 1, '完成情况只显示一枚状态：' + stateHead);
+  assert.equal((stateHead.match(/已完成/g) ?? []).length, 1, '状态文字不重复：' + stateHead);
+  const page = projectPage(book, { formal: view, group: 'prep' });
+  assert.match(page, /9 \/ 9 批完成/u, '左栏进度与状态卡一致');
+});
+
+test('作品信息页统一字段称呼，已生成作品缺项使用不影响生成的提示', () => {
+  const book = formalProject({ title: '缺项作品', genre: '', premise: '' }, 'formal60');
+  const page = projectPage(book, { formal: { prep: { note: '没开始', todo: true, html: '' }, results: { note: '还没有内容', todo: true, html: '' } }, group: 'basics' });
+  assert.match(page, /作品信息还没填；可在「编辑作品」里补齐，不影响已经生成的内容。/u);
+  assert.match(page, /缺内容简介、主线、写作指导/u, '左栏缺项用短称呼，保证一行显示');
+  assert.match(page, /<strong>内容简介<\/strong>[\s\S]*<strong>故事主线与结局<\/strong>[\s\S]*<strong>全书写作指导<\/strong>/u, '页内字段用完整新称呼');
+  assert.doesNotMatch(page, /缺简介|创作指导/u);
 });

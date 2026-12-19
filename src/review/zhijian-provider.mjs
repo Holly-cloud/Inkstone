@@ -8,7 +8,7 @@ export const REVISE_TASK = 'revise';
 export class ZhijianRevisionProvider {
   constructor() {
     this.id = 'zhijian';
-    this.name = '纸间模型线路';
+    this.name = '纸间模型设置';
     this.available = true;
     this.note = '走纸间现有的任务路由与加密密钥（桌面版）或环境变量（浏览器调试入口）。';
   }

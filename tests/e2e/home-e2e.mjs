@@ -81,7 +81,7 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       await form.getByRole('button', { name: '新建作品' }).click();
       await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
       assert.equal(await page.locator('.page-title, .page-head').count(), 0);
-      await page.getByText('先在「编辑作品」里填写简介').waitFor();
+      await page.getByText('作品信息还没填；可在「编辑作品」里补齐').waitFor();
       assert.deepEqual(await page.getByRole('navigation', { name: '工作台导航' }).getByRole('button').allTextContents().then(items => items.slice(0, 2)), ['写作准备', '正文']);
       if (!data) await page.screenshot({ path: join(run, 'empty-writing-preparation.png') });
       const saved = snapshot(dir);

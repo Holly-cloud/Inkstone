@@ -25,6 +25,10 @@ test('发送侧按系统分块与输入字段切块，并标出产生它的功�
   assert.equal(traceFieldSource('threads'), '伏笔');
   assert.equal(traceFieldSource('inputs'), '计划交接');
   assert.equal(traceFieldSource('annotation'), '作者批注');
+  assert.equal(traceFieldSource('authorMaterial'), '作品素材');
+  assert.equal(traceFieldSource('sourceExcerpt'), '作品素材片段');
+  const renamed = traceSend({ task: 'formal-chapter', systemParts: [{ label: '任务契约', text: '写本章' }], user: JSON.stringify({ guide: '限定视角' }) });
+  assert.deepEqual(renamed.blocks.map((block) => [block.title, block.source]), [['任务契约', '模型设置（固定说明）'], ['全书写作指导', '作品资料']]);
 });
 
 test('老记录没有分块也不报错：整段系统说明、整段输入、空回包', () => {

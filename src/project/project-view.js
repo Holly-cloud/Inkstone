@@ -56,7 +56,9 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   const techniquesOn = book.techniques?.enabled === true;
   const entry = (label, value) => button(label, 'navigate', { value, style: 'toolbar' });
 
-  const basicsMissing = [...(!intro && !canStartBootstrap ? ['简介'] : []), ...(!premise ? ['主线与结局'] : []), ...(!guide ? ['创作指导'] : [])];
+  const basicsMissing = [...(!intro && !canStartBootstrap ? ['内容简介'] : []), ...(!premise ? ['故事主线与结局'] : []), ...(!guide ? ['全书写作指导'] : [])];
+  // 左栏只留一行：缺项用对照表认可的短称呼，完整字段名留在页内。
+  const railShort = { '内容简介': '内容简介', '故事主线与结局': '主线', '全书写作指导': '写作指导' };
   // 正式档定稿前伏笔与每章写作安排由准备阶段生成，不算作者手填缺口。
   const prepPending = isFormal(book) && !['ready', 'writing'].includes(book.production.phase);
   const libraryMissing = [...(!entries ? ['故事设定'] : []), ...(!prepPending && !threads ? ['伏笔'] : []), ...(!prepPending && !outline ? ['每章写作安排'] : [])];
@@ -65,10 +67,10 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   const hasGenerated = Boolean(hasPlan || formalBook || book.chapters?.some((chapter) => chapter.state === '已完成' || chapter.body?.trim()));
 
   // ---------- 作品信息 ----------
-  const basicsLede = !intro && !canStartBootstrap ? '先在「编辑作品」里填写简介，后面的资料才有依据。'
-    : basicsMissing.length ? (hasGenerated ? '作品信息还没填；可在「编辑作品」里补齐，不影响已经生成的内容。' : basicsMissing.join('、') + '还没填。')
-      : bootstrap ? (intro ? '作品信息齐了，可以让 AI 起一份起步方案，审阅后再写入。' : '已提供作品素材，可以让 AI 起一份起步方案，审阅后再写入。')
-        : '简介、故事主线与结局、写作指导都填了。';
+  const basicsLede = basicsMissing.length
+    ? '作品信息还没填；可在「编辑作品」里补齐' + (hasGenerated ? '，不影响已经生成的内容。' : '。')
+    : bootstrap ? (intro ? '作品信息齐了，可以让 AI 起一份起步方案，审阅后再写入。' : '已提供作品素材，可以让 AI 起一份起步方案，审阅后再写入。')
+      : '内容简介、故事主线与结局、全书写作指导都填了。';
   const infoRow = (label, value, actions = '', key = '') => '<li class="prep-info-row"' + (key ? ' data-info="' + key + '"' : '') + '><div class="prep-info-copy"><strong>' + escape(label) + '</strong>'
     + (value ? prepText(value, 2) : '<span class="prep-missing">未填写</span>') + '</div>' + (actions ? '<div class="prep-info-actions">' + actions + '</div>' : '') + '</li>';
   const basicsActions = [
@@ -119,7 +121,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   // ---------- 导航分组 ----------
   const groups = [
     ...(migration ? [{ id: 'migration', label: '参考旧书写新书', ...migration.group }] : []),
-    { id: 'basics', label: '作品信息', badge: missingNote(basicsMissing, '已齐全'), tone: basicsMissing.length ? 'warn' : 'ok', detail: basicsMissing.length ? '缺' + basicsMissing.join('、') : '基础信息与写作规则', todo: basicsMissing.length > 0, html: basicsHtml },
+    { id: 'basics', label: '作品信息', badge: missingNote(basicsMissing, '已齐全'), tone: basicsMissing.length ? 'warn' : 'ok', detail: basicsMissing.length ? '缺' + basicsMissing.map((label) => railShort[label] ?? label).join('、') : '基础信息与写作规则', todo: basicsMissing.length > 0, html: basicsHtml },
     { id: 'library', label: '故事资料', badge: missingNote(libraryMissing, '已齐全'), tone: libraryMissing.length ? 'warn' : 'ok', detail: libraryMissing.length ? '还缺' + libraryMissing.join('、') : (prepPending ? entries + ' 条设定 · ' + relations + ' 条人物关系' : entries + ' 条设定 · ' + threads + ' 条伏笔 · ' + outline + ' 章已安排'), todo: libraryMissing.length > 0, html: libraryHtml },
     ...(hasPlan ? [
       { id: 'prep', label: '准备进度', ...formal.prep },

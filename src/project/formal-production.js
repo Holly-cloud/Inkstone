@@ -98,7 +98,7 @@ function batchSatisfied(pending, batch) {
 }
 // 筹备进度：数出已完成的批次数、剩余与总数。
 export function formalProgress(book) {
-  const pending = book.production.pendingPlan ?? {}, rows = formalBatchRows(formalCount(book));
+  const pending = book.production.pendingPlan ?? book.production.plan ?? {}, rows = formalBatchRows(formalCount(book));
   let done = 0;
   for (const batch of rows) {
     if (!batchSatisfied(pending, batch)) break;

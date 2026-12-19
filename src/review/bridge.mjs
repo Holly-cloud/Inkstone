@@ -246,7 +246,7 @@ export function openReview(db, chapterId) {
 /** 执行一次审阅操作并落盘；失败时引擎已经做的标记（如提案失效）也会写回。 */
 export async function runReviewOp(db, chapterId, op, payload = {}) {
   if (!OPS.has(op)) throw new Error('未知的审阅操作。');
-  if (op === 'setProvider' && !runtimeProviderAllowed(payload.providerId)) throw new Error('正常入口只使用纸间模型线路。');
+  if (op === 'setProvider' && !runtimeProviderAllowed(payload.providerId)) throw new Error('正常入口只使用纸间模型设置。');
   if (['acceptChange', 'acceptAll'].includes(op) && blockPlaceholder(projectOf(db).review?.proposals?.some(item => item.id === payload.proposalId && item.providerId === 'fake'))) throw new Error(placeholderNotice + '；不可采纳离线提案。');
   const { project, chapter, engine, view, bodyBefore } = prepare(db, chapterId);
   if (isFormal(project)) return runFormalReview(project, chapter, engine, view, op, payload);

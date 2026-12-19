@@ -66,7 +66,7 @@ try {
   assert.match(guideText, /点顶部「正文」/u, '自由写作向导应指向当前实际入口');
   assert.doesNotMatch(guideText, /「大纲」/u, '向导不再指向已移出顶部导航的旧入口');
   await closeAssistant(page);
-  assert.match(await page.locator('.page-rail').innerText(), /缺简介、主线与结局、创作指导/u);
+  assert.match(await page.locator('.page-rail').innerText(), /缺内容简介、主线、写作指导/u);
   await page.getByRole('button', { name: '编辑作品', exact: true }).click();
   await page.getByRole('heading', { name: '编辑作品' }).waitFor();
   assert.equal(await page.locator('#dialog [name="premise"]').count(), 1, '自由作品也能补填主线与结局');
@@ -75,7 +75,7 @@ try {
   await page.locator('#dialog button[type="submit"]').click();
   await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
   await until('主线与结局已保存', (book) => book.premise === '她回到雾港查清旧案，最终与父亲和解。', { read: () => bookOf('自由写作验收书') });
-  assert.doesNotMatch(await page.locator('.page-rail').innerText(), /主线与结局/u, '补齐后不再永久标缺主线');
+  assert.doesNotMatch(await page.locator('.page-rail').innerText(), /故事主线与结局/u, '补齐后不再永久标缺主线');
 
   await page.locator('.nav [data-value="write"]').click();
   await page.locator('[data-action="add-chapter"]').first().click();

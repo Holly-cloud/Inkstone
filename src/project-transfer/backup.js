@@ -415,7 +415,7 @@ function normalizeMigration(raw, book) {
 
 // 开书素材：只收白名单字段，畸形或超限按既有风格拒绝整份导入；旧作品没有该字段照常。
 function normalizeMaterial(raw) {
-  const path = '开书素材';
+  const path = '作品素材';
   const value = object(raw, path);
   if (integer(value.version, path + '版本', 1, 1) !== 1) invalid(path + '版本');
   const kind = pick(value.kind, MATERIAL_KIND_VALUES, path + '类型');

@@ -241,7 +241,7 @@ test('备份：素材随 JSON 导出导入往返，TXT 不含素材，畸形与�
   ]) {
     const bad = JSON.parse(json);
     mutate(bad.material);
-    assert.throws(() => parseBackup(JSON.stringify(bad)), /开书素材/u, mutate.toString());
+    assert.throws(() => parseBackup(JSON.stringify(bad)), /作品素材/u, mutate.toString());
   }
   const old = structuredClone(book);
   delete old.material;
@@ -334,8 +334,8 @@ test('正文用法：指纹覆盖用法，旧素材默认规则与备份白名�
 
   const mutate = (fn) => { const bad = JSON.parse(json); fn(bad); return bad; };
   for (const [bad, pattern] of [
-    [mutate((row) => { row.material.usage = 'other'; }), /开书素材用法/u],
-    [mutate((row) => { row.material.kind = 'outline'; }), /开书素材用法/u],
+    [mutate((row) => { row.material.usage = 'other'; }), /作品素材用法/u],
+    [mutate((row) => { row.material.kind = 'outline'; }), /作品素材用法/u],
     [mutate((row) => { row.chapters[5].imported = row.chapters[2].imported; row.chapters[2].imported = undefined; }), /导入章节顺序/u],
     [mutate((row) => { row.chapters[5].imported = row.chapters[2].imported; }), /导入章节顺序/u],
     [mutate((row) => { row.chapters.forEach((chapter) => { chapter.imported = { ...row.chapters[0].imported }; }); }), /导入章节数量/u],

@@ -255,7 +255,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const pct = total ? Math.min(100, Math.round((ui.running ? done : Math.min(done, total)) / total * 100)) : 0;
   return '<div class="prep-stack">'
     + '<section class="prep-card prep-status-card" aria-label="完成情况">'
-    + '<div class="prep-card-head"><h2 class="prep-card-title">完成情况</h2>' + prepPill(status, released ? 'ok' : ui.running ? 'accent' : 'warn') + '<span class="preparation-state prep-status-state" role="status">' + escape(status) + '</span></div>'
+    + '<div class="prep-card-head"><h2 class="prep-card-title">完成情况</h2><span class="prep-pill preparation-state prep-status-state" role="status" data-tone="' + (released ? 'ok' : ui.running ? 'accent' : 'warn') + '">' + escape(status) + '</span></div>'
     + '<p class="prep-lede prep-tail">' + escape(tail) + '</p>'
     + migrationLine
     + (isMigrationSourceMode(book) && !released ? '<p class="prep-note mig-cost">' + escape(migrationSourceCostNote(p.targetCount)) + ' 共 ' + formalPreparationCallsForCount(p.targetCount) + ' 批，AI 生成次数上限 ' + p.callLimit + ' 次。</p>' : '')
