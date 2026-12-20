@@ -1,6 +1,6 @@
 // 段一：正文级 AI 改动日志与「撤回最近一次 AI 改动」的桌面端到端。
 //   自由写作档：助手整章替换需要确认，不保留改前正文。
-//   定稿章：通过审阅（采纳+定稿）后撤回按钮不可点，并说明原因；
+//   通过审阅的章：通过审阅（采纳 + 标记完成）后撤回按钮不可点，并说明原因；
 //   全程用隔离数据目录与合成作品，不碰真实作品库。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,6 +105,8 @@ try {
   await until('重写已保存', () => chapter().chapter.body === '替身');
   assert.equal(chapter().chapter.id, targetId);
   assert.equal(rows().length, 0);
+  await page.locator('#tool-dock [data-action="close-dock"]').click();
+  await page.locator('#tool-dock').waitFor({ state: 'detached' });
   await page.click('#change-log summary');
   const revert = page.locator('#change-log-body [data-action="revert-change"]');
   await revert.waitFor();
@@ -114,18 +116,18 @@ try {
   await page.keyboard.press('Escape');
   console.log('✓ 自由档：确认才替换，旧稿未入账，没有恢复或撤回入口');
 
-  // 定稿章：通过审阅（采纳 + 定稿）→ 一条采纳记录；此后撤回按钮不可点
+  // 通过审阅的章：通过审阅（采纳 + 标记完成）→ 一条采纳记录；此后撤回按钮不可点
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();
   await page.locator('[data-action="approve-chapter"]').click();
   await page.locator('[data-saved]').getByText('已保存到本地').waitFor();
-  await until('采纳候选并定稿', () => chapter().chapter.state === '已完成' && rows().length === 1);
+  await until('采纳候选并通过审阅', () => chapter().chapter.state === '已完成' && rows().length === 1);
   assert.equal(rows()[0].op, 'adopt');
   await page.locator('#change-log summary').click();
   const protectedButton = page.locator('#change-log-body [data-action="revert-change"]');
   await protectedButton.waitFor();
   assert.equal(await protectedButton.isDisabled(), true);
-  assert.match(await page.locator('#change-log-body').innerText(), /本章已定稿/u);
-  console.log('✓ 定稿章：撤回按钮不可点，说明「要先重开本章」');
+  assert.match(await page.locator('#change-log-body').innerText(), /已通过审阅/u);
+  console.log('✓ 已通过章节：撤回按钮不可点，说明不自动撤回');
 
   assert.deepEqual(errors, []);
 } finally {

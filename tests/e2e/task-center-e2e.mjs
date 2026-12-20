@@ -73,12 +73,12 @@ async function runTaskCenter() {
     assert.match(prepRunText, /已完成 \d+\/19 批/u);
     await page.waitForFunction(() => /^[1-9]/u.test(document.querySelector('.task-panel [data-task-elapsed]')?.textContent ?? ''), null, { timeout: 5000 });
     await closePanel();
-    await until('准备放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
-    await toast().filter({ hasText: '全部基础内容已准备完成' }).waitFor();
+    await until('准备自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+    await toast().filter({ hasText: '全部基础内容已生成并应用' }).waitFor();
     await openPanel();
     const prepDone = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '准备基础内容' }).first();
     await prepDone.waitFor();
-    assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已准备完成/);
+    assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已生成并应用/);
     await closePanel();
     await page.locator('.page-rail-item[data-value="results"]').click();
     await page.getByRole('button', { name: '去写正文', exact: true }).click();
@@ -118,8 +118,10 @@ async function runTaskCenter() {
     await stub('');
     await action('production-single').click();
     await submitWriting().click();
-    const generated = await until('第一章生成完成', (book) => book.production.writingBatch?.state === 'done' && book.chapters[0].body);
-    assert.ok(generated.chapters[0].confirmedHandoff, '生成完成即写入事实与交接');
+    await until('第一章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft);
+    await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
+    const generated = await until('第一章通过审阅写入正本', (book) => book.production.writingBatch?.state === 'done' && book.chapters[0].body && book.chapters[0].confirmedHandoff);
+    assert.ok(generated.chapters[0].confirmedHandoff, '通过审阅后写入事实与交接');
     await openPanel();
     await page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '生成本章' }).first().waitFor();
     await closePanel();

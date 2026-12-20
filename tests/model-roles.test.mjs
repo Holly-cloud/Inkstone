@@ -47,7 +47,7 @@ test('每个模型任务只归一个岗位，岗位说明写全了给作者看�
     for (const key of ['name', 'summary', 'detail']) assert.ok(role[key]?.trim(), roleId + ' 缺 ' + key);
     assert.ok(Object.hasOwn(lines, role.line), roleId + ' 的默认线路不存在');
   }
-  assert.deepEqual([...seen.keys()].sort(), Object.keys(defaultLines).sort(), '岗位覆盖的任务清单不变');
+  assert.deepEqual([...seen.keys()].sort(), [...Object.keys(defaultLines), 'formal-approval-extract'].sort(), '岗位覆盖的任务清单不变');
 });
 
 test('换岗位线路立刻生效，非法岗位或线路被丢弃', () => {

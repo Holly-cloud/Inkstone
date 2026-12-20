@@ -10,6 +10,6 @@ export const badge = (text, type = '') => `<span class="badge ${type}">${escape(
  * 统一的按钮标记。data 用来带多个参数（例如提案 id + 改动 id），会写成 data-xxx 属性。
  */
 export function button(label, action, { graphic = '', style = '', value, title, pressed, disabled = false, type = 'button', data = null } = {}) {
-  const attrs = data ? Object.entries(data).map(([key, item]) => ` data-${key}="${escape(item)}"`).join('') : '';
+  const attrs = data ? Object.entries(data).map(([key, item]) => ` data-${key.replace(/[A-Z]/gu, char => '-' + char.toLowerCase())}="${escape(item)}"`).join('') : '';
   return `<button class="button ${style}" type="${type}"${action ? ` data-action="${action}"` : ''}${value === undefined ? '' : ` data-value="${escape(value)}"`}${attrs}${title ? ` title="${escape(title)}" aria-label="${escape(title)}"` : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}${disabled ? ' disabled' : ''}>${graphic ? icon(graphic) : ''}${label ? `<span>${escape(label)}</span>` : ''}</button>`;
 }

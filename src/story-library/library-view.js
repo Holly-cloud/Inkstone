@@ -8,7 +8,7 @@ import { entryGroups } from '../project/project-model.js';
 import { factStatus, confirmFact, factKinds, factScopes } from './continuity.js';
 
 export function libraryPage(book, group, factChapterId, currentChapterId, state) {
-  const capabilities = capabilityState(book, null, { activeTask: state?.formalBusy });
+  const capabilities = capabilityState(book, null, { activeTask: state?.formalBusy, editLocked: state?.editLocked });
   const action = (label, name, options) => {
     const decision = capabilityPolicy(name, capabilities, 'library');
     return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
@@ -16,8 +16,8 @@ export function libraryPage(book, group, factChapterId, currentChapterId, state)
   if (group === '事实账本') return ledgerPage(book, group, factChapterId, currentChapterId, state);
   const entryName = (key) => book.entries.find((item) => item.id === key)?.name || '未知条目';
   const rows = group === '关系' ? book.relations.map((relation) => ({ ...relation, name: `${entryName(relation.from)} → ${entryName(relation.to)}` })) : book.entries.filter((entry) => entry.group === group);
-  return page(action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' }) + (capabilities.draftable && capabilities.formal ? button('按当前资料重建候选', 'production-restart', { style: 'toolbar', disabled: !capabilityPolicy('production-restart', capabilities, 'confirm').allowed }) : ''),
-    `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${action('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || `<p class="empty">还没有这类条目。</p>`}</div>`);
+  return page((capabilities.formal ? '' : action(`新建${group}`, 'edit-entry', { graphic: 'plus', style: 'primary' })) + (capabilities.draftable && capabilities.formal ? button('用当前资料重新生成', 'production-restart', { style: 'toolbar', disabled: !capabilityPolicy('production-restart', capabilities, 'confirm').allowed }) : ''),
+    `${capabilities.editLocked ? '<p class="prep-note" data-prep-lock-hint role="status">AI 正在生成或改写，本批结束后即可编辑筹备内容。</p>' : ''}${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}<div class="cards">${rows.map((item) => `<article class="sheet library-card"><div class="card-head"><div>${badge(item.label || group)}<h2>${escape(item.name)}</h2></div>${action('', 'edit-entry', { value: item.id, graphic: 'pen', title: `编辑${item.name}`, style: 'icon-button' })}</div><p>${escape(item.description || '暂无详情。')}</p></article>`).join('') || `<p class="empty">还没有这类条目。</p>`}</div>`);
 }
 
 function ledgerPage(book, group, factChapterId, currentChapterId, state) {
@@ -26,8 +26,8 @@ function ledgerPage(book, group, factChapterId, currentChapterId, state) {
   const candidateBatch = state.factBatch?.chapterId === selected?.id && state.factBatch?.revision === selected?.version ? state.factBatch : null;
   return page('',
     `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}
-    <section class="sheet"><h2>从定稿添加事实</h2>${selected ? `<div class="fact-source">${select('来源章节', 'fact-source', sources.map((item) => [item.id, chapterLabel(book, item.id)]), selected.id)}<div class="row-actions">${button('手动添加', 'add-fact', { value: selected.id, style: 'toolbar' })}${button('DeepSeek 提取候选', 'extract-facts', { value: selected.id, style: 'primary', disabled: !!state.job })}${state.job?.label === '提取事实候选' ? button('取消', 'cancel-ai', { style: 'toolbar' }) : ''}</div></div>` : '<p>还没有定稿章节，可以先写作并通过人工审阅。</p>'}
-    ${state.job?.label === '提取事实候选' ? '<p role="status">正在提取已定稿正文中的候选事实…</p>' : ''}${selected && state.chapterFeedback.get(selected.id) ? `<p role="status">${escape(state.chapterFeedback.get(selected.id))}</p>` : ''}
+    <section class="sheet"><h2>从已通过章节添加事实</h2>${selected ? `<div class="fact-source">${select('来源章节', 'fact-source', sources.map((item) => [item.id, chapterLabel(book, item.id)]), selected.id)}<div class="row-actions">${button('手动添加', 'add-fact', { value: selected.id, style: 'toolbar' })}${button('DeepSeek 提取候选', 'extract-facts', { value: selected.id, style: 'primary', disabled: !!state.job })}${state.job?.label === '提取事实候选' ? button('取消', 'cancel-ai', { style: 'toolbar' }) : ''}</div></div>` : '<p>还没有已通过审阅的章节，可以先写作并通过人工审阅。</p>'}
+    ${state.job?.label === '提取事实候选' ? '<p role="status">正在提取已通过正文中的候选事实…</p>' : ''}${selected && state.chapterFeedback.get(selected.id) ? `<p role="status">${escape(state.chapterFeedback.get(selected.id))}</p>` : ''}
     ${candidateBatch ? `<p>候选不参与生成。请逐项核对原文、可见范围和伏笔归属。</p>${candidateBatch.items.map((item) => `<details class="review-item"><summary>${escape(item.kind)} · ${escape(item.claim)}</summary><p>${escape(item.quote)}</p>${button('核对并确认', 'review-fact', { value: item.key, style: 'toolbar' })}</details>`).join('') || '<p>这次没有可核对的候选。</p>'}` : ''}</section>
     ${(book.facts ?? []).map((fact) => `<article class="sheet"><div class="card-head"><div>${badge(fact.kind)} ${badge(factStatus(book, fact))}<h2>${escape(fact.claim)}</h2></div>${button('核对事实', 'edit-fact', { value: fact.id, style: 'toolbar' })}</div><p>${escape(chapterLabel(book, fact.chapterId))} · 原文版本 ${fact.revision} · ${escape(fact.scope)}</p><details class="review-item"><summary>查看来源原文</summary><p>${escape(fact.quote)}</p></details></article>`).join('') || '<p class="empty">还没有确认的事实。</p>'}`);
 }
@@ -64,7 +64,7 @@ export function editEntry(book, key, group, { notice, showDialog }) {
 
 export function editFact(book, chapterId, existing, candidate, { notice, showDialog, discardCandidate }) {
   const source = book.chapters.find((item) => item.id === chapterId);
-  if (!source || source.state !== '已完成') { notice('请先定稿来源章节，再核对事实。'); return; }
+  if (!source || source.state !== '已完成') { notice('请先通过审阅来源章节，再核对事实。'); return; }
   const revision = source.version;
   const initial = existing ?? candidate;
   const checklist = (label, name, items, checked) => `<fieldset><legend>${label}</legend><div class="check-grid">${items.map((item) => `<label><input name="${name}" type="checkbox" value="${escape(item.id)}"${checked.includes(item.id) ? ' checked' : ''}>${escape(item.name)}</label>`).join('')}</div></fieldset>`;

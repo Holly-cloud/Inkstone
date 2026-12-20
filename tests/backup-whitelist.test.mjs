@@ -114,11 +114,14 @@ async function formalBook() {
     rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'same' }],
     facts: [{ kind: '物品', claim: '她把两处记号分别抄下来。', quote: '她把两处记号分别抄下来。' }] };
   first.adoption = { revision: 3, snapshotId: 'snap-1', batchId: 'batch-1' };
+  first.reviewFeedback = '请换成更克制的写法';
+  first.confirmedHandoff.definition = 'handoff-definition-1';
+  first.approvalAttempt = { id: 'attempt-1', draftId: 'draft-1', revision: 3, inputFingerprint: 'fp-in', fingerprint: 'fp-out', batchId: 'batch-1', used: 2 };
   first.handoffDecisions = [{ decision: 'adopt-actual', key: first.id + ':章尾预定结果', chapterId: first.id, revision: 3, handoffRevision: 3,
     value: '实际结果', quote: '她把两处记号分别抄下来。', decidedAt: '2026-12-10T10:15:00.000Z' }];
   second.handoffReview = { revision: 0, rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'unknown' }] };
   second.pendingDraft = { kind: 'draft', id: 'draft-1', projectId: book.id, chapterId: second.id, revision: 0, contextVersion: 4,
-    context: '{"书":"完整备份"}', after: '第二段的候选正文。', body: '第二段的候选正文。', batchId: 'batch-1', planVersion: 2,
+    context: '{"书":"完整备份"}', inputFingerprint: 'draft-input-fingerprint', after: '第二段的候选正文。', body: '第二段的候选正文。', batchId: 'batch-1', planVersion: 2,
     inputs: [{ key: '章尾预定结果', chapterId: first.id, source: 'confirmed', value: '找到证据', hard: true }] };
   p.writingBatch = { id: 'batch-1', planVersion: 2, chapterIds: [first.id, second.id], cursor: 1, state: 'paused',
     usedCalls: 2, callLimit: 4, chapterUsed: 1, perChapterLimit: 4, parts: ['她先把记号抄了下来。'], reason: '等待作者确认',

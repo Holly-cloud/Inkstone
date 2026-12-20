@@ -12,7 +12,7 @@ function fixture() {
   return { book, chapters };
 }
 
-test('定稿后按实际正文提取：候选须有原句，确认后才供后章，拒绝的不流入，空列表可确认', () => {
+test('通过审阅后按实际正文提取：候选须有原句，确认后才供后章，拒绝的不流入，空列表可确认', () => {
   const { book, chapters: [a, b, c] } = fixture();
   a.body = '她把两处记号分别抄下来。\n她用细麻线系好凭证，合上登记簿。';
   finalizeFormal(book, a);
@@ -34,6 +34,7 @@ test('定稿后按实际正文提取：候选须有原句，确认后才供后�
   assert.equal(a.handoffReview.rows[1].status, 'unknown');
   assert.equal(a.handoffReview.facts.length, 1, '引文不在正文的事实不进候选');
   confirmHandoff(book, a, [0], [0]);
+  assert.ok(a.confirmedHandoff.definition);
   assert.deepEqual(a.confirmedHandoff.rows.map(row => [row.key, row.status]), [['c0:章尾预定结果', 'same']]);
   assert.deepEqual(book.facts.map(fact => fact.claim), ['许灯系好凭证。']);
   assert.equal(a.handoffReview, undefined);
@@ -47,14 +48,16 @@ test('定稿后按实际正文提取：候选须有原句，确认后才供后�
   b.handoffReview = stageHandoff(book, b, { handoffs: [], facts: [{ kind: '事件因果', claim: '待拒绝的事实。', quote: '她把另一处记号抄下来。' }] });
   assert.equal(b.handoffReview.rows[0].status, 'unknown', '没有原句的交接不自动降成实际值');
   confirmHandoff(book, b, [], []);
-  assert.deepEqual(b.confirmedHandoff, { revision: b.version, rows: [] });
+  assert.equal(b.confirmedHandoff.revision, b.version);
+  assert.deepEqual(b.confirmedHandoff.rows, []);
+  assert.ok(b.confirmedHandoff.definition, '确认交接记录保存交接定义指纹');
   assert.equal(book.facts.length, 1, '空确认不入账');
   const later = formalWritingInput(book, c, { planVersion: 1, parts: [] });
   assert.ok(!later.inputs.some(row => row.chapterId === b.id), '未采纳的交接不流入后章');
   assert.ok(!JSON.stringify(later.inputs).includes('待拒绝的事实。'));
 });
 
-test('级联到第二跳：上游交接变了，中游与下游都标重核，已定稿正文不动', () => {
+test('级联到第二跳：上游交接变了，中游与下游都标重核，已通过审阅正文不动', () => {
   const { book, chapters: [a, b, c] } = fixture();
   a.body = '她把两处记号分别抄下来。';
   a.state = '已完成';

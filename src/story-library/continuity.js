@@ -11,7 +11,7 @@ export function factStatus(book, fact) {
 
 export function confirmFact(book, draft) {
   const source = book.chapters.find((item) => item.id === draft.chapterId);
-  if (!source || source.state !== '已完成' || source.version !== draft.revision) throw new Error('来源尚未定稿或已改版，请重新核对出处。');
+  if (!source || source.state !== '已完成' || source.version !== draft.revision) throw new Error('来源尚未通过审阅或已改版，请重新核对出处。');
   if (!factKinds.includes(draft.kind) || !factScopes.includes(draft.scope)) throw new Error('事实分类或视角范围无效。');
   const claim = draft.claim?.trim();
   const quote = draft.quote?.trim();

@@ -244,7 +244,7 @@ function strategyTransition(input, para) {
     if (finalized.has(next.id)) {
       return {
         after,
-        reason: reason + `下一段 ${paraLabel(next.id)} 已定稿，未做连带修改。`
+        reason: reason + `下一段 ${paraLabel(next.id)} 已锁定，未做连带修改。`
       };
     }
     const connector = '紧接着，';
@@ -419,12 +419,12 @@ function pickPrimary(input) {
 
 function buildFakeRevision(input) {
   if (input.chapter.finalizedAt) {
-    return blocked(input, '本章已定稿，按定稿边界不可改动；请先回滚到快照。');
+    return blocked(input, '本章段落已锁定，按可改范围不可改动；请先回滚到快照。');
   }
   const finalized = new Set(input.finalizedBoundary.finalizedParaIds);
   const locked = input.target.filter((p) => finalized.has(p.id));
   if (locked.length) {
-    return blocked(input, `被批注段落 ${locked.map((p) => paraLabel(p.id)).join('、')} 已定稿，按定稿边界不可改动；请先把它转回草稿。`);
+    return blocked(input, `被批注段落 ${locked.map((p) => paraLabel(p.id)).join('、')} 已锁定，按可改范围不可改动；请先把它转回草稿。`);
   }
 
   const primary = pickPrimary(input);

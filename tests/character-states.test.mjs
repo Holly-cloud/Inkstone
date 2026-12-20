@@ -348,7 +348,7 @@ test('作者确认软提醒后清晰收起并持久化，不改正文/计划/版
   assert.ok(a.recheck.some((item) => item.hard), '硬项不被确认清除');
 });
 
-test('已定稿章的目录状态不显示软提醒，硬项仍标阻塞', () => {
+test('已通过章节的目录状态不显示软提醒，硬项仍标阻塞', () => {
   const formal = formalProject({ title: '目录状态', genre: '悬疑', premise: '校验' }, 'formal20');
   const chapter = formal.chapters[0];
   chapter.state = '已完成';
@@ -356,9 +356,9 @@ test('已定稿章的目录状态不显示软提醒，硬项仍标阻塞', () =>
   chapter.version = 1;
   chapter.recheck = [{ key: '角色状态', chapterId: chapter.id, hard: false, reason: '需补全角色' }];
   let html = directoryRows(formal, chapter, '');
-  assert.match(html, /已定稿/);
+  assert.match(html, /已通过/);
   assert.doesNotMatch(html, /需重核/);
   chapter.recheck = [{ key: '硬项', chapterId: chapter.id, hard: true, reason: '硬阻塞' }];
   html = directoryRows(formal, chapter, '');
-  assert.match(html, /已定稿 · 需重核（阻塞）/);
+  assert.match(html, /已通过 · 需重核（阻塞）/);
 });

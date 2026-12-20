@@ -59,7 +59,7 @@ test('进行中定位当前批，失败批带原因，旧候选跳过可选分�
   assert.deepEqual(formalProgress(legacy), skipped.progress);
 });
 
-test('已发布计划没有运行现场时也显示全部批次完成', () => {
+test('已应用计划没有运行现场时也显示全部批次完成', () => {
   const book = bookOf(), p = book.production;
   p.phase = 'ready';
   p.plan = { story: {}, world: {}, timeline: {}, volumes: [{}], segments: Array.from({ length: 3 }, () => ({})), outlines: Array.from({ length: 60 }, () => ({})) };

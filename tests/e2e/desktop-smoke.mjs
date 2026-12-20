@@ -11,7 +11,7 @@ import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mj
 import { MARKER_FILE } from '../../src/desktop/trial/paths.mjs';
 import { seed } from '../../src/project/example-project.js';
 import { queueDraft, stageDraft } from '../../src/manuscript/draft-workflow.js';
-import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask } from '../../src/project/formal-production.js';
+import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask, applyPreparation } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
 import { launchDesktop, stopApp } from './helpers/desktop-session.mjs';
@@ -66,6 +66,7 @@ async function runDialogs() {
     p.pendingPlan[batch.kind] = batch.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
   }
   p.pendingPlan.status = 'review';
+  applyPreparation(book);
   const draftBook = structuredClone(seed.projects[0]);
   draftBook.id = 'dialog-draft-book';
   draftBook.title = '海风待审稿';
@@ -126,10 +127,11 @@ async function runDialogs() {
         check('弹窗：删除确认可用 Esc 关闭', true);
 
         await openHomeProject(page, book.title);
+        await page.locator('.page-rail-item[data-value="prep"]').click();
+        await action('production-restart').click();
+        await proof('02-restart', '用当前资料重新生成', 'confirm', '.dialog-actions button');
+        await escapeDialog();
         await page.locator('.page-rail-item[data-value="results"]').click();
-        await action('production-release').click();
-        await proof('02-release', '定稿并使用', 'confirm', '.dialog-actions button');
-        await footer().getByRole('button', { name: '定稿并使用' }).click();
         await page.getByRole('button', { name: '去写正文' }).click();
         await action('production-single').click();
         await proof('01-generate', '生成本章', 'confirm', '.dialog-actions button');

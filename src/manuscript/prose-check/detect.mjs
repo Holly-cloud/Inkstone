@@ -1,8 +1,8 @@
 import { splitSentences } from '../../review/core/text.mjs';
 import { compact, insideRanges, isStructural, maskQuoted, quotedRanges, stripQuoted, visibleChars } from './metrics.mjs';
 
-// 三档语义：hard = 正文里永不合法，未处理不能采纳（因而不能定稿）；ack = 作者可能有意保留，
-// 要写一句理由才放行；density = 密度型，只列出来，不挡路。分级照参考项目的
+// 三档语义：hard = 正文里永不合法，未处理不能采纳（因而不能通过审阅）；ack = 作者可能有意保留，
+// 要写一句理由才可采纳；density = 密度型，只列出来，不挡路。分级照参考项目的
 // blocking / review_required / advisory，但删掉「脚本退出码不清零不许提交」那层门禁。
 const finding = (rule, level, paragraph, excerpt, message) => ({ rule, level, paragraph, excerpt: compact(excerpt), message });
 const scan = (pattern, text) => {

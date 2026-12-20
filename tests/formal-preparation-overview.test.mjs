@@ -59,7 +59,7 @@ test('停止原因转义、额度耗尽不提供重试，完成后的历史失�
   const overview = preparationOverview(b, { task });
   assert.match(overview, /19 \/ 19 批全部完成.*总耗时 30 秒/u);
   assert.doesNotMatch(overview, /失败回看|批次失败|重试本批/u);
-  assert.doesNotMatch(overview, /限流|无效结果|formal-overview-failures/u, '完成放行后旧失败不再挂在页面上');
+  assert.doesNotMatch(overview, /限流|无效结果|formal-overview-failures/u, '计划应用后旧失败不再挂在页面上');
   assert.match(overview, /class="prep-acc batch-group" name="prep-stages" data-kind="outlines" open/u, '完成态默认看最后的多批阶段');
   assert.match(overview, /data-kind="outlines" data-value="outlines" data-state="done"/u);
   assert.match(overview, /data-kind="segments" data-value="segments" data-state="done"/u);
@@ -88,7 +88,7 @@ test('已成功批次的旧失败不再挂在底部，格式失败主文案是�
   p.pendingPlan = { id: 'c', status: 'draft', basePlanVersion: 0, basis: formalBasis(b), story: {}, world: {} };
   p.preparation = {
     state: 'failed', index: 3, total: 19, kind: 'timeline', failureCode: 'structure',
-    reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的候选和已发布计划不变。 可以点「重试本批」重新生成这一批。',
+    reason: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的候选和已应用计划不变。 可以点「重试本批」重新生成这一批。',
     diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } }, at: stamp(9),
   };
   const task = { label: formalChainLabel, outcome: 'failed', lastAt: stamp(9), steps: [
@@ -130,7 +130,7 @@ test('主岗位与基础岗位都失败时同时展示两次尝试与降级提�
   assert.match(html, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash[\s\S]*错误码 structure/u);
 });
 
-test('筹备开始前显示本批将走的模型线路，放行后不挂过期的线路提示', () => {
+test('筹备开始前显示本批将走的模型线路，计划应用后不挂过期的线路提示', () => {
   const b = book();
   const routes = { prepare: 'BL 线路 · GPT · gpt-6.2-sol', draft: 'Pa 线路 · DeepSeek · deepseek-flash', extract: 'Pa 线路 · DeepSeek · deepseek-flash' };
   const before = formalView(b, { resultTab: '', routes }).prep.html;
@@ -138,8 +138,10 @@ test('筹备开始前显示本批将走的模型线路，放行后不挂过期�
   const running = formalView(b, { resultTab: '', routes, running: true, batch: { kind: 'story' } }).prep.html;
   assert.match(running, /data-prep-route="prepare"/u, '运行中的当前批也标明线路');
   b.production.phase = 'ready';
+  b.production.planVersion = 1;
+  b.production.plan = { planVersion: 1, status: 'confirmed', outlines: [], handoffs: [] };
   const released = formalView(b, { resultTab: '', routes }).prep.html;
-  assert.doesNotMatch(released, /data-prep-route/u, '已放行没有下一批，不显示线路提示');
+  assert.doesNotMatch(released, /data-prep-route/u, '计划已应用没有下一批，不显示线路提示');
   assert.doesNotMatch(formalView(b, { resultTab: '' }).prep.html, /data-prep-route/u, '未取到岗位线路时不显示空提示');
 });
 

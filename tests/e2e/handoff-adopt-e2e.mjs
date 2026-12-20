@@ -128,7 +128,7 @@ try {
   const dialog = page.locator('#dialog');
   await dialog.getByRole('heading', { name: '采信正文实际' }).waitFor();
   const dialogText = await dialog.innerText();
-  assert.match(dialogText, /不改已发布计划，也不改上一章正文/u);
+  assert.match(dialogText, /不改已应用的写作计划，也不改上一章正文/u);
   assert.match(dialogText, /计划值[\s\S]*确认一个可复查的证据/u);
   assert.match(dialogText, /旧纹显出双环；老坊主改口称伪造。/u);
   await page.screenshot({ path: join(artifacts, 'handoff-conflict-decision-1424x921.png'), animations: 'disabled' });
@@ -149,7 +149,7 @@ try {
   assert.equal(decision.quote, '旧纹在灯下显出双环。老坊主改口称新描伪造。');
   assert.equal(decided.chapters[2].body, '旧纹在灯下显出双环。老坊主改口称新描伪造。', '来源章正文不改');
   assert.equal(decided.chapters[2].version, source.version, '来源章版本不改');
-  assert.equal(JSON.stringify(decided.production.plan), planBefore, '已发布计划不改');
+  assert.equal(JSON.stringify(decided.production.plan), planBefore, '已应用计划不改');
   assert.equal(decided.chapters[3].body, '', '裁决本身不发起生成');
 
   const adoptedBox = panel.locator('[data-handoff-adopted]');
@@ -163,10 +163,12 @@ try {
   assert.equal(await resumeAfter.isDisabled(), false, '裁决后可继续生成');
   await page.screenshot({ path: join(artifacts, 'handoff-conflict-resolved-1424x921.png'), animations: 'disabled' });
 
-  // 继续生成第 4 章：下游把作者采信的实际值作为已确认输入
+  // 继续生成第 4 章：下游把作者采信的实际值作为已确认输入；候选需通过审阅后才写入正本
   await resumeAfter.click();
   await dialog.locator('[data-action="production-writing-confirm"]').click();
-  const done = await waitUntil('第 4 章继续生成完成', (current) => current.production.writingBatch?.state === 'done' && current.chapters[3].body.trim().length > 0, { read: load, timeout: 60000 });
+  await waitUntil('第 4 章候选进入待审稿', (current) => current.production.writingBatch?.state === 'paused' && Boolean(current.chapters[3].pendingDraft?.body), { read: load, timeout: 60000 });
+  await panel.getByRole('button', { name: '通过审阅' }).click();
+  const done = await waitUntil('第 4 章通过审阅写入正本', (current) => current.production.writingBatch?.state === 'done' && current.chapters[3].body.trim().length > 0, { read: load, timeout: 60000 });
   const next = done.chapters[3];
   assert.ok(next.writingInputs.some((row) => row.key === source.id + ':章尾预定结果' && row.source === 'confirmed' && row.value === '旧纹显出双环；老坊主改口称伪造。' && row.revision === source.version), '第 4 章写作输入含作者采信的实际值');
   assert.equal(done.chapters[2].body, '旧纹在灯下显出双环。老坊主改口称新描伪造。');

@@ -4,7 +4,7 @@ import { detectAll } from './detect.mjs';
 
 export const PROSE_CHECK_VERSION = 1;
 
-// 三档：hard 未处理不能采纳（因而不能定稿）；ack 需作者写一句保留理由；density 只列出。
+// 三档：hard 未处理不能采纳（因而不能通过审阅）；ack 需作者写一句保留理由；density 只列出。
 export const PROSE_LEVELS = ['hard', 'ack', 'density'];
 export const PROSE_LEVEL_LABELS = { hard: '必须改', ack: '需说明', density: '可以不改' };
 

@@ -52,14 +52,14 @@ test('六个横向标签按真实批次排序，运行中默认选中当前批�
 
   const story = formalView(b, { ...ui, resultTab: 'story' }).results.html;
   assert.match(story, /data-selected="story"/u);
-  assert.match(story, /候选 · 待定稿/u);
+  assert.match(story, /当前工作内容/u);
   assert.match(story, /7\/7 项 · 主线有结局/u);
   assert.match(story, /许灯必须决定是否承担越权代价/u);
   assert.match(story, /留给续篇的悬念<\/span><span class="prep-acc-meta">1 条/u);
   assert.doesNotMatch(story, /data-prep-live-reader|data-prep-live data-prep-kind/u);
 
   const timeline = formalView(b, { ...ui, resultTab: 'timeline', running: false, task: null }).results.html;
-  assert.match(timeline, /候选 · 待定稿/u);
+  assert.match(timeline, /当前工作内容/u);
   assert.match(timeline, /1 件事 · 1 条伏笔/u);
   const threads = prepDrawerContent(b, { type: 'timeline-threads' }).html;
   assert.match(threads, /缺失的第二枚印章/u);
@@ -93,7 +93,7 @@ test('失败默认选中失败批并给出原因与重试；暂停同样提供�
   assert.match(html, /data-action="production-chain"[^>]*><span>继续准备/u);
   const world = formalView(b, { running: false, resultTab: 'world' }).results.html;
   assert.match(world, /data-selected="world"/u);
-  assert.match(world, /候选 · 待定稿/u);
+  assert.match(world, /当前工作内容/u);
   assert.match(world, /prep-acc-title">人物<\/span><span class="prep-acc-meta">2 条/u);
   assert.match(prepDrawerContent(b, { type: 'world-relations' }).html, /共同值守/u);
   b.production.preparation = { ...b.production.preparation, state: 'paused', reason: '已按你的操作停止。' };
@@ -103,14 +103,14 @@ test('失败默认选中失败批并给出原因与重试；暂停同样提供�
   assert.doesNotMatch(paused, /data-action="production-run"/u);
 });
 
-test('叙事段只完成部分时展示已保存段并标注，全部完成且无阻塞时发布按钮只在产出页', () => {
+test('叙事段只完成部分时展示已保存段并标注，全部完成且无阻塞时不再提供手动应用按钮', () => {
   const b = bookWith();
   const p = b.production;
   p.pendingPlan.segmentDraft = [{ id: 'seg-0', title: '疑案开局', firstChapterId: b.chapters[0].id, lastChapterId: b.chapters[19].id, goal: '核实第一批证据', turn: '复核改变行动权限', entryState: '交接未开始', exitState: '已核实第1批证据', readerExpectation: '看清证据链', beats: { quarter: b.chapters[4].id, midpoint: b.chapters[9].id, threeQuarter: b.chapters[14].id, climax: b.chapters[19].id } }];
   const partial = formalView(b, { running: true, batch: { kind: 'segments', start: 0, end: 20 }, stage: '正在调用模型', batchStartedAt: new Date().toISOString(), resultTab: 'segments' }).results.html;
   assert.match(partial, /当前批次还没全部完成，下面是已经保存的内容/u);
   assert.match(partial, /疑案开局/u);
-  assert.match(partial, /候选 · 待定稿/u);
+  assert.match(partial, /当前工作内容/u);
   assert.match(partial, /0 卷 · 1 段 · 已生成部分/u);
 
   p.pendingPlan.segmentDraft = undefined;
@@ -121,8 +121,9 @@ test('叙事段只完成部分时展示已保存段并标注，全部完成且�
   p.pendingPlan.outlines = b.chapters.map(outline);
   p.usedCalls = 19;
   const view = formalView(b, { running: false, resultTab: 'story' });
-  assert.match(view.results.html, /data-action="production-release"[^>]*><span>定稿并使用/u, '定稿按钮在生成结果卡');
-  assert.doesNotMatch(view.prep.html, /data-action="production-release"/u, '准备进度卡不重复定稿按钮');
+  assert.doesNotMatch(view.results.html, /data-action="production-release"/u, '不再有旧的手动定稿按钮');
+  assert.doesNotMatch(view.prep.html, /data-action="production-release"/u);
+  assert.match(view.prep.html, /data-action="production-restart"/u, '仍可用当前资料重新生成');
   assert.match(view.results.html, /id="prep-tab-outlines"[^>]*data-state="done"/u);
   assert.match(formalView(b, { running: false, resultTab: 'outlines' }).results.html, /60\/60 章已有安排/u);
 
@@ -132,10 +133,10 @@ test('叙事段只完成部分时展示已保存段并标注，全部完成且�
   assert.match(blocked.results.html, /最终检查未通过/u);
   assert.match(blocked.results.html, /整套计划未通过收尾校验/u);
   assert.match(blocked.results.html, /data-action="production-restart"[^>]*><span>用当前资料重新生成/u);
-  assert.match(blocked.prep.html, /整套候选未通过最终检查，可以用当前资料重新生成/u);
+  assert.match(blocked.prep.html, /整套内容未通过最终检查，可以修改或重新生成/u);
 });
 
-test('发布后统一读取正式计划，来源标为已发布计划并改为前往正文；候选未覆盖的类型回退正式计划并明确标注', () => {
+test('应用后统一读取正式计划，来源标为已应用计划并改为前往正文；候选未覆盖的类型回退正式计划并明确标注', () => {
   const b = bookWith();
   const p = b.production;
   p.phase = 'ready';
@@ -161,7 +162,7 @@ test('发布后统一读取正式计划，来源标为已发布计划并改为�
   fallback.production.plan = { ...p.plan };
   fallback.production.pendingPlan = { ...fallback.production.pendingPlan, timeline: undefined };
   const fallbackHtml = formalView(fallback, { running: false, resultTab: 'timeline' }).results.html;
-  assert.match(fallbackHtml, /写作计划 第 1 版 · 新内容尚未更新/u);
+  assert.match(fallbackHtml, /写作计划 第 1 版 · 新内容尚未完成/u);
   assert.match(fallbackHtml, /正式计划事件/u);
-  assert.doesNotMatch(fallbackHtml, /候选 · 待定稿/u);
+  assert.doesNotMatch(fallbackHtml, /待定稿/u);
 });

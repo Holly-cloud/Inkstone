@@ -17,7 +17,7 @@ for (const [code, transport, retry, task] of [
   await assert.rejects(runModel(transport ? live : { mode: 'unavailable' }, task ?? 'formal-prepare', {}, undefined, undefined, transport), { failureCode: code });
   const [, retryable, happened, next] = failures[code];
   assert.equal(retryable, retry);
-  assert.equal(failureText(code, 'prepare'), happened + ' 此前已保存的候选和已定稿的写作计划不变。 ' + next);
+  assert.equal(failureText(code, 'prepare'), happened + ' 此前已保存的工作内容和已应用的写作计划不变。 ' + next);
 });
 
 test('取消和本机超时走不同分类，不等真实计时器', async t => {
@@ -78,7 +78,7 @@ test('筹备格式失败的人话文案不把给模型的校验指令当主文�
   assert.match(structure, /模型返回的格式不符合本批要求/u);
   assert.match(structure, /不是你的操作问题/u);
   assert.match(structure, /已自动重试 2 次仍未通过/u);
-  assert.match(structure, /此前已保存的候选和已定稿的写作计划不变/u);
+  assert.match(structure, /此前已保存的工作内容和已应用的写作计划不变/u);
   assert.match(structure, /重试本批/u);
   assert.doesNotMatch(structure, /请将 result|字段：/u);
   assert.match(failureText('syntax', 'prepare', '回包 JSON 语法错误：缺少逗号'), /模型返回的格式不符合本批要求/u);

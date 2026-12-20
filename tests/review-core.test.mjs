@@ -356,7 +356,7 @@ test('撤销接受后，原先因此失效的批注恢复可处理', async () =>
   assert.equal(prop2.invalidated, false);
 });
 
-test('定稿边界：已定稿段落不给出改动', async () => {
+test('锁定边界：已锁定段落不给出改动', async () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[0].id;
@@ -366,34 +366,34 @@ test('定稿边界：已定稿段落不给出改动', async () => {
   assert.equal(generated.blocked, true);
   const prop = proposalOf(engine, generated.proposalId);
   assert.equal(prop.changes.length, 0);
-  assert.match(prop.cannotSatisfy, /已定稿/);
+  assert.match(prop.cannotSatisfy, /已锁定/);
   assert.equal(annotationOf(engine, created.annotationId).status, 'open');
 });
 
-test('章节定稿打快照，定稿后不能再改；回滚恢复正文', async () => {
+test('章节锁定打快照，锁定后不能再改；回滚恢复正文', async () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const pPending = chapter.paragraphs[7].id;
   const pAccepted = chapter.paragraphs[0].id;
 
-  // 一条已被接受的修订（之后用来验证定稿后不能撤销）
+  // 一条已被接受的修订（之后用来验证锁定后不能撤销）
   const done = engine.createAnnotation({ note: '测试批注', type: 'logic', startParaId: pAccepted, endParaId: pAccepted });
   const doneProposal = proposalOf(engine, (await engine.generateProposal({ annotationId: done.annotationId })).proposalId);
   const accepted = engine.acceptChange({ proposalId: doneProposal.id, changeId: doneProposal.changes[0].id });
 
-  // 一条还挂着的提案（定稿时应失效）
+  // 一条还挂着的提案（锁定时应失效）
   const pending = engine.createAnnotation({ note: '测试批注', type: 'style', startParaId: pPending, endParaId: pPending });
   const pendingProposal = proposalOf(engine, (await engine.generateProposal({ annotationId: pending.annotationId })).proposalId);
 
   const beforeFinalize = texts(engine);
-  const snapshot = engine.createSnapshot({ label: '第一次定稿' });
+  const snapshot = engine.createSnapshot({ label: '第一次锁定' });
   assert.ok(chapter.finalizedAt);
   assert.ok(chapter.paragraphs.every((x) => x.finalized));
   assert.equal(pendingProposal.invalidated, true);
   assert.equal(pendingProposal.invalidatedBy, 'finalized');
-  assert.throws(() => engine.editParagraph({ paraId: pPending, text: '改一句。' }), /已定稿/);
-  assert.throws(() => engine.acceptChange({ proposalId: pendingProposal.id, changeId: pendingProposal.changes[0].id }), /已定稿/);
-  assert.throws(() => engine.undoRevision({ revisionId: accepted.revisionId }), /已定稿/);
+  assert.throws(() => engine.editParagraph({ paraId: pPending, text: '改一句。' }), /已锁定/);
+  assert.throws(() => engine.acceptChange({ proposalId: pendingProposal.id, changeId: pendingProposal.changes[0].id }), /已锁定/);
+  assert.throws(() => engine.undoRevision({ revisionId: accepted.revisionId }), /已锁定/);
   assert.deepEqual(texts(engine), beforeFinalize);
 
   engine.rollbackSnapshot({ snapshotId: snapshot.snapshotId });
@@ -402,7 +402,7 @@ test('章节定稿打快照，定稿后不能再改；回滚恢复正文', async
   assert.ok(engine.state.revisions.some((r) => r.kind === 'rollback' && r.snapshotId === snapshot.snapshotId));
 });
 
-test('定稿时挂着的提案失效；回滚后恢复可处理', async () => {
+test('锁定时挂着的提案失效；回滚后恢复可处理', async () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const p = chapter.paragraphs[7].id;
@@ -451,7 +451,7 @@ test('段落组锚点：起止段落都记指纹，组内任一段被改整条�
   assert.deepEqual(prop.impact.primary, [a]);
 });
 
-test('修订输入：带上下文、被引用原文、定稿边界与留位字段', () => {
+test('修订输入：带上下文、被引用原文、锁定边界与留位字段', () => {
   const engine = makeEngine();
   const chapter = chapterOf(engine);
   const other = engine.state.chapters[0];

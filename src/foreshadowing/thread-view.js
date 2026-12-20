@@ -5,16 +5,16 @@ import { escape, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, choices, requireText } from '../shared/ui/fields.js';
 import { page } from '../shared/ui/pages.js';
 
-export function threadsPage(book) {
-  const state = capabilityState(book);
+export function threadsPage(book, flags = {}) {
+  const state = capabilityState(book, null, flags);
   const action = (label, name, options) => {
     const decision = capabilityPolicy(name, state, 'threads');
     return decision.visible ? button(label, name, { ...options, disabled: !decision.clickable }) : '';
   };
-  return page(state.formal ? button('编辑作品', 'edit-project', { style: 'toolbar' }) : action('新建伏笔', 'edit-thread', { graphic: 'plus', style: 'primary' }),
-    `<div class="thread-list">${book.threads.map((thread) => `<article class="sheet thread-card"><div class="card-head"><div><h2>${escape(thread.title)}</h2><p>${escape(thread.clue || '没有填写线索。')}</p></div><div class="row-actions">${badge(thread.status)}${action('', 'edit-thread', { value: thread.id, graphic: 'pen', title: `编辑${thread.title}`, style: 'icon-button' })}</div></div>
+  return page(state.formal ? button('编辑作品', 'edit-project', { style: 'toolbar', disabled: state.editLocked }) : action('新建伏笔', 'edit-thread', { graphic: 'plus', style: 'primary' }),
+    `${state.editLocked ? '<p class="prep-note" data-prep-lock-hint role="status">AI 正在生成或改写，本批结束后即可编辑筹备内容。</p>' : ''}<div class="thread-list">${book.threads.map((thread) => `<article class="sheet thread-card"><div class="card-head"><div><h2>${escape(thread.title)}</h2><p>${escape(thread.clue || '没有填写线索。')}</p></div><div class="row-actions">${badge(thread.status)}${action('', 'edit-thread', { value: thread.id, graphic: 'pen', title: `编辑${thread.title}`, style: 'icon-button' })}</div></div>
     <dl class="thread-plan"><div><dt>计划埋设</dt><dd>${escape(chapterLabel(book, thread.setupId))}</dd></div><div><dt>计划回收</dt><dd>${escape(chapterLabel(book, thread.payoffId))}</dd></div><div><dt>实际回收</dt><dd>${escape(chapterLabel(book, thread.actualId))}</dd></div></dl>
-    ${payoffConflict(book, thread) ? '<p class="warning">实际回收早于计划，建议检查相关正文；原稿未改动。</p>' : ''}</article>`).join('') || `<p class="empty">${state.formal && !state.released ? '准备完成并定稿后，如有伏笔安排会在此显示。' : '还没有伏笔。'}</p>`}</div>`);
+    ${payoffConflict(book, thread) ? '<p class="warning">实际回收早于计划，建议检查相关正文；原稿未改动。</p>' : ''}</article>`).join('') || `<p class="empty">${state.formal && !state.released ? '准备内容生成并应用后，如有伏笔安排会在此显示。' : '还没有伏笔。'}</p>`}</div>`);
 }
 
 export function editThread(book, current, showDialog) {

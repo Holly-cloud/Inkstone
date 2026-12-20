@@ -24,7 +24,7 @@ export const DEFAULT_PROVIDER = 'zhijian';
 const runtimeProviderAllowed = id => id === DEFAULT_PROVIDER || !blockPlaceholder(true);
 export const PARAGRAPH_SEPARATOR = '\n\n';
 
-/** 这一轮界面会用到的引擎操作；其余（导入章节、快照、段落定稿）没有入口，不开放。 */
+/** 这一轮界面会用到的引擎操作；其余（导入章节、快照、段落锁定）没有入口，不开放。 */
 const OPS = new Set([
   'createAnnotation',
   'updateAnnotation',
@@ -266,8 +266,8 @@ export async function runReviewOp(db, chapterId, op, payload = {}) {
 }
 
 async function runFormalReview(project, chapter, source, view, op, payload) {
-  const writable = () => formalCanDraft(project) && chapter.body.trim() && chapter.state !== '已完成' && project.production.writingBatch?.state !== 'running';
-  if (!writable()) throw new Error('请先生成或重开本章正文，并等正文生成结束。');
+  const writable = () => formalCanDraft(project) && chapter.body.trim() && !chapter.pendingDraft && project.production.writingBatch?.state !== 'running';
+  if (!writable()) throw new Error('请先通过审阅本章正文，并等当前任务结束。');
   if (op === 'acceptAll') throw new Error('正式正文须逐段接受。');
   const original = chapter.body;
   const version = chapter.version;
@@ -294,7 +294,9 @@ async function runFormalReview(project, chapter, source, view, op, payload) {
   }).join('');
   if (body !== original) {
     validateFormalText(project, chapter, body);
+    const approved = chapter.state === '已完成';
     replaceChapterBody(project, chapter, body, true, true);
+    if (approved && body.trim()) chapter.state = '已完成';
     refreshWritingChecks(project);
   }
   for (const key of ['annotations', 'proposals', 'revisions', 'snapshots']) review[key] = state[key];

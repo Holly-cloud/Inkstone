@@ -119,7 +119,7 @@ try {
   await saved();
 
   await page.getByRole('button', { name: '开始准备', exact: true }).click();
-  await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  await until('连续筹备跑到自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await action('model-settings').click();
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
@@ -128,25 +128,34 @@ try {
   await page.getByRole('button', { name: '去写正文', exact: true }).click();
 
   const published = load();
-  for (const [view, editor, message] of [
-    ['threads', 'edit-thread', /伏笔的埋设和回收已随写作计划定稿/u],
-    ['outline', 'edit-chapter', /每章写作安排已随写作计划定稿/u],
-  ]) {
-    await openPage(page, view);
+  await openPage(page, 'threads');
+  {
+    const content = page.locator('.page');
+    assert.equal(await content.locator('[data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
+    assert.ok(await content.locator('[data-action="edit-thread"]').count() >= 1, '正式档伏笔可编辑');
+    await content.locator('[data-action="edit-thread"]').first().click();
+    await dialog().getByRole('heading', { name: '编辑伏笔' }).waitFor();
+    await page.keyboard.press('Escape');
+    await content.getByRole('button', { name: '编辑作品', exact: true }).press('Enter');
+    assert.equal(await dialog().locator('[name="premise"]').inputValue(), '选择的代价');
+    await page.keyboard.press('Escape');
+  }
+  await openPage(page, 'outline');
+  {
     const content = page.locator('.page');
     assert.equal(await content.locator('[data-action="edit-entry"], [data-action="edit-thread"], [data-action="add-chapter"], [data-action="edit-chapter"], [data-action^="reorder-"]').count(), 0);
     await content.getByRole('button', { name: '编辑作品', exact: true }).press('Enter');
     assert.equal(await dialog().locator('[name="premise"]').inputValue(), '选择的代价');
     await page.keyboard.press('Escape');
     // Simulate a stale renderer control, not a click on a hidden app button.
-    await content.evaluate((node, action) => {
+    await content.evaluate((node) => {
       const button = document.createElement('button');
-      button.dataset.action = action;
+      button.dataset.action = 'edit-chapter';
       node.append(button);
       button.click();
       button.remove();
-    }, editor);
-    await page.locator('#toast').filter({ hasText: message }).waitFor();
+    });
+    await page.locator('#toast').filter({ hasText: /正式档每章写作安排请在「写作准备」的生成结果或详情里编辑/u }).waitFor();
     await dialog().waitFor({ state: 'hidden' });
   }
   assert.deepEqual(load(), published);
@@ -155,7 +164,7 @@ try {
   await openChapter(0);
   assert.equal(await page.locator('.chapter-nav .chapter-row-flag').count(), 0, '未改正文前不显示重新提取标记');
   const panel = consolePanel();
-  await panel.getByText('尾章定稿后可用', { exact: true }).waitFor();
+  await panel.getByText('尾章通过审阅后可用', { exact: true }).waitFor();
   assert.equal(await panel.locator('details[open]').count(), 0);
   const bookLine = await panel.getByRole('region', { name: '全书' }).innerText();
   assert.match(bookLine, /全书 0\/60 章/u);
@@ -226,14 +235,23 @@ try {
   await panel.getByText('生成中', { exact: true }).waitFor();
   await proof('02-running');
   await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
-  const generated = await until('正本与事实同时写入', book => batchDone(book, 1));
-  await panel.getByText('已生成', { exact: true }).waitFor();
-  await proof('03-generated');
-  const [first, other] = generated.chapters;
-  assert.ok(first.body && !first.pendingDraft && !first.previousBody);
+  const staged = await until('正文候选进入待审稿并暂停', book => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft && book.production.writingBatch.cursor === 0);
+  await panel.getByText('待审稿', { exact: true }).first().waitFor();
+  await proof('03-pending');
+  const [pendingFirst, other] = staged.chapters;
+  assert.equal(pendingFirst.body, '', '待审稿未通过审阅前不改正本');
+  assert.ok(pendingFirst.pendingDraft.body);
+  assert.ok(!staged.facts?.some(row => row.chapterId === pendingFirst.id), '待审稿未通过前不提取事实');
+  assert.equal(pendingFirst.characterStates, undefined);
   const successRow = JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8')).findLast(row => row.task === 'formal-chapter');
   assert.deepEqual([successRow.status, successRow.transportStage, successRow.transportCode], ['ok', null, null]);
   console.log('PASS transport diagnosis: 6 distinct renderer failures, 1 successful response');
+  await panel.getByRole('button', { name: '通过审阅' }).click();
+  const generated = await until('通过审阅：正本与事实同时写入', book => batchDone(book, 1) && book.chapters[0].state === '已完成' && book.facts?.some(row => row.chapterId === book.chapters[0].id));
+  await panel.getByText('已通过', { exact: true }).first().waitFor();
+  await proof('03-approved');
+  const [first] = generated.chapters;
+  assert.ok(first.body && !first.pendingDraft && !first.previousBody);
   assert.ok(generated.facts.some(row => row.chapterId === first.id && row.revision === first.version));
   assert.ok(first.characterStates.entries.length);
   assert.equal(await action('production-adopt').count(), 0);
@@ -274,7 +292,9 @@ try {
   await changes.first().locator('[data-action="review-accept"]').click();
   const reviewed = await until('第一段修订已保存', book => book.chapters[0].version === first.version + 1);
   assert.equal(reviewed.chapters[0].previousBody, first.body);
-  assert.equal(reviewed.chapters[0].history.length, 0);
+  assert.equal(reviewed.chapters[0].history.length, 1);
+  assert.equal(reviewed.chapters[0].history[0].body, first.body);
+  assert.equal(reviewed.chapters[0].state, '已完成');
   assert.notEqual(reviewed.chapters[0].confirmedHandoff.revision, reviewed.chapters[0].version);
   assert.notEqual(reviewed.chapters[0].characterStates.revision, reviewed.chapters[0].version);
   assert.deepEqual(reviewed.chapters[1], other);
@@ -286,7 +306,7 @@ try {
   assert.equal(reviewed.chapters[0].body, first.body.replace(changedText.replace('［已采纳拒绝反馈］', ''), () => changedText));
   await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
   await staleFlag(0).waitFor();
-  assert.match(await directoryRow(0).innerText(), /写作中[\s\S]*需重新提取/u);
+  assert.match(await directoryRow(0).innerText(), /已通过[\s\S]*需重新提取/u);
   assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
   assert.match(await staleFlag(0).getAttribute('title'), /需重新提取事实与角色状态/u);
   assert.equal(await staleFlag(1).count(), 0, '普通章节不显示重新提取标记');
@@ -303,7 +323,8 @@ try {
   const undone = await until('撤销已保存', book => book.chapters[0].version === first.version + 2);
   assert.equal(undone.chapters[0].body, first.body);
   assert.equal(undone.chapters[0].previousBody, reviewed.chapters[0].body);
-  assert.equal(undone.chapters[0].history.length, 0);
+  assert.equal(undone.chapters[0].history.length, 2);
+  assert.equal(undone.chapters[0].state, '已完成');
   await proof('formal-review-undone');
   await action('review-toggle').click();
   await staleFlag(0).waitFor();
@@ -323,7 +344,7 @@ try {
     assert.deepEqual(saved.chapters[1], other);
     await panel.getByText('事实与角色状态未更新；过期结果不会用于后续起稿。').waitFor();
     await staleFlag(0).waitFor();
-    assert.match(await directoryRow(0).innerText(), /写作中[\s\S]*需重新提取/u);
+    assert.match(await directoryRow(0).innerText(), /已通过[\s\S]*需重新提取/u);
     assert.equal(await staleFlag(1).count(), 0);
     await action('previous-body').click();
     const old = dialog().getByRole('textbox', { name: '旧稿' });
@@ -345,44 +366,56 @@ try {
   await dialog().locator('[name="description"]').fill(marker);
   await submit().click();
   await until('人物编辑保存', book => book.entries.find(row => row.id === 'lead').description === marker);
-  await page.getByRole('button', { name: '组织', exact: true }).click();
-  await page.getByRole('button', { name: '新建组织', exact: true }).click();
-  await dialog().locator('[name="name"]').fill('后港巡检社');
+  await page.locator('.page').getByRole('button', { name: '世界观', exact: true }).click();
+  await page.getByRole('button', { name: '编辑潮门港', exact: true }).click();
   await dialog().locator('[name="description"]').fill(newMarker);
   await submit().click();
-  const edited = await until('新建组织保存', book => book.entries.some(row => row.description === newMarker));
-  assert.deepEqual(edited.production.plan, beforeEdit.production.plan);
-  assert.deepEqual(edited.chapters, beforeEdit.chapters);
+  const edited = await until('世界设定编辑保存并应用', book => book.entries.some(row => row.description === newMarker));
+  assert.equal(edited.production.planVersion, beforeEdit.production.planVersion + 2);
+  assert.ok(edited.production.plan.world.entries.some(row => row.description === marker));
+  assert.ok(edited.production.plan.world.entries.some(row => row.description === newMarker));
+  assert.deepEqual(edited.chapters.map(chapter => [chapter.body, chapter.state, chapter.version, chapter.history]), beforeEdit.chapters.map(chapter => [chapter.body, chapter.state, chapter.version, chapter.history]));
   await page.locator('.nav [data-value="write"]').click();
   await openChapter(1);
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'raw-prose'; });
   await confirmAction('production-single');
-  await until('第二章正文生成完毕', book => batchDone(book, 1) && book.chapters[1].body);
+  await until('第二章正文候选进入待审稿', book => book.production.writingBatch?.state === 'paused' && book.chapters[1].pendingDraft);
+  await panel.getByRole('button', { name: '通过审阅' }).click();
+  await until('第二章通过审阅写入正本', book => batchDone(book, 1) && book.chapters[1].state === '已完成' && book.chapters[1].body && !book.chapters[1].pendingDraft);
   await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
   const traces = () => JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8'));
-  for (const task of ['formal-chapter', 'formal-handoff']) {
+  for (const task of ['formal-chapter', 'formal-approval-extract']) {
     const calls = traces().filter(row => row.task === task && JSON.parse(row.user).chapterId === edited.chapters[1].id);
     assert.ok(calls.length, task);
     for (const call of calls) {
-      assert.equal(call.user.split(marker).length, 2);
-      assert.equal(call.user.split(newMarker).length, 2);
+      assert.ok(call.user.includes(marker), '编辑后的人物设定进入生成输入');
+      assert.ok(call.user.includes(newMarker), '编辑后的世界设定进入生成输入');
       assert.doesNotMatch(call.user, /港务抄写员，想保住失联船员的交接记录/u);
     }
   }
   await openChapter(0);
   await confirmAction('production-rewrite');
-  await action('production-write-pause').click();
+  const stagedRewrite = await until('重写已通过章节进入待审稿', book => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft?.rewrite);
+  assert.match(stagedRewrite.chapters[0].body, /她锁好门窗。$/u);
+  assert.equal(stagedRewrite.chapters[0].state, '已完成');
+  assert.ok(stagedRewrite.chapters[0].pendingDraft.body && stagedRewrite.chapters[0].pendingDraft.body !== stagedRewrite.chapters[0].body);
+  assert.ok(stagedRewrite.chapters[1].body);
+  await panel.getByRole('button', { name: '微调待审稿' }).click();
+  await dialog().getByRole('textbox').fill(stagedRewrite.chapters[0].pendingDraft.body + '\n\n她把钥匙收进抽屉。');
   await submit().click();
-  const paused = await until('重写暂停', book => book.production.writingBatch.state === 'paused');
-  assert.match(paused.chapters[0].body, /她锁好门窗。$/u);
-  assert.ok(paused.chapters[1].body);
-  await confirmAction('production-close');
-  await until('批次收口', book => book.production.writingBatch.state === 'closed');
-  await confirmAction('production-finalize');
-  await until('作者定稿', book => book.chapters[0].state === '已完成');
-  await panel.getByText('已定稿', { exact: true }).waitFor();
-  await proof('04-finalized');
-  assert.equal(await action('production-body').count(), 0);
+  await until('微调已保存仍待审', book => book.chapters[0].pendingDraft?.edited === true && book.chapters[0].pendingDraft.body.endsWith('她把钥匙收进抽屉。') && book.chapters[0].state === '已完成');
+  await panel.getByRole('button', { name: '通过审阅' }).click();
+  await dialog().getByRole('heading', { name: '通过审阅并替换正文' }).waitFor();
+  await dialog().locator('button[type="submit"]').click();
+  const approvedRewrite = await until('重写通过审阅替换正文', book => book.production.writingBatch?.state === 'done' && !book.chapters[0].pendingDraft && book.chapters[0].body.endsWith('她把钥匙收进抽屉。'));
+  assert.equal(approvedRewrite.chapters[0].state, '已完成');
+  assert.equal(approvedRewrite.chapters[0].history[0].body, stagedRewrite.chapters[0].body);
+  assert.ok(approvedRewrite.chapters[0].previousBody);
+  await panel.getByText('已通过', { exact: true }).first().waitFor();
+  await proof('04-approved-rewrite');
+  assert.equal(await action('production-finalize').count(), 0);
+  assert.equal(await action('production-reopen').count(), 0);
+  await action('production-body').waitFor();
   await action('previous-body').waitFor();
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = '429'; });
   await openChapter(2);
@@ -404,12 +437,10 @@ try {
   const prepared = await until('下一批世界设定完成', book => book.production.pendingPlan?.world && !book.production.attempt);
   assert.deepEqual(prepared.production.plan, preRebuild.production.plan);
   assert.deepEqual(prepared.chapters, preRebuild.chapters);
-  for (const kind of ['story', 'world']) {
-    const call = traces().find(row => row.task === 'formal-prepare' && JSON.parse(row.user).kind === kind && JSON.parse(row.user).worldIncludesLibraryEdits);
-    assert.ok(call, kind);
-    assert.equal(call.user.split(marker).length, 2);
-    assert.equal(call.user.split(newMarker).length, 2);
-  }
+  const storyCall = traces().filter(row => row.task === 'formal-prepare' && JSON.parse(row.user).kind === 'story').at(-1);
+  assert.ok(storyCall, 'story');
+  assert.ok(storyCall.user.includes(marker), '重新生成故事主线时使用当前资料');
+  assert.ok(storyCall.user.includes(newMarker), '重新生成故事主线时使用当前世界设定');
   console.log('PASS formal writing: editable library, four model inputs, stable published plan, and read-only outlines/threads');
 } finally {
   if (app?.process().exitCode === null) {

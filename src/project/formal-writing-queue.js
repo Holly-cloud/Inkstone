@@ -1,10 +1,11 @@
 import { formalDisplayText } from './formal-copy.js';
 import { failureCode, failureError, failureText, isInvalidResponseFailure } from '../model-access/failures.js';
 import { id } from '../chapters/chapter-model.js';
-import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, validateGeneratedBody, writeFormalBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, migrationCheckFor, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
+import { formalWritingInput, formalHandoffInput, stageFormalDraft, validateGeneratedBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, migrationCheckFor, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
 
-const eligible = (chapter, rewrite) => chapter.imported?.locked !== true && chapter.state !== '已完成' &&
-  (rewrite || !chapter.body.trim());
+// 批量生成保持未通过章节与空正文；显式整章重写可把已通过章节生成新待审稿候选，通过前不动正本。
+const eligible = (chapter, rewrite) => chapter.imported?.locked !== true && !chapter.pendingDraft &&
+  (rewrite || (chapter.state !== '已完成' && !chapter.body.trim()));
 
 export function rangeBudget(book, startId, kind, count) {
   const start = book.chapters.findIndex(chapter => chapter.id === startId);
@@ -91,8 +92,14 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
   const ownsRepair = (cursor, item) => ownsBatch() && batch.state === 'running' && batch.cursor === cursor &&
     batch.repair?.id === item.id && batch.repair.fingerprint === item.fingerprint &&
     batch.repair.revision === item.revision && batch.repair.used === item.used;
-  const ownsExtraction = (cursor, item) => ownsBatch() && batch.state === 'running' && batch.cursor === cursor &&
-    batch.extraction?.id === item.id && batch.extraction.used === item.used;
+  const pauseForReview = async (chapter) => {
+    batch.state = 'paused';
+    for (const key of ['failureCode', 'authorDetail', 'conflict', 'transportHint', 'diagnostic', 'attempt', 'extraction', 'repair', 'chapterFingerprint']) delete batch[key];
+    batch.parts = [];
+    batch.reason = '待作者审阅：「' + chapter.title + '」的正文候选已生成，请通过审阅、微调或退回后再继续。';
+    await checkpoint();
+    return batch;
+  };
   try {
     batch.state = 'running';
     let retries = 0, invalidRetries = 0;
@@ -101,6 +108,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       if (!planMatches() || (batch.rewrite && batch.chapterIds.length !== 1)) return await pause(stale);
       const cursor = batch.cursor;
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[cursor]);
+      if (chapter?.pendingDraft) return await pauseForReview(chapter);
       const validTarget = () => chapter && chapter.planVersion === batch.planVersion &&
         book.chapters.find(item => item.id === batch.chapterIds[cursor]) === chapter && eligible(chapter, batch.rewrite);
       if (!validTarget()) return await pause(stale);
@@ -122,6 +130,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       const savedExtraction = batch.extraction;
       if (savedExtraction !== undefined && (typeof savedExtraction?.body !== 'string' || typeof savedExtraction?.fingerprint !== 'string')) return await pause(stale);
       if (savedExtraction) {
+        // 旧检查点里已保存的提取前正文：不直接写正本，转入待审稿候选后暂停。
         const resumableAttempt = batch.attempt;
         let handoffFingerprint;
         try { handoffFingerprint = writingFingerprint(formalHandoffInput(book, chapter, savedExtraction.body)); }
@@ -133,53 +142,18 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
             (!savedExtraction.repaired && batch.parts.length && !savedExtraction.body.startsWith(batch.parts.join('\n\n') + '\n\n'))) return await pause(stale);
         if (signal?.aborted) return await pause(stopped, undefined, undefined, undefined, { keepExtraction: true });
         if (exhausted()) return await pause('budget', undefined, undefined, undefined, { keepExtraction: true });
-        batch.chapterFingerprint = chapterFingerprint;
-        delete batch.reason;
-        delete batch.failureCode;
-        delete batch.authorDetail;
-        delete batch.conflict;
-        delete batch.transportHint;
-        delete batch.diagnostic;
-        batch.chapterUsed += 1;
-        const item = { ...savedExtraction, id: id(), used: ++batch.usedCalls };
-        batch.extraction = item;
-        await checkpoint();
-        if (signal?.aborted) return await pause(stopped, undefined, undefined, undefined, { keepExtraction: true });
-        if (!ownsExtraction(cursor, item)) return batch;
-        let result, failure;
-        try { result = await extract({ projectId, chapterId: chapter.id, attemptId: item.id }, signal); }
-        catch (error) { failure = { error }; }
-        if (!ownsExtraction(cursor, item)) return batch;
-        if (signal?.aborted) return await pause(stopped, undefined, undefined, undefined, { keepExtraction: true });
-        if (failure) return await pause(failure.error?.failureCode, failure.error?.authorDetail, failure.error?.transportHint, failure.error?.diagnostic, { keepExtraction: true });
-        if (!planMatches() || !validTarget() || chapter.version !== resumableAttempt.revision || chapter.body !== existingBody ||
-            batch.usedCalls !== item.used ||
-            writingFingerprint(formalWritingInput(book, chapter, batch)) !== resumableAttempt.fingerprint ||
-            writingFingerprint(formalHandoffInput(book, chapter, item.body)) !== item.fingerprint) return await pause(stale);
         try {
-          validateGeneratedBody(book, chapter, item.body, migrationGuard);
-          const review = stageHandoff(book, chapter, result, item.body);
-          writeFormalBody(book, chapter, item.body, input.inputs);
-          const resumedMigrationCheck = migrationCheckFor(book, chapter, item.body, migrationGuard);
-          if (resumedMigrationCheck) chapter.migrationCheck = { ...resumedMigrationCheck, revision: chapter.version };
-          applyFormalHandoff(book, chapter, review);
+          validateGeneratedBody(book, chapter, savedExtraction.body, migrationGuard);
+          chapter.pendingDraft = stageFormalDraft(book, chapter, batch, savedExtraction.body, input.inputs, migrationGuard);
         } catch (error) {
           if (!ownsBatch()) throw error;
           const code = signal?.aborted ? stopped : error?.failureCode;
           return await pause(code, code === stopped ? undefined : error?.authorDetail, error?.transportHint, error?.diagnostic, { keepExtraction: true });
         }
         delete batch.extraction;
-        batch.cursor += 1;
-        batch.chapterUsed = 0;
-        batch.parts = [];
-        delete batch.chapterFingerprint;
-        if (batch.cursor === batch.chapterIds.length) batch.state = 'done';
-        delete batch.attempt;
-        delete batch.repair;
         retries = 0;
         invalidRetries = 0;
-        await checkpoint();
-        continue;
+        return await pauseForReview(chapter);
       }
 
       if (!hasExtractionReserve()) return await pause('budget');
@@ -272,25 +246,8 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
             }
           }
           if (exhausted()) return await pause('budget');
-          const handoffFingerprint = writingFingerprint(formalHandoffInput(book, chapter, body));
-          batch.chapterUsed += 1;
-          const extraction = {
-            id: id(), fingerprint: handoffFingerprint, body, revision: chapter.version, used: ++batch.usedCalls,
-            attemptId: attempt.id, validated: true, ...(repairRounds ? { repaired: true } : {}),
-          };
-          batch.extraction = extraction;
-          await checkpoint();
-          if (signal?.aborted) return await pause(stopped, undefined, undefined, undefined, { keepExtraction: true });
-          const result = await extract({ projectId, chapterId: chapter.id, attemptId: extraction.id }, signal);
-          if (!ownsAttempt(cursor, attempt) || !ownsExtraction(cursor, extraction)) return batch;
-          if (signal?.aborted) return await pause(stopped, undefined, undefined, undefined, { keepExtraction: true });
-          if (!planMatches() || !validTarget() || chapter.version !== attempt.revision || chapter.body !== existingBody || batch.usedCalls !== extraction.used || writingFingerprint(formalWritingInput(book, chapter, batch)) !== attempt.fingerprint || writingFingerprint(formalHandoffInput(book, chapter, body)) !== handoffFingerprint) return await pause(stale);
-          const review = stageHandoff(book, chapter, result, body);
-          writeFormalBody(book, chapter, body, input.inputs);
-          const finalMigrationCheck = migrationCheckFor(book, chapter, body, migrationGuard);
-          if (finalMigrationCheck) chapter.migrationCheck = { ...finalMigrationCheck, revision: chapter.version };
-          applyFormalHandoff(book, chapter, review);
-          delete batch.extraction;
+          if (!unchanged()) return await pause(stale);
+          chapter.pendingDraft = stageFormalDraft(book, chapter, batch, body, input.inputs, migrationGuard);
         }
         catch (error) {
           if (!ownsBatch()) throw error;
@@ -299,11 +256,9 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           const keepExtraction = !error?.migrationFindings?.length && typeof batch.extraction?.body === 'string';
           return await pause(code, code === stopped ? undefined : error?.authorDetail, error?.transportHint, error?.diagnostic, { keepExtraction });
         }
-        batch.cursor += 1;
-        batch.chapterUsed = 0;
-        batch.parts = [];
-        delete batch.chapterFingerprint;
-        if (batch.cursor === batch.chapterIds.length) batch.state = 'done';
+        retries = 0;
+        invalidRetries = 0;
+        return await pauseForReview(chapter);
       } else {
         batch.parts.push(text);
       }

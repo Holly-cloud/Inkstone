@@ -50,7 +50,7 @@ test('接收侧把线路信封和解析后的正文、汇报分开，标出去�
   const receive = traceReceive({ task: 'formal-chapter', status: 'ok', errorCode: null, response: envelope(JSON.stringify({ text: '本章正文', report: '人物冲突需作者裁决' })) });
   assert.deepEqual(receive.blocks.map((block) => block.title), ['正文', '需立即汇报', '线路回包信封']);
   assert.match(receive.blocks[2].destination, /只取其中的正文/);
-  assert.match(receive.blocks[0].destination, /写入正本/);
+  assert.match(receive.blocks[0].destination, /待审稿候选/);
   assert.equal(receive.blocks[0].text, '本章正文');
   assert.match(receive.blocks[1].destination, /直接给作者看/);
 });

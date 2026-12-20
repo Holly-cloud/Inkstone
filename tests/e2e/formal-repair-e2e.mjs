@@ -68,7 +68,7 @@ try {
   await page.getByRole('button', { name: '新建作品', exact: true }).click();
   await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
   await page.getByRole('button', { name: '开始准备', exact: true }).click();
-  await until('准备放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  await until('准备自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await page.locator('.page-rail-item[data-value="results"]').click();
   await page.getByRole('button', { name: '去写正文', exact: true }).click();
 
@@ -81,28 +81,36 @@ try {
   await page.locator('.task-panel').waitFor();
   await page.locator('.task-panel .task-phase').filter({ hasText: '正在改写命中句段' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-repair-after-1424x921.png'), animations: 'disabled' });
-  const repaired = await until('修复后写入正本', (book) => book.production.writingBatch?.state === 'done' && Boolean(book.chapters[0].body));
-  const first = repaired.chapters[0];
-  assert.match(first.body, /他收起账本，转身往外走。/u);
-  assert.match(first.body, /他压低声音，把账本合上，屋里静了下来。/u);
-  assert.doesNotMatch(first.body, /不是来道歉的，是来收账的。/u);
-  assert.doesNotMatch(first.body, /声音不大却/u);
-  assert.equal(first.previousBody, undefined);
-  assert.equal(repaired.production.writingBatch.usedCalls, 4, '2 段正文 + 1 次修复 + 1 次提取');
-  assert.equal(repaired.production.writingBatch.chapterUsed, 0);
+  const staged = await until('修复后进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.chapters[0].pendingDraft?.body));
+  const pending = staged.chapters[0];
+  assert.equal(pending.body, '', '通过审阅前不写正本');
+  assert.match(pending.pendingDraft.body, /他收起账本，转身往外走。/u);
+  assert.match(pending.pendingDraft.body, /他压低声音，把账本合上，屋里静了下来。/u);
+  assert.doesNotMatch(pending.pendingDraft.body, /不是来道歉的，是来收账的。/u);
+  assert.doesNotMatch(pending.pendingDraft.body, /声音不大却/u);
   const repairRows = traces().filter((row) => row.task === 'formal-prose-repair');
   assert.equal(repairRows.length, 1);
   const repairInput = JSON.parse(repairRows[0].user);
-  assert.equal(repairInput.chapterId, first.id);
+  assert.equal(repairInput.chapterId, pending.id);
   assert.equal(repairInput.round, 1);
   assert.equal(repairInput.targets.length, 2);
   assert.match(repairInput.targets[0].text, /不是来道歉的，是来收账的/u);
   assert.match(repairInput.targets[1].text, /声音不大却/u);
   assert.ok(repairRows[0].system.includes('只改写 targets 里命中规则的问题句段'));
-  await page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '生成本章' }).first().waitFor();
-  await page.locator('.task-panel [data-action="close-task-panel"]').click();
+  if (await page.locator('.task-panel').count()) await page.locator('.task-panel [data-action="close-task-panel"]').click();
   await page.locator('.task-panel').waitFor({ state: 'detached' });
-  console.log('PASS 修复成功：命中→定向改写→复验通过→写入正本，调用 4 次');
+  await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
+  const repaired = await until('通过审阅后写入正本', (book) => book.production.writingBatch?.state === 'done' && Boolean(book.chapters[0].body));
+  const first = repaired.chapters[0];
+  assert.equal(first.state, '已完成');
+  assert.match(first.body, /他收起账本，转身往外走。/u);
+  assert.match(first.body, /他压低声音，把账本合上，屋里静了下来。/u);
+  assert.doesNotMatch(first.body, /不是来道歉的，是来收账的。/u);
+  assert.doesNotMatch(first.body, /声音不大却/u);
+  assert.equal(first.previousBody, undefined);
+  assert.equal(repaired.production.writingBatch.usedCalls, 4, '2 段正文 + 1 次修复 + 1 次审批提取');
+  assert.equal(repaired.production.writingBatch.chapterUsed, 0);
+  console.log('PASS 修复成功：命中→定向改写→复验进入待审稿→通过审阅写入正本，调用 4 次');
 
   // 2) 四轮修复仍不通过 → 暂停，且任务面板与批次原因完整列出全部未处理项。
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();

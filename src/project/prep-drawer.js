@@ -1,4 +1,4 @@
-import { escape, fmt } from '../shared/ui/dom.js';
+import { escape, fmt, button } from '../shared/ui/dom.js';
 import { formalDisplayText } from './formal-copy.js';
 import { strategyPlain } from './prep-ui.js';
 
@@ -124,18 +124,20 @@ function bpSummary(vm, section) {
   }[section] ?? 0;
 }
 
-function threadsBody(book, display) {
+function threadsBody(book, display, editBtn) {
   const { threads } = resolveTimeline(book);
   return threads.map((row) => dcard((row.id ? row.id + ' · ' : '') + display(row.title ?? ''), kv([
     ['埋在哪', chapterLabel(book, row.setupId) + ' · ' + escape(display(row.clue ?? ''))],
     ['在哪回收', (row.payoffId ? chapterLabel(book, row.payoffId) : closureText(row.closureIntent)).toString().replace(/</g, '&lt;') + ' · ' + escape(display(row.secret ?? ''))],
     ['是否收尾', escape(closureText(row.closureIntent))]
-  ]))).join('');
+  ]) + (editBtn ? '<div class="prep-footer">' + editBtn('timeline-thread', { id: row.id }) + '</div>' : ''))).join('');
 }
 
 function contentFor(book, drawer, ctx) {
   const display = formalDisplayText(book);
   const vm = ctx?.migrationVm ?? null;
+  const locked = Boolean(ctx?.locked);
+  const editBtn = (kind, data = {}) => button('编辑', 'prep-edit', { style: 'toolbar', disabled: locked, data: { kind, ...data } });
   if (drawer.type === 'blueprint') {
     const section = BP_SECTIONS.some(([key]) => key === drawer.section) ? drawer.section : 'segments';
     const label = BP_SECTIONS.find(([key]) => key === section)[1];
@@ -144,7 +146,7 @@ function contentFor(book, drawer, ctx) {
     return {
       eyebrow: '参考旧书写新书 · 分析旧书 · 已确认内容（只能查看）',
       title: '旧书结构 · ' + label,
-      html: '<p class="prep-drawer-lead">旧书结构共 ' + (profile.structure?.segments?.length ?? 0) + ' 个剧情段落、' + (profile.rhythm?.chapters?.length ?? 0) + ' 章起伏与悬念、' + (profile.payoffChains?.length ?? 0) + ' 条读者期待与回报、' + (profile.roleSlots?.length ?? 0) + ' 个角色作用、' + (profile.knowledge?.gaps?.length ?? 0) + ' 条读者多知道的事。确认后只能查看；如需修改，要重新生成写作计划。</p>'
+      html: '<p class="prep-drawer-lead">旧书结构共 ' + (profile.structure?.segments?.length ?? 0) + ' 个剧情段落、' + (profile.rhythm?.chapters?.length ?? 0) + ' 章起伏与悬念、' + (profile.payoffChains?.length ?? 0) + ' 条读者期待与回报、' + (profile.roleSlots?.length ?? 0) + ' 个角色作用、' + (profile.knowledge?.gaps?.length ?? 0) + ' 条读者多知道的事。旧书原文与分章索引保持只读。</p>'
         + '<div class="prep-chip-row">' + chips + '</div>' + blueprintBody(vm, section)
     };
   }
@@ -169,7 +171,7 @@ function contentFor(book, drawer, ctx) {
     return {
       eyebrow: '参考旧书写新书 · 导入旧书',
       title: '章节清单 · ' + (chapters.length || book.migration?.source?.indexCount || book.migration?.source?.chapterCount || 0) + ' 章',
-      html: '<p class="prep-drawer-lead">写作计划可以使用后，章节和标题只能查看；合并、拆分、改标题等编辑只在计划定稿前提供，也不会改动你的原文件。</p>' + list
+      html: '<p class="prep-drawer-lead">旧书原文与分章索引保持只读；合并、拆分、改标题等编辑只在确认旧书结构前提供，不会改动你的原文件。</p>' + list
     };
   }
   if (drawer.type === 'mapping-plan' || drawer.type === 'mapping-characters' || drawer.type === 'mapping-payoffs' || drawer.type === 'mapping-targets') {
@@ -178,7 +180,7 @@ function contentFor(book, drawer, ctx) {
       return {
         eyebrow: '参考旧书写新书 · 新书设定',
         title: '完整新书设定 · 第 ' + m.version + ' 版',
-        html: '<p class="prep-drawer-lead">' + (m.confirmedAt ? '已随写作计划定稿，只能查看。' : '这是当前的新书设定草案。') + '以下是新书设定全文。</p>'
+        html: '<p class="prep-drawer-lead">' + (m.confirmedAt ? '已确认的新书设定，可继续编辑；保存即更新当前设定，不会自动改写已生成计划或正文。' : '这是当前的新书设定草案。') + '以下是新书设定全文。</p>' + (m.confirmedAt ? '<div class="prep-footer"><button type="button" class="button toolbar" data-action="migration-edit-confirmed">编辑新书设定</button></div>' : '')
           + dcard('新书设定', kv([['新题材', escape(m.newGenre)], ['新书的主线与结局', escape(display(m.premise))], ['世界设定方向', escape(m.worldDirection)], ['主角起点', escape(m.protagonist)], ['主要角色方向', escape(m.charactersText)], ['不想保留的旧书内容', escape(m.forbidden)], ['改写方式', escape(strategyPlain(m.strategy))]]))
           + dcard('新书的世界规则 · ' + m.worldRules.length + ' 条', '<ol class="prep-rule-list">' + m.worldRules.map((item) => '<li>' + escape(item) + '</li>').join('') + '</ol>')
           + dcard('主要冲突', '<p>' + escape(m.conflict) + '</p>') + dcard('如何解决', '<p>' + escape(m.solutions) + '</p>')
@@ -218,7 +220,7 @@ function contentFor(book, drawer, ctx) {
     const value = resolvePlanValue(book, 'story') ?? {};
     const entry = STORY_FIELDS.find(([, key]) => key === drawer.field);
     const text = entry ? String(display(value[entry[1]] ?? '')).trim() : '';
-    return { eyebrow: '生成结果 · 故事主线', title: entry ? entry[0] : '故事主线', html: dcard('', '<p class="prep-drawer-full' + (text ? '' : ' is-empty') + '">' + escape(text || '这一项暂缺。') + '</p>') };
+    return { eyebrow: '生成结果 · 故事主线', title: entry ? entry[0] : '故事主线', html: dcard('', '<p class="prep-drawer-full' + (text ? '' : ' is-empty') + '">' + escape(text || '这一项暂缺。') + '</p>') + '<div class="prep-footer">' + editBtn('story') + '</div>' };
   }
   if (drawer.type === 'world-entry') {
     const world = resolvePlanValue(book, 'world') ?? {};
@@ -231,6 +233,7 @@ function contentFor(book, drawer, ctx) {
       title: display(entry.name || '未命名条目'),
       html: dcard('设定说明', '<p>' + escape(display(entry.description ?? '')) + '</p>')
         + (extra ? dcard('人物细节', kv([['行事习惯', escape(display(entry.character?.anchor ?? ''))], ['说话方式', escape(display(entry.character?.voice ?? ''))], ['成长变化', escape(display(entry.character?.arc ?? ''))]])) : '')
+        + '<div class="prep-footer">' + editBtn('world-entry', { entryId: entry.id }) + '</div>'
     };
   }
   if (drawer.type === 'world-relations') {
@@ -242,7 +245,7 @@ function contentFor(book, drawer, ctx) {
     return {
       eyebrow: '生成结果 · 人物与世界设定',
       title: '人物关系 · ' + relations.length + ' 条',
-      html: relations.length ? relations.map((row) => dcard(name(row.from) + ' → ' + name(row.to), '<p>' + escape(display(row.description ?? '')) + '</p>', escape(display(row.label ?? '')))).join('') : '<p class="prep-drawer-lead">还没有人物关系。</p>'
+      html: relations.length ? relations.map((row) => dcard(name(row.from) + ' → ' + name(row.to), '<p>' + escape(display(row.description ?? '')) + '</p>', escape(display(row.label ?? ''))) + '<div class="prep-footer">' + editBtn('world-relation', { id: row.id }) + '</div>').join('') : '<p class="prep-drawer-lead">还没有人物关系。</p>'
     };
   }
   if (drawer.type === 'timeline-event') {
@@ -257,11 +260,11 @@ function contentFor(book, drawer, ctx) {
     return {
       eyebrow: '生成结果 · 事件与伏笔',
       title: '第 ' + escape(row.day) + ' 天 · ' + chapterLabel(book, row.chapterId) + ' ' + display(book.chapters?.[(book.chapters ?? []).findIndex((chapter) => chapter.id === row.chapterId)]?.title ?? ''),
-      html: dcard('发生了什么', '<p>' + escape(display(row.event ?? '')) + '</p>') + (subjects.length ? dcard('涉及的人物与设定', tags(subjects)) : '')
+      html: dcard('发生了什么', '<p>' + escape(display(row.event ?? '')) + '</p>') + (subjects.length ? dcard('涉及的人物与设定', tags(subjects)) : '') + '<div class="prep-footer">' + editBtn('timeline-event', { chapterId: row.chapterId, eventDay: String(row.day ?? '') }) + '</div>'
     };
   }
   if (drawer.type === 'timeline-threads') {
-    return { eyebrow: '生成结果 · 事件与伏笔', title: '伏笔：埋在哪、在哪回收 · ' + resolveTimeline(book).threads.length + ' 条', html: '<p class="prep-drawer-lead">每条伏笔都记录在哪一章埋下、在哪一章回收，以及背后的真相。</p>' + threadsBody(book, display) };
+    return { eyebrow: '生成结果 · 事件与伏笔', title: '伏笔：埋在哪、在哪回收 · ' + resolveTimeline(book).threads.length + ' 条', html: '<p class="prep-drawer-lead">每条伏笔都记录在哪一章埋下、在哪一章回收，以及背后的真相。</p>' + threadsBody(book, display, editBtn) };
   }
   if (drawer.type === 'outline') {
     const raw = resolvePlanValue(book, 'outlines') ?? [];
@@ -281,13 +284,13 @@ function contentFor(book, drawer, ctx) {
       + '<div class="prep-fact"><p class="prep-fact-label">发生地点</p><p class="prep-fact-value">' + escape(name(row.placeId) || '未指定') + '</p></div>'
       + '</div>';
     return {
-      eyebrow: '生成结果 · 每章写作安排 · 写作计划 第 ' + (book.production?.planVersion ?? 1) + ' 版（已可使用）',
+      eyebrow: '生成结果 · 每章写作安排 · ' + (book.production?.plan ? '写作计划 第 ' + book.production.planVersion + ' 版' : '当前工作内容'),
       title: '第 ' + n + ' 章 · ' + display(row.title || '未命名'),
       html: facts
         + dcard('本章剧情', '<p>' + escape(display(row.beat ?? '')) + '</p>')
         + dcard('本章重点与暂不揭示', kv([['本章重点', escape(display(row.mustDeliver ?? ''))], ['先不揭示', escape(display(row.hold ?? ''))]]))
         + dcard('人物行动 · ' + (row.actions?.length ?? 0) + ' 条', actions || '<p>暂无人物行动。</p>')
-        + dcard('写作提示', '<p>' + escape(display(row.writingBrief ?? '')) + '</p>') + nav
+        + dcard('写作提示', '<p>' + escape(display(row.writingBrief ?? '')) + '</p>') + '<div class="prep-footer">' + editBtn('outline', { outlineId: row.id }) + '</div>' + nav
     };
   }
   return { eyebrow: '写作准备', title: '详情', html: '<p class="prep-drawer-lead">没有可显示的内容。</p>' };

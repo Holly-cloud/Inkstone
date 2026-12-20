@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { openStore } from '../../src/desktop/storage/store.mjs';
 import { seed } from '../../src/project/example-project.js';
 import { trialDirectory, trialProject } from '../../src/project/trial-production.js';
+import { formalProject } from '../../src/project/formal-production.js';
+import { migrationProject } from '../../src/book-migration/migration-model.mjs';
 import { addRule } from '../../src/writing-rules/rules-model.mjs';
 import { cleanEnv, launchDesktop, readSnapshot, stopApp } from './helpers/desktop-session.mjs';
 
@@ -379,6 +381,119 @@ test('开发者开关不向首页引入入口，试用作品只在工作台切�
     await action(page, 'home').click();
     await pick(page, book.id).waitFor();
     assert.equal(await pick(page, trial.id).count(), 0);
+  }, trial);
+});
+
+test('作品类型标签：首页卡片、作品页、顶栏切换器与切换弹窗显示迁书/规划/自由，试用保留试用', timeout, async () => {
+  const migration = { ...migrationProject({ title: '迁书类型夹具', genre: '悬疑', intro: '', guide: '', updatedAt: stamp }, 'migration20') };
+  const plan = formalProject({ title: '规划类型夹具的超长书名用来检查省略显示是否正常', genre: '悬疑 / 都市奇幻 / 历史 / 科幻 / 言情', intro: '', guide: '', premise: '主线', updatedAt: stamp }, 'formal20');
+  const free = { id: 'free-kind-fixture', title: '自由类型夹具', genre: '都市', intro: '', guide: '', chapters: [], entries: [], relations: [], threads: [], updatedAt: stamp };
+  const trial = trialProject({ title: '试用类型夹具', genre: '', intro: '', guide: '' }, 1);
+  const data = { projects: [migration, plan, free], projectId: plan.id, chapterId: '' };
+  await desktop('kind-labels', data, async (page) => {
+    const tagInfo = async (locator) => ({
+      kind: await locator.getAttribute('data-kind'),
+      text: await locator.innerText(),
+      sr: await locator.locator('.sr-only').textContent(),
+      title: await locator.getAttribute('title'),
+    });
+    const expected = [
+      [migration, 'migration', '迁书'],
+      [plan, 'plan', '规划'],
+      [free, 'free', '自由'],
+    ];
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [book, kind, label] of expected) {
+      const tag = pick(page, book.id).locator('.kind-tag');
+      await tag.waitFor();
+      const info = await tagInfo(tag);
+      assert.equal(info.kind, kind);
+      assert.ok(info.text.includes(label), JSON.stringify(info));
+      assert.equal(info.sr, '作品类型：');
+      assert.equal(info.title, '作品类型：' + label);
+      const layout = await pick(page, book.id).evaluate((card) => {
+        const top = card.querySelector('.home-card-top');
+        const tag = top.querySelector('.kind-tag');
+        const pill = top.querySelector('.home-pill');
+        const meta = top.querySelector('.home-meta');
+        const box = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, width: b.width, height: b.height, scroll: el.scrollWidth, client: el.clientWidth }; };
+        return { tag: box(tag), pill: box(pill), meta: meta ? box(meta) : null, topScroll: top.scrollWidth, topClient: top.clientWidth, children: [...top.children].map((node) => node.className) };
+      });
+      assert.ok(layout.tag.scroll <= layout.tag.client + 1, '标签不应被截断: ' + JSON.stringify(layout));
+      assert.ok(layout.tag.right <= layout.pill.left + 1, '标签应在状态 pill 左侧: ' + JSON.stringify(layout));
+      assert.ok(layout.topScroll <= layout.topClient + 1, '卡片顶部不应横向溢出: ' + JSON.stringify(layout));
+      assert.ok(layout.children.includes('kind-tag'), JSON.stringify(layout));
+    }
+
+    await page.setViewportSize({ width: 360, height: 900 });
+    const narrow = await pick(page, plan.id).evaluate((card) => {
+      const top = card.querySelector('.home-card-top');
+      const box = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, width: b.width, scroll: el.scrollWidth, client: el.clientWidth }; };
+      const meta = top.querySelector('.home-meta');
+      const grid = document.querySelector('.home-grid');
+      const scroll = document.querySelector('.home-scroll');
+      return { top: box(top), tag: box(top.querySelector('.kind-tag')), pill: box(top.querySelector('.home-pill')), meta: meta ? box(meta) : null, gridOverflow: grid.scrollWidth > grid.clientWidth + 1, scrollOverflow: scroll.scrollWidth > scroll.clientWidth + 1, cardOverflow: card.scrollWidth > card.clientWidth + 1 };
+    });
+    assert.ok(narrow.tag.scroll <= narrow.tag.client + 1, JSON.stringify(narrow));
+    assert.ok(narrow.pill.right <= narrow.top.right + 1, JSON.stringify(narrow));
+    assert.equal(narrow.gridOverflow || narrow.scrollOverflow || narrow.cardOverflow, false, JSON.stringify(narrow));
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const checkTopbar = async (kind, label) => {
+      const tag = page.locator('.project-switch .kind-tag');
+      const info = await tagInfo(tag);
+      assert.equal(info.kind, kind);
+      assert.ok(info.text.includes(label), JSON.stringify(info));
+      assert.match(await page.locator('.project-switch').getAttribute('aria-label'), new RegExp('切换作品：.*' + label, 'u'));
+      const fit = await page.locator('.project-switch').evaluate((button) => {
+        const tag = button.querySelector('.kind-tag');
+        const title = button.querySelector('span');
+        return { button: [button.scrollWidth, button.clientWidth], tag: [tag.scrollWidth, tag.clientWidth], title: title ? [title.scrollWidth, title.clientWidth] : null };
+      });
+      assert.ok(fit.tag[0] <= fit.tag[1] + 1, JSON.stringify(fit));
+      assert.ok(fit.button[0] <= fit.button[1] + 1, JSON.stringify(fit));
+    };
+    const checkProject = async (book, kind, label) => {
+      const tag = page.locator('.prep-rail .kind-tag');
+      await tag.waitFor();
+      const info = await tagInfo(tag);
+      assert.equal(info.kind, kind);
+      assert.ok(info.text.includes(label), JSON.stringify(info));
+      assert.equal(info.sr, '作品类型：');
+      await checkTopbar(kind, label);
+    };
+
+    await pick(page, plan.id).click();
+    await page.locator('.prep-rail').waitFor();
+    await checkProject(plan, 'plan', '规划');
+
+    await page.locator('.project-switch').click();
+    const dialog = page.locator('dialog[open] .switch-list');
+    await dialog.waitFor();
+    const buttonText = async (book) => dialog.locator('.button[data-value="' + book.id + '"]').innerText();
+    assert.match(await buttonText(migration), /迁书类型夹具 · 迁书/u);
+    assert.match(await buttonText(plan), /· 规划/u);
+    assert.match(await buttonText(free), /自由类型夹具 · 自由/u);
+    assert.match(await buttonText(trial), /试用类型夹具 · 试用/u);
+    await dialog.locator('.button[data-value="' + trial.id + '"]').waitFor();
+
+    await dialog.locator('.button[data-value="' + migration.id + '"]').click();
+    await page.locator('.project-switch', { hasText: '迁书类型夹具' }).waitFor();
+    await checkProject(migration, 'migration', '迁书');
+
+    await page.locator('.project-switch').click();
+    await page.locator('dialog[open] .switch-list').waitFor();
+    await page.locator('dialog[open] .button[data-value="' + free.id + '"]').click();
+    await page.locator('.project-switch', { hasText: '自由类型夹具' }).waitFor();
+    await checkProject(free, 'free', '自由');
+
+    await page.setViewportSize({ width: 620, height: 900 });
+    assert.equal(await page.locator('.topbar').evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1), true, '窄窗口顶栏不应横向溢出');
+    await page.locator('.project-switch').click();
+    await page.locator('dialog[open] .switch-list').waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
   }, trial);
 });
 

@@ -2,7 +2,7 @@ import { failureError } from '../src/model-access/failures.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
-import { formalWritingInput, replaceFormalManually, writingFingerprint, PROSE_REPAIR_ROUNDS } from '../src/project/formal-writing.js';
+import { formalWritingInput, replaceFormalManually, writingFingerprint, approveFormalChapter, canApproveFormal, formalDraftStale, PROSE_REPAIR_ROUNDS } from '../src/project/formal-writing.js';
 import { formalProject, formalCallLimits, formalModes, formalPreparationCalls } from '../src/project/formal-production.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
 
@@ -21,7 +21,7 @@ function fixture(...goals) {
   return { book, batch, chapters };
 }
 
-test('预算包含事实提取，跳过有正文或定稿的章', () => {
+test('预算包含事实提取，跳过有正文、待审或已有候选的章；显式重写可覆盖已通过章', () => {
   const { book, chapters } = fixture(2500, 1250, 1251, 1250, 1250, 1250);
   chapters[1].body = '原正文';
   chapters[3].pendingDraft = {};
@@ -30,13 +30,13 @@ test('预算包含事实提取，跳过有正文或定稿的章', () => {
   assert.deepEqual(rangeBudget(book, 'c1', 'range', 2), {
     chapterIds: ['c2'], skippedIds: ['c1'], estimated: 3, perChapterLimit: 10, callLimit: 10,
   });
-  assert.deepEqual(rangeBudget(book, 'c2', 'all').skippedIds, ['c1', 'c5']);
+  assert.deepEqual(rangeBudget(book, 'c2', 'all').skippedIds, ['c1', 'c3', 'c5']);
   assert.deepEqual(rangeBudget(book, 'c1', 'single').chapterIds, []);
   assert.deepEqual(rangeBudget(book, 'c1', 'rewrite', 50).chapterIds, ['c1']);
-  assert.deepEqual(rangeBudget(book, 'c5', 'rewrite').skippedIds, ['c5']);
+  assert.deepEqual(rangeBudget(book, 'c5', 'rewrite').chapterIds, ['c5']);
 });
 
-test('先保存尝试再发模型，保存半章后可从缺段继续，正本、事实和游标一起保存', async () => {
+test('先保存尝试再发模型，保存半章后可从缺段继续；完成后进入待审稿，通过审阅才写正本、应用资料并推进游标', async () => {
   const { book, batch, chapters } = fixture(2500, 1000);
   const controller = new AbortController();
   let durable, calls = 0;
@@ -46,9 +46,9 @@ test('先保存尝试再发模型，保存半章后可从缺段继续，正本�
     const chapter = durable.chapters[saved.cursor];
     assert.deepEqual(request, { projectId: book.id, batchId: batch.id, attemptId: saved.attempt.id });
     assert.equal(saved.attempt.fingerprint, writingFingerprint(formalWritingInput(durable, chapter, saved)));
-    assert.equal(saved.attempt.used, ++calls + saved.cursor);
+    assert.equal(saved.attempt.used, ++calls);
     assert.equal(saved.attempt.revision, chapter.version);
-    return { text: ['船铃响了，许灯走到门边。','水漫过苔阶，他把缆绳拉紧。','雨滴打在船篷上，舟子抬起头。'][calls - 1] };
+    return { text: ['船铃响了，许灯走到门边。', '水漫过苔阶，他把缆绳拉紧。', '雨滴打在船篷上，舟子抬起头。'][calls - 1] };
   };
   await runFormalWriting(book, batch, { signal: controller.signal, save, generate, onProgress: progress => {
     if (progress.parts.length) controller.abort();
@@ -56,15 +56,29 @@ test('先保存尝试再发模型，保存半章后可从缺段继续，正本�
   assert.equal(batch.state, 'paused');
   assert.deepEqual(batch.parts, ['船铃响了，许灯走到门边。']);
   assert.equal(chapters[0].pendingDraft, undefined);
-  await runFormalWriting(book, batch, { save, generate, extract });
-  assert.equal(batch.state, 'done', batch.reason);
+  const first = '船铃响了，许灯走到门边。\n\n水漫过苔阶，他把缆绳拉紧。';
+  await runFormalWriting(book, batch, { save, generate, extract: async () => assert.fail('生成阶段不提取') });
+  assert.equal(batch.state, 'paused');
+  assert.equal(batch.cursor, 0, '生成完成只进入待审稿，不推进游标');
+  assert.equal(chapters[0].body, '', '通过审阅前不写正本');
+  assert.equal(chapters[0].pendingDraft.body, first);
+  assert.equal(canApproveFormal(book, chapters[0]), true);
+  approveFormalChapter(book, chapters[0], { handoffs: [], facts: [] });
+  await save();
+  assert.equal(batch.cursor, 1);
+  assert.equal(chapters[0].body, first);
+  assert.equal(chapters[0].state, '已完成');
+  await runFormalWriting(book, batch, { save, generate });
+  assert.equal(batch.state, 'paused');
+  assert.equal(chapters[1].pendingDraft.body, '雨滴打在船篷上，舟子抬起头。');
+  approveFormalChapter(book, chapters[1], { handoffs: [], facts: [] });
+  assert.equal(batch.state, 'done');
+  await save();
   assert.equal(durable.production.writingBatch.cursor, 2);
-  assert.equal(durable.chapters[0].body, '船铃响了，许灯走到门边。\n\n水漫过苔阶，他把缆绳拉紧。');
   assert.equal(durable.chapters[1].body, '雨滴打在船篷上，舟子抬起头。');
   assert.ok(Array.isArray(durable.chapters[1].writingInputs));
-  assert.ok(durable.chapters.every(c => !c.pendingDraft && c.state === '写作中'));
+  assert.ok(durable.chapters.every(c => !c.pendingDraft && c.state === '已完成'));
 });
-
 test('限流和超时只重试四次，每次有新尝试并扣额度', async () => {
   const { book, batch, chapters } = fixture(2500);
   const ids = [];
@@ -112,10 +126,10 @@ test('形态拦截在暂停原因里写清具体段落与规则', async () => {
   assert.equal(chapters[0].body, '');
 });
 
-test('命中形态校验后只定向改写命中段落，整章复验通过再写入正本', async () => {
+test('命中形态校验后只定向改写命中段落，整章复验通过后进入待审稿', async () => {
   const { book, batch, chapters } = fixture(1000);
   const body = '第一段保持原样。\n\n他不是来道歉的，是来收账的。\n\n第三段也保持原样。';
-  let durable, repaired = 0, extracted = 0;
+  let durable, repaired = 0;
   const save = async () => { durable = structuredClone(book); };
   await runFormalWriting(book, batch, {
     save,
@@ -128,17 +142,15 @@ test('命中形态校验后只定向改写命中段落，整章复验通过再�
       assert.equal(saved.repair.body, body);
       return { paragraphs: [{ paragraph: 1, text: '第一段不应被改。' }, { paragraph: 2, text: '他收起账本，转身往外走。' }] };
     },
-    extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; },
+    extract: async () => assert.fail('生成阶段不提取'),
   });
-  assert.equal(batch.state, 'done', batch.reason);
+  assert.equal(batch.state, 'paused');
   assert.equal(repaired, 1);
-  assert.equal(extracted, 1);
-  assert.equal(batch.usedCalls, 3);
-  assert.equal(batch.chapterUsed, 0);
+  assert.equal(batch.usedCalls, 2, '一次生成加一轮修复');
+  assert.equal(chapters[0].body, '');
+  assert.equal(chapters[0].pendingDraft.body, '第一段保持原样。\n\n他收起账本，转身往外走。\n\n第三段也保持原样。');
   assert.equal(batch.repair, undefined);
-  assert.equal(chapters[0].body, '第一段保持原样。\n\n他收起账本，转身往外走。\n\n第三段也保持原样。');
 });
-
 test('修复四轮仍不通过就暂停，并完整列出全部未处理项', async () => {
   const { book, batch, chapters } = fixture(1000);
   const body = '第一段。\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。';
@@ -220,22 +232,15 @@ test('解析失败保留定位详情；无法再跑时提示先收口本批', as
   assert.match(remaining.batch.reason, /请先收口本批/u);
 });
 
-test('资料提取被线路拒绝时保留上游原因与换线提示，章节暂不落正本', async () => {
+test('生成阶段不调用交接提取；提取在通过审阅时进行', async () => {
   const { book, batch, chapters } = fixture(1000);
-  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: '许灯把登记簿放回柜中。' }), extract: async () => {
-    throw Object.assign(failureError('rejected'), { authorDetail: 'BL 线路 · GPT · gpt-6.3-astra：线路拒绝请求（HTTP 400 · invalid_request_error · 请求被拒绝）' });
-  } });
+  let extracted = 0;
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: '许灯把登记簿放回柜中。' }), extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; } });
+  assert.equal(extracted, 0);
   assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'rejected');
-  assert.equal(batch.usedCalls, 2);
   assert.equal(chapters[0].body, '');
-  assert.match(batch.reason, /模型服务拒绝了本次请求/u);
-  assert.match(batch.reason, /BL 线路 · GPT · gpt-6\.3-astra/u);
-  assert.match(batch.reason, /HTTP 400 · invalid_request_error · 请求被拒绝/u);
-  assert.match(batch.reason, /更换岗位所用线路/u);
-  assert.doesNotMatch(batch.reason, /没有提供有效响应/u);
+  assert.equal(chapters[0].pendingDraft.body, '许灯把登记簿放回柜中。');
 });
-
 test('迟到回包不能覆盖变化的章节，也不能改动新批次', async () => {
   const { book, batch, chapters } = fixture(1000);
   const save = async () => {};
@@ -257,26 +262,27 @@ test('迟到回包不能覆盖变化的章节，也不能改动新批次', async
   assert.equal(replacement.usedCalls, 0);
 });
 
-test('重写只替换单章正本，定稿章不发起调用', async () => {
+test('重写已通过章节生成待审稿候选，通过后才替换正本并保留旧稿', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
   batch.rewrite = true;
   chapter.body = '现有正文';
-  chapter.pendingDraft = { body: '待替换候选' };
   chapter.state = '已完成';
-  const save = async () => {};
-  const generate = async () => ({ text: '许灯在港口找到了一份登记簿。' });
-  await runFormalWriting(book, batch, { save, generate, extract });
+  chapter.version = 1;
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: '许灯在港口找到了一份登记簿。' }) });
   assert.equal(batch.state, 'paused');
-  assert.equal(batch.usedCalls, 0);
-  assert.equal(chapter.pendingDraft.body, '待替换候选');
-  chapter.state = '写作中';
-  await runFormalWriting(book, batch, { save, generate, extract });
-  assert.equal(batch.state, 'done', batch.reason);
-  assert.equal(chapter.previousBody, '现有正文');
-  assert.match(chapter.body, /登记簿/);
+  assert.equal(batch.cursor, 0);
+  assert.equal(chapter.body, '现有正文');
+  assert.equal(chapter.state, '已完成');
+  assert.equal(chapter.pendingDraft.rewrite, true);
+  assert.equal(chapter.pendingDraft.body, '许灯在港口找到了一份登记簿。');
+  assert.equal(canApproveFormal(book, chapter), true);
+  approveFormalChapter(book, chapter, { handoffs: [], facts: [] });
+  assert.equal(batch.state, 'done');
+  assert.equal(chapter.body, '许灯在港口找到了一份登记簿。');
+  assert.equal(chapter.state, '已完成');
+  assert.equal(chapter.history[0].body, '现有正文');
   assert.equal(chapter.pendingDraft, undefined);
 });
-
 test('跨重启续跑时拒绝已变化的章节输入', async () => {
   const { book, batch } = fixture(2500);
   const controller = new AbortController();
@@ -313,45 +319,37 @@ test('保存失败直接抛出，不能再次修改已回退的旧对象', async
   }
 });
 
-test('提取失败或取消不发布，连续写入仅留下上一版，手改隔离过期事实', async () => {
-  const {book, batch, chapters:[chapter, other]} = fixture(1000, 1000);
+test('通过审阅失败保留候选且不重复写事实或推进游标；重复请求幂等', async () => {
+  const { book, batch, chapters: [chapter, other] } = fixture(1000, 1000);
   const others = structuredClone(other);
-  Object.assign(chapter, {body:'初始正文', state:'写作中'});
-  const run = async (label, outcome) => {
-    Object.assign(batch, {chapterIds:[chapter.id], cursor:0, state:'running', usedCalls:0, chapterUsed:0, parts:[], rewrite:true});
-    delete batch.chapterFingerprint; delete batch.attempt; delete batch.extraction; delete batch.repair;
-    const controller = new AbortController();
-    const text = '许灯把' + label + '放回柜中。';
-    await runFormalWriting(book,batch,{signal:controller.signal,save:async()=>{},generate:async()=>({text}),extract:async()=>{
-      if (outcome === 'fail') throw new Error('提取失败');
-      if (outcome === 'cancel') controller.abort();
-      return {handoffs:[],facts:[{kind:'物品',claim:label + '在柜中',quote:text}],characters:[{name:'许灯',location:'柜前',quote:text}]};
-    }});
-    return text;
-  };
-  for (const outcome of ['fail','cancel']) {
-    const text = await run('失败稿', outcome);
-    assert.equal(batch.state,'paused');
-    assert.equal(chapter.body,'初始正文');
-    assert.equal(chapter.previousBody,undefined);
-    assert.equal(batch.extraction.body, text, '已通过复验的正文检查点要保留');
-  }
-  const first=await run('信封');
-  assert.equal(chapter.previousBody,'初始正文');
-  assert.equal(chapter.body,first);
-  await run('登记簿');
-  assert.equal(chapter.previousBody,first);
-  assert.equal(book.facts.length,1);
-  assert.equal(book.facts[0].claim,'登记簿在柜中');
-  assert.equal(chapter.characterStates.entries[0].name,'许灯');
-  assert.deepEqual(other,others);
-  assert.equal(formalWritingInput(book,other,{planVersion:1,parts:[]}).sceneBrief.facts.length,1);
-  const previous=chapter.body;
-  replaceFormalManually(book,chapter,previous+' 她走了。');
-  assert.equal(chapter.previousBody,previous);
-  assert.equal(formalWritingInput(book,other,{planVersion:1,parts:[]}).sceneBrief.facts.length,0);
+  chapter.body = '初始正文';
+  chapter.state = '写作中';
+  Object.assign(batch, { chapterIds: [chapter.id], cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: true });
+  const text = '许灯把登记簿放回柜中。';
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text }) });
+  assert.equal(chapter.body, '初始正文');
+  assert.equal(chapter.pendingDraft.body, text);
+  const draftId = chapter.pendingDraft.id;
+  assert.throws(() => approveFormalChapter(book, chapter, { handoffs: 'bad' }, { expectedDraftId: draftId }), /交接/);
+  assert.equal(chapter.body, '初始正文');
+  assert.equal(batch.cursor, 0);
+  assert.equal(book.facts, undefined);
+  assert.equal(chapter.confirmedHandoff, undefined);
+  const ok = { handoffs: [], facts: [{ kind: '物品', claim: '登记簿在柜中', quote: text }], characters: [{ name: '许灯', location: '柜前', quote: text }] };
+  approveFormalChapter(book, chapter, ok, { expectedDraftId: draftId });
+  assert.equal(chapter.body, text);
+  assert.equal(chapter.state, '已完成');
+  assert.equal(chapter.history[0].body, '初始正文');
+  assert.equal(batch.cursor, 1);
+  assert.equal(batch.state, 'done');
+  assert.equal(book.facts.length, 1);
+  assert.equal(book.facts[0].claim, '登记簿在柜中');
+  assert.equal(chapter.characterStates.entries[0].name, '许灯');
+  assert.throws(() => approveFormalChapter(book, chapter, ok, { expectedDraftId: draftId }), /待审稿|当前正文/);
+  assert.equal(book.facts.length, 1);
+  assert.equal(batch.cursor, 1);
+  assert.deepEqual(other, others);
 });
-
 test('保存检查点失败：不发模型、不写正文', async () => {
   const { book, batch, chapters } = fixture(1000);
   let calls = 0;
@@ -383,54 +381,31 @@ test('正式档额度：20/60/80 章上限 30/90/84，批次派生上限与改�
   });
 });
 
-test('起草校验修复通过后提取失败，继续只重试提取并写正本', async () => {
+test('起草校验修复通过后进入待审稿；通过审阅时才提取并写正本', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
   batch.callLimit = 4;
   batch.perChapterLimit = 4;
   const body = '第一段保持原样。\n\n他不是来道歉的，是来收账的。\n\n第三段也保持原样。';
   const fixed = '第一段保持原样。\n\n他收起账本，转身往外走。\n\n第三段也保持原样。';
-  const diagnostic = { code: 'invalid-response', failureCode: 'syntax', task: 'formal-handoff', preview: '收到这一章的内容和设定信息。' };
-  let generated = 0, repaired = 0, extracted = 0;
+  let generated = 0, repaired = 0;
   await runFormalWriting(book, batch, {
     save: async () => {},
     generate: async () => { generated += 1; return { text: body }; },
     repair: async () => { repaired += 1; return { paragraphs: [{ paragraph: 2, text: '他收起账本，转身往外走。' }] }; },
-    extract: async () => { extracted += 1; throw Object.assign(failureError('syntax'), { authorDetail: '模型回包正文不是合法 JSON', diagnostic }); },
+    extract: async () => assert.fail('生成阶段不提取'),
   });
-  assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'syntax');
   assert.equal(generated, 1);
   assert.equal(repaired, 1);
-  assert.equal(extracted, 1);
-  assert.equal(batch.usedCalls, 3);
-  assert.equal(batch.attempt.repaired, undefined);
+  assert.equal(batch.usedCalls, 2);
+  assert.equal(batch.state, 'paused');
   assert.equal(chapter.body, '');
-  assert.equal(batch.extraction.body, fixed);
-  assert.equal(batch.extraction.validated, true);
-  assert.equal(batch.extraction.repaired, true);
-  assert.deepEqual(batch.diagnostic, diagnostic);
-  assert.match(batch.reason, /模型回包正文不是合法 JSON/);
-
-  const restored = structuredClone(book);
-  const resumed = restored.production.writingBatch;
-  await runFormalWriting(restored, resumed, {
-    save: async () => {},
-    generate: async () => assert.fail('继续时不应重新起草'),
-    repair: async () => assert.fail('继续时不应再次修复'),
-    extract: async request => {
-      extracted += 1;
-      assert.equal(request.attemptId, resumed.extraction.id);
-      return { handoffs: [], facts: [] };
-    },
-  });
-  assert.equal(resumed.state, 'done', resumed.reason);
-  assert.equal(extracted, 2);
-  assert.equal(resumed.usedCalls, 4);
-  assert.equal(resumed.extraction, undefined);
-  assert.equal(restored.chapters[0].body, fixed);
+  assert.equal(chapter.pendingDraft.body, fixed);
+  assert.equal(canApproveFormal(book, chapter), true);
+  approveFormalChapter(book, chapter, { handoffs: [], facts: [] });
+  assert.equal(chapter.body, fixed);
+  assert.equal(batch.state, 'done');
 });
-
-test('额度将尽时为提取预留，最后额度只留给交接提取', async () => {
+test('额度将尽时为通过审阅提取预留，最后额度只留给审批提取', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
   batch.callLimit = 3;
   batch.perChapterLimit = 3;
@@ -460,38 +435,26 @@ test('额度将尽时为提取预留，最后额度只留给交接提取', async
     generate: async () => ({ text: '许灯把登记簿放回柜中。' }),
     extract: async () => { cleaned += 1; return { handoffs: [], facts: [] }; },
   });
-  assert.equal(cleaned, 1);
-  assert.equal(roomy.batch.state, 'done');
-  assert.equal(roomy.batch.usedCalls, 2);
-  assert.equal(roomy.chapters[0].body, '许灯把登记簿放回柜中。');
+  assert.equal(cleaned, 0);
+  assert.equal(roomy.batch.state, 'paused');
+  assert.equal(roomy.batch.usedCalls, 1);
+  assert.equal(roomy.chapters[0].body, '');
+  assert.equal(roomy.chapters[0].pendingDraft.body, '许灯把登记簿放回柜中。');
 });
-
-test('失败原因与诊断不被后续额度提示覆盖，额度耗尽只作附加说明', async () => {
+test('待审稿暂停后重复启动不会重复起草，原暂停原因保持不变', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
   batch.callLimit = 2;
   batch.perChapterLimit = 2;
-  const diagnostic = { code: 'invalid-response', failureCode: 'syntax', task: 'formal-handoff', preview: '收到这一章。' };
-  await runFormalWriting(book, batch, {
-    save: async () => {},
-    generate: async () => ({ text: '许灯把登记簿放回柜中。' }),
-    extract: async () => { throw Object.assign(failureError('syntax'), { authorDetail: '模型回包正文不是合法 JSON', diagnostic }); },
-  });
-  assert.equal(batch.failureCode, 'syntax');
-  assert.match(batch.reason, /模型回包正文不是合法 JSON/);
-  assert.match(batch.reason, /本批调用额度已用完，请先收口本批/);
-  assert.deepEqual(batch.diagnostic, diagnostic);
-  assert.equal(batch.extraction.body, '许灯把登记簿放回柜中。');
-  const preserved = batch.reason;
-  await runFormalWriting(book, batch, {
-    save: async () => {},
-    generate: async () => assert.fail('没有额度不应重新起草'),
-    extract: async () => assert.fail('没有额度不应再次提取'),
-  });
+  let calls = 0;
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => { calls += 1; return { text: '许灯把登记簿放回柜中。' }; } });
+  assert.equal(calls, 1);
   assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'syntax');
+  assert.equal(chapter.pendingDraft.body, '许灯把登记簿放回柜中。');
+  const preserved = batch.reason;
+  await runFormalWriting(book, batch, { save: async () => {}, generate: async () => assert.fail('待审稿未处理不应重新起草') });
+  assert.equal(batch.state, 'paused');
   assert.equal(batch.reason, preserved);
-  assert.deepEqual(batch.diagnostic, diagnostic);
-  assert.equal(batch.extraction.body, '许灯把登记簿放回柜中。');
+  assert.equal(calls, 1);
   assert.equal(chapter.body, '');
 
   const limited = fixture(1000);

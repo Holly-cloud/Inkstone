@@ -21,7 +21,7 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
   const fallback = join(dir, 'fallback');
   const formal = formalProject({ title: '粘贴验收 · 正式档', genre: '悬疑', premise: '选择的代价' }, 'formal20');
   formal.production.phase = 'ready';
-  formal.production.plan = { planVersion: 0 };
+  formal.production.plan = { planVersion: 0, status: 'confirmed', segments: [], outlines: formal.chapters.map((chapter, index) => ({ id: chapter.id, day: index + 1, placeId: 'port', povId: 'lead', mustDeliver: '完成本章预定结果', hold: '暂不揭晓', actions: [] })) };
   formal.chapters[0].body = '正式原有正文。\n\n第二段。';
   formal.chapters[0].state = '写作中';
   formal.chapters[0].version = 2;

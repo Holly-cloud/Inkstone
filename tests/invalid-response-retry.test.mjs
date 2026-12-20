@@ -27,8 +27,8 @@ const invalidResponse = () => Object.assign(failureError('envelope', '模型服�
     responseKind: 'html', responseLabel: '网关返回了网页或 HTML 错误页', preview: '<html>网关错误</html>', previewTruncated: false },
 });
 
-test('invalid-response 同线路自动重试一次成功，并计入额度', async () => {
-  const { book, batch } = fixture(1000);
+test('invalid-response 同线路自动重试一次成功，并计入额度；生成完成后进入待审稿', async () => {
+  const { book, batch, chapters } = fixture(1000);
   const ids = [];
   let calls = 0;
   await runFormalWriting(book, batch, {
@@ -39,12 +39,14 @@ test('invalid-response 同线路自动重试一次成功，并计入额度', asy
       if (calls === 1) throw invalidResponse();
       return { text: '许灯在港口找到了一份登记簿。' };
     },
-    extract: async () => ({ handoffs: [], facts: [] }),
+    extract: async () => assert.fail('生成阶段不提取'),
   });
   assert.equal(calls, 2);
   assert.equal(new Set(ids).size, 2);
-  assert.equal(batch.usedCalls, 3, '两次生成加一次提取都计入额度');
-  assert.equal(batch.state, 'done', batch.reason);
+  assert.equal(batch.usedCalls, 2, '两次生成调用计入额度，提取留到通过审阅时');
+  assert.equal(batch.state, 'paused', batch.reason);
+  assert.equal(chapters[0].body, '');
+  assert.equal(chapters[0].pendingDraft.body, '许灯在港口找到了一份登记簿。');
 });
 
 test('invalid-response 二次失败按原流程暂停并保留脱敏诊断', async () => {

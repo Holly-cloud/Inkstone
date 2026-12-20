@@ -9,6 +9,7 @@ import { id, writeBody } from '../chapters/chapter-model.js';
 import { MATERIAL_KIND_VALUES, MATERIAL_KINDS, MATERIAL_USAGES, MATERIAL_USAGE_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, formalImportRows, materialAllowsBootstrap, materialBrief, materialFromInput, materialTextIssue, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from './material.js';
 import { bootstrapMaterialContext } from './material-context.js';
 import { prepHead, prepPill, prepText } from './prep-ui.js';
+import { bookKindTag } from './book-kind.js';
 
 // 选项名的标准是只看名字就知道会得到什么，所以按「会发生什么」而不是实现方式取名。
 export const startPreparationLabel = '开始准备';
@@ -41,7 +42,7 @@ function railGroup(label, items, currentId) {
   return '<div class="rail-group"><p class="rail-group-label">' + escape(label) + '</p>' + items.map((item) => railItem(item, currentId)).join('') + '</div>';
 }
 
-export function projectPage(book, { formal = null, migration = null, rulesOpen, techniquesOpen = false, group = 'basics' } = {}) {
+export function projectPage(book, { formal = null, migration = null, rulesOpen, techniquesOpen = false, group = 'basics', locked = false } = {}) {
   const bootstrap = canBootstrap(book);
   const formalBook = isFormal(book);
   const material = book.material ? materialBrief(book.material, { formal: formalBook }) : null;
@@ -59,7 +60,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   const basicsMissing = [...(!intro && !canStartBootstrap ? ['内容简介'] : []), ...(!premise ? ['故事主线与结局'] : []), ...(!guide ? ['全书写作指导'] : [])];
   // 左栏只留一行：缺项用对照表认可的短称呼，完整字段名留在页内。
   const railShort = { '内容简介': '内容简介', '故事主线与结局': '主线', '全书写作指导': '写作指导' };
-  // 正式档定稿前伏笔与每章写作安排由准备阶段生成，不算作者手填缺口。
+  // 正式档准备完成前伏笔与每章写作安排由准备阶段生成，不算作者手填缺口。
   const prepPending = isFormal(book) && !['ready', 'writing'].includes(book.production.phase);
   const libraryMissing = [...(!entries ? ['故事设定'] : []), ...(!prepPending && !threads ? ['伏笔'] : []), ...(!prepPending && !outline ? ['每章写作安排'] : [])];
   const missingNote = (labels, done) => !labels.length ? done : '差 ' + labels.length + ' 项';
@@ -74,7 +75,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
   const infoRow = (label, value, actions = '', key = '') => '<li class="prep-info-row"' + (key ? ' data-info="' + key + '"' : '') + '><div class="prep-info-copy"><strong>' + escape(label) + '</strong>'
     + (value ? prepText(value, 2) : '<span class="prep-missing">未填写</span>') + '</div>' + (actions ? '<div class="prep-info-actions">' + actions + '</div>' : '') + '</li>';
   const basicsActions = [
-    button('编辑作品', 'edit-project', { style: intro || canStartBootstrap ? 'toolbar' : 'primary' }),
+    button('编辑作品', 'edit-project', { style: intro || canStartBootstrap ? 'toolbar' : 'primary', disabled: locked }),
     canStartBootstrap ? button('生成起步方案', 'ai-bootstrap', { style: 'primary' }) : '',
     intro && !bootstrap && !hasPlan ? button('前往正文', 'navigate', { value: 'write', style: 'primary' }) : '',
   ].join('');
@@ -89,6 +90,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
     + '</div></section>' : '';
   const basicsHtml = '<div class="prep-view prep-stack">'
     + prepHead({ eyebrow: '写作准备 · 作品资料', title: '作品信息', badge: missingNote(basicsMissing, '已齐全'), tone: basicsMissing.length ? 'warn' : 'ok', lede: basicsLede, actions: basicsActions })
+    + (locked ? '<p class="prep-note" data-prep-lock-hint role="status">AI 正在生成或改写，本批结束后即可编辑筹备内容。</p>' : '')
     + '<section class="prep-card" aria-label="基础信息"><div class="prep-card-head"><h2 class="prep-card-title">基础信息</h2><span class="prep-head-note">' + (3 - basicsMissing.length) + ' / 3 已填写</span></div>'
     + '<ul class="prep-info-list">'
     + (intro ? infoRow('内容简介', intro, button('AI 润色', 'ai-intro', { style: 'toolbar' }), 'intro') : infoRow('内容简介', '', button('去填写', 'edit-project', { style: 'toolbar' }), 'intro'))
@@ -98,10 +100,10 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
     + materialBlock
     + '<section class="prep-card" aria-label="写作规则与技巧"><div class="prep-card-head"><h2 class="prep-card-title">写作规则与技巧</h2></div><div class="prep-tool-list">'
     + '<div class="prep-tool-row"><div><strong>写作规则</strong><p class="prep-note">' + (rules ? '已启用 ' + enabled + ' / ' + rules + ' 条' : '还没有设置规则') + '</p></div>'
-    + button('查看', 'dock', { value: 'rules', style: 'toolbar rules-button', pressed: rulesOpen }) + '</div>'
+    + button('查看', 'dock', { value: 'rules', style: 'toolbar rules-button', pressed: rulesOpen, disabled: locked }) + '</div>'
     + '<div class="prep-tool-row"><div><strong>吸引读者的写法</strong><p class="prep-note">' + (techniquesOn ? '已开启 · ' + techniqueCards + ' 条' : '未开启 · ' + techniqueCards + ' 条') + '</p></div>'
-    + button('查看', 'techniques-open', { style: 'toolbar techniques-button', pressed: techniquesOpen }) + '</div>'
-    + '</div></section></div>';
+    + button('查看', 'techniques-open', { style: 'toolbar techniques-button', pressed: techniquesOpen, disabled: locked }) + '</div>'
+    + '</div>' + (locked ? '<p class="prep-note" data-prep-lock-hint role="status">AI 正在生成或改写，本批结束后即可编辑筹备内容。</p>' : '') + '</section></div>';
 
   // ---------- 故事资料 ----------
   const generatedLibraryNote = '准备完成后生成';
@@ -137,7 +139,7 @@ export function projectPage(book, { formal = null, migration = null, rulesOpen, 
     railGroup('生成与结果', groups.filter((item) => ['prep', 'results'].includes(item.id)), shown.id),
   ].join('');
   const rail = '<nav class="page-rail prep-rail" aria-label="写作准备分组">'
-    + '<div class="rail-head"><span class="rail-title">写作准备</span><span class="rail-progress">' + ready + ' / ' + groups.length + ' 已完成</span></div>'
+    + '<div class="rail-head"><span class="rail-heading"><span class="rail-title">写作准备</span>' + bookKindTag(book) + '</span><span class="rail-progress">' + ready + ' / ' + groups.length + ' 已完成</span></div>'
     + railGroups
     + '<p class="rail-foot">所有内容只保存在这台电脑上。点左侧项目切换，右侧一次只显示一项。</p></nav>';
   // 左栏是骨架：切组只换右侧的卡，主区顶部基线不动。

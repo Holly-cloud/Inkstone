@@ -1,4 +1,4 @@
-import { writeBody } from '../chapters/chapter-model.js';
+import { saveVersion, writeBody } from '../chapters/chapter-model.js';
 import { fingerprint } from '../review/core/ids.mjs';
 
 // 改动账本只为「AI 写正文」服务：作者自己改、回退、恢复版本都不记账，界面只列 AI 改动。
@@ -31,17 +31,14 @@ export function recordBodyWrite(projectId, chapter, body, change) {
 
 export function replaceChapterBody(book, chapter, body, keepPrevious = false, preserveReview = false) {
   const previousVersion = chapter.version;
-  if (keepPrevious && chapter.body !== body && chapter.body.trim()) chapter.previousBody = chapter.body;
+  const before = chapter.body;
+  if (keepPrevious && before !== body && before.trim()) chapter.previousBody = before;
+  if (before !== body && before.trim()) saveVersion(chapter, '替换正文前');
   writeBody(chapter, body);
   if (chapter.version === previousVersion) chapter.version++;
   chapter.bodyHistoryStart = chapter.version;
-  chapter.history = [];
-  for (const key of ['pendingDraft', 'priorDraftBodies', 'adoption', 'aiReview', 'paragraphs', 'paragraphsBodyHash', 'handoffReview', 'handoffAttempt']) delete chapter[key];
-  if (book.review && !preserveReview) {
-    for (const key of ['annotations', 'proposals', 'revisions', 'snapshots']) {
-      if (book.review[key]) book.review[key] = book.review[key].filter(row => row.chapterId !== chapter.id);
-    }
-  }
+  for (const key of ['priorDraftBodies', 'adoption', 'aiReview', 'handoffReview', 'handoffAttempt']) delete chapter[key];
+  // 段落与审阅记录保留，由版本和正文指纹判定失效，不清空候选与历史。
 }
 
 const aiWrite = (row) => row.op === 'adopt' || row.op === 'rewrite';

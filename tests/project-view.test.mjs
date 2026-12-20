@@ -108,7 +108,7 @@ test('新建作品：无正式档时只有自由写作卡片，不渲染主线�
   assert.equal(created.guide, '');
 });
 
-test('写作准备左栏按分组与状态命名，正式档定稿前不把伏笔与每章写作安排算作缺失', () => {
+test('写作准备左栏按分组与状态命名，正式档准备完成前不把伏笔与每章写作安排算作缺失', () => {
   const formal = formalProject({ title: '潮门', intro: '简介', premise: '主线', guide: '指导', genre: '悬疑' }, 'formal60');
   formal.entries.push({ id: 'e1', group: '人物', name: '许灯', description: '抄写员' });
   const formalUi = { prep: { note: '没开始', todo: true, html: '<p>进度</p>' }, results: { note: '还没有内容', todo: true, html: '<p>产出</p>' } };

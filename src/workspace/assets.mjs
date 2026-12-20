@@ -70,6 +70,7 @@ const files = new Map([
     'project/prep-ui.js',
     'project/prep-drawer.js',
     'project/project-view.js',
+    'project/book-kind.js',
     'project-transfer/backup.js',
     'project-transfer/transfer-ui.js',
     'story-library/continuity.js',

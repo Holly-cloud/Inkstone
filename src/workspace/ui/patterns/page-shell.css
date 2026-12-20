@@ -37,8 +37,9 @@
 .nav button:hover, .project-switch:hover { background: #ffffff80; }
 .nav button[aria-current] { color: var(--accent-strong); background: #fffc; border-color: var(--edge); font-weight: 700; box-shadow: 0 2px 5px #3d345010; }
 .top-actions { display: flex; gap: 5px; justify-content: flex-end; align-items: center; min-width: 0; }
-.project-switch { max-width: 183px; min-width: 0; gap: 8px; padding: 7px 9px; border: 1px solid #fff9; border-radius: var(--control-radius); font-size: var(--size-small); }
+.project-switch { max-width: 183px; min-width: 0; gap: 6px; padding: 7px 9px; border: 1px solid #fff9; border-radius: var(--control-radius); font-size: var(--size-small); }
 .project-switch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-switch .kind-tag { padding: 0 5px; }
 .project-switch svg { width: 16px; height: 16px; color: var(--quiet); }
 .project-switch svg:last-child { width: 13px; height: 13px; }
 

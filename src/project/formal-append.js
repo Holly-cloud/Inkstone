@@ -1,9 +1,9 @@
 import { failureError } from '../model-access/failures.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
-import { buildPlannedHandoffs } from './formal-writing.js';
+import { buildPlannedHandoffs, formalApprovalFingerprint, refreshWritingChecks } from './formal-writing.js';
 import { formalCopyErrors } from './formal-copy.js';
-import { formalBasis, validatePlanStructure } from './formal-production.js';
+import { formalBasis, mergePlanThreads, validatePlanStructure } from './formal-production.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 
 const filled = value => typeof value === 'string' && !!value.trim();
@@ -18,7 +18,7 @@ const tailReady = tail => Boolean(tail) && tail.state === '已完成' && !tail.p
 
 export function appendBaseline(book, purpose = '') {
   const tail = tailOf(book);
-  if (!tailReady(tail)) throw new Error('尾章尚未定稿或存在硬冲突，请先处理后再追加。');
+  if (!tailReady(tail)) throw new Error('尾章尚未通过审阅或存在硬冲突，请先处理后再追加。');
   const open = appendOpenThreads(book);
   return {
     summary: tail.body.slice(-600),
@@ -32,8 +32,8 @@ export function appendBaseline(book, purpose = '') {
 
 export function beginAppend(book, count, purpose = '') {
   const p = book.production;
-  if (!p?.plan || !['ready', 'writing'].includes(p.phase)) throw new Error('请先定稿并使用写作计划。');
-  if (p.append) throw new Error('已有未发布的追加计划，请先发布或取消。');
+  if (!p?.plan || !['ready', 'writing'].includes(p.phase)) throw new Error('请先完成写作准备并应用写作计划。');
+  if (p.append) throw new Error('已有尚未应用的追加计划，请先完成或取消。');
   if (!Number.isSafeInteger(count) || count < 1 || count > 80) throw new Error('追加章数需为 1–80。');
   const baseline = appendBaseline(book, purpose);
   const tail = tailOf(book);
@@ -122,7 +122,7 @@ export function validateAppendPlan(book) {
   const fail = (ok, message) => { if (!ok) errors.add(message); };
   const tail = book.chapters.find(chapter => chapter.id === append.baseTailId);
   fail(append.basePlanVersion === p.planVersion, '追加基线计划版本已变化，请重新计算基线。');
-  fail(Boolean(tail) && tail.state === '已完成' && tail.version === append.baseTailVersion && !tail.recheck?.some(row => row.hard), '尾章版本已变化或未定稿，基线失效，请重新计算。');
+  fail(Boolean(tail) && tail.state === '已完成' && tail.version === append.baseTailVersion && !tail.recheck?.some(row => row.hard), '尾章版本已变化或未通过审阅，基线失效，请重新计算。');
   fail(append.outlines.length === append.requestedCount && append.chapterIds.length === append.requestedCount && append.outlines.every((outline, index) => outline?.id === append.chapterIds[index]), '追加章数与每章写作安排不匹配。');
   fail(append.chapterIds.every(chapterId => {
     const chapter = book.chapters.find(item => item.id === chapterId);
@@ -167,13 +167,31 @@ export function releaseAppendPlan(book, fingerprint) {
     timeline: { events: [...previous.timeline.events, ...list(append.timeline?.events)], threads: [...previous.timeline.threads, ...list(append.timeline?.threads)] },
   };
   plan.handoffs = buildPlannedHandoffs(book, plan);
+  book.threads = mergePlanThreads(book, plan.timeline.threads);
   for (const [index, chapterId] of append.chapterIds.entries()) {
     const chapter = book.chapters.find(item => item.id === chapterId);
     const { title, beat, povId, referenceIds, writingBrief, segmentId, day, placeId, threadIds, mustDeliver, hold, actions } = append.outlines[index];
     Object.assign(chapter, { title, beat, povId, referenceIds, writingBrief, ...(segmentId ? { segmentId } : {}), planVersion, planMeta: { relativeTime: day, placeId, threadIds, mustDeliver, hold, actions } });
   }
+  // 版本投影：应用新计划版后，全书章节都以当前计划版为基准；旧正文与确认交接不自动重写。
+  for (const chapter of book.chapters) chapter.planVersion = planVersion;
   p.plan = plan;
   p.append = null;
+  // 无关章节的待审稿只跟随计划版本；受影响章节的指纹变化后仍按过期处理。
+  for (const chapter of book.chapters) {
+    const draft = chapter.pendingDraft;
+    if (!draft) continue;
+    let fp = '';
+    try { fp = formalApprovalFingerprint(book, chapter); } catch { fp = ''; }
+    if (fp && fp === draft.inputFingerprint) draft.planVersion = planVersion;
+  }
+  if (p.writingBatch?.state === 'paused' && p.writingBatch.planVersion !== planVersion) {
+    p.writingBatch.state = 'closed';
+    p.writingBatch.parts = [];
+    p.writingBatch.reason = '写作计划已更新，原正文批次已失效，请重新发起生成。';
+    for (const key of ['attempt', 'extraction', 'repair', 'chapterFingerprint', 'failureCode', 'authorDetail', 'conflict', 'transportHint', 'diagnostic']) delete p.writingBatch[key];
+  }
+  refreshWritingChecks(book);
   return planVersion;
 }
 

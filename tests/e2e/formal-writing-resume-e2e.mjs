@@ -86,32 +86,34 @@ try {
   await page.locator('.nav [data-value="write"]').click();
   await page.locator('[data-action="production-single"]').click();
   await page.locator('#dialog [data-action="production-writing-confirm"]').click();
-  const failed = await until('提取失败留检查点', (book) => book.production.writingBatch?.state === 'paused');
+  const staged = await until('修复后进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.chapters[0].pendingDraft?.body));
+  assert.equal(staged.production.writingBatch.usedCalls, 3, '2 段正文 + 1 次修复；生成阶段不提取');
+  assert.ok(staged.chapters[0].pendingDraft.body.includes('他收起账本，转身往外走。'));
+  assert.equal(staged.chapters[0].body, '', '通过审阅前不写正本');
+  await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
+  const failed = await until('审批提取失败保留候选', (book) => book.production.writingBatch?.state === 'paused' && book.production.writingBatch.usedCalls === 4 && !book.chapters[0].approvalAttempt);
   const batch = failed.production.writingBatch;
-  assert.equal(batch.failureCode, 'envelope');
-  assert.equal(batch.usedCalls, 4, '2 段正文 + 1 次修复 + 1 次失败提取');
-  assert.equal(batch.extraction.validated, true);
-  assert.equal(batch.extraction.repaired, true);
-  assert.ok(batch.extraction.body.includes('他收起账本，转身往外走。'));
-  assert.equal(failed.chapters[0].body, '', '提取失败前不写正本');
-  await page.locator('.console-error').filter({ hasText: '网关返回了网页或 HTML 错误页' }).waitFor();
+  assert.equal(failed.chapters[0].body, '', '提取失败不写正本');
+  assert.ok(failed.chapters[0].pendingDraft.body.includes('他收起账本，转身往外走。'));
+  await page.locator('#toast').filter({ hasText: '网关返回了网页或 HTML 错误页' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-failed-1424x921.png'), animations: 'disabled' });
   await stop();
 
   page = await launch();
   await openHomeProject(page, '断点续提取验收');
   await page.locator('.nav [data-value="write"]').click();
-  await page.locator('[data-action="production-resume"]').click();
-  await page.locator('#dialog [data-action="production-writing-confirm"]').click();
-  const done = await until('只重试提取并写正本', (book) => book.production.writingBatch?.state === 'done');
-  assert.equal(done.production.writingBatch.usedCalls, 5, '继续只多占一次提取调用，不重新起草或修复');
+  await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
+  const done = await until('重试审批提取并写正本', (book) => book.production.writingBatch?.state === 'done' && Boolean(book.chapters[0].body));
+  assert.equal(done.production.writingBatch.usedCalls, 5, '重启后只多占一次提取调用，不重新起草或修复');
   assert.equal(done.production.writingBatch.extraction, undefined);
+  assert.equal(done.chapters[0].pendingDraft, undefined);
+  assert.equal(done.chapters[0].state, '已完成');
   assert.ok(done.chapters[0].body.includes('他收起账本，转身往外走。'));
   assert.ok(done.chapters[0].body.includes('把账本合上，屋里静了下来。'));
   assert.doesNotMatch(done.chapters[0].body, /不是来道歉的，是来收账的/u);
   await page.getByText('本章', { exact: true }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-done-1424x921.png'), animations: 'disabled' });
-  console.log('PASS formal resume: 提取失败保留已通过正文检查点，重启继续只重试提取并写正本（4→5 次）');
+  console.log('PASS formal resume: 审批提取失败保留候选，重启继续只重试提取并写正本（4→5 次）');
 } finally {
   try { try { await stop(); } catch {} } finally { cleanup(); }
 }

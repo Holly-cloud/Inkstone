@@ -38,7 +38,7 @@ test('准备详情抽屉：故事字段、条目、关系、事件、伏笔与�
   assert.match(threads.html, /缺失的第二枚印章/u);
   assert.match(threads.html, /航标员保留了另一半/u);
   const outline = prepDrawerContent(book, { type: 'outline', outlineId: book.chapters[0].id });
-  assert.match(outline.eyebrow, /每章写作安排 · 写作计划 第 0 版（已可使用）/u);
+  assert.match(outline.eyebrow, /每章写作安排 · 当前工作内容/u);
   assert.match(outline.title, /第 1 章/u);
   assert.match(outline.html, /本章重点.*暂不揭示/su);
 });
@@ -83,7 +83,7 @@ test('参考旧书详情抽屉：旧书结构分区、段落和完整新书设�
   assert.equal(rail.detail, '旧书结构已确认，等待新书设定');
 });
 
-test('已定稿作品进度回退正式计划：准备页与左栏显示 9 / 9，状态卡只有一枚状态', () => {
+test('已应用计划的作品进度：准备页与左栏显示 9 / 9，状态卡只有一枚状态', () => {
   const book = formalProject({ title: '已完成作品', genre: '悬疑', premise: '选择的代价' }, 'formal20');
   const p = book.production;
   p.phase = 'ready'; p.planVersion = 1; p.usedCalls = 9; p.pendingPlan = null;
@@ -92,15 +92,15 @@ test('已定稿作品进度回退正式计划：准备页与左栏显示 9 / 9�
     world: { entries: [], relations: [] }, timeline: { events: [], threads: [] },
     volumes: [{}], segments: [{}], outlines: Array.from({ length: 20 }, () => ({ id: 'o' })),
   };
-  assert.deepEqual(formalProgress(book), { done: 9, remaining: 0, total: 9 }, '已定稿后 pendingPlan 清空也按 plan 计数');
+  assert.deepEqual(formalProgress(book), { done: 9, remaining: 0, total: 9 }, '应用后 pendingPlan 清空也按 plan 计数');
   const view = formalView(book, { resultTab: '' });
-  assert.equal(view.prep.badge, '已完成');
+  assert.equal(view.prep.badge, '准备完成');
   assert.match(view.prep.detail, /^9 \/ 9 批完成 · AI 已用 9\/30 次/u);
   assert.match(view.prep.html, /<strong>9 \/ 9 批已完成<\/strong>/u);
   assert.match(view.prep.html, /<span class="preparation-progress">AI 已用 9 \/ 30 次/u);
   const stateHead = view.prep.html.match(/完成情况<\/h2>([\s\S]*?)<\/div>/u)?.[1] ?? '';
   assert.equal((stateHead.match(/class="prep-pill/g) ?? []).length, 1, '完成情况只显示一枚状态：' + stateHead);
-  assert.equal((stateHead.match(/已完成/g) ?? []).length, 1, '状态文字不重复：' + stateHead);
+  assert.equal((stateHead.match(/准备完成/g) ?? []).length, 1, '状态文字不重复：' + stateHead);
   const page = projectPage(book, { formal: view, group: 'prep' });
   assert.match(page, /9 \/ 9 批完成/u, '左栏进度与状态卡一致');
 });

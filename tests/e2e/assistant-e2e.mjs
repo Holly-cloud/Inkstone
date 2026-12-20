@@ -73,7 +73,7 @@ try {
       }
       if (input.request === '准备章纲') return reply({ kind: 'changes', items: [{ action: 'outline', chapterId: input.currentChapter, text: '合成章纲新内容。' }] });
       if (input.request === '直接确认简介') return reply({ kind: 'changes', items: [{ action: 'intro', text: '合成夹具：点用直接确认的简介。' }] });
-      if (input.request === '越权正式') return reply({ kind: 'tool', tool: 'production-release', id: input.projectId });
+      if (input.request === '越权正式') return reply({ kind: 'tool', tool: 'production-prepare', id: input.projectId });
       if (input.request === '续写') return reply({ kind: 'tool', tool: 'continue', id: input.currentChapter });
       if (input.request === '写') return reply({ kind: 'tool', tool: 'save-manuscript', id: input.currentChapter, fields: { body: '合成夹具：确认后写入的新稿。' } });
       if (input.request === '危险') return reply({ kind: 'tool', tool: 'clear-data' });
@@ -329,7 +329,8 @@ try {
   const chapter = projectData.chapters.find(({ id }) => id === data.chapterId);
   assert.equal(await body.inputValue(), written);
   assert.equal(chapter.body, written);
-  assert.deepEqual(chapter.history, [], '现行替换操作清理旧版本，不在交付层改变');
+  assert.equal(chapter.history[0].body, original, '替换正文前保存旧正文到版本历史');
+  assert.equal(chapter.history[0].label, '替换正文前');
   assert.equal(chapter.beat, '合成章纲新内容。');
   assert.equal(chapter.pendingDraft, undefined);
   console.log('✓ 写：确认前不写入，确认后落库并立即结束本轮，保留现有替换语义');
@@ -354,7 +355,7 @@ try {
 
   const bodyBeforeReject = await body.inputValue();
   await send('越权正式');
-  await page.locator('.messages').getByText(/普通（自由档）作品不能调用正式档操作：production-release。/u).last().waitFor();
+  await page.locator('.messages').getByText(/普通（自由档）作品不能调用正式档操作：production-prepare。/u).last().waitFor();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '自由档越权不弹确认框');
   assert.equal(await body.inputValue(), bodyBeforeReject, '自由档越权不改正文');
   assert.equal(await snapshot(), JSON.stringify(data), '自由档越权不改作品');
@@ -381,7 +382,7 @@ try {
   // 准备批次走它自己的确认框：作品、阶段、批次、影响范围、发送范围、调用上限。
   const batchDialog = page.getByRole('dialog', { name: '准备下一批' });
   await batchDialog.locator('.dialog-summary').getByText('故事主线', { exact: false }).waitFor();
-  assert.match(await batchDialog.innerText(), /只保存本批候选，不改正典。/u);
+  assert.match(await batchDialog.innerText(), /只保存本批工作内容，不改正典；六类齐备并通过校验后自动应用写作计划。/u);
   await batchDialog.getByRole('button', { name: '取消' }).click();
   assert.equal(await snapshot(), beforeFormal);
   console.log('✓ 正式档：输入带作品 id 后，模型可直接提议准备批次');
@@ -501,7 +502,7 @@ async function runAssistantResponses() {
     const release = () => app.evaluate(async () => {
       const stub = globalThis.assistantResponses;
       for (let i = 0; i < 100 && !stub.release; i++) await new Promise(resolve => setTimeout(resolve, 20));
-      if (!stub.release) throw new Error('预期 Responses 桩正在等候放行');
+      if (!stub.release) throw new Error('预期 Responses 桩正在等候释放响应');
       const resolve = stub.release;
       stub.release = null;
       resolve();

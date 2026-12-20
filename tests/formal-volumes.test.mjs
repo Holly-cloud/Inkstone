@@ -51,7 +51,7 @@ test('准备批次先出卷再出段，卷覆盖全部章且段挂在卷下', as
   assert.deepEqual(validateFormalPlan(book), []);
 });
 
-test('20 章档筹备为 1 卷 1 段 9 批，候选与发布结构同 60/80 档', async () => {
+test('20 章档筹备为 1 卷 1 段 9 批，候选与应用结构同 60/80 档', async () => {
   const { book, kinds } = await prepare(20);
   assert.deepEqual(kinds, ['story', 'world', 'timeline', 'volumes', 'segments', 'outlines', 'outlines', 'outlines', 'outlines']);
   const plan = book.production.pendingPlan;
@@ -96,20 +96,23 @@ test('拦住：每卷缺卷末高潮，并指到卷与章', async () => {
   assert.ok(validateFormalPlan(book).some(error => /第 2 卷「潮门收束」缺少卷末高潮落点（第 60 章）/.test(error)));
 });
 
-test('老作品没有卷：校验、放行、导出导入与续篇段照旧', async () => {
+test('六类齐备才自动应用；已应用的无卷老计划仍可校验、导出导入与续篇段照旧', async () => {
   const { book } = await prepare(60);
   const p = book.production;
   delete p.pendingPlan.volumes;
-  for (const segment of p.pendingPlan.segments) for (const key of ['volumeId', 'readerExpectation', 'openNow', 'holdNow', 'beats', 'arc']) delete segment[key];
-  assert.deepEqual(validateFormalPlan(book), []);
-  releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
-  assert.equal(p.phase, 'ready');
-  const restored = parseBackup(JSON.stringify(book)).projects[0];
+  assert.deepEqual(validateFormalPlan(book), ['六类筹备内容尚未齐备。']);
+  assert.throws(() => releaseFormalPlan(book, JSON.stringify(p.pendingPlan)), /六类筹备内容尚未齐备/);
+  const { book: legacy } = await prepare(60);
+  releaseFormalPlan(legacy, JSON.stringify(legacy.production.pendingPlan));
+  delete legacy.production.plan.volumes;
+  for (const segment of legacy.production.plan.segments) for (const key of ['volumeId', 'readerExpectation', 'openNow', 'holdNow', 'beats', 'arc']) delete segment[key];
+  assert.deepEqual(validateReleasedPlan(legacy, legacy.production.plan), []);
+  const restored = parseBackup(JSON.stringify(legacy)).projects[0];
   assert.equal(restored.production.plan.volumes, undefined);
   assert.ok(restored.production.plan.segments.every(segment => !('beats' in segment) && !('volumeId' in segment)));
-  finishTail(book);
-  assert.deepEqual((await append(book, 20)).slice(0, 1), ['segments']);
-  assert.deepEqual(validateAppendPlan(book), []);
+  finishTail(legacy);
+  assert.deepEqual((await append(legacy, 20)).slice(0, 1), ['segments']);
+  assert.deepEqual(validateAppendPlan(legacy), []);
 });
 
 test('续篇段追加章节时先定卷，新段不越出卷边界', async () => {

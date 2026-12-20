@@ -36,7 +36,7 @@ test('旧作品无 techniques 时读取默认关闭；规范化丢弃未知字�
   assert.equal(normalizeTechniqueCard({ ...card('t', '名'), id: '' }), null);
 });
 
-test('总开关、草稿卡、停用卡与正式档已定稿都不进入投影', () => {
+test('总开关、草稿卡、停用卡与正式档已通过审阅都不进入投影', () => {
   const book = freeBook({ version: 1, enabled: false, cards: [card('tech-1', '卡一')], chapterOverrides: {} });
   const chapter = book.chapters[0];
   assert.equal(techniquePromptInput(book, chapter), null);
@@ -51,10 +51,10 @@ test('总开关、草稿卡、停用卡与正式档已定稿都不进入投影',
   const formal = freeBook(structuredClone(book.techniques));
   formal.production = { mode: 'formal20', plan: {}, planVersion: 1 };
   formal.chapters[0].state = '已完成';
-  assert.equal(techniquePromptInput(formal, formal.chapters[0]), null, '正式档已定稿章不再带入');
+  assert.equal(techniquePromptInput(formal, formal.chapters[0]), null, '正式档已通过审阅章不再带入');
   const freeDone = freeBook(structuredClone(book.techniques));
   freeDone.chapters[0].state = '已完成';
-  assert.equal(techniquePromptInput(freeDone, freeDone.chapters[0]).length, 1, '自由档定稿章仍可供整章重写使用');
+  assert.equal(techniquePromptInput(freeDone, freeDone.chapters[0]).length, 1, '自由档已通过审阅章仍可供整章重写使用');
 });
 
 test('每章默认 1 张、显式覆盖最多 2 张、按章禁用与恢复继承', () => {

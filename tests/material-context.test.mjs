@@ -191,7 +191,7 @@ test('提示词与调用记录：仅含素材时追加作者素材块；调用�
   assert.ok(!JSON.stringify(started.systemParts).includes(secretText));
 });
 
-test('正式档素材：六类批次可完成并放行，依据指纹变化令旧候选失效；正文片段纳入指纹并过滤秘密', async () => {
+test('正式档素材：六类批次可完成并自动应用，依据指纹变化令旧候选失效；正文片段纳入指纹并过滤秘密', async () => {
   const { nextFormalBatch, validateFormalPlan, releaseFormalPlan } = await import('../src/project/formal-production.js');
   const { formalWritingInput, writingFingerprint } = await import('../src/project/formal-writing.js');
   const { formalTransport } = await import('../src/model-access/formal-stub.mjs');

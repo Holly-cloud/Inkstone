@@ -51,13 +51,14 @@ export async function launch(dir, { roleLines = { plan: 'deepseek' } } = {}) {
 
 export async function checkCard(page, status, calls, action, blocker = null) {
   const card = page.locator('#formal-preparation-card');
-  await card.locator('.preparation-state').filter({ hasText: status }).waitFor();
+  const label = status instanceof RegExp && status.source === '已完成' ? /准备完成/u : status;
+  await card.locator('.preparation-state').filter({ hasText: label }).waitFor();
   const line = card.locator('.preparation-progress');
   assert.match(await line.innerText(), calls);
   assert.equal(await card.locator('.preparation-state').count(), 1);
   assert.equal(await line.count(), 1);
   if (action === '去写正文') {
-    assert.equal(await card.locator('.button.primary').count(), 0, '定稿后准备进度卡不重复主操作');
+    assert.equal(await card.locator('.button.primary').count(), 0, '计划应用后准备进度卡不重复主操作');
     await page.locator('.page-rail-item[data-value="results"]').click();
     const go = page.locator('#formal-results-card .prep-head-actions .button.primary');
     assert.equal(await go.count(), 1);

@@ -39,7 +39,8 @@ test('破坏性动作不会出现在对模型的工具清单，也不能越级�
 test('自由档作品在校验层被拒绝调用 production-*，正式档仍可用准备工具', () => {
   const free = { ...book, id: 'free-book' };
   const productionTools = [...toolMap.keys()].filter((name) => name.startsWith('production-'));
-  assert.ok(productionTools.length >= 20, '正式档工具全部纳入校验');
+  assert.ok(productionTools.length >= 15, '正式档工具全部纳入校验');
+  for (const removed of ['production-adopt', 'production-adopt-all', 'production-finalize', 'production-reopen']) assert.equal(toolMap.has(removed), false, removed + ' 已移除');
   for (const tool of productionTools) {
     assert.throws(() => validateTool({ kind: 'tool', tool, id: free.id }, { book: free, chapter }), /普通（自由档）作品不能调用正式档操作：/u);
   }

@@ -1,4 +1,4 @@
-import { isFormal, nextFormalBatch, batchLabels, validateFormalPlan } from '../project/formal-production.js';
+import { isFormal, nextFormalBatch, batchLabels, validateFormalPlan, formalCanDraft } from '../project/formal-production.js';
 import { trialDirectory } from '../project/trial-production.js';
 
 // 向导语料是模板，不调模型：一句「做什么」、一句「为什么现在做」，只读作品状态。
@@ -18,12 +18,12 @@ function reviewStep(book) {
   const chapter = book.chapters.find((item) => item.pendingDraft);
   if (!chapter) return null;
   return { key: 'review:' + chapter.id,
-    text: '现在审第 ' + number(book, chapter) + ' 章的待审稿：核对后采纳或定稿。\n为什么现在审：每章定稿后才会成为下一章的事实依据；攒着不审，后面的章就没有可靠的前提。' };
+    text: '现在审第 ' + number(book, chapter) + ' 章的待审稿：核对后通过审阅或退回重写。\n为什么现在审：每章通过审阅后才会成为下一章的事实依据；攒着不审，后面的章就没有可靠的前提。' };
 }
 
 function formalStep(book) {
   const p = book.production;
-  if (!['ready', 'writing'].includes(p.phase)) {
+  if (!formalCanDraft(book)) {
     const batch = nextFormalBatch(book);
     if (batch && p.usedCalls >= p.callLimit) return { key: 'plan:limit',
       text: '准备的 AI 使用次数已经用完（' + p.usedCalls + '/' + p.callLimit + '），还能接着做的批次已经点不动了。\n为什么先说这个：这是计划好的次数上限，用完就停；已经保存的候选不会丢。' };
@@ -35,8 +35,8 @@ function formalStep(book) {
     }
     const errors = validateFormalPlan(book);
     if (errors.length) return { key: 'plan:fix',
-      text: '候选还不能定稿：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或用当前资料重新生成，再定稿；缺项的写作安排定稿后，每章壳子会带着空白进正文。' };
-    return { key: 'plan:release', text: '准备已齐：核对缺项后在「写作准备」点「定稿并使用」。\n定稿后每章壳子与每章写作安排才定下来，正文才能按章生成。' };
+      text: '筹备内容还不能应用：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或用当前资料重新生成；六类齐备并通过校验后会自动应用。' };
+    return { key: 'plan:apply', text: '准备内容已保存；请到「写作准备」查看并继续，六类齐备并通过校验后会自动应用，正文才能按章生成。' };
   }
   const rechecks = book.chapters.filter((chapter) => chapter.recheck?.some((item) => item.hard));
   if (rechecks.length) {
@@ -47,10 +47,10 @@ function formalStep(book) {
   const review = reviewStep(book);
   if (review) return review;
   if (book.chapters.every((chapter) => chapter.state === '已完成')) return { key: 'done',
-    text: '主干已经走完：全书定稿。\n接下来只剩续篇（追加章节并生成续篇每章写作安排）或收尾整理。' };
+    text: '主干已经走完：全书章节都已通过审阅。\n接下来只剩续篇（追加章节并生成续篇每章写作安排）或收尾整理。' };
   const next = book.chapters.find((chapter) => chapter.state !== '已完成'), n = number(book, next);
   return { key: 'write:' + next.id,
-    text: '可以开写第 ' + n + ' 章：每章写作安排都在这一章里。\n为什么现在写：' + (n === 1 ? '计划刚定稿，依据最齐' : '前 ' + (n - 1) + ' 章已定稿，事实依据齐了') + '；生成后进待审，定稿由你决定。' };
+    text: '可以开写第 ' + n + ' 章：每章写作安排都在这一章里。\n为什么现在写：' + (n === 1 ? '写作计划刚应用，依据最齐' : '前 ' + (n - 1) + ' 章已通过审阅，事实依据齐了') + '；生成后先进入待审稿，通过审阅由你决定。' };
 }
 
 function manualStep(book) {

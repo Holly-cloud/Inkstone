@@ -22,7 +22,7 @@ const restore = book => parseBackup(JSON.stringify(book));
 const release = book => releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
 const prepared = () => completeCandidate(formalProject({ title: '完整备份', genre: '悬疑', premise: '选择的代价' }, 'formal60'));
 
-test('已放行计划与章节资料完整往返，拒绝畸形已发布计划', async () => {
+test('已应用计划与章节资料完整往返，拒绝畸形已应用计划', async () => {
   const book = await prepared();
   release(book);
   const restored = restore(book).projects[0];
@@ -31,7 +31,7 @@ test('已放行计划与章节资料完整往返，拒绝畸形已发布计划',
   assert.deepEqual(restored.chapters.map(planFields), book.chapters.map(planFields));
   assert.equal(restored.threads[0].closureIntent, 'close');
   book.production.plan.outlines.pop();
-  assert.throws(() => restore(book), /已发布计划结构/);
+  assert.throws(() => restore(book), /已应用计划结构/);
 });
 
 test('新鲜候选随归一化和冲突副本重映射，重复导入跳过，批次授权不导入', async () => {
@@ -60,8 +60,8 @@ test('完整但过期的候选只因基准版本或依据变化而被拒', async
     mutate(stale);
     const copy = mergeBackup({ projects: [book] }, restore(stale), () => 'stale-copy').db.projects.at(-1);
     assert.deepEqual({ ...copy.production.pendingPlan, basis: stale.production.pendingPlan.basis }, stale.production.pendingPlan);
-    assert.deepEqual(validateFormalPlan(copy), ['候选依据已变化，旧候选不可发布。']);
-    assert.throws(() => release(copy), /旧候选不可发布/);
+    assert.deepEqual(validateFormalPlan(copy), ['候选依据已变化，请重新生成后再应用。']);
+    assert.throws(() => release(copy), /请重新生成后再应用/);
   }
 });
 

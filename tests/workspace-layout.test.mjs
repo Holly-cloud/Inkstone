@@ -10,6 +10,7 @@ import { projectPage } from '../src/project/project-view.js';
 import { contextDock } from '../src/manuscript/chapter-context-view.js';
 import { editor } from '../src/manuscript/manuscript-view.js';
 import { formalProject } from '../src/project/formal-production.js';
+import { handoffDefinition } from '../src/project/formal-writing.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -57,7 +58,7 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   assert.match(outlineHtml, /新建章节/);
   assert.match(directoryRows(book, current, '001'), /aria-current="page"/);
   assert.match(peopleHtml, /新建人物/);
-  assert.match(ledgerHtml, /从定稿添加事实/);
+  assert.match(ledgerHtml, /从已通过章节添加事实/);
   assert.match(threadsHtml, /新建伏笔/);
   assert.match(contextDock(book, current), /场景简报/);
   for (const html of [projectPage(book), outlineHtml, peopleHtml, ledgerHtml, threadsHtml]) {
@@ -80,8 +81,8 @@ test('章节目录只在事实与角色状态未重新提取的正式档章节�
   const book = formalProject({ title: '重新提取验收' });
   Object.assign(book.production, { phase: 'writing', planVersion: 1, plan: { planVersion: 1 } });
   const [stale, current, empty] = book.chapters;
-  Object.assign(stale, { title: '一锅汤', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 1 } });
-  Object.assign(current, { title: '已提取', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 2 } });
+  Object.assign(stale, { title: '一锅汤', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 1, definition: handoffDefinition(book, stale) } });
+  Object.assign(current, { title: '已提取', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 2, definition: handoffDefinition(book, current) } });
   Object.assign(empty, { title: '未生成', state: '未生成', body: '' });
   const flag = /chapter-row-flag[^>]*title="事实与角色状态未更新，需重新提取事实与角色状态"[^>]*> · 需重新提取/;
   const rows = directoryRows(book, stale, '').split('</button>');
@@ -103,7 +104,7 @@ test('章节目录只在事实与角色状态未重新提取的正式档章节�
   assert.match(editor(book, stale, options), banner);
   assert.doesNotMatch(editor(book, current, options), banner);
   assert.doesNotMatch(editor(book, empty, options), banner);
-  stale.confirmedHandoff = { revision: 2 };
+  stale.confirmedHandoff = { revision: 2, definition: handoffDefinition(book, stale) };
   assert.doesNotMatch(directoryRows(book, stale, ''), /chapter-row-flag/);
   assert.doesNotMatch(editor(book, stale, options), banner);
   const free = structuredClone(seed.projects[0]);

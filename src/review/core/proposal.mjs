@@ -115,7 +115,7 @@ export function validateProposalOutput(output, input, chapter) {
     if (!after.trim()) errors.push(`${paraLabel(paraId)} 的修订后文本为空`);
     else if (after === before) errors.push(`${paraLabel(paraId)} 的修订后文本与原文相同`);
     if (input.targetOnly && /[\r\n]/u.test(after)) errors.push(`${paraLabel(paraId)} 只能替换为一段正文`);
-    if (finalized.has(paraId)) errors.push(`${paraLabel(paraId)} 已定稿，不能改动`);
+    if (finalized.has(paraId)) errors.push(`${paraLabel(paraId)} 已锁定，不能改动`);
     if (!reasonCitesConstraint(chg?.reason, input)) errors.push(`${paraLabel(paraId)} 的改动理由没有指向具体约束`);
 
     normalized.push({ paraId, kind, before, after, reason: String(chg?.reason ?? '').trim() });

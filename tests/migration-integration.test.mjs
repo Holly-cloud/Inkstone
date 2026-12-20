@@ -5,7 +5,7 @@ import { formalBasis, formalInput, formalTask, nextFormalRequest, validateSegmen
 import { runModel } from '../src/model-access/service.mjs';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { parseBackup, exportText, mergeBackup } from '../src/project-transfer/backup.js';
-import { formalWritingInput, validateGeneratedBody, finalizeFormal, canAdoptFormal, stageFormalDraft, migrationCheckFor, replaceFormalManually } from '../src/project/formal-writing.js';
+import { formalWritingInput, validateGeneratedBody, finalizeFormal, canAdoptFormal, approveFormalChapter, stageFormalDraft, migrationCheckFor, replaceFormalManually } from '../src/project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
 import { makeChapter } from '../src/chapters/chapter-model.js';
 import { capabilityPolicy, capabilityState } from '../src/workspace/capability-policy.js';
@@ -73,7 +73,7 @@ async function prepareMigration(book, { inspectInput } = {}) {
   return book;
 }
 
-test('遵循原书规模（23 章尾段）：完整筹备、整包校验、发布与迁书约束切片', async () => {
+test('遵循原书规模（23 章尾段）：完整筹备、整包校验、应用与迁书约束切片', async () => {
   const book = makeMigrationBook({ chapters: 23 });
   const seenKinds = [];
   await prepareMigration(book, { inspectInput(batch, input) {
@@ -100,7 +100,7 @@ test('遵循原书规模（23 章尾段）：完整筹备、整包校验、发�
   // 目标章落点全部落在最终计划里
   assert.equal(book.migration.confirmedMapping.chapterTargets.length, 23);
   assert.ok(book.migration.confirmedMapping.chapterTargets.every(t => book.chapters.some(ch => ch.id === t.chapterId)));
-  // 修改映射后旧候选依据变化需重建；已发布计划不动
+  // 修改映射后旧候选依据变化需重建；已应用计划不动
   const branch = makeMigrationBook({ chapters: 2 });
   branch.chapters = branch.chapters.slice(0, 2);
   assert.equal(branch.chapters.length, 2);
@@ -161,7 +161,7 @@ test('备份与导出：只带脱敏蓝图与新设定，不带原文/路径/中
   assert.throws(() => parseBackup(JSON.stringify(illegal)), /格式无效/);
 });
 
-test('备份：迁书待发布候选按新作品依据重映射', () => {
+test('备份：迁书待应用候选按新作品依据重映射', () => {
   const book = makeMigrationBook({ choice: 'migration20', chapters: 20, sourceCount: 20 });
   book.production.phase = 'plan';
   book.production.pendingPlan = { id: 'cand-1', status: 'draft', basePlanVersion: 0, basis: formalBasis(book) };
@@ -216,7 +216,7 @@ test('正文：迁书落点进入写作输入；禁用词/重合硬项拦下写�
   book.chapters[0].pendingDraft = { ...draft, migrationCheck: { ...draft.migrationCheck, hard: true } };
   assert.equal(canAdoptFormal(book, book.chapters[0]), false);
   delete book.chapters[0].pendingDraft;
-  // 手改后旧检查失效；重新检查记录新结果；硬项阻断定稿
+  // 手改后旧检查失效；重新检查记录新结果；硬项阻断通过审阅
   book.chapters[0].body = cleanText; book.chapters[0].version = 3; book.chapters[0].migrationCheck = { ...migrationCheckFor(book, book.chapters[0], cleanText, guard), revision: 2 };
   assert.equal(currentMigrationCheck(book.chapters[0]), null);
   replaceFormalManually(book, book.chapters[0], cleanText + '\n');
@@ -262,11 +262,16 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
   const guard = { available: true, sourceText: SOURCE_TEXT, forbidden: ['林阿九'] };
   {
     const { book, batch } = makeQueueBook();
-    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: clean }), extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guard });
-    assert.equal(batch.state, 'done', batch.reason);
+    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: clean }), migrationGuard: guard });
+    assert.equal(batch.state, 'paused', batch.reason);
+    assert.equal(book.chapters[0].body, '');
+    assert.equal(book.chapters[0].migrationCheck, undefined);
+    assert.equal(book.chapters[0].pendingDraft.migrationCheck.hard, false);
+    assert.equal(book.chapters[0].pendingDraft.migrationCheck.available, true);
+    approveFormalChapter(book, book.chapters[0], { handoffs: [], facts: [] }, { guard });
     assert.equal(book.chapters[0].body, clean);
     const check = currentMigrationCheck(book.chapters[0]);
-    assert.ok(check, '写入后应保存当前版本的迁书检查');
+    assert.ok(check, '通过审阅后应保存当前版本的迁书检查');
     assert.equal(check.hard, false);
     assert.equal(check.available, true);
     assert.equal(book.chapters[0].migrationCheck.revision, book.chapters[0].version);
@@ -302,8 +307,10 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
   {
     const { book, batch } = makeQueueBook();
     const guardOffline = { available: false, sourceText: '', forbidden: ['林阿九'] };
-    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: clean }), extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guardOffline });
-    assert.equal(batch.state, 'done', batch.reason);
+    await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: clean }), migrationGuard: guardOffline });
+    assert.equal(batch.state, 'paused', batch.reason);
+    assert.equal(book.chapters[0].pendingDraft.migrationCheck.available, false);
+    approveFormalChapter(book, book.chapters[0], { handoffs: [], facts: [] }, { guard: guardOffline });
     const check = currentMigrationCheck(book.chapters[0]);
     assert.equal(check.available, false);
     assert.match(check.unavailableNote, /旧书原文比对不可用/);
@@ -379,9 +386,9 @@ test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导�
   const emptyHtml = renderMigrationCard(emptyVm);
   assert.doesNotMatch(emptyHtml, /data-action="migration-choose-source"/);
   assert.match(emptyHtml, /浏览器预览不能保存旧书/);
-  // 桌面版：计划已发布且原书已清除时，「重新导入同一本旧书」按钮仍在
+  // 桌面版：计划已应用且原书已清除时，「重新导入同一本旧书」按钮仍在
   const desktop = { migrationChooseSource: async () => ({ ok: true, value: null }), migrationSourceStatus: async () => ({ ok: true, value: { exists: false, verified: false } }), migrationIndex: async () => ({ ok: true, value: null }) };
-  const lockedBook = migrationProject({ title: '已放行迁书', genre: '' }, 'migration20');
+  const lockedBook = migrationProject({ title: '已应用迁书', genre: '' }, 'migration20');
   lockedBook.migration.source = { sourceId: 'src-locked', fileName: '原书.txt', sha256: 'c'.repeat(64), encoding: 'utf-8', bytes: 100, chapterCount: 20, indexCount: 20, charCount: 200, totalChars: 220, parserVersion: 1, importedAt: '2026-12-17T00:00:00.000Z', copyState: 'cleared' };
   lockedBook.production.plan = { planVersion: 1, status: 'confirmed', outlines: [] };
   lockedBook.production.phase = 'ready';

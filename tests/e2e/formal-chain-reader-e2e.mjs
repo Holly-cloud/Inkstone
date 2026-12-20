@@ -47,7 +47,7 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
     assert.ok((await page.locator('.main-scroll').getAttribute('data-view-key')).includes(':write:'), '批次结束不强制拉回筹备页');
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
 
-    // 回到写作准备的产出与发布组：横向标签 + 运行中 AI 过程 + 已完成候选可读。
+    // 回到写作准备的筹备产出与结果组：横向标签 + 运行中 AI 过程 + 已完成候选可读。
     await page.locator('.nav [data-value="project"]').click();
     await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
     await page.locator('.page-rail-item[data-value="results"]').click();
@@ -62,10 +62,10 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
     assert.match(liveText, /本批已用/u);
 
     await page.locator('.prep-tab[data-value="story"]').click();
-    await page.locator('#formal-results-card .prep-content').getByText('候选 · 待定稿').waitFor();
+    await page.locator('#formal-results-card .prep-content').getByText('当前工作内容').waitFor();
     assert.match(await page.locator('#formal-results-card .prep-content').innerText(), /核心主题|主要冲突/u);
     await page.locator('.prep-tab[data-value="world"]').click();
-    await page.locator('#formal-results-card .prep-content').getByText('候选 · 待定稿').waitFor();
+    await page.locator('#formal-results-card .prep-content').getByText('当前工作内容').waitFor();
     assert.match(await page.locator('#formal-results-card .prep-content').innerText(), /许灯/u);
     await page.waitForTimeout(250);
     assert.equal(await page.locator('.prep-reader').getAttribute('data-selected'), 'world', '手动选中的标签不会随后台阶段推进跳走');
@@ -151,7 +151,7 @@ test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中�
     // 手动切到已完成的故事骨架：卡片局部替换，不整页重绘，焦点落到新标签。
     await page.evaluate(() => { document.querySelector('.main-scroll').scrollTop = 0; });
     await page.locator('.prep-tab[data-value="story"]').click();
-    await page.locator('#formal-results-card .prep-content').getByText('候选 · 待定稿').waitFor();
+    await page.locator('#formal-results-card .prep-content').getByText('当前工作内容').waitFor();
     const switched = await page.evaluate(() => ({
       keep: document.querySelector('.main-scroll').__noFullRender,
       selected: document.querySelector('.prep-tab[aria-selected="true"]')?.dataset.value,

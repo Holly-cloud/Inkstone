@@ -33,7 +33,7 @@ test('筹备主线路不合规时临时用基础岗位模型重试成功，后�
     await page.fill('[name="premise"]', '选择的代价');
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
-    await until(() => load().production.phase === 'ready', '基础岗位重试后没有跑到放行');
+    await until(() => load().production.phase === 'ready', '基础岗位重试后没有跑到自动应用');
     const state = load().production;
     assert.equal(state.usedCalls, 19, '回退只算原任务一次调用，后续批次正常各计一次');
     assert.equal(state.pendingPlan, null);

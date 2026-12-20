@@ -20,11 +20,13 @@ export function withLibraryEdits(world, edits) {
 
 export function writingLibrary(book, scrub) {
   const edits = libraryEdits(book);
-  if (!edits) return undefined;
+  const entries = edits ? edits.entries : (book.entries ?? []);
+  const relations = edits ? edits.relations : (book.relations ?? []);
+  if (!entries.length && !relations.length) return undefined;
   const names = new Map(book.entries.map(row => [row.id, scrub(row.name)]));
   return {
-    entries: edits.entries.map(({ id, group, name, label, description, character }) => ({ id, group, name: scrub(name), label: scrub(label ?? ''),
+    entries: entries.map(({ id, group, name, label, description, character }) => ({ id, group, name: scrub(name), label: scrub(label ?? ''),
       description: scrub(description ?? '').slice(0, 600), ...(character && { character: Object.fromEntries(Object.entries(character).map(([key, value]) => [key, scrub(value)])) }) })),
-    relations: edits.relations.map(({ id, from, to, label, description }) => ({ id, from: names.get(from), to: names.get(to), label: scrub(label), description: scrub(description ?? '').slice(0, 600) })),
+    relations: relations.map(({ id, from, to, label, description }) => ({ id, from: names.get(from), to: names.get(to), label: scrub(label), description: scrub(description ?? '').slice(0, 600) })),
   };
 }

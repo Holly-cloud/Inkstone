@@ -77,7 +77,7 @@ async function runAnalysisFromUi(page, profile, { expectEstimate } = {}) {
   await confirmDialog(page);
 }
 
-test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→映射→筹备放行→正文防泄漏→清除与重新导入→重启恢复', timeout, async () => {
+test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→映射→筹备自动应用→正文防泄漏→清除与重新导入→重启恢复', timeout, async () => {
   const base = mkdtempSync(join(tmpdir(), 'inkstone-migration-e2e-'));
   const profile = join(base, 'profile'); mkdirSync(profile);
   const original = join(base, '我的原书.txt'); writeFileSync(original, sourceText3, 'utf8');
@@ -205,7 +205,7 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('#formal-preparation-card').waitFor();
     assert.match(await page.locator('#formal-preparation-card').innerText(), /已按旧书结构设置/);
     await page.locator('#formal-preparation-card').getByRole('button', { name: '开始准备', exact: true }).click();
-    book = await waitProject(profile, b => Boolean(b.production.plan) && b.production.phase === 'ready', '迁书20筹备放行', 90000);
+    book = await waitProject(profile, b => Boolean(b.production.plan) && b.production.phase === 'ready', '迁书20筹备自动应用', 90000);
     assert.equal(book.production.usedCalls, formalPreparationCallsForCount(20));
     assert.equal(book.migration.analysis.usedCalls, 5, '正式筹备不占迁书分析预算，也不被其占用');
     assert.equal(book.production.plan.outlines.length, 20);
@@ -218,6 +218,9 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('.chapter-nav .chapter-tab').first().click();
     await page.locator('[data-action="production-single"]').click();
     await page.locator('#dialog [data-action="production-writing-confirm"]').click();
+    book = await waitProject(profile, b => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[0].pendingDraft?.body), '第一章候选进入待审稿', 90000);
+    assert.equal(book.chapters[0].body, '');
+    await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
     book = await waitProject(profile, b => Boolean(b.chapters[0].body?.trim()) && b.chapters[0].migrationCheck?.revision === b.chapters[0].version, '第一章正文写入与迁书检查', 90000);
     const firstCheck = book.chapters[0].migrationCheck;
     assert.equal(firstCheck.hard, false);
@@ -274,6 +277,8 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('.chapter-nav .chapter-tab').nth(1).click();
     await page.locator('[data-action="production-single"]').click();
     await page.locator('#dialog [data-action="production-writing-confirm"]').click();
+    await waitProject(profile, b => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[1].pendingDraft?.body), '原书不在时候选进入待审稿', 90000);
+    await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
     book = await waitProject(profile, b => Boolean(b.chapters[1].body?.trim()) && b.chapters[1].migrationCheck?.revision === b.chapters[1].version, '原书不在时写入正文并标不可用', 90000);
     assert.equal(book.chapters[1].migrationCheck.available, false);
     assert.match(book.chapters[1].migrationCheck.unavailableNote, /旧书原文比对不可用/);
@@ -287,7 +292,7 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     assert.equal(book.chapters[1].migrationCheck.available, false);
     assert.match(await page.locator('#migration-card').innerText(), /已按旧书结构设置|旧书原文比对不可用/);
 
-    // 重新导入：计划已放行后仍可点界面按钮重导；错的 SHA-256 被拒；同一原书按哈希恢复
+    // 重新导入：计划已应用后仍可点界面按钮重导；错的 SHA-256 被拒；同一原书按哈希恢复
     await page.locator('[data-action="migration-step"][data-value="1"]').click();
     const reimportButton = page.locator('#migration-card').getByRole('button', { name: '重新导入同一本旧书', exact: true });
     await reimportButton.waitFor();
@@ -328,7 +333,7 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
   }
 });
 
-test('遵循原书规模（23 章尾段）：成本提示、目标章数随原稿、筹备链与整包放行', timeout, async () => {
+test('遵循原书规模（23 章尾段）：成本提示、目标章数随原稿、筹备链与整包自动应用', timeout, async () => {
   const base = mkdtempSync(join(tmpdir(), 'inkstone-migration-scale-e2e-'));
   const profile = join(base, 'profile'); mkdirSync(profile);
   const original = join(base, '长原书.txt'); writeFileSync(original, sourceText23, 'utf8');
@@ -381,7 +386,7 @@ test('遵循原书规模（23 章尾段）：成本提示、目标章数随原�
     assert.match(prepText, /已按旧书结构设置/);
     assert.match(prepText, /明显增加|更高/);
     await page.locator('#formal-preparation-card').getByRole('button', { name: '开始准备', exact: true }).click();
-    book = await waitProject(profile, b => Boolean(b.production.plan) && b.production.phase === 'ready', '遵循原书规模筹备放行', 90000);
+    book = await waitProject(profile, b => Boolean(b.production.plan) && b.production.phase === 'ready', '遵循原书规模筹备自动应用', 90000);
     assert.equal(book.production.plan.segments.length, 2);
     assert.equal(book.production.plan.segments[0].firstChapterId, book.chapters[0].id);
     assert.equal(book.production.plan.segments[0].lastChapterId, book.chapters[19].id);

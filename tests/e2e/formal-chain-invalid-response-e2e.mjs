@@ -23,7 +23,7 @@ test('筹备 invalid-response 同线路自动重试两次，三次失败保留�
     await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-response'; });
     await page.locator('#dialog').getByRole('button', { name: '准备下一批', exact: true }).click();
-    await until(() => load().production.preparation, '未留下失败现场');
+    await until(() => { const s = load().production; return s.preparation && s.preparation.state !== 'running'; }, '未留下失败现场');
     const p = load().production;
     assert.equal(p.usedCalls, 3, '首次失败和两次自动重试各计一次调用');
     assert.equal(p.preparation.state, 'failed');
@@ -84,7 +84,7 @@ test('筹备 invalid-response 自动重试后仍格式失败：共享两次重�
     await openHomeProject(page, seeded.title);
     await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
     await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
-    await until(() => load().production.preparation, '未到达停止现场');
+    await until(() => { const s = load().production; return s.preparation && s.preparation.state !== 'running'; }, '未到达停止现场');
     const stopped = load().production;
     assert.equal(stopped.usedCalls, 5, '预置 2 次加本批 3 次：响应异常重试与格式修正共享 2 次自动重试');
     assert.equal(stopped.preparation.state, 'failed');

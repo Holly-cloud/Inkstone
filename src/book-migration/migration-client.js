@@ -1,6 +1,7 @@
 import { failureCode, transportFailureCopy } from '../model-access/failures.js';
 import { parseReplyJson, repairReplyQuotes } from '../model-access/reply-json.js';
 import { dialogCopy } from '../shared/ui/dialog.js';
+import { preparationEditLocked, preparationLockMessage } from '../project/formal-production.js';
 import {
   bindChapterTargets, buildExtractBatches, checkPlanLeak, checkProfileLeak, checkCandidateBody, computeChapterTargets, confirmProfile,
   estimateMigrationCalls, forbiddenTerms, mappingDraftText, migrationModeLabel, migrationSourceCostNote, migrationStage, migrationStepOf,
@@ -82,7 +83,7 @@ function genericFailure(error) {
   return happened + ' 旧书分析进度已保存在本机，可点「继续分析」重试；已发出的调用可能已计费。';
 }
 
-export function createMigrationController({ desktop, generate, roleLineLabel, notice, render, showDialog, dialog, saveBook, getBook, getCurrentChapter, canDraft }) {
+export function createMigrationController({ desktop, generate, roleLineLabel, notice, render, showDialog, dialog, saveBook, updateBook, getBook, getCurrentChapter, canDraft, editLocked }) {
   const states = new Map();
   const guards = new Map();
   const jobs = new Map();
@@ -204,6 +205,8 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       chapters: ui.chapters, estimate, resumeAnalysis: Boolean(analysis && ['paused','failed'].includes(analysis.state)),
       migrationRouteLabel: migrationRoleLabel(), planWindow: planWindow(book),
       targetPreview: targets, mappingFormSettings: settings,
+      mappingStale: Boolean(book.production?.plan && (book.production.plan.mappingVersion ?? 1) !== (book.migration.confirmedMapping?.mappingVersion ?? 1)),
+      editLocked: typeof editLocked === 'function' ? Boolean(editLocked(book)) : preparationEditLocked(book, { busy: Boolean(ui.busy || ui.mapBusy || ui.reviewBusy) }),
       chapterChecks: checks,
       checksSummary: checks.length ? { checked: checks.length, hard: checks.filter(c => c.hard).length, unavailable: checks.filter(c => c.available === false).length } : null,
       rhythmNotes: (book.production?.plan || book.production?.pendingPlan) ? rhythmComparison(book, book.production.plan ?? book.production.pendingPlan) : [],
@@ -537,6 +540,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const analysis = m.analysis;
     analysis.usedCalls += 1;
     recordModel(book, 'migration-map');
+    m.mappingRunning = true;
     await saveBook(book).catch(() => {});
     try {
       const input = { projectId: book.id, profile: profileCore(profile), settings };
@@ -554,12 +558,15 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         if (leak.hard) warning = '新书设定与旧书存在重合或命中不想保留的内容，更像换皮：建议重设主要冲突、如何解决与胜利的代价后重新生成。';
       }
       m.mapping = { version: (m.mapping?.version ?? 0) + 1, profileHash: profile.hash, draft, warning, findings, settings, generatedAt: new Date().toISOString() };
+      delete m.mappingRunning;
       ui.mapBusy = false;
       ui.step = 3;
       await saveBook(book);
       notice('新书设定草案已生成，请核对后确认新书设定。');
     } catch (error) {
+      delete m.mappingRunning;
       ui.mapBusy = false; render();
+      await saveBook(book).catch(() => {});
       notice(genericFailure(error));
     }
   }
@@ -588,17 +595,17 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       if (m.source?.sourceId) { try { await unwrap(desktop.migrationWriteForbidden(book.id, m.source.sourceId, terms)); } catch {} }
       m.confirmedMapping = confirmedMapping;
       clearGuard(book.id);
-      // 映射版本变化后旧候选依据已经不同，主进程校验会要求重建；已发布计划保持不动。
+      // 映射版本变化后旧候选依据已经不同，主进程校验会要求重建；已应用计划保持不动。
       ui.step = 4; ui.busy = false; ui.mapEditing = false;
       await saveBook(book);
-      notice(previous ? '已更新新书设定（第 ' + mappingVersion + ' 版）；旧候选需重建，已定稿的写作计划未改动。' : '新书设定已确认，可前往「准备进度」开始准备。');
+      notice(previous ? '已更新新书设定（第 ' + mappingVersion + ' 版）；旧工作内容需重新生成，已应用的写作计划未改动。' : '新书设定已确认，可前往「准备进度」开始准备。');
     } catch (error) { ui.busy = false; render(); notice(error.message); }
   }
 
   async function runReview(book) {
     const ui = uiOf(book), m = book.migration, chapter = typeof getCurrentChapter === 'function' ? getCurrentChapter() : null;
     if (!chapter?.body?.trim()) { notice('当前章还没有正文。'); return; }
-    if (!book.production?.plan) { notice('写作计划定稿后才能点评正文。'); return; }
+    if (!book.production?.plan) { notice('写作计划应用后才能点评正文。'); return; }
     if (ui.reviewBusy) return;
     ui.reviewBusy = true; render();
     m.analysis ??= { callLimit: 0, usedCalls: 0, reviewCalls: 0, state: 'done', progress: {} };
@@ -627,6 +634,45 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     }
   }
 
+  function openConfirmedSettings(book, m, ui) {
+    const confirmed = m.confirmedMapping, draft = confirmed.reconstruction ?? {};
+    const lines = (arr, fill) => (arr ?? []).map(item => fill(item).join('|')).join('\n');
+    const html = '<label>新题材<input name="newGenre" maxlength="60" value="' + escapeHtml(confirmed.newGenre ?? '') + '"></label>'
+      + '<label>新书的主线与结局<textarea name="premise" rows="3">' + escapeHtml(confirmed.premise ?? '') + '</textarea></label>'
+      + '<label>世界设定方向<textarea name="worldDirection" rows="2">' + escapeHtml(confirmed.worldDirection ?? '') + '</textarea></label>'
+      + '<label>主角起点<textarea name="protagonist" rows="2">' + escapeHtml(confirmed.protagonist ?? '') + '</textarea></label>'
+      + '<label>主要角色方向<textarea name="characters" rows="2">' + escapeHtml(confirmed.characters ?? '') + '</textarea></label>'
+      + '<label>不想保留的旧书内容<input name="forbidden" maxlength="600" value="' + escapeHtml(confirmed.forbidden ?? '') + '"></label>'
+      + '<label>改写方式<select name="strategy"><option value="守住节奏与爽点位"' + ((confirmed.strategy ?? '守住节奏与爽点位') === '守住节奏与爽点位' ? ' selected' : '') + '>保留旧书的起伏与回报</option></select></label>'
+      + '<label>新书世界规则（每行一条）<textarea name="recWorldRules" rows="2">' + escapeHtml((draft.worldRules ?? []).join('\n')) + '</textarea></label>'
+      + '<label>主要冲突<textarea name="recConflict" rows="2">' + escapeHtml(draft.conflict ?? '') + '</textarea></label>'
+      + '<label>如何解决<textarea name="recSolutions" rows="2">' + escapeHtml(draft.solutions ?? '') + '</textarea></label>'
+      + '<label>胜利的代价<textarea name="recCosts" rows="2">' + escapeHtml(draft.costs ?? '') + '</textarea></label>'
+      + '<label>留下的影响<textarea name="recConsequences" rows="2">' + escapeHtml(draft.consequences ?? '') + '</textarea></label>'
+      + '<label>角色作用（每行：旧书角色编号|姓名|想要什么|遇到什么阻碍|成长变化）<textarea name="recCharacters" rows="3">' + escapeHtml(lines(draft.characters, c => [c.slotId, c.name, c.motivation, c.obstacle, c.arc])) + '</textarea></label>'
+      + '<label>读者期待与回报（每行：编号|铺垫|压抑|回报|升级）<textarea name="recPayoffs" rows="3">' + escapeHtml(lines(draft.payoffDesign, c => [c.chainId, c.setup, c.pressure, c.payoff, c.upgrade])) + '</textarea></label>'
+      + '<label>说明<textarea name="recNotes" rows="2">' + escapeHtml(draft.notes ?? '') + '</textarea></label>';
+    showDialog('编辑新书设定', '<p class="prep-drawer-lead">保存即更新当前新书设定；不会自动改写已生成的写作计划或正文，只标记它们仍基于旧设定。</p>' + html, async (values) => {
+      const linesOf = key => String(values.get(key) ?? '').split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+      const patch = {
+        ...Object.fromEntries(['newGenre', 'premise', 'worldDirection', 'protagonist', 'characters', 'forbidden', 'strategy'].map(key => [key, String(values.get(key) ?? '').trim()])),
+        reconstruction: normalizeMappingDraft({
+          worldRules: linesOf('recWorldRules'), conflict: String(values.get('recConflict') ?? '').trim(),
+          solutions: String(values.get('recSolutions') ?? '').trim(), costs: String(values.get('recCosts') ?? '').trim(),
+          consequences: String(values.get('recConsequences') ?? '').trim(),
+          characters: linesOf('recCharacters').map(line => { const [slotId = '', name = '', motivation = '', obstacle = '', arc = ''] = line.split('|').map(x => x.trim()); return { slotId, name, motivation, obstacle, arc }; }),
+          payoffDesign: linesOf('recPayoffs').map(line => { const [chainId = '', setup = '', pressure = '', payoff = '', upgrade = ''] = line.split('|').map(x => x.trim()); return { chainId, setup, pressure, payoff, upgrade }; }),
+          notes: String(values.get('recNotes') ?? '').trim(),
+        }),
+      };
+      if (typeof updateBook !== 'function') throw new Error('当前入口不能保存新书设定。');
+      const summary = await updateBook(book, { migration: patch });
+      notice('已更新新书设定并保存' + (summary?.applied ? '并应用' : '') + '；已生成计划与正文仍基于旧设定，未自动改写。');
+      render();
+      return false;
+    }, '保存新书设定', '', 'form');
+  }
+
   async function handleAction(name, value, data) {
     const book = getBook?.();
     if (!book?.migration) { render(); return false; }
@@ -643,6 +689,10 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     }
     if (busyAnalysis && !['migration-pause-analysis', 'migration-step'].includes(name)) { notice('旧书分析正在运行，请先暂停或等待完成。'); return true; }
     if (ui.busy || ui.mapBusy || ui.reviewBusy) return true;
+    const editBlocked = typeof editLocked === 'function' ? editLocked(book) : preparationEditLocked(book);
+    if (editBlocked && ['migration-confirm-profile', 'migration-generate-map', 'migration-save-mapping', 'migration-confirm-mapping', 'migration-edit-confirmed', 'migration-commit-source', 'migration-commit-index', 'migration-edit-index', 'migration-clear-source', 'migration-review', 'migration-check-chapter'].includes(name)) {
+      notice(preparationLockMessage); return true;
+    }
     const locked = planLocked(book);
     switch (name) {
       case 'migration-choose-source': {
@@ -688,7 +738,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       case 'migration-commit-source': await commitSource(book, ui, false); return true;
       case 'migration-commit-index': await commitSource(book, ui, true); return true;
       case 'migration-edit-index': {
-        if (locked) { notice('写作计划已可使用，参考旧书资料只能查看。'); return true; }
+        if (locked) { notice('旧书原文与分章索引保持只读；确认旧书结构后不能修改分章索引。'); return true; }
         if (m.profile) { notice('已生成旧书结构后不能直接修改章节；如需大改，请先删除旧书副本和分析结果，再重新导入分析。'); return true; }
         const chapters = await ensureChapters(book);
         if (!chapters) { notice('无法读取章节清单，请重新导入旧书。'); return true; }
@@ -765,6 +815,12 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         return true;
       }
       case 'migration-confirm-mapping': await confirmMapping(book); return true;
+      case 'migration-edit-confirmed': {
+        if (!m.confirmedMapping?.confirmedAt) { notice('还没有确认新书设定，请先确认。'); return true; }
+        if (preparationEditLocked(book, { busy: busyAnalysis || ui.mapBusy || ui.busy })) { notice(preparationLockMessage); return true; }
+        openConfirmedSettings(book, m, ui);
+        return true;
+      }
       case 'migration-review': await runReview(book); return true;
       case 'migration-check-chapter': {
         const current = typeof getCurrentChapter === 'function' ? getCurrentChapter() : null;
@@ -774,7 +830,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         const result = checkCandidateBody(current.body, guard?.sourceText ?? '', guard?.forbidden ?? []);
         current.migrationCheck = { ...result, revision: current.version };
         await saveBook(book);
-        notice(result.hard ? '本章新旧内容重复检查仍有严重问题（命中不想保留的旧书内容，或与旧书原文大段重合），请改写命中处后重新检查；问题未处理不能定稿。' : !result.available ? '旧书不在，旧书原文比对不可用；已按不想保留的旧书内容重新检查。' : result.findings.length ? '本章新旧内容重复检查有提示项，建议核对后改写。' : '本章新旧内容重复检查通过。');
+        notice(result.hard ? '本章新旧内容重复检查仍有严重问题（命中不想保留的旧书内容，或与旧书原文大段重合），请改写命中处后重新检查；问题未处理不能通过审阅。' : !result.available ? '旧书不在，旧书原文比对不可用；已按不想保留的旧书内容重新检查。' : result.findings.length ? '本章新旧内容重复检查有提示项，建议核对后改写。' : '本章新旧内容重复检查通过。');
         return true;
       }
       default: return false;
@@ -823,6 +879,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     invalidateGuard(bookId) { guards.delete(bookId); },
     migrateRoleLabel: migrationRoleLabel,
     isAnalyzing(bookId) { return jobs.has(bookId); },
+    isBusy(bookId) { const ui = states.get(bookId); return jobs.has(bookId) || Boolean(ui?.busy || ui?.mapBusy || ui?.reviewBusy); },
     abortAll() { for (const job of jobs.values()) job.controller.abort(); },
   };
 }

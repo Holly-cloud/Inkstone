@@ -225,7 +225,7 @@ function stepTwo(vm) {
     + '<div class="prep-acc-body"><div class="prep-seg-list">' + segRows + '</div><div class="prep-block-foot">' + button('查看全部 ' + segments.length + ' 段', 'prep-drawer', { style: 'toolbar small', data: { drawer: 'blueprint', section: 'segments' } }) + '</div></div></details>'
     + collapsedRows
     + '</div>');
-  parts.push('<div class="prep-card-foot"><button type="button" class="button toolbar" data-action="prep-drawer" data-drawer="blueprint" data-section="segments">查看完整旧书结构</button><span class="prep-note">旧书结构已确认，只能查看；如需修改，要重新生成写作计划。</span></div>');
+  parts.push('<div class="prep-card-foot"><button type="button" class="button toolbar" data-action="prep-drawer" data-drawer="blueprint" data-section="segments">查看完整旧书结构</button><span class="prep-note">旧书结构已确认；旧书原文与分章索引保持只读。</span></div>');
   return parts.join('');
 }
 
@@ -291,7 +291,7 @@ function stepThree(vm) {
     };
     const blocks = mappingBlocks(vm, data, true);
     parts.push(blocks.head + blocks.grid + blocks.rows);
-    parts.push('<div class="prep-card-foot"><button type="button" class="button toolbar" data-action="prep-drawer" data-drawer="mapping-plan">查看完整新书设定</button><span class="prep-note">新书设定已确认，只能查看；需要修改时请重新生成新书设定。</span></div>');
+    parts.push('<div class="prep-card-foot">' + button('编辑新书设定', 'migration-edit-confirmed', { style: 'primary', disabled: vm.editLocked }) + '<button type="button" class="button toolbar" data-action="prep-drawer" data-drawer="mapping-plan">查看完整新书设定</button><span class="prep-note">' + (vm.editLocked ? 'AI 正在生成或改写，本批结束后即可编辑筹备内容。' : '已确认的新书设定可继续编辑；保存即更新当前设定，不会自动改写已生成计划或正文。') + '</span></div>');
     return parts.join('');
   }
   // 未确认且有草案：摘要 + 可编辑字段（保留旧交互），确认按钮受核心字段校验约束
@@ -353,9 +353,10 @@ function stepFour(vm) {
     const checks = vm.checksSummary;
     const rhythmNotes = vm.rhythmNotes ?? [];
     const chapter = vm.currentChapter;
-    const warningsList = '<ul class="prep-notes-list"><li>后续沿用正常的准备、内容检查、定稿和逐章写作流程；生成内容时只参考整理后的旧书结构和已确认的新书设定，不会带入旧书原文、中间稿或不想保留的旧书内容。</li>'
-      + '<li>写作计划定稿后，旧书结构和新书设定只能查看，不能修改；如需修改，必须重新生成写作计划，已写章节不会被改动。</li></ul>';
+    const warningsList = '<ul class="prep-notes-list"><li>后续沿用正常的准备、内容检查与逐章写作流程；生成内容时只参考整理后的旧书结构和已确认的新书设定，不会带入旧书原文、中间稿或不想保留的旧书内容。</li>'
+      + '<li>旧书原文与分章索引保持只读；新书设定可随时编辑，保存即更新当前设定，不会自动改写已生成计划或正文。</li></ul>';
     parts.push('<section class="prep-card"><div class="prep-card-head"><h2 class="prep-card-title">开始准备前的检查</h2>' + prepPill('都已完成', 'ok') + '<span class="prep-head-note">沿用正常的准备流程</span></div>'
+      + (vm.mappingStale ? '<p class="prep-note" data-migration-settings-stale role="status">新书设定已更新；当前写作计划与已生成内容仍基于旧设定，未自动改写；重新生成筹备后会使用新设定。</p>' : '')
       + '<ul class="prep-check-list">'
       + '<li><span class="prep-tick">✓</span>旧书结构已确认 <em>第 ' + escape(vm.profile.version ?? 1) + ' 版 · ' + escape(String(vm.profile.hash || '').slice(0, 12)) + '…</em></li>'
       + '<li><span class="prep-tick">✓</span>新书设定已确认 <em>第 ' + escape(confirmed.mappingVersion ?? 1) + ' 版 · ' + escape(confirmed.newGenre || '') + '</em></li>'
@@ -377,7 +378,7 @@ function stepFour(vm) {
       + '</section>');
     if (chapter) {
       const check = chapter.check;
-      const checkText = check ? (check.hard ? '本章新旧内容重复检查有严重问题（命中不想保留的旧书内容或与旧书原文重合），改写后重新检查；问题未处理不能定稿。' : !check.available ? '旧书不在，旧书原文比对不可用；已检查不想保留的旧书内容。' : check.findings.length ? '本章新旧内容重复检查有提示项：' + check.findings.map((f) => f.message).join(' ') : '本章新旧内容重复检查通过。') : chapter.staleCheck ? '正文已改，上次检查已失效；可点「检查当前章」重新核对。' : '本章尚未做过新旧内容重复检查（生成或重写时自动检查）。';
+      const checkText = check ? (check.hard ? '本章新旧内容重复检查有严重问题（命中不想保留的旧书内容或与旧书原文重合），改写后重新检查；问题未处理不能通过审阅。' : !check.available ? '旧书不在，旧书原文比对不可用；已检查不想保留的旧书内容。' : check.findings.length ? '本章新旧内容重复检查有提示项：' + check.findings.map((f) => f.message).join(' ') : '本章新旧内容重复检查通过。') : chapter.staleCheck ? '正文已改，上次检查已失效；可点「检查当前章」重新核对。' : '本章尚未做过新旧内容重复检查（生成或重写时自动检查）。';
       parts.push('<section class="prep-card" data-migration-chapter-check><div class="prep-card-head"><h2 class="prep-card-title">当前章节</h2><span class="prep-head-note">' + escape(chapter.title || '') + '</span></div>'
         + '<div class="prep-tool-row"><div><strong>本章新旧内容重复检查</strong>' + (check?.hard ? prepPill('有问题', 'danger') : check && check.findings?.length ? prepPill('有提示', 'warn') : check ? prepPill('通过', 'ok') : prepPill('未检查', 'neutral')) + '<p class="prep-note">' + escape(checkText) + '</p></div>'
         + button('检查当前章', 'migration-check-chapter', { style: 'toolbar', disabled: !chapter.hasBody }) + '</div></section>');

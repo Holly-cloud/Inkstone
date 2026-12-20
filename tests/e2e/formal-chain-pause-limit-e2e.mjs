@@ -37,7 +37,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     await page.locator('#toast').filter({ hasText: '已暂停准备：停在第 3/19 批。' }).waitFor();
 
     const paused = load().production;
-    assert.equal(paused.phase, 'plan', '暂停不放行');
+    assert.equal(paused.phase, 'plan', '暂停不应用计划');
     assert.equal(paused.preparation.state, 'paused');
     assert.equal(paused.preparation.index, 3);
     assert.equal(paused.attempt, undefined, '停下后不留半截额度占位');
@@ -146,7 +146,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     await page.locator('#toast').filter({ hasText: '准备停在第 3/19 批' }).waitFor();
 
     const stopped = load().production;
-    assert.equal(stopped.phase, 'plan', '失败不放行');
+    assert.equal(stopped.phase, 'plan', '失败不应用计划');
     assert.equal(stopped.usedCalls, 3, '第 3 批占了额度但没有收进来');
     for (const kind of ['story', 'world']) assert.deepEqual(stopped.pendingPlan[kind], p.pendingPlan[kind]);
     assert.equal(stopped.pendingPlan.timeline, undefined, '失败批次没有写入候选');
@@ -167,7 +167,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(await panel.locator('[data-action="production-run"]').count(), 1, '失败标签保留重试入口');
     for (const kind of ['story', 'world']) {
       await page.locator('.prep-tab[data-value="' + kind + '"]').click();
-      await panel.getByText('候选 · 待定稿').waitFor();
+      await panel.getByText('当前工作内容').waitFor();
       assert.match(await panel.innerText(), kind === 'story' ? /核心主题/u : /许灯/u);
     }
     for (const kind of ['volumes', 'segments', 'outlines']) {
@@ -187,22 +187,22 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.equal(load().production.usedCalls, 4, '手动重试只占一次额度');
     await page.click('[data-action="production-chain"]');
     await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
-    await until(() => load().production.phase === 'ready', '续跑没有跑到放行');
+    await until(() => load().production.phase === 'ready', '续跑没有跑到自动应用');
     const resumed = load();
     await overview.getByText(/19 \/ 19 批全部完成/u).waitFor();
     // 历史记录平铺：不用点开就能读到；批次链没有折叠层。
-    assert.doesNotMatch(await overview.innerText(), /已处理的历史记录|失败回看|等待模型返回时，本机超时/u, '重试成功并放行后旧失败不再挂到页面');
-    assert.equal(await page.locator('#formal-preparation-card .preparation-blocker').count(), 0, '放行后不残留阻塞项');
+    assert.doesNotMatch(await overview.innerText(), /已处理的历史记录|失败回看|等待模型返回时，本机超时/u, '重试成功并应用后旧失败不再挂到页面');
+    assert.equal(await page.locator('#formal-preparation-card .preparation-blocker').count(), 0, '应用后不残留阻塞项');
     assert.equal(await overview.locator('details.batch-group').count(), 6, '生成阶段使用六个折叠块');
     assert.equal(await overview.locator('.batch-panel').count(), 6, '六个阶段明细都在 DOM');
     assert.equal(await overview.locator('.batch-panel:visible').count(), 1, '默认只展开当前阶段的明细');
     assert.doesNotMatch(await overview.innerText(), /失败回看|批次失败|重试本批/u);
     assert.equal(resumed.production.usedCalls, 20, '失败那次不重跑，剩下 15 批续上');
     assert.equal(resumed.production.pendingPlan, null);
-    assert.equal(resumed.production.preparation, undefined, '放行后清掉停止现场');
+    assert.equal(resumed.production.preparation, undefined, '应用后清掉停止现场');
     assert.deepEqual(validateReleasedPlan(resumed, resumed.production.plan), []);
     assert.equal(resumed.chapters.filter(chapter => chapter.writingBrief).length, 60);
-    console.log('✓ 失败停在第 3 批（本机超时），已完成 2 批保留；恢复后续跑剩余 17 批到放行，共 20 次调用');
+    console.log('✓ 失败停在第 3 批（本机超时），已完成 2 批保留；恢复后续跑剩余 17 批到自动应用，共 20 次调用');
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });

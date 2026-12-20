@@ -55,7 +55,7 @@ async function launch(dir) {
   return { app, page, profile, book, until, dialogOpen, dialogClosed };
 }
 
-test('筹备运行中可切换首页/作品/设置/规则/模型岗位，仅运行作品写锁与暂停后放行', { timeout: 180000 }, async () => {
+test('筹备运行中可切换首页/作品/设置/规则/模型岗位，仅运行作品写锁与暂停后应用计划', { timeout: 180000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-window-switch-');
   let app;
   try {
@@ -127,11 +127,8 @@ test('筹备运行中可切换首页/作品/设置/规则/模型岗位，仅运�
     await page.locator('#dialog [data-action="close-dialog"]').first().click();
     await dialogClosed();
     await page.locator('.page-rail-item[data-value="basics"]').click();
-    await page.locator('[data-action="dock"][data-value="rules"]').click();
-    await page.waitForFunction(() => document.querySelector('#rules-dialog')?.open === true);
-    await page.screenshot({ path: join(shots, '改后-06-写作规则窗口-1424x921.png') });
-    await page.locator('#rules-dialog [data-action="rules-close"]').click();
-    await page.waitForFunction(() => document.querySelector('#rules-dialog')?.open !== true);
+    assert.equal(await page.locator('[data-action="dock"][data-value="rules"]').isDisabled(), true, '准备运行中写作规则入口锁定禁用');
+    await page.screenshot({ path: join(shots, '改后-06-写入锁-1424x921.png') });
     await page.locator('.topbar [data-action="export"]').click();
     await dialogOpen();
     assert.equal(await page.locator('#dialog-title').innerText(), '导出作品');
@@ -146,9 +143,10 @@ test('筹备运行中可切换首页/作品/设置/规则/模型岗位，仅运�
     await page.locator('.nav [data-value="project"]').click();
     await page.locator('.page-rail-item[data-value="basics"]').waitFor();
 
-    // 5) 运行作品的局部写锁仍在：编辑作品被拒并提示先暂停。
-    await page.getByRole('button', { name: '编辑作品', exact: true }).click();
-    await page.locator('#toast').filter({ hasText: '请先暂停或等准备批次完成。' }).waitFor();
+    // 5) 运行作品的局部写锁仍在：筹备编辑入口禁用并显示锁提示。
+    assert.equal(await page.getByRole('button', { name: '编辑作品', exact: true }).isDisabled(), true, '运行中筹备编辑入口禁用');
+    await page.locator('[data-prep-lock-hint]').first().waitFor();
+    assert.match(await page.locator('[data-prep-lock-hint]').first().innerText(), /AI 正在生成或改写/u);
     assert.equal(await page.locator('#dialog').evaluate((node) => node.open), false, '写操作弹窗不应打开');
     await page.screenshot({ path: join(shots, '改后-08-运行中写锁提示-1424x921.png') });
     await page.locator('.page-rail-item[data-value="prep"]').click();
@@ -166,24 +164,31 @@ test('筹备运行中可切换首页/作品/设置/规则/模型岗位，仅运�
     await page.locator('.home-scroll').waitFor();
     await openHomeProject(page, titleA);
     await page.locator('#formal-preparation-card .preparation-state').filter({ hasText: '已暂停' }).waitFor();
+    await page.locator('.page-rail-item[data-value="basics"]').click();
+    assert.equal(await page.locator('[data-action="dock"][data-value="rules"]').isEnabled(), true, '暂停后写作规则恢复可编辑');
+    await page.locator('[data-action="dock"][data-value="rules"]').click();
+    await page.waitForFunction(() => document.querySelector('#rules-dialog')?.open === true);
+    await page.locator('#rules-dialog [data-action="rules-close"]').click();
+    await page.waitForFunction(() => document.querySelector('#rules-dialog')?.open !== true);
+    await page.locator('.page-rail-item[data-value="prep"]').click();
     await page.locator('#formal-preparation-card .button.primary').click();
     await dialogOpen();
     await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
     await page.locator('#formal-preparation-card .prep-live').waitFor();
     assert.ok(book(titleA).usedCalls >= paused.usedCalls, '继续后从已保存批次接上');
 
-    // 7) 离页（回首页）等后台跑完：不强制跳页，完成后回到作品可见已放行与完整计划。
+    // 7) 离页（回首页）等后台跑完：不强制跳页，完成后回到作品可见计划已应用与完整计划。
     await page.locator('.topbar .brand').click();
     await page.locator('.home-scroll').waitFor();
-    await until(() => book(titleA).phase === 'ready', '离页后连续筹备没有跑完放行', 150000);
+    await until(() => book(titleA).phase === 'ready', '离页后连续筹备没有跑完自动应用', 150000);
     await page.waitForTimeout(300);
     assert.equal(await page.locator('.home-scroll').count(), 1, '后台完成后不抢走首页');
     const done = book(titleA);
     assert.ok(done.usedCalls >= 9 && done.usedCalls <= 30, '暂停中止的在途调用可能多计一次，但仍在额度内');
     assert.equal(done.plan?.outlines?.length, 20);
     await openHomeProject(page, titleA);
-    await page.locator('#formal-preparation-card .preparation-state').filter({ hasText: '已完成' }).waitFor();
-    await page.screenshot({ path: join(shots, '改后-09-完成后放行-1424x921.png') });
+    await page.locator('#formal-preparation-card .preparation-state').filter({ hasText: '准备完成' }).waitFor();
+    await page.screenshot({ path: join(shots, '改后-09-完成后自动应用-1424x921.png') });
   } catch (error) { console.error(error.message); throw error; }
   finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });

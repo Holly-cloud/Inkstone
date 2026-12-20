@@ -35,7 +35,7 @@ const fieldLabels = {
   threads: '伏笔安排',
   writingRules: '写作规则', rules: '规则清单（编号与启用状态）',
   previous: '上一章', bodyEnding: '本章已写结尾', continuation: '已写分段结尾', target: '待改段落', context: '前后文段落',
-  finalizedBoundary: '可改范围（定稿与草稿段落）', excerpt: '被引用正文片段', reviewExcerpt: '待审正文片段', text: '作者输入',
+  finalizedBoundary: '可改范围（已锁定与草稿段落）', excerpt: '被引用正文片段', reviewExcerpt: '待审正文片段', text: '作者输入',
   annotation: '批注内容',
   referencedExcerpt: '被引用原文',
   history: '历史提案', reviewProposals: '待审提案索引', reviewRevisions: '已采纳修订索引',
@@ -53,10 +53,11 @@ const fieldLabels = {
 
 // 各任务回包里，软件认得的字段 -> [结构名, 接下来去哪儿]
 const receiveFields = {
-  'formal-chapter': { text: ['正文', '通过检查及事实提取后写入正本'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
+  'formal-chapter': { text: ['正文', '通过检查后进入待审稿候选，由作者通过审阅'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
   'formal-prose-repair': { paragraphs: ['段落改写', '只替换命中段落后复验整章'] },
   'formal-handoff': { handoffs: ['交接候选', '按正文原句核验，成功后写入'], facts: ['事实候选', '按正文原句核验后更新事实账本'], characters: ['角色状态候选', '按正文原句核验后更新角色状态'], mentions: ['他人转述候选', '按正文原句核验后更新转述线索'] },
-  'formal-prepare': { result: ['计划候选', '进入待审计划，作者确认后才替换每章写作安排'] },
+  'formal-approval-extract': { handoffs: ['交接候选', '按候选正文原句核验，通过审阅时原子写入'], facts: ['事实候选', '按候选正文原句核验后随通过审阅入账'], characters: ['角色状态候选', '按候选正文原句核验后随通过审阅更新'], mentions: ['他人转述候选', '按候选正文原句核验后随通过审阅更新'] },
+  'formal-prepare': { result: ['计划候选', '保存为工作内容，六类齐备并通过校验后自动应用'] },
   assistant: {
     message: ['助手回复', '直接显示给作者'],
     changes: ['修改提议', '写入前必须经作者确认'],
@@ -82,11 +83,11 @@ const receiveFields = {
 
 // 纯文本回包 -> [结构名, 接下来去哪儿]
 const textDestinations = {
-  'formal-chapter': ['正文', '通过检查及事实提取后写入正本'],
+  'formal-chapter': ['正文', '通过检查后进入待审稿候选，由作者通过审阅'],
   'formal-prose-repair': ['段落改写', '只替换命中段落后复验整章'],
   draft: ['正文候选', '进入本章待审区，未写入正文'],
   review: ['审阅建议', '只给作者看，不通过也不退回'],
-  outline: ['每章写作安排候选', '进入待审计划，作者确认后才替换每章写作安排'],
+  outline: ['每章写作安排候选', '写入前由作者确认'],
   brainstorm: ['构思建议', '只给作者看，供作者挑选'],
   dialogue: ['台词正文', '给作者看，不自动写入正文'],
   intro: ['简介候选', '作为简介修改项，等作者确认'],
@@ -95,8 +96,9 @@ const textDestinations = {
   'rule-polish': ['规则建议', '作者采用后才保存'],
   'trial-chapter': ['试用章节正文', '进入试用章待审区'],
   assistant: ['助手回复', '直接给作者看'],
-  'formal-prepare': ['计划候选', '进入待审计划'],
+  'formal-prepare': ['计划候选', '保存为工作内容，六类齐备并通过校验后自动应用'],
   'formal-handoff': ['交接结果', '核验后更新本章资料'],
+  'formal-approval-extract': ['交接结果', '通过审阅时与正本同一事务写入'],
 };
 
 const unknownSource = '未登记来源';

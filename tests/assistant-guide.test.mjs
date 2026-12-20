@@ -49,9 +49,9 @@ test('准备调用用完时不再催下一批', () => {
   assert.match(now.text, /已经用完（3\/3）/);
 });
 
-test('准备齐了转放行，放行后转起稿第一章', async () => {
+test('准备内容齐备后提示自动应用，应用后转起稿第一章', async () => {
   const book = await prepare();
-  assert.equal(step(book).key, 'plan:release');
+  assert.equal(step(book).key, 'plan:apply');
   releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
   const now = step(book);
   assert.equal(now.key, 'write:' + book.chapters[0].id);
@@ -71,7 +71,7 @@ test('有待审稿时转为审阅建议，重核标记优先于它', async () =>
   assert.match(recheck.text, /先处理需重核的第 2 章（阻塞）/);
 });
 
-test('全书定稿后只剩续篇或收尾', async () => {
+test('全书通过审阅后只剩续篇或收尾', async () => {
   const book = await prepare();
   releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
   for (const chapter of book.chapters) chapter.state = '已完成';

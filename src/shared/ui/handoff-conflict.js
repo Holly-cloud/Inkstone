@@ -24,7 +24,7 @@ export function handoffConflictHtml(conflict, { actions = '' } = {}) {
 export function adoptedHandoffHtml(decisions) {
   if (!decisions?.length) return '';
   return '<section class="handoff-adopted" data-handoff-adopted role="status" aria-label="已按作者决定采信正文实际">'
-    + '<p><strong>已按你的决定采信正文实际</strong>，下游可继续生成；已发布计划与上一章正文均未改写。</p>'
+    + '<p><strong>已按你的决定采信正文实际</strong>，下游可继续生成；已应用的写作计划与上一章正文均未改写。</p>'
     + '<ul>' + decisions.map(row => '<li>' + escape((row.sourceChapterLabel || '来源章') + ' · ' + row.category + '：' + row.value)
       + (row.quote ? '（原句：「' + escape(row.quote) + '」）' : '') + '</li>').join('') + '</ul>'
     + '</section>';

@@ -2,17 +2,18 @@ import { dialogCopy } from '../shared/ui/dialog.js';
 import { failureCode, failureError, failureText, failureDiagnosticText, isInvalidResponseFailure, redactDiagnosticText } from '../model-access/failures.js';
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
 import { htmlToPlainText, nativePlainText, normalizePastedText } from './clipboard-text.js';
-import { formalWritingInput, finalizeFormal, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict, acknowledgeRecheck } from '../project/formal-writing.js';
+import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, approveFormalChapter, canApproveFormal, canApproveCurrentBody, formalDraftStale, handoffCurrent, migrationCheckFor, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict, acknowledgeRecheck } from '../project/formal-writing.js';
 import { handoffConflictHtml } from '../shared/ui/handoff-conflict.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView, isFirstPreparation } from '../project/formal-view.js';
-import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel, formalInput, formalInputProblem, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from '../project/formal-production.js';
+import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, applyPreparation, preparationComplete, preparationEditLocked, preparationLockMessage, updatePreparation, formalProgress, formalChainLabel, formalInput, formalInputProblem, hasImportedChapters, importedHandoffPending, importedHandoffIssues, volumeFunctions, arcTensions, arcEmotions } from '../project/formal-production.js';
 import { MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, formalImportIssue, materialAllowsBootstrap, materialBrief, materialKindLabel, materialSectionsPreview, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from '../project/material.js';
 import { bootstrapMaterialContext, formalContinuationSummary, formalWrittenScopeNote } from '../project/material-context.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject } from '../project/project-view.js';
+import { bookKindLabel, bookKindTag } from '../project/book-kind.js';
 import { outlinePage, directoryRows, editChapter } from '../chapters/chapter-views.js';
 import { libraryPage, editEntry, editFact } from '../story-library/library-view.js';
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
@@ -50,7 +51,7 @@ import { traceView } from '../model-access/trace-structure.mjs';
 import { createMigrationController } from '../book-migration/migration-client.js';
 import { isMigrationChoice, isMigrationProject, migrationReadyFor } from '../book-migration/migration-model.mjs';
 import { migrationRailGroup } from '../book-migration/migration-view.js';
-import { prepDrawerContent } from '../project/prep-drawer.js';
+import { prepDrawerContent, resolvePlanValue, resolveTimeline, sortTimelineEvents, STORY_FIELDS } from '../project/prep-drawer.js';
 import { techniquePromptInput, techniqueDigestOf, techniquesOf, setChapterOverride, clearChapterOverride, techniqueUsage } from '../techniques/model.mjs';
 import { originalityFindingKey, ackOriginality, originalityBlocked, chapterOriginalityReport, originalityGate } from '../techniques/originality.mjs';
 import { ensureTechniqueSources } from '../techniques/source-cache.mjs';
@@ -87,6 +88,11 @@ for (const book of db.projects) {
     importedHandoff.state = 'paused';
     importedHandoff.reason = '上次提取运行中断；不会自动调用。可重新提取。';
   }
+  if (book.production?.preparation?.state === 'running') {
+    book.production.preparation = { ...book.production.preparation, state: 'paused', reason: '上次准备运行中断；这一批没有保存，可重新发起本批。' };
+  }
+  if (book.production?.append?.running) delete book.production.append.running;
+  if (book.migration?.mappingRunning) delete book.migration.mappingRunning;
   const analysis = book.migration?.analysis;
   if (analysis?.state === 'running') {
     // 渲染层运行中的分析任务会随退出/重载消失；残留在快照里的 running 复位为 paused，才能继续跑。
@@ -132,7 +138,7 @@ let prepGroup = '';
 let prepDrawer = null;
 let prepDrawerTrigger = null;
 let modelGroup = '';
-// 放行后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
+// 计划应用后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
 let resetScroll = false;
 let editingChapter = '';
 let group = '人物';
@@ -187,9 +193,20 @@ function syncFormalChrome() {
 }
 // 正式任务绑定所属 workspace/book：运行态、写锁与保存都按任务自己的作品判定，切走后不误判。
 const ownsFormalJob = (book) => Boolean(formalJob && formalJob.workspace === db && formalJob.book === book);
+function runtimeTaskBusy(book) {
+  if (!book) return false;
+  if (ownsFormalJob(book)) return true;
+  if (activeHandoff && activeHandoff.projectId === book.id) return true;
+  if (project() === book) { if (session().job || trialJob?.book === book || reviewing > 0) return true; }
+  if (migrationController?.isBusy?.(book.id)) return true;
+  return false;
+}
+function preparationLocked(book) {
+  return preparationEditLocked(book, { busy: runtimeTaskBusy(book) });
+}
 function taskFlags(book) {
   const own = ownsFormalJob(book);
-  return { activeTask: own, otherTaskRunning: Boolean(formalJob && !own) };
+  return { activeTask: own, otherTaskRunning: Boolean(formalJob && !own), editLocked: preparationLocked(book), desktop: Boolean(desktop) };
 }
 function roleLineLabel(roleId) {
   const role = roleSettings?.roles?.find((item) => item.id === roleId);
@@ -198,13 +215,13 @@ function roleLineLabel(roleId) {
 }
 function formalUiState(book) {
   const own = formalJob && formalJob.workspace === db && formalJob.book === book ? formalJob : null;
-  return { running: Boolean(own), otherTaskRunning: Boolean(formalJob && !own), task: session().task, resultTab, batch: own?.batch, stage: own?.stage, batchStartedAt: own?.batchStartedAt,
+  return { running: Boolean(own), otherTaskRunning: Boolean(formalJob && !own), editLocked: preparationLocked(book), desktop: Boolean(desktop), task: session().task, resultTab, batch: own?.batch, stage: own?.stage, batchStartedAt: own?.batchStartedAt,
     routes: { prepare: roleLineLabel('plan'), draft: roleLineLabel('draft'), extract: roleLineLabel('extract') } };
 }
 function showsPreparationProgress(book) {
   return view === 'project' && project() === book && isFormal(book) && (!prepGroup || prepGroup === 'prep');
 }
-// 产出与发布组就地换卡：保住主滚动位置和键盘焦点，不重建整页。
+// 筹备产出与结果组就地换卡：保住主滚动位置和键盘焦点，不重建整页。
 function refreshResultsReader(book) {
   const card = document.getElementById('formal-results-card');
   if (!card || project() !== book || !isFormal(book)) return;
@@ -230,12 +247,12 @@ function refreshFormalProgress(book) {
 function prepDrawerMarkup(book) {
   let migrationVm = null;
   try { if (book.migration) migrationVm = migrationController.buildVm(book); } catch {}
-  const info = prepDrawerContent(book, prepDrawer, { migrationVm });
+  const info = prepDrawerContent(book, prepDrawer, { migrationVm, locked: preparationLocked(book) });
   const close = button('', 'prep-drawer-close', { graphic: 'close', title: '关闭详情', style: 'icon-button prep-drawer-close' });
   return '<div class="prep-drawer-backdrop" data-action="prep-drawer-close" aria-hidden="true"></div>'
     + '<aside class="prep-drawer" role="dialog" aria-modal="true" aria-labelledby="prep-drawer-title">'
     + '<header class="prep-drawer-head"><div><p class="prep-drawer-eyebrow">' + escape(info.eyebrow) + '</p><h2 class="prep-drawer-title" id="prep-drawer-title">' + escape(info.title) + '</h2></div>' + close + '</header>'
-    + '<div class="prep-drawer-body">' + info.html + '</div></aside>';
+    + '<div class="prep-drawer-body">' + (preparationLocked(book) ? '<p class="prep-note" data-prep-lock-hint role="status">AI 正在生成或改写，本批结束后即可编辑筹备内容。</p>' : '') + info.html + '</div></aside>';
 }
 function syncPrepDrawer(focusClose = false, restoreSection = '') {
   const existing = document.getElementById('prep-drawer-root');
@@ -289,8 +306,9 @@ const sessions = new WeakMap();
 const nav = [['project', 'outline', '写作准备'], ['write', 'pen', '正文'], ['models', 'sparkle', '模型设置']];
 const project = () => db.projects.find((item) => item.id === db.projectId);
 const rulesEditor = createRulesEditor({
-  rulesDialog, project, saveAndRender, notice,
-  persistRulePreference() { persist(); updateSaveIndicator(); },
+  rulesDialog, project, notice,
+  saveAndRender(message) { if (preparationLocked(project())) { notice(preparationLockMessage); return; } saveAndRender(message); },
+  persistRulePreference() { if (preparationLocked(project())) { notice(preparationLockMessage); return; } persist(); updateSaveIndicator(); },
 });
 const chapter = () => project()?.chapters.find((item) => item.id === db.chapterId);
 const session = () => {
@@ -330,6 +348,7 @@ const techniquesDialog = document.getElementById('techniques-dialog');
 const techniqueEditor = createTechniqueEditor({
   dialog: techniquesDialog, project,
   saveBook: async (book) => {
+    if (preparationLocked(book)) throw new Error(preparationLockMessage);
     persist(undefined, false, { workspace: db, book, chapterId: db.chapterId });
     if (desktop && !await latestSave) throw new Error('保存失败，请重试。');
     await ensureTechniqueSources(book);
@@ -525,7 +544,7 @@ function header() {
   return `<header class="topbar">
     <div class="brand-slot">
       <button class="brand" data-action="home" aria-label="返回首页" title="返回首页"><span class="brand-mark">${icon('brand')}</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong><span class="brand-home-icon" aria-hidden="true" title="首页">${icon('home')}</span></button>
-      <button class="project-switch" data-action="switcher" aria-label="切换作品">${icon('book')}<span>${escape(book.title)}</span>${icon('down')}</button>
+      <button class="project-switch" data-action="switcher" aria-label="切换作品：${escape(book.title)} · ${escape(bookKindLabel(book))}">${icon('book')}<span>${escape(book.title)}</span>${bookKindTag(book)}${icon('down')}</button>
     </div>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="top-actions">${taskTrigger(visibleTasks(), taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'settings', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}</div>
@@ -866,10 +885,10 @@ function render({ restoreFocus = false } = {}) {
   const flow = workflowState(book, current);
   const pages = {
     write: () => !capabilityPolicy('workspace-write', capabilityState(book)).visible ? lockedManuscript(book, current, { directoryOpen, directoryQuery }) : editor(book, current, { reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, dock, ...flow, proposals: reviewPanel ? [] : flow.proposals }),
-    project: () => { const migrationGroup = book.migration ? migrationRailGroup(migrationController.buildVm(book)) : null; return projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState(book)) : null, migration: migrationGroup ? { group: migrationGroup, prefer: migrationGroup.prefer } : null, rulesOpen: rulesEditor.open, techniquesOpen: techniqueEditor.open, group: prepGroup }); },
-    outline: () => outlinePage(book),
-    library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: ownsFormalJob(book) }),
-    threads: () => threadsPage(book),
+    project: () => { const migrationGroup = book.migration ? migrationRailGroup(migrationController.buildVm(book)) : null; return projectPage(book, { formal: isFormal(book) ? formalView(book, formalUiState(book)) : null, migration: migrationGroup ? { group: migrationGroup, prefer: migrationGroup.prefer } : null, rulesOpen: rulesEditor.open, techniquesOpen: techniqueEditor.open, group: prepGroup, locked: preparationLocked(book) }); },
+    outline: () => outlinePage(book, { editLocked: preparationLocked(book) }),
+    library: () => libraryPage(book, group, factChapterId, db.chapterId, { ...session(), formalBusy: ownsFormalJob(book), editLocked: preparationLocked(book) }),
+    threads: () => threadsPage(book, { editLocked: preparationLocked(book) }),
     models: () => modelPage({ ...(roleSettings ?? {}), keys: modelConnection.localKeys ?? {}, editable: Boolean(modelConnection.localKey), accountActive: modelConnection.source === 'cloud' && modelConnection.mode === 'live', group: modelGroup }),
   };
   // 审阅表单里的输入框在重绘后要保住焦点与光标。
@@ -970,9 +989,14 @@ const migrationController = createMigrationController({
     if (!ok) throw new Error('未能保存旧书资料，请重试。');
     if (view !== 'home' && project() === book) render();
   },
+  async updateBook(book, patch) {
+    const result = await savePreparationEdit(book, patch);
+    return result;
+  },
   getBook: () => project(),
   getCurrentChapter: () => chapter(),
   canDraft: (book) => formalCanDraft(book),
+  editLocked: (book) => preparationLocked(book),
 });
 
 function showProjectEditor(book) {
@@ -980,7 +1004,17 @@ function showProjectEditor(book) {
   if (book) delete dialog.dataset.creating;
   else dialog.dataset.creating = '';
   delete dialog.dataset.creationLayout;
-  editProject(book, { showDialog, allowTrial: view !== 'home' && Boolean(trialDb), allowFormal: canClearData, async addProject(newBook) {
+  editProject(book, {
+    showDialog: book && isFormal(book) ? (title, contents, _submit, submitLabel, foot, kind, resultAction, options) => showDialog(title, contents, async (values) => {
+      const summary = await savePreparationEdit(book, { book: {
+        title: requireText(values, 'title', '书名'), genre: String(values.get('genre') ?? '').trim(),
+        intro: String(values.get('intro') ?? '').trim(), guide: String(values.get('guide') ?? '').trim(),
+        ...(values.has('premise') ? { premise: String(values.get('premise') ?? '').trim() } : {}),
+      } });
+      notice(summary.message);
+      return false;
+    }, submitLabel, foot, kind, resultAction, options) : showDialog,
+    allowTrial: view !== 'home' && Boolean(trialDb), allowFormal: canClearData, async addProject(newBook) {
     if (!await beginSwitch()) return false;
     const prior = db;
     const target = newBook.production?.mode === trialDirectory ? trialDb : normalDb;
@@ -1683,7 +1717,7 @@ async function importMaterialChapters(book, rows, finalize) {
   if (!await latestSave) throw new Error('章节未能保存，请重试。');
   openChapter(last.id);
   render();
-  notice('已导入 ' + chapters.length + ' 章，默认定位到' + chapterLabel(book, last.id) + '（' + (finalize ? '已定稿' : '写作中') + '）。');
+  notice('已导入 ' + chapters.length + ' 章，默认定位到' + chapterLabel(book, last.id) + '（' + (finalize ? '已通过审阅' : '写作中') + '）。');
 }
 
 function openMaterialImport(book) {
@@ -1697,7 +1731,7 @@ function openMaterialImport(book) {
     showDialog('导入已有正文', header + '<p>识别到章节边界，但存在需要核对的问题，当前不会结构化导入；素材仍保留在作品素材中，可用于起步方案与起稿上下文。</p><ul class="material-anomalies">' + preview.anomalies.slice(0, 12).map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul>');
     return;
   }
-  const finalize = '<label class="material-check"><input type="checkbox" name="materialFinalize" value="1"><span>导入后将这些章节标记为已完成（定稿）</span></label><p class="material-note">默认保持「写作中」，不替你定稿；导入后正文以章节修改为准，后续从正文之后接着续写。</p>';
+  const finalize = '<label class="material-check"><input type="checkbox" name="materialFinalize" value="1"><span>导入后将这些章节标记为已完成（通过审阅）</span></label><p class="material-note">默认保持「写作中」，不替你标记通过审阅；导入后正文以章节修改为准，后续从正文之后接着续写。</p>';
   if (!preview.sections.length) {
     showDialog('导入已有正文', header + '<p>未识别到独立章标题。可选择把整篇作为第 1 章，或仅保留为素材。</p>'
       + '<fieldset class="material-import-options"><legend>导入方式</legend><label><input type="radio" name="importMode" value="whole" checked><span>整篇作为第 1 章</span></label><label><input type="radio" name="importMode" value="material"><span>仅作素材，不导入章节</span></label></fieldset>'
@@ -1779,7 +1813,7 @@ function formalBatchLabel(batch) {
   return batchLabels[batch.kind] + (batch.start === undefined ? '' : ' · 第 ' + (batch.start + 1) + '–' + batch.end + ' 章');
 }
 
-// 走同一批次序列：chain=false 只跑一批（保留的退路），chain=true 跑到没有下一批并自动放行。
+// 走同一批次序列：chain=false 只跑一批（保留的退路），chain=true 跑到没有下一批并自动应用计划。
 // 任一批失败、调用上限触顶或暂停都立刻停下：已保存的候选留在本地，现场写进 production.preparation。
 async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const p = book.production;
@@ -1831,12 +1865,12 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   }
   notice('已开始：准备第 ' + initialIndex + '/' + total + ' 批 · ' + formalBatchLabel(batch));
   try {
-    delete p.preparation;
     const basis = formalBasis(book);
     if (restart || !p.pendingPlan) p.pendingPlan = { id: id(), basePlanVersion: p.planVersion, basis, status: 'draft' };
     if (p.pendingPlan.basis !== basis) stop('failed', 'stale');
-    p.phase = 'plan';
-    let batchErrors = [], retried = 0, retryKind = '', batchStartedAt = started, lastCompletedLabel = '';
+    if (!p.plan || !['ready', 'writing'].includes(p.phase)) p.phase = 'plan';
+    p.preparation = { state: 'running', index: initialIndex, total, kind: batch.kind, start: batch.start, end: batch.end, at: started };
+    let batchErrors = [], retried = 0, retryKind = '', batchStartedAt = started, lastCompletedLabel = '', appliedInfo = null;
     const parseFormalReply = (request, text) => {
       const inspected = inspectFormalReply(book, request, text);
       if (inspected.errors?.length) {
@@ -1939,11 +1973,23 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         if (segmentErrors.length) stop('failed', 'semantic');
         delete p.pendingPlan.segmentDraft;
       }
+      const beforeBatch = structuredClone(book);
       p.pendingPlan[request.kind] = request.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
       delete p.attempt;
-      if (!nextFormalBatch(book)) p.pendingPlan.status = 'review';
-      // 保存失败时回到上一次真正落盘的状态（本批已记额度、候选未收），不假装保存过。
-      await save(() => { p.pendingPlan = candidate; p.attempt = charged; p.usedCalls = spent + 1; });
+      let appliedNow = null;
+      if (preparationComplete(book, p.pendingPlan)) {
+        const planErrors = validateFormalPlan(book);
+        if (!planErrors.length) appliedNow = applyPreparation(book, { validated: true });
+        else p.pendingPlan.status = 'review';
+      }
+      const usedAfter = p.usedCalls;
+      // 保存失败时回到上一次真正落盘的状态（保留已发生的模型调用额度），不留下半有效状态。
+      await save(() => {
+        for (const key of Object.keys(book)) if (!Object.hasOwn(beforeBatch, key)) delete book[key];
+        Object.assign(book, beforeBatch);
+        if (book.production) book.production.usedCalls = usedAfter;
+      });
+      if (appliedNow) appliedInfo = appliedNow;
       const doneNow = formalProgress(book).done;
       lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
       state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
@@ -1952,12 +1998,18 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       batch = nextFormalBatch(book);
       if (!chain || !batch) break;
     }
-    if (!chain) { finishDone('已保存「' + lastCompletedLabel + '」候选，调用 ' + p.usedCalls + '/' + p.callLimit + '。', '候选批次已保存。'); return; }
-    const planErrors = validateFormalPlan(book);
-    if (!planErrors.length && p.plan) {
-      finishDone('用当前资料重新生成的内容已保存；请检查后再定稿，原写作计划未改动。', '用当前资料重新生成的内容已保存；请检查后再定稿，原写作计划未改动。');
+    if (appliedInfo) {
+      const imported = hasImportedChapters(book), importedPending = imported ? importedHandoffPending(book).length : 0;
+      state.task = taskStep(state.task, { at: now(), label: '写作计划已应用 · 第 ' + p.planVersion + ' 版', detail: '全部 ' + total + '/' + total + ' 批通过校验并自动应用' });
+      finishDone('全部 ' + total + '/' + total + ' 批基础内容已生成并应用（写作计划 第 ' + p.planVersion + ' 版）。',
+        imported && importedPending ? '写作计划已生成并应用；请先提取已导入正文的事实与交接，再从后续章节续写。' : '全部基础内容已生成并应用，可以开始写正文。');
       return;
     }
+    if (!chain) {
+      if (p.preparation?.state === 'running') { delete p.preparation; await save(() => {}).catch(() => {}); }
+      finishDone('已保存「' + lastCompletedLabel + '」，调用 ' + p.usedCalls + '/' + p.callLimit + '。', '本批已保存。'); return;
+    }
+    const planErrors = validateFormalPlan(book);
     if (planErrors.length) {
       p.preparation = { state: 'blocked', index: total, total, kind: '', failureCode: 'semantic', reason: failureText('semantic', 'prepare'), at: now() };
       state.task = taskStep(state.task, { at: now(), label: '第 ' + total + '/' + total + ' 批 · 已生成，未通过校验', detail: p.preparation.reason, status: 'fail' });
@@ -1967,18 +2019,10 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       notice(p.preparation.reason);
       return;
     }
-    // 含真实导入章的作品取消首次自动发布，由作者在「产出与发布」核对后手动发布。
-    if (hasImportedChapters(book)) {
-      state.task = taskStep(state.task, { at: now(), label: '全部 ' + total + '/' + total + ' 批已生成 · 等待作者核对定稿', detail: '含已导入正文，不自动定稿' });
-      finishDone('全部 ' + total + '/' + total + ' 批基础内容已准备；含已导入正文，请在「生成结果」核对后手动定稿。', '全部批次已生成；含已导入正文，请在「生成结果」核对后手动定稿，再提取已导入章节事实。');
-      await save(() => {}).catch(() => {});
-      return;
-    }
-    const priorBook = structuredClone(book);
-    releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
-    await save(() => Object.assign(book, priorBook));
-    state.task = taskStep(state.task, { at: now(), label: '写作计划已可使用 · 第 ' + p.planVersion + ' 版', detail: '全部 ' + total + ' 批候选通过校验' });
-    finishDone('全部 ' + total + '/' + total + ' 批基础内容已准备完成。', '全部基础内容已准备完成，可以开始写正文。');
+    applyPreparation(book, { validated: true });
+    await save(() => {}).catch(() => {});
+    state.task = taskStep(state.task, { at: now(), label: '写作计划已应用 · 第 ' + p.planVersion + ' 版', detail: '全部 ' + total + '/' + total + ' 批通过校验并自动应用' });
+    finishDone('全部 ' + total + '/' + total + ' 批基础内容已生成并应用。', '全部基础内容已生成并应用，可以开始写正文。');
   } catch (error) {
     const kind = error.formalStop ?? (controller.signal.aborted ? 'paused' : 'failed');
     const code = controller.signal.aborted ? 'cancelled' : failureCode(error.failureCode);
@@ -2002,14 +2046,14 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     if (showsPreparationProgress(book)) {
       // 连续筹备停下后，收起助手，让筹备结果可见。
       if (chain) dock = '';
-      // 放行后整页内容换了，回到页首，别把标题和主操作切掉。
+      // 计划应用后整页内容换了，回到页首，别把标题和主操作切掉。
       resetScroll = ['ready', 'writing'].includes(book.production.phase);
       render();
     } else if (view === 'project' && project() === book && prepGroup === 'results') {
       syncFormalChrome();
       refreshResultsReader(book);
     } else if (view === 'write' && project() === book && ['ready', 'writing'].includes(book.production.phase)) {
-      // 放行解锁正文时才整页刷新；其余页面只刷新任务入口与面板，不打断当前查看或输入。
+      // 计划应用解锁正文时才整页刷新；其余页面只刷新任务入口与面板，不打断当前查看或输入。
       render();
     } else {
       syncFormalChrome();
@@ -2042,13 +2086,13 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       `已保存作品素材：${escape(brief.kindLabel)} · ${escape(brief.usageLabel)} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
       `已导入前 ${summary.count} 章已有正文（完整正文共 ${summary.bytes} 字节，受保护，不参与 AI 重写），占用总章数 ${p.targetCount} 章的前 ${summary.count} 个名额；第 ${summary.count + 1}–${p.targetCount} 章为后续规划。`,
       `模型分批发送范围：${escape(formalWrittenScopeNote(book))}`,
-      '全部内容检查通过后不会自动定稿：请在「生成结果」核对后手动定稿；定稿后需完成已导入章节的事实与交接提取，且无必需交接待核对，才可从第 ' + (summary.count + 1) + ' 章续写。本次不生成正文。',
+      '全部内容齐备并通过校验后会自动应用写作计划；应用后需完成已导入章节的事实与交接提取，且无必需交接待核对，才可从第 ' + (summary.count + 1) + ' 章续写。本次不生成正文。',
     ] : [
       `已保存作品素材：${escape(brief.kindLabel)}${brief.usage ? ' · ' + escape(brief.usageLabel) : ''} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : ''}${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
       ...(manuscriptReference ? ['你提供的已有正文仅作范本参考，不算已写章节，系统仍从第一章规划和生成，不会把原稿当作已写章节。'] : []),
       ...(scaleLine ? [scaleLine] : []),
       `模型会分批收到故事主线、素材摘要及相关原文片段；长素材不会整份发送。首批「${escape(formalBatchLabel(batch))}」发送范围：${escape(preview?.note ?? '按批次字段说明发送')}`,
-      '全部内容检查通过后定稿并使用写作计划；本次不生成正文。',
+      '全部内容齐备并通过校验后自动应用写作计划；本次不生成正文。',
     ];
     showDialog('开始准备', dialogCopy(`会按作品素材开始准备《${escape(book.title)}》的 ${p.targetCount} 章计划。`, [
       ...opening,
@@ -2072,8 +2116,8 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const routeLabel = roleLineLabel('plan');
   showDialog('继续准备', dialogCopy(`会连续保存《${escape(book.title)}》剩余 ${remaining} 批候选。`, [
     imported || continuation
-      ? `从「${escape(formalBatchLabel(batch))}」做到每章写作安排；全部检查通过后停在待定稿，由你在「生成结果」核对后手动定稿并使用` + (imported ? '；定稿后先提取已导入正文前 ' + importedCount + ' 章的事实与交接，再从第 ' + (importedCount + 1) + ' 章续写。' : '。')
-      : `从「${escape(formalBatchLabel(batch))}」做到每章写作安排；全部检查通过后自动定稿并使用，可开始写正文。`,
+      ? `从「${escape(formalBatchLabel(batch))}」做到每章写作安排；全部检查通过后自动应用写作计划` + (imported ? '；应用后先提取已导入正文前 ' + importedCount + ' 章的事实与交接，再从第 ' + (importedCount + 1) + ' 章续写。' : '，可开始写正文。')
+      : `从「${escape(formalBatchLabel(batch))}」做到每章写作安排；全部检查通过后自动应用写作计划，可开始写正文。`,
     '不写正文，不改正典。',
     `本次最多 ${Math.min((remaining + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls)} 次；每批或每段校验失败最多重试 2 次。全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次，触顶即停。`,
     ...(continuation ? ['已导入正文发送范围：' + escape(formalWrittenScopeNote(book)) + '。'] : book.material ? ['已保存作品素材：模型会分批收到摘要与相关原文片段；本批发送范围：' + escape((() => { try { return formalInput(book, batch).authorMaterial?.note ?? ''; } catch { return ''; } })()) + '。'] : []),
@@ -2093,51 +2137,24 @@ function confirmFormal(action) {
   const name = 'production-' + action;
   const opening = capabilityPolicy(name, state, 'confirm');
   if (!opening.allowed) { if (opening.message) notice(opening.message); return; }
-  const releasing = action === 'release', restarting = action === 'restart';
+  const restarting = action === 'restart';
   const batch = restarting ? { kind: 'story' } : nextFormalRequest(book);
-  if (releasing) {
-    const errors = validateFormalPlan(book);
-    const decision = capabilityPolicy(name, { ...state, errors }, 'confirm');
-    if (!decision.allowed) { notice(decision.message); return; }
-  } else if (!batch) return;
-  const context = () => JSON.stringify([formalBasis(book),p]);
+  if (!batch) return;
+  const context = () => JSON.stringify([formalBasis(book), p]);
   const before = context();
-  const label = releasing ? '整包 · 写作计划 第 ' + (p.planVersion + 1) + ' 版' : formalBatchLabel(batch);
-  const title = releasing ? '定稿并使用' : restarting ? '用当前资料重新生成' : p.preparation?.state === 'failed' ? '重试本批' : '准备下一批';
-  const routeLabel = releasing ? '' : roleLineLabel('plan');
-  const imported = hasImportedChapters(book);
+  const label = formalBatchLabel(batch);
+  const title = restarting ? '用当前资料重新生成' : p.preparation?.state === 'failed' ? '重试本批' : '准备下一批';
+  const routeLabel = roleLineLabel('plan');
   const continuation = Boolean(book.material && resolveMaterialUsage(book.material, true) === 'continuation');
-  showDialog(title, dialogCopy(releasing ? `会定稿并使用《${escape(book.title)}》的完整写作计划和每章写作安排。` : restarting ? `会用当前资料重新生成《${escape(book.title)}》的内容。` : `会保存《${escape(book.title)}》的「${escape(label)}」候选。`, [
-    releasing ? '不写正文，不调用模型。' : restarting ? '不改已定稿的写作计划。' : '只保存本批候选，不改正典。',
-    `本次最多 ${releasing ? 0 : Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 3, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
-    ...(releasing && imported ? ['已导入的前 ' + book.chapters.filter((c) => c.imported?.locked).length + ' 章：作者正文、版本、历史、原章名与原状态保持不变；定稿后请先提取已导入章节的事实与交接，再从后续章节续写。'] : []),
+  showDialog(title, dialogCopy(restarting ? `会用当前资料重新生成《${escape(book.title)}》的内容。` : `会保存《${escape(book.title)}》的「${escape(label)}」工作内容。`, [
+    restarting ? '当前写作计划保留到新内容六类齐备并通过校验后自动替换；已有正文、事实与角色状态不改动。' : '只保存本批工作内容，不改正典；六类齐备并通过校验后自动应用写作计划。',
+    `本次最多 ${Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 3, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
     ...(continuation ? ['已导入正文发送范围：' + escape(formalWrittenScopeNote(book)) + '。'] : book.material ? ['已保存作品素材：模型会分批收到摘要与相关原文片段；本批发送范围：' + escape((() => { try { return formalInput(book, batch).authorMaterial?.note ?? ''; } catch { return ''; } })()) + '。'] : []),
     ...(routeLabel ? ['本批模型：' + escape(routeLabel) + '（大纲规划岗位；可在「模型设置」切换）'] : []),
-  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(releasing ? '无' : sendingScope(book, 'prepare', batch))}</p>`), async () => {
+  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(sendingScope(book, 'prepare', batch))}</p>`), async () => {
     if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
     dialog.close();
-    if (!releasing) { await runFormalBatches(book, { restart: restarting }); return false; }
-    const controller = new AbortController();
-    const workspace = db;
-    formalJob = { controller, workspace, book, projectId: book.id, kind: 'release' };
-    const previous = structuredClone(book);
-    const previousChapter = db.chapterId;
-    try {
-      releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
-      persist(() => { Object.assign(book, previous); if (db === workspace && project() === book) db.chapterId = previousChapter; }, false, { workspace, book, chapterId: previousChapter });
-      if (!await latestSave) throw new Error('未能保存定稿结果，请重试。');
-      if (showsPreparationProgress(book)) resetScroll = true;
-      notice('写作计划已可使用 · 第 ' + p.planVersion + ' 版');
-    } catch (error) { notice(error.message); }
-    finally {
-      formalJob = null;
-      if (showsPreparationProgress(book)) render();
-      else if (view === 'project' && project() === book && prepGroup === 'results') {
-        syncFormalChrome();
-        refreshResultsReader(book);
-      } else if (view === 'write' && project() === book && ['ready', 'writing'].includes(book.production.phase)) render();
-      else syncFormalChrome();
-    }
+    await runFormalBatches(book, { restart: restarting });
     return false;
   }, undefined, '', 'confirm');
   dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
@@ -2166,10 +2183,10 @@ function confirmAppend(action, key, data) {
     const tail = book.chapters.at(-1);
     const open = book.threads.filter(thread => thread.status !== '已回收');
     showDialog('追加章节到原作品', dialogCopy(`会扩大《${escape(book.title)}》的目标章数，并生成新章和新计划。`, [
-      tail ? escape(chapterLabel(book, tail.id)) + (tail.state === '已完成' ? '已定稿。' : '未定稿，需先定稿。') : '没有尾章。',
-      '旧正文、原有章节和已定稿的写作计划不变；取消不影响旧作。',
+      tail ? escape(chapterLabel(book, tail.id)) + (tail.state === '已完成' ? '已通过审阅。' : '尚未通过审阅，需先通过审阅。') : '没有尾章。',
+      '旧正文、原有章节和已应用的写作计划不变；取消不影响旧作。',
       `全作上限 ${p.callLimit} 次，已用 ${p.usedCalls} 次；触顶暂停，不自动扩额。`,
-    ], header + `<p>尾章：${tail?.state === '已完成' ? '正文 v' + tail.version : '无定稿版本'} · 开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>`) + '<label>追加章数<input name="count" type="number" min="1" max="80" value="1" required></label><label>续篇目的<textarea name="purpose" rows="2" maxlength="2000" placeholder="例如：接住航标员的下落，收束旧线索。"></textarea></label>', async (values) => {
+    ], header + `<p>尾章：${tail?.state === '已完成' ? '正文 v' + tail.version : '尚无正文'} · 开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>`) + '<label>追加章数<input name="count" type="number" min="1" max="80" value="1" required></label><label>续篇目的<textarea name="purpose" rows="2" maxlength="2000" placeholder="例如：接住航标员的下落，收束旧线索。"></textarea></label>', async (values) => {
       if (project() !== book || formalJob || closing) throw new Error('作品已变化，请重新确认。');
       const count = Number(values.get('count'));
       const purpose = String(values.get('purpose') || '').trim();
@@ -2179,6 +2196,7 @@ function confirmAppend(action, key, data) {
       let task = null;
       try {
         const append = beginAppend(book, count, purpose);
+        append.running = true;
         const started = new Date().toISOString();
         task = pushTask({
           kind: 'formal-append', action: '追加章节', projectId: book.id, projectTitle: book.title,
@@ -2242,8 +2260,13 @@ function confirmAppend(action, key, data) {
           delete p.attempt;
           await save(() => {});
         }
-        notice('追加的每章写作安排已保存，请检查后定稿并使用新写作计划。');
-        if (task) settleTask(task.id, { status: 'done', result: { summary: '已生成追加 ' + (book.production.append?.requestedCount ?? count) + ' 章的续篇每章写作安排，检查后定稿并使用新写作计划。' } });
+        const added = p.append?.requestedCount ?? count;
+        const appendErrors = validateAppendPlan(book);
+        if (appendErrors.length) { const error = failureError('semantic', appendErrors.join('；')); error.authorDetail = appendErrors.join('；'); throw error; }
+        releaseAppendPlan(book, JSON.stringify(p.append));
+        await save(() => {});
+        notice('追加的每章写作安排在生成完成后已自动应用（写作计划 第 ' + p.planVersion + ' 版）。');
+        if (task) settleTask(task.id, { status: 'done', result: { summary: '已生成并自动应用追加 ' + added + ' 章的续篇每章写作安排（写作计划 第 ' + p.planVersion + ' 版）。' } });
       } catch (error) {
         const cancelled = controller.signal.aborted;
         const code = cancelled ? 'cancelled' : (error.failureCode || 'operation');
@@ -2252,25 +2275,16 @@ function confirmAppend(action, key, data) {
           ? { status: 'cancelled', result: { summary: '已停止追加；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' } }
           : { status: 'failed', error: { code, message: reason, ...(error.authorDetail && { authorDetail: error.authorDetail }), ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
         if (p.attempt) { delete p.attempt; await save(() => {}).catch(() => {}); }
+        if (p.append?.running) { delete p.append.running; await save(() => {}).catch(() => {}); }
         notice(reason);
       } finally { formalJob = null; if (here()) { view = 'write'; render(); } else syncFormalChrome(); }
       return false;
     });
     return;
   }
-  if (action === 'append-release') {
-    const decision = capabilityPolicy(name, { ...state, errors: validateAppendPlan(book) }, 'confirm');
-    if (!decision.allowed) { notice(decision.message); return; }
-    const lock = JSON.stringify(p.append);
-    showDialog('定稿新写作计划', dialogCopy(`会为《${escape(book.title)}》定稿并使用追加后的写作计划。`, [`新增 ${p.append.requestedCount} 章、${p.append.segments.length} 个续篇段和 ${p.append.outlines.length} 章每章写作安排。`, '旧正文、原有章节和历史写作计划不变。'], header + '<p>定稿后写作计划 第 ' + (p.planVersion + 1) + ' 版</p>'), () => {
-      if (project() !== book || JSON.stringify(p.append) !== lock) throw new Error('追加候选已变化，请重新检查。');
-      return save(() => releaseAppendPlan(book, lock));
-    }, undefined, '', 'confirm');
-    return;
-  }
   if (action === 'append-cancel') {
     const lock = JSON.stringify(p.append);
-    showDialog('取消追加', dialogCopy(`会移除《${escape(book.title)}》尚未定稿的 ${p.append.requestedCount} 个新章与内容。`, ['旧正文、原有章节和已定稿的写作计划不变。'], header), () => {
+    showDialog('取消追加', dialogCopy(`会移除《${escape(book.title)}》尚未应用的 ${p.append.requestedCount} 个新章与内容。`, ['旧正文、原有章节和已应用的写作计划不变。'], header), () => {
       if (project() !== book || JSON.stringify(p.append) !== lock) throw new Error('追加候选已变化。');
       return save(() => cancelAppend(book));
     }, undefined, '', 'confirm');
@@ -2348,7 +2362,7 @@ function confirmWriting(action, key, data) {
         + (roleLineLabel('draft') || roleLineLabel('extract')
           ? '<p data-batch-route="writing">本批模型：起稿 ' + escape(roleLineLabel('draft') || '未设置') + '；提取事实与角色状态 ' + escape(roleLineLabel('extract') || '未设置') + '。可在「模型设置」按岗位切换。</p>'
           : '<p>默认由 DeepSeek 起稿并提取事实与角色状态；可在「模型设置」按岗位切换。</p>')
-        + '<p>发送本章简报、相关资料、启用规则、交接及有效定稿章尾，不发送旧稿。' + escape(materialLine) + '</p>'), async () => {
+        + '<p>发送本章简报、相关资料、启用规则、交接及已通过审阅的章尾，不发送旧稿。' + escape(materialLine) + '</p>'), async () => {
         guard();
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
         dialog.close();
@@ -2363,7 +2377,7 @@ function confirmWriting(action, key, data) {
     return;
   }
   if (action === 'close') {
-    modal('收口本批正文', dialogCopy('会结束本批，不定稿。', ['保留所有已写入的正本与旧稿；新批次需另行确认。', `不调用模型；原批 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>'), async () => { guard(); await save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; delete batch.repair; }); closeWritingTask(batch); render(); return false; });
+    modal('收口本批正文', dialogCopy('会结束本批，不标记通过审阅。', ['保留所有已写入的正本与旧稿；新批次需另行确认。', `不调用模型；原批 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + batch.chapterIds.map(id => target(book.chapters.find(c => c.id === id))).join('') + '</ul>'), async () => { guard(); await save(() => { batch.state = 'closed'; batch.parts = []; delete batch.attempt; delete batch.extraction; delete batch.repair; }); closeWritingTask(batch); render(); return false; });
     return;
   }
   if (!current) return;
@@ -2375,7 +2389,7 @@ function confirmWriting(action, key, data) {
     if (!conflict.canAdopt) { notice('当前不能采信正文实际（缺少实际值或正文原句，或来源章还有硬性重核）；请到上一章处理。'); return; }
     const sourceName = escape(chapterLabel(book, conflict.sourceChapterId));
     modal('采信正文实际', dialogCopy(`会按你的裁决，让${chapterName}使用${sourceName}的正文实际交接继续生成。`, [
-      '只记录作者裁决：不改已定稿的写作计划，也不改上一章正文。',
+      '只记录作者裁决：不改已应用的写作计划，也不改上一章正文。',
       '不调用模型。之后可继续正文生成；若上一章改稿、版本或确认交接/重新提取发生变化，裁决会自动失效。',
     ]) + handoffConflictHtml(conflict) + '<details class="dialog-details"><summary>批次与章节信息</summary>' + details + '</details>', async () => {
       guard();
@@ -2403,10 +2417,6 @@ function confirmWriting(action, key, data) {
       guard(); const text = requireText(values,'text','正文'); validateFormalText(book,current,text);
       return save(() => replaceFormalManually(book,current,text));
     }, 'form');
-  } else if (action === 'reopen') {
-    modal('重开本章', dialogCopy(`会重开已定稿的${chapterName}。`, ['正文、历史及事实不变；不调用模型。'], details), () => { guard(); return save(() => { current.state = '写作中'; refreshWritingChecks(book); }); });
-  } else if (action === 'finalize') {
-    modal('定稿本章', dialogCopy(`会锁定${chapterName}的当前正本。`, ['需要修改时先重开；不调用模型。'], details), () => { guard(); return save(() => finalizeFormal(book,current)); });
   } else if (action === 'handoff') {
     let input;
     try { input = formalHandoffInput(book,current); } catch (error) { notice(error.message); return; }
@@ -2459,7 +2469,7 @@ function confirmImportedHandoff() {
     `本次待提取 ${pending.length} 章：${pending.slice(0, 3).map((chapter) => escape(chapterLabel(book, chapter.id))).join('、')}${pending.length > 3 ? ' 等' : ''}。`,
     `本次预算最多 ${callLimit} 次（每章最多 ${perChapterLimit} 次，含同章失败重试）；提取成功即应用，不另做候选勾选。`,
     '未获可靠证据的必需交接会标为需作者核对，不会自动视为完整；若正文与当前计划的伏笔揭示时点冲突，会停止并提示修正计划。',
-    '不修改正文与已定稿的写作计划。',
+    '不修改正文与已应用的写作计划。',
   ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope(book, 'writing'))}</p>`), async () => {
     if (project() !== book || formalJob || closing) throw new Error('作品或任务已变化，请重新确认。');
     dialog.close();
@@ -2497,7 +2507,7 @@ async function runImportedHandoffs(book, chapterIds, { perChapterLimit, callLimi
       if (record.usedCalls >= record.callLimit) { record.state = 'paused'; record.reason = '本次提取预算已用尽。'; break; }
       const chapter = book.chapters.find((item) => item.id === chapterIds[i]);
       if (!chapter) { record.state = 'failed'; record.reason = '待提取章节已不存在。'; break; }
-      if (chapter.confirmedHandoff?.revision === chapter.version) { record.cursor = i + 1; await save(); continue; }
+      if (handoffCurrent(book, chapter)) { record.cursor = i + 1; await save(); continue; }
       let ok = false, lastMessage = '';
       for (let tries = 0; tries < record.perChapterLimit && record.usedCalls < record.callLimit; tries++) {
         if (controller.signal.aborted) break;
@@ -2644,21 +2654,194 @@ async function startTrial() {
   }
 }
 
+async function savePreparationEdit(book, patch) {
+  if (project() !== book || closing) throw new Error('作品已变化，请重新提交。');
+  if (preparationLocked(book)) throw new Error(preparationLockMessage);
+  const backup = structuredClone(book);
+  const summary = updatePreparation(book, patch);
+  persist(() => {
+    const used = book.production?.usedCalls;
+    for (const key of Object.keys(book)) if (!Object.hasOwn(backup, key)) delete book[key];
+    Object.assign(book, backup);
+    if (book.production && used !== undefined) book.production.usedCalls = used;
+  });
+  if (desktop && !await latestSave) { render(); throw failureError('save', '保存失败，已撤回此次修改。'); }
+  render();
+  const affected = summary.affected?.length ? '；受影响章节：' + summary.affected.map((id) => chapterLabel(book, id)).join('、') + '（可重写或需复核）' : '';
+  const message = summary.applied ? '已保存并应用（写作计划 第 ' + summary.planVersion + ' 版）' + affected : '已保存到工作内容；六类齐备并通过校验后自动应用';
+  return { ...summary, message };
+}
+function linesValue(values, name) {
+  return String(values.get(name) ?? '').split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+}
+function checkboxGroup(legend, name, options, selected) {
+  return '<fieldset><legend>' + escape(legend) + '</legend><div class="check-grid">' + (options.length ? options.map(([key, label]) => '<label><input name="' + name + '" type="checkbox" value="' + escape(key) + '"' + (selected.includes(key) ? ' checked' : '') + '>' + escape(label) + '</label>').join('') : '<span class="prep-note">暂无可选项</span>') + '</div></fieldset>';
+}
+function openPrepEdit(data) {
+  const book = project(), kind = data?.kind;
+  if (!book || !isFormal(book)) return;
+  if (preparationLocked(book)) { notice(preparationLockMessage); return; }
+  const p = book.production, work = p.pendingPlan ?? p.plan, world = resolvePlanValue(book, 'world') ?? {};
+  const entries = (Array.isArray(world.entries) ? world.entries : []).filter((row) => row && typeof row === 'object');
+  const people = entries.filter((row) => row.group === '人物'), places = entries.filter((row) => row.group === '世界观');
+  const timeline = resolvePlanValue(book, 'timeline') ?? {};
+  const threads = (Array.isArray(timeline.threads) ? timeline.threads : []).filter((row) => row && typeof row === 'object');
+  const dialogFor = (title, contents, build, submitLabel = '保存修改') => showDialog(title, contents, async (values) => {
+    const summary = await savePreparationEdit(book, build(values));
+    notice(summary.message);
+    return false;
+  }, submitLabel, '', 'form');
+  if (kind === 'story') {
+    const story = resolvePlanValue(book, 'story') ?? {};
+    const html = STORY_FIELDS.map(([label, key]) => memo(label, key, story[key] ?? '')).join('')
+      + memo('留给续篇的悬念（每行一条）', 'looseEnds', (story.looseEnds ?? []).map((row) => row?.text ?? '').join('\n'));
+    dialogFor('编辑故事主线', html, (values) => ({ story: { ...Object.fromEntries(STORY_FIELDS.map(([, key]) => [key, String(values.get(key) ?? '')])), looseEnds: linesValue(values, 'looseEnds') } }));
+    return;
+  }
+  if (kind === 'world-entry') {
+    const entry = entries.find((row) => row.id === data.entryId);
+    if (!entry) { notice('找不到要编辑的世界设定条目。'); return; }
+    const isCharacter = entry.group === '人物';
+    const html = field('名称', 'name', entry.name ?? '', 'required maxlength="80"') + field('简短标签', 'label', entry.label ?? '', 'maxlength="60"')
+      + memo('详情', 'description', entry.description ?? '')
+      + (isCharacter ? field('长期人设', 'anchor', entry.character?.anchor ?? '', 'maxlength="300"') + field('台词声线', 'voice', entry.character?.voice ?? '', 'maxlength="240"') + field('允许变化与触发条件', 'arc', entry.character?.arc ?? '', 'maxlength="300"') : '');
+    dialogFor('编辑' + (entry.group || '设定'), html, (values) => ({ world: { entries: [{ id: entry.id,
+      name: String(values.get('name') ?? ''), label: String(values.get('label') ?? ''), description: String(values.get('description') ?? ''),
+      ...(isCharacter ? { character: { anchor: String(values.get('anchor') ?? ''), voice: String(values.get('voice') ?? ''), arc: String(values.get('arc') ?? '') } } : {}) }] } }));
+    return;
+  }
+  if (kind === 'world-relation' || kind === 'world-relations') {
+    const relations = (Array.isArray(world.relations) ? world.relations : []).filter((row) => row && typeof row === 'object');
+    const relation = kind === 'world-relation' ? relations.find((row) => row.id === data.id) : (relations.length === 1 ? relations[0] : null);
+    if (!relation) { notice(relations.length ? '请在人物关系详情里逐条编辑。' : '还没有人物关系。'); if (relations.length) openPrepDrawer({ type: 'world-relations' }); return; }
+    const html = field('关系名称', 'label', relation.label ?? '', 'required maxlength="60"') + memo('关系详情', 'description', relation.description ?? '');
+    dialogFor('编辑人物关系', html, (values) => ({ world: { relations: [{ id: relation.id, label: String(values.get('label') ?? ''), description: String(values.get('description') ?? '') }] } }));
+    return;
+  }
+  if (kind === 'timeline-event') {
+    const rawEvents = Array.isArray(timeline.events) ? timeline.events : [];
+    let row = null;
+    if (data.chapterId !== undefined) row = rawEvents.find((item) => item.chapterId === data.chapterId && (data.eventDay === undefined || String(item.day) === String(data.eventDay)));
+    else if (data.eventIndex !== undefined) row = sortTimelineEvents(book, rawEvents)[Number(data.eventIndex) || 0];
+    const index = rawEvents.indexOf(row);
+    if (!row || index < 0) { notice('找不到要编辑的时间线事件。'); return; }
+    const html = memo('发生了什么', 'event', row.event ?? '') + checkboxGroup('涉及人物', 'subjectIds', people.map((item) => [item.id, item.name]), Array.isArray(row.subjectIds) ? row.subjectIds : []);
+    dialogFor('编辑时间线事件', html, (values) => ({ timeline: { events: [{ index, event: String(values.get('event') ?? ''), subjectIds: values.getAll('subjectIds') }] } }));
+    return;
+  }
+  if (kind === 'timeline-thread' || kind === 'timeline-threads') {
+    const thread = kind === 'timeline-thread' ? threads.find((row) => row.id === data.id) : (threads.length === 1 ? threads[0] : null);
+    if (!thread) { notice(threads.length ? '请在伏笔详情里逐条编辑。' : '还没有伏笔。'); if (threads.length) openPrepDrawer({ type: 'timeline-threads' }); return; }
+    const chapterOptions = [['', '留空'], ...book.chapters.map((chapter, index) => [chapter.id, '第 ' + (index + 1) + ' 章 ' + chapter.title])];
+    const html = field('伏笔标题', 'title', thread.title ?? '', 'required maxlength="100"') + memo('可写出的线索', 'clue', thread.clue ?? '') + memo('回收时才能揭晓的真相', 'secret', thread.secret ?? '')
+      + select('收束方式', 'closureIntent', [['close', '本书回收'], ['carry', '留待续篇']], thread.closureIntent ?? 'close')
+      + select('回收章节', 'payoffId', chapterOptions, thread.payoffId ?? '');
+    dialogFor('编辑伏笔', html, (values) => {
+      const closureIntent = String(values.get('closureIntent') ?? 'close');
+      return { timeline: { threads: [{ id: thread.id, title: String(values.get('title') ?? ''), clue: String(values.get('clue') ?? ''), secret: String(values.get('secret') ?? ''), closureIntent, ...(closureIntent === 'close' ? { payoffId: String(values.get('payoffId') ?? '') } : {}) }] } };
+    });
+    return;
+  }
+  if (kind === 'volume') {
+    const volumes = Array.isArray(work?.volumes) ? work.volumes : [];
+    const row = volumes.find((item) => item.id === data.id);
+    if (!row) { notice('找不到要编辑的分卷。'); return; }
+    const html = field('卷名', 'title', row.title ?? '', 'required maxlength="100"') + select('功能', 'function', volumeFunctions.map((value) => [value, value]), row.function ?? volumeFunctions[0])
+      + memo('核心事件', 'coreEvent', row.coreEvent ?? '') + memo('开卷状态', 'entryState', row.entryState ?? '') + memo('收卷状态', 'exitState', row.exitState ?? '') + memo('本卷结果', 'payoff', row.payoff ?? '')
+      + '<label>字数下限<input name="min" type="number" min="1" required value="' + escape(String(row.wordRange?.min ?? 1)) + '"></label>'
+      + '<label>字数上限<input name="max" type="number" min="1" required value="' + escape(String(row.wordRange?.max ?? 1)) + '"></label>';
+    dialogFor('编辑分卷', html, (values) => ({ volumes: [{ id: row.id, title: String(values.get('title') ?? ''), function: String(values.get('function') ?? ''), coreEvent: String(values.get('coreEvent') ?? ''),
+      entryState: String(values.get('entryState') ?? ''), exitState: String(values.get('exitState') ?? ''), payoff: String(values.get('payoff') ?? ''),
+      wordRange: { min: Number(values.get('min')), max: Number(values.get('max')) } }] }));
+    return;
+  }
+  if (kind === 'segment') {
+    const segments = Array.isArray(work?.segments) ? work.segments : [];
+    const row = segments.find((item) => item.id === data.id);
+    if (!row) { notice('找不到要编辑的分段。'); return; }
+    const first = book.chapters.findIndex((chapter) => chapter.id === row.firstChapterId), last = book.chapters.findIndex((chapter) => chapter.id === row.lastChapterId);
+    const chapterOptions = book.chapters.slice(Math.max(0, first), last + 1).map((chapter, offset) => [chapter.id, '第 ' + (Math.max(0, first) + offset + 1) + ' 章 ' + chapter.title]);
+    const arcs = Array.isArray(row.arc) ? row.arc : [];
+    const arcRows = [...arcs, { chapterId: '', tension: arcTensions[0], emotion: arcEmotions[0], intensity: 5 }].map((arc, index) =>
+      '<fieldset><legend>情绪弧线 ' + (index + 1) + (index === arcs.length ? '（新增可选）' : '') + '</legend>'
+      + select('落点章节', 'arcChapterId' + index, chapterOptions, arc.chapterId ?? '')
+      + select('张力', 'arcTension' + index, arcTensions.map((value) => [value, value]), arc.tension ?? arcTensions[0])
+      + select('情绪', 'arcEmotion' + index, arcEmotions.map((value) => [value, value]), arc.emotion ?? arcEmotions[0])
+      + '<label>强度<input name="arcIntensity' + index + '" type="number" min="1" max="10" value="' + escape(String(arc.intensity ?? 5)) + '"></label></fieldset>').join('');
+    const html = field('分段标题', 'title', row.title ?? '', 'required maxlength="100"') + memo('这一段的目标', 'goal', row.goal ?? '') + memo('转折变化', 'turn', row.turn ?? '')
+      + memo('入段状态', 'entryState', row.entryState ?? '') + memo('出段状态', 'exitState', row.exitState ?? '') + memo('读者期待', 'readerExpectation', row.readerExpectation ?? '')
+      + memo('本段揭晓（每行一条）', 'openNow', (row.openNow ?? []).join('\n')) + memo('本段保留（每行一条）', 'holdNow', (row.holdNow ?? []).join('\n')) + arcRows;
+    dialogFor('编辑按剧情分段', html, (values) => {
+      const arc = [];
+      for (let index = 0; index <= arcs.length; index++) {
+        const chapterId = String(values.get('arcChapterId' + index) ?? '');
+        if (!chapterId) continue;
+        arc.push({ chapterId, tension: String(values.get('arcTension' + index) ?? arcTensions[0]), emotion: String(values.get('arcEmotion' + index) ?? arcEmotions[0]), intensity: Number(values.get('arcIntensity' + index)) });
+      }
+      return { segments: [{ id: row.id, title: String(values.get('title') ?? ''), goal: String(values.get('goal') ?? ''), turn: String(values.get('turn') ?? ''),
+        entryState: String(values.get('entryState') ?? ''), exitState: String(values.get('exitState') ?? ''), readerExpectation: String(values.get('readerExpectation') ?? ''),
+        openNow: linesValue(values, 'openNow'), holdNow: linesValue(values, 'holdNow'), arc }] };
+    });
+    return;
+  }
+  if (kind === 'outline') {
+    const outlines = Array.isArray(work?.outlines) ? work.outlines : [];
+    const row = outlines.find((item) => item.id === data.outlineId);
+    if (!row) { notice('找不到要编辑的章节安排。'); return; }
+    const entryOptions = entries.map((item) => [item.id, item.name]);
+    const actions = [...(Array.isArray(row.actions) ? row.actions : []), { actorId: people[0]?.id ?? '', action: '', cause: '', blank: true }];
+    const actionHtml = actions.map((action, index) => '<fieldset><legend>人物行动 ' + (index + 1) + (action.blank ? '（新增可选）' : '') + '</legend>'
+      + select('角色', 'actionActor' + index, people.map((item) => [item.id, item.name]), action.actorId ?? '')
+      + memo('行动', 'actionText' + index, action.action ?? '') + memo('原因', 'actionCause' + index, action.cause ?? '') + '</fieldset>').join('');
+    const html = field('章节标题', 'title', row.title ?? '', 'required maxlength="100"') + memo('本章剧情', 'beat', row.beat ?? '') + memo('写作提示', 'writingBrief', row.writingBrief ?? '')
+      + memo('本章重点', 'mustDeliver', row.mustDeliver ?? '') + memo('先不揭示', 'hold', row.hold ?? '')
+      + select('主视角', 'povId', people.map((item) => [item.id, item.name]), row.povId ?? '')
+      + select('发生地点', 'placeId', places.map((item) => [item.id, item.name]), row.placeId ?? '')
+      + checkboxGroup('引用故事资料', 'referenceIds', entryOptions, Array.isArray(row.referenceIds) ? row.referenceIds : [])
+      + checkboxGroup('涉及伏笔', 'threadIds', threads.map((item) => [item.id, item.title]), Array.isArray(row.threadIds) ? row.threadIds : [])
+      + actionHtml;
+    dialogFor('编辑本章写作安排', html, (values) => {
+      const nextActions = [];
+      for (let index = 0; index < actions.length; index++) {
+        const actionText = String(values.get('actionText' + index) ?? '').trim(), cause = String(values.get('actionCause' + index) ?? '').trim();
+        if (actions[index].blank && !actionText && !cause) continue;
+        nextActions.push({ actorId: String(values.get('actionActor' + index) ?? ''), action: actionText, cause });
+      }
+      return { outlines: [{ id: row.id, title: String(values.get('title') ?? ''), beat: String(values.get('beat') ?? ''), writingBrief: String(values.get('writingBrief') ?? ''),
+        mustDeliver: String(values.get('mustDeliver') ?? ''), hold: String(values.get('hold') ?? ''), povId: String(values.get('povId') ?? ''), placeId: String(values.get('placeId') ?? ''),
+        referenceIds: values.getAll('referenceIds'), threadIds: values.getAll('threadIds'), actions: nextActions }] };
+    });
+    return;
+  }
+  notice('没有可编辑的筹备内容。');
+}
 const showChapterEditor = (current) => editChapter(project(), current, { showDialog, openChapter });
-const showThreadEditor = (current) => editThread(project(), current, showDialog);
+const showThreadEditor = (current) => {
+  const book = project();
+  if (isFormal(book)) {
+    if (preparationLocked(book)) { notice(preparationLockMessage); return; }
+    if (!current) { notice('正式档伏笔由筹备生成，可在「写作准备」的生成结果中编辑已有伏笔。'); return; }
+    openPrepEdit({ kind: 'timeline-thread', id: current.id });
+    return;
+  }
+  editThread(book, current, showDialog);
+};
 const showEntryEditor = (key) => {
   const book = project();
+  if (isFormal(book)) {
+    if (preparationLocked(book)) { notice(preparationLockMessage); return; }
+    if (!key) { notice('正式档的故事设定由筹备生成；请先生成人物与世界设定，再编辑已有条目。'); return; }
+    if (book.entries.some((item) => item.id === key)) { openPrepEdit({ kind: 'world-entry', entryId: key }); return; }
+    if (book.relations?.some((item) => item.id === key)) { openPrepEdit({ kind: 'world-relation', id: key }); return; }
+    notice('找不到要编辑的故事设定。');
+    return;
+  }
   editEntry(book, key, group, { notice, showDialog(title, contents, submit) {
     showDialog(title, contents, async values => {
-      if (project() !== book || ownsFormalJob(book) || closing) throw new Error('作品或任务已变化，请重新打开资料编辑。');
-      const previous = structuredClone({ entries: book.entries, relations: book.relations });
-      const candidate = isFormal(book) ? book.production.pendingPlan : null;
-      const basis = candidate?.basis;
-      const current = candidate && nextFormalBatch(book) && basis === formalBasis(book);
+      if (project() !== book || closing) throw new Error('作品或任务已变化，请重新打开资料编辑。');
       const message = submit(values);
-      if (current) candidate.basis = formalBasis(book);
-      persist(() => { Object.assign(book, previous); if (current) candidate.basis = basis; });
-      if (!await latestSave) throw new Error('资料未保存，请重试。');
+      persist();
+      if (desktop && !await latestSave) throw new Error('资料未保存，请重试。');
       notice(message);
       render();
       return false;
@@ -3140,7 +3323,7 @@ function assistantSend(text, mode = '') {
   if (ownsFormalJob(project())) { notice('基础内容准备中，先暂停或等它停下再发消息。'); return; }
   const local = !mode && localTool(text);
   if (!mode && isFormal(project())) {
-    const available = { '准备进度':'production-status','检查缺项':'production-check','准备下一批':'production-prepare','生成下一批写作安排':'production-outline','定稿并使用':'production-release','生成下一批章纲':'production-outline','发布并放行':'production-release' };
+    const available = { '准备进度':'production-status','检查缺项':'production-check','准备下一批':'production-prepare','生成下一批写作安排':'production-outline','生成下一批章纲':'production-outline' };
     const question = text.replace(/[。！!]$/u,'');
     const action = Object.hasOwn(available, question) && available[question];
     if (action) { try { runAssistantTool({kind:'tool',tool:action,id:project().id}); } catch (error) { notice(error.message); } return; }
@@ -3150,7 +3333,7 @@ function assistantSend(text, mode = '') {
     state.draft = '';
     appendMessage(state, 'human', text);
     if (local.help) {
-      showDialog('助手操作清单', `<p>试试「给第三章建一个伏笔」或「整理当前每章写作安排」。助手可以导航或打开操作、预填内容，但不能代替作者定稿，也不能读取密钥。</p><ul class="backup-preview">${Array.from(toolMap.values(), ([, label]) => `<li>${escape(label)}</li>`).join('')}</ul>`);
+      showDialog('助手操作清单', `<p>试试「给第三章建一个伏笔」或「整理当前每章写作安排」。助手可以导航或打开操作、预填内容，但不能代替作者通过审阅，也不能读取密钥。</p><ul class="backup-preview">${Array.from(toolMap.values(), ([, label]) => `<li>${escape(label)}</li>`).join('')}</ul>`);
       return;
     }
     return;
@@ -3256,7 +3439,7 @@ function assistantSend(text, mode = '') {
       if (action.kind === 'write') {
         validateTool(plan, { db, book, chapter: current });
         if (plan.tool.startsWith('production-')) {
-          const writingTools = ['production-single', 'production-range', 'production-all', 'production-rewrite', 'production-resume', 'production-write-pause', 'production-handoff', 'production-finalize', 'production-reopen', 'production-close', 'production-body'];
+          const writingTools = ['production-single', 'production-range', 'production-all', 'production-rewrite', 'production-resume', 'production-write-pause', 'production-handoff', 'production-close', 'production-body'];
           if (writingTools.includes(plan.tool)) {
             const decision = capabilityPolicy(plan.tool, capabilityState(book, current, { desktop, closing, ...taskFlags(book), wrongTarget: Boolean(plan.id && plan.id !== book.id && plan.id !== current?.id) }), 'confirm');
             if (!decision.allowed) return { message: decision.message || pausedWritingText(book.production?.writingBatch) || '这一步没有执行：当前不能执行这个操作。作品没有改动。' };
@@ -3397,16 +3580,98 @@ function requestReview() {
 function generateChapter(mode = 'continue') {
   const book = project();
   const current = chapter();
-  if (!formalCanDraft(book)) { notice('请先定稿并使用写作计划。'); return; }
+  if (!formalCanDraft(book)) { notice('请先完成写作准备并应用写作计划。'); return; }
   if (isFormal(book)) { notice('正式档正文请在「正文」使用生成或重写本章。'); return; }
   if (!current || current.pendingDraft || session().job) return;
   if (!modelAvailable()) return;
   assistantSend(current.body.trim() ? (mode === 'rewrite' ? '整章重写' : 'AI 生成续写') : 'AI 生成初稿', mode === 'rewrite' ? 'rewrite' : 'draft');
 }
 
+function formalApprovalAttemptInput(book, chapter, legacy, draft) {
+  const neutral = formalWritingInput(book, chapter, { planVersion: book.production.planVersion, parts: [] }, { allowProtected: true });
+  delete neutral.planVersion;
+  return { inputFingerprint: legacy ? writingFingerprint(neutral) : draft.inputFingerprint };
+}
+
+async function runFormalApproval(book, chapter, { legacy = false } = {}) {
+  if (formalJob || session().job) { notice('请先等当前任务完成或暂停。'); return; }
+  const workspace = db;
+  const here = () => db === workspace && project() === book;
+  const draft = legacy ? null : chapter.pendingDraft;
+  if (!legacy && (!draft || formalDraftStale(book, chapter))) { notice('候选依据已更新，请退回后重新生成。'); return; }
+  if (legacy && (chapter.pendingDraft || chapter.state !== '写作中' || !chapter.body?.trim())) return;
+  const guard = isMigrationProject(book) ? await migrationController.guardFor(book) : null;
+  if (legacy ? !canApproveCurrentBody(book, chapter, guard) : !canApproveFormal(book, chapter, { guard })) { notice('未通过必要校验，不能通过审阅。'); return; }
+  const body = legacy ? chapter.body : draft.body;
+  let extractionInput;
+  try { extractionInput = formalHandoffInput(book, chapter, body); } catch (error) { notice(error.message); return; }
+  const controller = new AbortController();
+  const job = formalJob = { controller, workspace, book, projectId: book.id, kind: 'approval' };
+  const previousChapter = db.chapterId;
+  let task = null, attempt = null;
+  let checkpoint = structuredClone(book);
+  const save = async () => {
+    persist(() => Object.assign(book, checkpoint), false, { workspace, book, chapterId: here() ? db.chapterId : previousChapter });
+    if (!await latestSave) throw failureError('save');
+    checkpoint = structuredClone(book);
+  };
+  try {
+    const item = { id: id(), ...(legacy ? { mode: 'current' } : { draftId: draft.id }), revision: chapter.version,
+      ...formalApprovalAttemptInput(book, chapter, legacy, draft), fingerprint: writingFingerprint(extractionInput) };
+    const batch = book.production.writingBatch;
+    const reserve = Boolean(!legacy && batch && batch.state === 'paused' && batch.id === draft.batchId && batch.chapterIds?.[batch.cursor] === chapter.id);
+    if (reserve) {
+      if (!(batch.usedCalls < batch.callLimit && batch.chapterUsed < batch.perChapterLimit)) throw failureError('budget', '本批调用额度已用完，请先收口本批后再通过审阅。');
+      item.batchId = batch.id;
+      item.used = ++batch.usedCalls;
+      batch.chapterUsed += 1;
+    }
+    attempt = chapter.approvalAttempt = item;
+    await save();
+    task = pushTask({ kind: 'handoff', action: '通过审阅并提取事实', projectId: book.id, projectTitle: book.title, chapterId: chapter.id, chapterLabel: chapterLabel(book, chapter.id), phase: '正在通过审阅并提取事实', target: { view: 'write', chapterId: chapter.id }, source: { type: 'approval', id: attempt.id }, dedupeKey: 'approval:' + book.id + ':' + chapter.id });
+    activeHandoff = { taskId: task.id, projectId: book.id, chapterId: chapter.id, controller };
+    notice('已开始：通过审阅并提取第 ' + chapterNumber(book, chapter.id) + ' 章事实与角色状态');
+    if (here()) render(); else syncFormalChrome();
+    const result = await generate('formal-approval-extract', { projectId: book.id, chapterId: chapter.id, attemptId: attempt.id }, controller.signal);
+    if (controller.signal.aborted) throw failureError('cancelled');
+    if (chapter.approvalAttempt !== attempt || !book.chapters.includes(chapter) || chapter.version !== attempt.revision ||
+        (legacy ? chapter.pendingDraft || chapter.state !== '写作中' : chapter.pendingDraft !== draft || formalDraftStale(book, chapter))) throw failureError('stale', '审批期间章节或候选已变化，未应用这次结果。');
+    const committed = approveFormalChapter(book, chapter, result, { expectedDraftId: legacy ? null : draft.id, currentBody: legacy, guard });
+    const summary = handoffSummary(committed.review);
+    await save();
+    settleTask(task.id, { status: 'done', result: { summary } });
+    notice('已通过审阅：' + summary);
+  } catch (error) {
+    const aborted = controller.signal.aborted || error?.failureCode === 'cancelled';
+    const code = aborted ? 'cancelled' : (error?.failureCode || 'operation');
+    const reason = aborted ? '已取消，待审稿与原正文未改动。' : failureText(code, 'handoff', error?.authorDetail ?? error?.message ?? '', error?.transportHint);
+    if (attempt && chapter.approvalAttempt === attempt) { delete chapter.approvalAttempt; await save().catch(() => {}); }
+    if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: reason } } : { status: 'failed', error: { code, message: reason, ...(error?.transportHint && { transportHint: error.transportHint }), ...(error?.diagnostic && { diagnostic: error.diagnostic }) } });
+    notice(reason);
+  } finally {
+    if (activeHandoff?.taskId === task?.id) activeHandoff = null;
+    if (formalJob === job) formalJob = null;
+    if (here()) render(); else syncFormalChrome();
+  }
+}
+
 function approveCurrent() {
-  const current = chapter();
-  if (!current || session().job?.targetId === current.id) return;
+  const book = project(), current = chapter();
+  if (!book || !current || session().job?.targetId === current.id) return;
+  if (isFormal(book)) {
+    if (formalJob || closing) { notice('请先等当前任务完成或暂停。'); return; }
+    const pending = current.pendingDraft;
+    if (pending) {
+      if (formalDraftStale(book, current)) { notice('候选依据已更新，需退回后重新生成。'); return; }
+      if (!canApproveFormal(book, current)) { notice('待审稿未通过硬性校验，请微调或退回重写。'); return; }
+    } else if (!canApproveCurrentBody(book, current)) { notice('当前正文未通过必要校验，不能通过审阅。'); return; }
+    if (pending?.rewrite) {
+      showDialog('通过审阅并替换正文', '<p>会以通过审阅后的重写稿替换本章现有正文，旧正文保存在版本历史。会调用模型提取事实与角色状态 1 次。</p>', async () => { await runFormalApproval(book, current, { legacy: false }); return false; }, '确认通过');
+    } else if (!pending) {
+      showDialog('通过当前正文', '<p>会校验当前正文并标为已通过；同时调用模型提取事实与角色状态 1 次，并在一次保存中更新资料。</p>', async () => { await runFormalApproval(book, current, { legacy: true }); return false; }, '确认通过');
+    } else void runFormalApproval(book, current, { legacy: false });
+    return;
+  }
   const pending = current.pendingDraft;
   if (pending?.rewrite && current.body.trim()) {
     showDialog('通过整章重写', '<p>将以重写稿替换本章现有正文，旧正文保存在版本历史，可回退。</p>', () => {
@@ -3441,11 +3706,19 @@ function doApproveCurrent() {
 }
 
 function returnCurrent() {
-  const current = chapter();
+  const book = project(), current = chapter();
   if (!current?.pendingDraft || session().job?.targetId === current.id) return;
-  showDialog('退回 AI 重写', `${dialogCopy('会舍弃这份待审稿，保留原手稿。', ['重写意见用于下一次生成。'])}<label>重写意见<textarea name="brief" rows="4" maxlength="1600">\n${escape(current.writingBrief ?? '')}</textarea></label>`, (values) => {
-    current.writingBrief = values.get('brief').trim();
+  if (isFormal(book) && (formalJob || closing)) { notice('请先等当前任务完成或暂停。'); return; }
+  const pending = current.pendingDraft;
+  const formal = isFormal(book);
+  const brief = formal ? (current.reviewFeedback ?? '') : (current.writingBrief ?? '');
+  showDialog('退回 AI 重写', dialogCopy('会舍弃这份待审稿，保留原手稿。', ['重写意见用于下一次生成。']) + '<label>重写意见<textarea name="brief" rows="4" maxlength="1600">' + escape(brief) + '</textarea></label>', (values) => {
+    if (current.pendingDraft !== pending) throw new Error('待审稿已变化，请重新打开。');
+    const note = values.get('brief').trim();
+    if (formal) { if (note) current.reviewFeedback = note; else delete current.reviewFeedback; }
+    else current.writingBrief = note;
     delete current.pendingDraft;
+    delete current.approvalAttempt;
     delete current.aiReview;
     session().chapterFeedback.set(current.id, '已退回。现在可以让 AI 按重写意见重新生成。');
     return '待审稿已退回，原手稿未改动。';
@@ -3453,25 +3726,40 @@ function returnCurrent() {
 }
 
 function tweakCurrent() {
-  const current = chapter();
+  const book = project(), current = chapter();
   const pending = current?.pendingDraft;
   if (!pending) return;
+  const formal = isFormal(book);
+  if (formal && (formalJob || session().job || closing)) { notice('请先等当前任务完成或暂停。'); return; }
+  if (formal && formalDraftStale(book, current)) { notice('候选依据已更新，请退回后重新生成。'); return; }
   const rewrite = pending.rewrite === true;
-  const lead = rewrite
-    ? '编辑重写后的整章候选。保存微调不会自动通过审阅；通过时会替换现有正文，旧正文保存在版本历史。'
-    : '只编辑 AI 新增的部分。保存微调不会自动通过审阅。';
-  showDialog(rewrite ? '微调整章重写稿' : '微调待审稿', `<p>${lead}</p><label>待审稿内容<textarea name="candidate" rows="12" maxlength="${rewrite ? 40000 : 8000}" required>\n${escape(pending.after)}</textarea></label>`, (values) => {
+  const lead = formal
+    ? (rewrite ? '编辑重写后的整章候选。保存微调不会自动通过审阅；通过时会校验、提取事实与角色状态并替换现有正文，旧正文保存在版本历史。' : '编辑待审稿候选。保存微调不会自动通过审阅；通过时会校验并提取事实与角色状态。')
+    : rewrite ? '编辑重写后的整章候选。保存微调不会自动通过审阅；通过时会替换现有正文，旧正文保存在版本历史。' : '只编辑 AI 新增的部分。保存微调不会自动通过审阅。';
+  showDialog(rewrite ? '微调整章重写稿' : '微调待审稿', '<p>' + lead + '</p><label>待审稿内容<textarea name="candidate" rows="12" maxlength="' + (rewrite ? 40000 : 8000) + '" required>' + escape(pending.after) + '</textarea></label>', async (values) => {
     const text = requireText(values, 'candidate', '待审稿内容');
-    if (current.pendingDraft !== pending || !draftIsCurrent(project(), current, pending)) throw new Error('待审稿依据已有更新，请退回重写。');
-    const adjusted = stageDraft(project(), current, text, pending.contextVersion, { rewrite });
-    if (!draftIsCurrent(project(), current, adjusted)) throw new Error('新候选包含尚未到回收时点的伏笔真相，或技法卡已变化。');
-    const report = chapterOriginalityReport(project(), current, adjusted.body);
+    if (current.pendingDraft !== pending) throw new Error('待审稿依据已有更新，请退回重写。');
+    if (formal) {
+      validateFormalText(book, current, text);
+      const guard = isMigrationProject(book) ? await migrationController.guardFor(book) : null;
+      if (current.pendingDraft !== pending || formalDraftStale(book, current)) throw new Error('待审稿依据已有更新，请退回重写。');
+      const report = chapterOriginalityReport(book, current, text);
+      const migrationCheck = migrationCheckFor(book, current, text, guard);
+      const next = { ...pending, body: text, after: text, edited: true, proseCheck: checkChapter(text, pending.proseCheck), ...(report.findings.length || pending.originality ? { originality: { ...report, acks: { ...(pending.originality?.acks ?? {}) } } } : {}) };
+      if (migrationCheck) next.migrationCheck = { ...migrationCheck, revision: current.version }; else delete next.migrationCheck;
+      current.pendingDraft = next;
+      delete current.aiReview;
+      return '微调已保存，仍待人工审阅。';
+    }
+    if (!draftIsCurrent(book, current, pending)) throw new Error('待审稿依据已有更新，请退回重写。');
+    const adjusted = stageDraft(book, current, text, pending.contextVersion, { rewrite });
+    if (!draftIsCurrent(book, current, adjusted)) throw new Error('新候选包含尚未到回收时点的伏笔真相，或技法卡已变化。');
+    const report = chapterOriginalityReport(book, current, adjusted.body);
     current.pendingDraft = { ...adjusted, edited: true, proseCheck: checkChapter(text, pending.proseCheck), ...(report.findings.length || pending.originality ? { originality: { ...report, acks: { ...(pending.originality?.acks ?? {}) } } } : {}) };
     delete current.aiReview;
     return '微调已保存，仍待人工审阅。';
   });
 }
-
 function reorder(key, direction) {
   const book = project();
   const index = chapterNumber(book, key) - 1;
@@ -3524,7 +3812,7 @@ const actions = {
     const book = project(), current = chapter();
     if (!book || !current) return;
     if (formalJob || session().job) { notice('任务运行中，稍后再改本章技法。'); return; }
-    if (isFormal(book) && current.state === '已完成') { notice('本章已定稿，不再带入技法。'); return; }
+    if (isFormal(book) && current.state === '已完成') { notice('本章已通过审阅，不再带入技法。'); return; }
     setChapterOverride(book, current.id, { disabled: true, cardIds: [] });
     saveAndRender('本章已设为不用吸引读者的写法。');
   },
@@ -3532,7 +3820,7 @@ const actions = {
     const book = project(), current = chapter();
     if (!book || !current) return;
     if (formalJob || session().job) { notice('任务运行中，稍后再改本章技法。'); return; }
-    if (isFormal(book) && current.state === '已完成') { notice('本章已定稿，不再带入技法。'); return; }
+    if (isFormal(book) && current.state === '已完成') { notice('本章已通过审阅，不再带入技法。'); return; }
     clearChapterOverride(book, current.id);
     saveAndRender('本章已恢复继承作品默认。');
   },
@@ -3540,7 +3828,7 @@ const actions = {
     const book = project(), current = chapter();
     if (!book || !current || typeof key !== 'string') return;
     if (formalJob || session().job) { notice('任务运行中，稍后再改本章技法。'); return; }
-    if (isFormal(book) && current.state === '已完成') { notice('本章已定稿，不再带入技法。'); return; }
+    if (isFormal(book) && current.state === '已完成') { notice('本章已通过审阅，不再带入技法。'); return; }
     const tech = techniquesOf(book);
     const card = tech.cards.find((item) => item.id === key);
     if (!card || card.status !== 'ready' || !card.enabled) { notice('只能指定已启用且可用的技法卡。'); return; }
@@ -3816,11 +4104,10 @@ const actions = {
   'production-run': () => confirmFormal('run'),
   'production-prepare': () => confirmFormal('run'),
   'production-outline': () => confirmFormal('run'),
-  'production-release': () => confirmFormal('release'),
   'production-restart': () => confirmFormal('restart'),
+  'prep-edit': (_key, data) => openPrepEdit(data),
   'production-pause': () => { if (formalJob && ownsFormalJob(project())) formalJob.controller.abort(); },
   'production-append': (key, data) => confirmAppend('append', key, data),
-  'production-append-release': (key, data) => confirmAppend('append-release', key, data),
   'production-append-cancel': (key, data) => confirmAppend('append-cancel', key, data),
   'previous-body': () => {
     const current = chapter();
@@ -3839,9 +4126,9 @@ const actions = {
       saveAndRender('已确认该提醒；正文、计划和版本未改。');
     } catch (error) { notice(error.message); }
   },
-  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','handoff-adopt','finalize','reopen','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
+  ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','handoff-adopt','close','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
-  switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + (scope ? ' · 试用' : isFormal(item) ? ' · 正式' : ''), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
+  switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + ' · ' + (scope ? '试用' : bookKindLabel(item)), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
   'prep-group': (key) => { if (prepDrawer) { prepDrawer = null; prepDrawerTrigger = null; } prepGroup = key; render(); },
@@ -3905,7 +4192,7 @@ const actions = {
     const book = project(), current = chapter();
     if (!book || !current || isFormal(book)) return;
     const check = revertCheck(current, await changeRows(book.id, current.id, 200));
-    if (check.status === 'protected') { showDialog('本章已定稿', dialogCopy('已定稿章节不会自动改正文。', ['先「重开本章」，再撤回这次改动。']), null, undefined, '', 'result'); return; }
+    if (check.status === 'protected') { showDialog('本章已通过审阅', dialogCopy('已通过审阅的章节不会自动撤回 AI 改动。', ['正文仍可直接编辑，改动会保留在版本历史。']), null, undefined, '', 'result'); return; }
     if (check.status === 'none') { notice('本章还没有可以撤回的 AI 改动。'); return; }
     if (check.status === 'reverted') { notice('最近一次 AI 改动已经撤回过了。'); return; }
     if (check.status === 'stale') { notice('正文在此之后被改过，撤回会覆盖这些修改，没有撤回。'); return; }
@@ -4641,7 +4928,9 @@ function saveManuscript(element) {
   if (switching || closing) return;
   const current = chapter();
   if (element.readOnly || !current || current.pendingDraft || trialJob) return;
+  const approved = current.state === '已完成';
   const changed = updateManuscript(current, element.value);
+  if (changed && approved && isFormal(project()) && current.body.trim()) current.state = '已完成';
   if (changed) document.querySelector('.review-feedback')?.remove();
   persist();
   const words = document.querySelector('[data-count]');

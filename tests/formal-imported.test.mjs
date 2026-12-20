@@ -72,7 +72,7 @@ test('正文续写：正式筹备输入发送已导入章完整正文，不重�
   assert.match(formalInputProblem(huge, { kind: 'story' }), /不会截断历史.*未扣调用额度/u);
 });
 
-test('正文续写：依据纳入导入章正文/版本/状态/确认事实，发布保留原章名正文版本历史与状态', async () => {
+test('正文续写：依据纳入导入章正文/版本/状态/确认事实，应用后保留原章名正文版本历史与状态', async () => {
   const custom = importedBook();
   custom.chapters[1].title = '作者自定章名';
   custom.chapters[1].body += '作者补写一句。';
@@ -104,7 +104,7 @@ test('正文续写：依据纳入导入章正文/版本/状态/确认事实，�
   assert.equal(custom.chapters[3].title !== undefined, true);
 });
 
-test('正文续写：导入章受保护不可 AI 重写/采纳/回退；作者可手改、重开与定稿', async () => {
+test('正文续写：导入章受保护不可 AI 重写/采纳/回退；作者可手改、改回写作中与通过审阅', async () => {
   const book = await releasedBook();
   const [imported, planned] = [book.chapters[0], book.chapters[3]];
   assert.throws(() => formalWritingInput(book, imported, { planVersion: 1, parts: [] }), /导入的已有正文.*不能让 AI 重写/u);
@@ -116,7 +116,7 @@ test('正文续写：导入章受保护不可 AI 重写/采纳/回退；作者�
   assert.equal(budget.chapterIds.length, 17);
   const state = capabilityState(book, imported, { desktop: true, canStart: false, canStartAny: true });
   for (const name of ['production-single', 'production-rewrite']) assert.equal(capabilityPolicy(name, state, 'formal').visible, false, name);
-  assert.equal(capabilityPolicy('production-reopen', state, 'formal').allowed, true);
+  assert.equal(capabilityPolicy('production-reopen', state, 'formal').visible, false);
   assert.equal(capabilityPolicy('production-handoff', state, 'formal').allowed, true);
   // 待提取前计划章节生成被阻止并给出原因。
   const plannedState = capabilityState(book, planned, { desktop: true, canStart: true, canStartAny: true });
@@ -127,7 +127,7 @@ test('正文续写：导入章受保护不可 AI 重写/采纳/回退；作者�
   replaceFormalManually(book, imported, imported.body + '作者手改。');
   assert.equal(imported.version, 2);
   assert.equal(imported.imported.locked, true);
-  // 重开后定稿仍可用。
+  // 改回写作中后再通过审阅仍可用。
   imported.state = '写作中';
   finalizeFormal(book, imported);
   assert.equal(imported.state, '已完成');

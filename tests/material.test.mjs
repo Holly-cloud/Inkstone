@@ -270,7 +270,7 @@ const importedBook = () => {
   return book;
 };
 
-test('导入已有正文后新建下一章前提示上一章未定稿', () => {
+test('导入已有正文后新建下一章前提示上一章未通过审阅', () => {
   const book = {
     id: 'f-next', title: '续写提示', intro: '', premise: '', guide: '', entries: [],
     chapters: [{ id: 'c1', title: '第三章 原稿结尾', state: '写作中', body: '已有正文。', version: 1, goal: 2500, beat: '', referenceIds: [], history: [] }],
@@ -280,17 +280,17 @@ test('导入已有正文后新建下一章前提示上一章未定稿', () => {
   const capture = { showDialog: (_title, html) => { markup = html; }, openChapter() {} };
   editChapter(book, undefined, capture);
   assert.match(markup, /data-previous-unfinalized/u);
-  assert.match(markup, /上一章「第三章 原稿结尾」尚未定稿/u);
+  assert.match(markup, /上一章「第三章 原稿结尾」尚未通过审阅/u);
   assert.match(markup, /确认现稿通过/u);
   editChapter(book, book.chapters[0], capture);
   assert.doesNotMatch(markup, /data-previous-unfinalized/u, '编辑已有章节不提示');
   book.chapters[0].state = '已完成';
   editChapter(book, undefined, capture);
-  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '前章已定稿不再提示');
+  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '前章已通过审阅不再提示');
   book.material = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'reference' });
   book.chapters[0].state = '写作中';
   editChapter(book, undefined, capture);
-  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '范本参考不导入正文，不显示导入定稿提示');
+  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '范本参考不导入正文，不显示导入通过审阅提示');
 });
 
 test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64 KiB 上限', () => {

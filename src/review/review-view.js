@@ -106,7 +106,7 @@ function inputView(proposal) {
     ['本章契约', input.chapterContract ? `状态 ${input.chapterContract.state} · 视角 ${input.chapterContract.pov ?? '未指定'} · 章纲 ${cut(input.chapterContract.beat, 40) || '（无）'}` : '（无）'],
     ['角色状态卡', (input.characterCards ?? []).map((card) => `${card.name}：${cut([card.fixedTraits, card.voice, card.changeBoundary].filter(Boolean).join(' / '), 60)}`).join('；') || '（无）'],
     ['场景简报', input.sceneBrief ? `人物 ${input.sceneBrief.characters.length} · 关系 ${input.sceneBrief.relations.length} · 已确认事实 ${input.sceneBrief.facts.length}` : '（无）'],
-    ['定稿边界', `定稿 ${input.finalizedBoundary?.finalizedParaIds?.length ?? 0} 段 / 草稿 ${input.finalizedBoundary?.draftParaIds?.length ?? 0} 段`],
+    ['可改范围', `已锁定 ${input.finalizedBoundary?.finalizedParaIds?.length ?? 0} 段 / 草稿 ${input.finalizedBoundary?.draftParaIds?.length ?? 0} 段`],
     ['历史提案', (input.history ?? []).map((item) => `${item.proposalId}：${item.changes.map((change) => `¶${change.paraId} ${DECISION_LABELS[change.decision] ?? change.decision}${change.rejectReason ? `（${cut(change.rejectReason, 20)}）` : ''}`).join('、')}`).join('；') || '（无）']
   ];
   return `<div class="review-input"><h4>这次送给模型的输入</h4><dl>${rows.map(([term, value]) => `<dt>${escape(term)}</dt><dd>${escape(value)}</dd>`).join('')}</dl></div>`;

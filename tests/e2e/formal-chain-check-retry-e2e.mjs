@@ -9,7 +9,7 @@ import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
 import { root, shots, launch, stopApp, checkCard } from './helpers/formal-chain.mjs';
 
-for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败后停止' : '回灌后放行'), { timeout: 120000 }, async () => {
+for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败后停止' : '回灌后自动应用'), { timeout: 120000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-repair-');
   let app;
   try {
@@ -25,7 +25,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
     await page.fill('[name="premise"]', '选择的代价');
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
-    await until(() => { const p = load()?.production; return p?.preparation || p?.phase === 'ready'; }, '未到达校验停止或放行现场');
+    await until(() => { const p = load()?.production; return (p?.preparation && p.preparation.state !== 'running') || p?.phase === 'ready'; }, '未到达校验停止或自动应用现场');
     const state = load().production;
     assert.equal(state.callLimit, 90);
     if (twice) {
@@ -33,7 +33,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
       assert.equal(state.phase, 'plan');
       assert.equal(state.usedCalls, 5);
       assert.equal(state.preparation.index, 3);
-      const reason = '第 3/19 批「事件与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的候选和已定稿的写作计划不变。 可以点「重试本批」重新生成这一批。';
+      const reason = '第 3/19 批「事件与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。已自动重试 2 次仍未通过，本批候选未保存。 此前已保存的工作内容和已应用的写作计划不变。 可以点「重试本批」重新生成这一批。';
       assert.equal(state.preparation.reason, reason);
       const overview = page.getByRole('region', { name: '生成阶段' });
       await page.locator('.preparation-blocker').getByText(reason, { exact: false }).waitFor();
@@ -90,7 +90,7 @@ for (const twice of [false, true]) test(twice ? 'world 连续坏回包自动重�
       await page.locator('#dialog').getByRole('button', { name: load().production.preparation?.state === 'failed' ? '重试本批' : '准备下一批', exact: true }).click();
     };
     await retry();
-    await until(() => load().production.preparation || load().production.pendingPlan?.world, 'world 未到达停止或保存现场');
+    await until(() => { const s = load().production; return (s.preparation && s.preparation.state !== 'running') || Boolean(s.pendingPlan?.world); }, 'world 未到达停止或保存现场');
     const overview = page.getByRole('region', { name: '生成阶段' });
     if (twice) {
       assert.equal(load().production.pendingPlan.world, undefined);
@@ -130,12 +130,13 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
     const run = async mode => {
       await app.evaluate((_, value) => { process.env.ZHIJIAN_FORMAL_STUB = value; }, mode);
       await openHomeProject(view.page, '逐段筹备');
+      const previousPrep = JSON.stringify(view.load().production.preparation ?? null);
       await view.page.locator('#formal-preparation-card [data-action=production-chain]').click();
       await view.page.locator('#dialog').getByRole('button', { name:'继续准备', exact:true }).click();
       await view.until(() => {
         const state = view.load().production;
-        return state.phase === 'ready' || (state.usedCalls > 7 && state.preparation) || (twice && mode.endsWith('twice') && state.preparation);
-      }, '没有到达停止或放行现场');
+        return state.phase === 'ready' || (state.preparation && state.preparation.state !== 'running' && JSON.stringify(state.preparation) !== previousPrep);
+      }, '没有到达停止或自动应用现场');
     };
     let saved;
     if (twice) {
@@ -162,9 +163,9 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
       await failedBatch.getByText('第 21–40 章', { exact: true }).waitFor();
       assert.match(await failedBatch.innerText(), /模型返回的格式不符合本批要求/u, '失败的批写明作者可读原因');
       assert.equal(await failedBatch.locator('[data-action="production-run"]').isVisible(), true, '失败批接回现有重试入口');
-      assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^尚未定稿/u);
+      assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^尚未应用/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /待定稿/u, '生成结果现状在索引里就能看到');
+      assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /已保存工作内容/u, '生成结果现状在索引里就能看到');
       const scope = view.page.locator('#formal-preparation-card .prep-scope');
       assert.match(await scope.locator('summary').innerText(), /AI 将使用哪些内容/u, '发送范围收在折叠块里');
       await scope.locator('summary').click();

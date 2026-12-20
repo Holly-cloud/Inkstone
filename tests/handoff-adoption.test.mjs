@@ -116,7 +116,7 @@ test('作者采信正文实际后下游使用实际值作已确认输入；不�
   const row = input.inputs.find(item => item.key === a.id + ':章尾预定结果');
   assert.deepEqual(row, { key: a.id + ':章尾预定结果', chapterId: a.id, hard: true, day: 1, povIds: ['lead'], value: ACTUAL, source: 'confirmed', revision: 1 });
   assert.ok(!input['计划假设，未确认实现'].some(item => item.key === row.key));
-  assert.equal(JSON.stringify(book.production.plan), planBefore, '已发布计划不变');
+  assert.equal(JSON.stringify(book.production.plan), planBefore, '已应用计划不变');
   assert.equal(a.body, bodyBefore, '来源章正文不变');
   assert.equal(a.version, versionBefore);
   assert.equal(writingHandoffConflict(book, b, { planVersion: 1, parts: [] }), null);

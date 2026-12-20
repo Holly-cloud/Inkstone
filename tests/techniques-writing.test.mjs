@@ -56,15 +56,15 @@ test('正式队列：硬重合先走修复回路，改写复验通过才写入�
   try {
     let repairs = 0;
     const save = async () => {};
-    const extract = async () => ({ handoffs: [], facts: [] });
-    await runFormalWriting(book, batch, { save, extract,
+    await runFormalWriting(book, batch, { save,
       generate: async () => ({ text: '开头。' + C32 + '。' }),
       repair: async () => { repairs += 1; return { paragraphs: [{ paragraph: 1, text: '她推门进屋，把旧信放在桌上。' }] }; } });
-    assert.equal(batch.state, 'done', batch.reason);
+    assert.equal(batch.state, 'paused', batch.reason);
     assert.equal(repairs, 1);
-    assert.equal(chapter.body, '她推门进屋，把旧信放在桌上。');
-    assert.equal(chapter.techniquesUsed[0].title, '反打卡');
-    assert.equal(chapter.confirmedHandoff.revision, chapter.version, '复验通过后照常提取交接');
+    assert.equal(chapter.body, '');
+    assert.equal(chapter.pendingDraft.body, '她推门进屋，把旧信放在桌上。');
+    assert.equal(chapter.pendingDraft.techniquesUsed[0].title, '反打卡');
+    assert.equal(chapter.confirmedHandoff, undefined, '通过审阅前不提取交接');
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const stuck = formalFixture();
@@ -90,23 +90,24 @@ test('正式队列：仅较轻重合或禁用清单命中时只提示并照常�
     const filler = Array.from({ length: 80 }, (_, i) => '第' + i + '刻平静叙述').join('，');
     const ackBody = '开头。' + C32.slice(0, 20) + '，' + filler + '。';
     let repairs = 0;
-    await runFormalWriting(book, batch, { save: async () => {}, extract: async () => ({ handoffs: [], facts: [] }),
+    await runFormalWriting(book, batch, { save: async () => {},
       generate: async () => ({ text: ackBody }), repair: async () => { repairs += 1; return { paragraphs: [] }; } });
-    assert.equal(batch.state, 'done', batch.reason);
+    assert.equal(batch.state, 'paused', batch.reason);
     assert.equal(repairs, 0);
-    assert.equal(chapter.body, ackBody);
-    assert.equal(chapter.originality.findings[0].level, 'ack');
-    assert.equal(chapter.originality.findings[0].rule, 'originality-overlap');
+    assert.equal(chapter.body, '');
+    assert.equal(chapter.pendingDraft.body, ackBody);
+    assert.equal(chapter.pendingDraft.originality.findings[0].level, 'ack');
+    assert.equal(chapter.pendingDraft.originality.findings[0].rule, 'originality-overlap');
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const avoidCase = formalFixture();
   try {
     const text = '她推门进屋，桌上放着范本禁词。';
-    await runFormalWriting(avoidCase.book, avoidCase.batch, { save: async () => {}, extract: async () => ({ handoffs: [], facts: [] }),
+    await runFormalWriting(avoidCase.book, avoidCase.batch, { save: async () => {},
       generate: async () => ({ text }), repair: async () => { throw new Error('禁用清单命中不阻断也不修复'); } });
-    assert.equal(avoidCase.batch.state, 'done', avoidCase.batch.reason);
-    assert.equal(avoidCase.chapter.originality.findings[0].rule, 'originality-avoid');
-    assert.equal(avoidCase.chapter.originality.findings[0].level, 'ack');
+    assert.equal(avoidCase.batch.state, 'paused', avoidCase.batch.reason);
+    assert.equal(avoidCase.chapter.pendingDraft.originality.findings[0].rule, 'originality-avoid');
+    assert.equal(avoidCase.chapter.pendingDraft.originality.findings[0].level, 'ack');
   } finally { clearTechniqueSourceTexts(avoidCase.book.id); }
 });
 
@@ -213,12 +214,13 @@ test('禁用词命中 + 15–29 字重合：正式队列进入修复回路，自
   setTechniqueSourceTexts(book.id, { 'ref-1': SOURCE });
   try {
     let repairs = 0;
-    await runFormalWriting(book, batch, { save: async () => {}, extract: async () => ({ handoffs: [], facts: [] }),
+    await runFormalWriting(book, batch, { save: async () => {},
       generate: async () => ({ text: comboBody }),
       repair: async () => { repairs += 1; return { paragraphs: [{ paragraph: 1, text: '她推门进屋，把旧信放在桌上。' }] }; } });
     assert.equal(repairs, 1, '较轻重合与禁用清单同现升级为硬项，进入修复回路');
-    assert.equal(batch.state, 'done', batch.reason);
-    assert.equal(chapter.body, '她推门进屋，把旧信放在桌上。');
+    assert.equal(batch.state, 'paused', batch.reason);
+    assert.equal(chapter.body, '');
+    assert.equal(chapter.pendingDraft.body, '她推门进屋，把旧信放在桌上。');
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const blockedFormal = formalFixture();

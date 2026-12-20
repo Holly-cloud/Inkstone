@@ -127,7 +127,7 @@ export class Engine {
 
   _requireWritable(chapter) {
     if (chapter.finalizedAt) {
-      throw new WorkbenchError('CHAPTER_FINALIZED', '本章已定稿，不能再改动；回滚到快照后才能继续');
+      throw new WorkbenchError('CHAPTER_FINALIZED', '本章段落已锁定，不能再改动；回滚到快照后才能继续');
     }
   }
 
@@ -301,7 +301,7 @@ export class Engine {
     const chapter = this._requireChapter(this.state.currentChapterId);
     this._requireWritable(chapter);
     const para = this._requireParagraph(chapter, paraId);
-    if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已定稿，先转回草稿才能改');
+    if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已锁定，先转回草稿才能改');
     const next = String(text ?? '').trim();
     if (!next) throw new WorkbenchError('EMPTY_PARAGRAPH', '段落不能改成空');
     if (next === para.text) throw new WorkbenchError('NO_CHANGE', '文字没有变化');
@@ -325,7 +325,7 @@ export class Engine {
     const chapter = this._requireChapter(this.state.currentChapterId);
     this._requireWritable(chapter);
     const para = this._requireParagraph(chapter, paraId);
-    if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已定稿，先转回草稿才能改');
+    if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已锁定，先转回草稿才能改');
     const sents = splitSentences(para.text);
     if (sents.length < 2) {
       throw new WorkbenchError('SINGLE_SENTENCE', '这一段只有一句，请用「改字」直接删改');
@@ -522,7 +522,7 @@ export class Engine {
       throw new WorkbenchError('CHANGE_DECIDED', chg.decision === 'accepted' ? '这一处已经接受' : '这一处已经拒绝');
     }
     const para = this._requireParagraph(chapter, chg.paraId);
-    if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已定稿，不能写入');
+    if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已锁定，不能写入');
     if (para.text !== chg.before) {
       this._invalidateProposal(prop, 'text-change', '原文已改动，提案与当前正文不一致');
       throw new WorkbenchError('STALE_PROPOSAL', '原文已改动，提案失效');
@@ -624,7 +624,7 @@ export class Engine {
     if (rev.kind === 'accept') {
       if (chg.decision !== 'accepted') throw new WorkbenchError('CHANGE_DECIDED', '这一处已不是接受状态');
       const para = this._requireParagraph(chapter, rev.paraId);
-      if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已定稿，不能撤销');
+      if (para.finalized) throw new WorkbenchError('PARAGRAPH_FINALIZED', '这一段已锁定，不能撤销');
       if (para.text !== rev.after) {
         throw new WorkbenchError('UNDO_CONFLICT', '这一段在这次修订之后又被改动，无法自动撤销');
       }
@@ -680,7 +680,7 @@ export class Engine {
     return { revisionId: undo.id };
   }
 
-  // ───────── 定稿快照 ─────────
+  // ───────── 锁定快照 ─────────
 
   createSnapshot({ label = '' } = {}) {
     const chapter = this._requireChapter(this.state.currentChapterId);
@@ -689,7 +689,7 @@ export class Engine {
     const snapshot = {
       id: nextId(this.state, 'snap', 'snap'),
       chapterId: chapter.id,
-      label: String(label ?? '').trim() || `定稿 ${now.slice(0, 16).replace('T', ' ')}`,
+      label: String(label ?? '').trim() || `锁定 ${now.slice(0, 16).replace('T', ' ')}`,
       createdAt: now,
       paragraphs: chapter.paragraphs.map((p) => ({ ...p }))
     };
@@ -700,7 +700,7 @@ export class Engine {
     for (const prop of this.state.proposals) {
       if (prop.chapterId !== chapter.id || prop.invalidated) continue;
       if (prop.changes.some((c) => c.decision === 'pending')) {
-        this._invalidateProposal(prop, 'finalized', '章节已定稿，提案不可再应用');
+        this._invalidateProposal(prop, 'finalized', '章节段落已锁定，提案不可再应用');
       }
     }
     for (const ann of this.state.annotations) {
@@ -725,7 +725,7 @@ export class Engine {
       reason: `回滚到快照 ${snapshot.id}（${snapshot.label}）`
     });
 
-    // 定稿时失效的提案：正文回到快照状态后仍然对得上的，重新可用。
+    // 锁定时失效的提案：正文回到快照状态后仍然对得上的，重新可用。
     const byId = new Map(chapter.paragraphs.map((p) => [p.id, p]));
     for (const prop of this.state.proposals) {
       if (prop.chapterId !== chapter.id || !prop.invalidated || prop.invalidatedBy !== 'finalized') continue;

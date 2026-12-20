@@ -24,7 +24,7 @@ export const failureCode = (code, fallback = 'operation') => Object.hasOwn(failu
 export const failureError = (code, message = failures[code][2]) => Object.assign(new Error(message), { failureCode: code });
 
 const retained = {
-  prepare: '此前已保存的候选和已定稿的写作计划不变。',
+  prepare: '此前已保存的工作内容和已应用的写作计划不变。',
   writing: '此前已保存的章节和检查点仍在。',
   handoff: '原正文和此前已保存的资料不变。',
   assistant: '作品和此前的对话不变。',

@@ -208,7 +208,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
       writeFileSync(join(appRoot, name, 'keep.txt'), name);
     }
     mkdirSync(join(appRoot, 'tests', 'fixtures'));
-    for (const file of ['transport-entry.mjs', 'transport-failures.mjs']) cpSync(join(root, 'tests/fixtures', file), join(appRoot, 'tests/fixtures', file));
+    for (const file of ['transport-entry.mjs', 'transport-failures.mjs', 'migration-stub.mjs']) cpSync(join(root, 'tests/fixtures', file), join(appRoot, 'tests/fixtures', file));
     writeFileSync(scratchEnv, 'RESET_FIXTURE=1');
     writeFileSync(exampleEnv, 'RESET_FIXTURE=');
     const old = structuredClone(updated);

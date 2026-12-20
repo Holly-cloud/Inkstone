@@ -75,6 +75,7 @@
 
 .badge { display: inline-flex; align-items: center; padding: 2px 8px; background: #ebe9ef; color: var(--muted); border-radius: 999px; font-size: var(--size-small); line-height: 1.45; white-space: nowrap; }
 .badge.chapter-state { color: var(--accent-strong); background: #ece4f7; }
+.kind-tag { display: inline-flex; align-items: center; flex: none; padding: 1px 6px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: #ffffffb8; color: var(--muted); font-size: var(--font-micro); font-weight: 600; line-height: 1.45; letter-spacing: .02em; white-space: nowrap; }
 
 .bottom-bar { position: relative; z-index: 3; width: min(calc(100% - 60px), 1328px); margin: 0 auto; padding: 8px 0 14px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .statusbar { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--edge); border-radius: 16px; box-shadow: var(--shadow); background: #ffffffe0; font-size: var(--size-small); }
@@ -873,7 +874,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .preparation-blocker h3 { font-size: var(--size-small); }
 .preparation-blocker ul { padding: 0; margin: 4px 0 0; list-style: none; }
 .preparation-blocker li { padding: 4px 0; border-bottom: 1px solid var(--rule); }
-/* 产出与发布：横向标签阅读区；运行中只读展示当前批过程，完成后立即读内容。 */
+/* 筹备产出与结果：横向标签阅读区；运行中只读展示当前批过程，完成后立即读内容。 */
 .prep-card-reader { display: grid; gap: 12px; }
 .prep-reader { display: grid; gap: 12px; min-width: 0; }
 .prep-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 4px; border: 1px solid var(--rule); border-radius: var(--radius-control); background: #faf9fb; scrollbar-width: thin; }

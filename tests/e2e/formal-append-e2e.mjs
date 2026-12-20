@@ -77,18 +77,17 @@ try {
   await saved();
 
   await page.getByRole('button', { name: '开始准备', exact: true }).click();
-  const released = await until('连续筹备跑到放行', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  const released = await until('连续筹备跑到自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
   await page.locator('.page-rail-item[data-value="results"]').click();
   await page.getByRole('button', { name: '去写正文', exact: true }).click();
   const originalIds = released.chapters.map((chapter) => chapter.id);
 
-  // 尾章定稿：续写基线只读取最后定稿章及版本。
+  // 尾章通过审阅：续写基线只读取最后通过审阅的章及版本。
   await openChapter(79);
   await confirmAction('production-single');
-  await until('第 80 章正本已写入', (book) => book.chapters[79].body && !book.chapters[79].pendingDraft);
-  await action('production-finalize').click();
-  await submit().click();
-  const tail = await until('第 80 章已定稿', (book) => book.chapters[79].state === '已完成');
+  await until('第 80 章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[79].pendingDraft);
+  await consolePanel().getByRole('button', { name: '通过审阅' }).click();
+  const tail = await until('第 80 章已通过审阅', (book) => book.chapters[79].state === '已完成' && book.chapters[79].body && !book.chapters[79].pendingDraft);
   const tailBody = tail.chapters[79].body;
   const tailVersion = tail.chapters[79].version;
 
@@ -130,27 +129,20 @@ try {
   await continuation.getByText('追加章节 · 续篇段', { exact: true }).waitFor();
   await proof('06-continuation');
 
-  // 追加 20 章：先确认基线，再生成续篇段与章纲，最后发布新计划版。
+  // 追加 20 章：先确认基线，再生成续篇段与章纲；全部生成后自动应用新计划版。
   await action('production-append').click();
-  assert.match(await dialog().innerText(), /第 80 章 · 潮门重开已定稿/u);
+  assert.match(await dialog().innerText(), /第 80 章 · 潮门重开已通过审阅/u);
   assert.doesNotMatch(await dialog().innerText(), /正文 v\d+/u);
   assert.match(await dialog().locator('.dialog-details').textContent(), /正文 v\d+/u);
   assert.match(await dialog().locator('.dialog-details').textContent(), /开放伏笔 1 条/u);
   await dialog().locator('[name="count"]').fill('20');
   await dialog().locator('[name="purpose"]').fill('续篇段：航标员的下落与旧印章的收束。');
   await dialog().getByRole('button', { name: '追加章节到原作品', exact: true }).click();
-  const staged = await until('20 章续篇候选已保存', (book) => book.production.append?.status === 'review' && book.production.append.outlines.length === 20, 120000);
-  assert.equal(staged.production.append.segments.length, 1);
-  assert.equal(staged.production.append.baseline.relativeTime, 80);
-  assert.equal(staged.production.append.baseTailVersion, tailVersion);
-  assert.equal(staged.chapters.length, 100);
-  assert.deepEqual(staged.chapters.slice(0, 80).map((chapter) => chapter.id), originalIds);
-  assert.equal(staged.chapters[79].body, tailBody);
-  assert.ok(staged.chapters.slice(80).every((chapter) => !chapter.body && chapter.state === '已规划'));
-
-  await action('production-append-release').click();
-  await dialog().getByRole('button', { name: '定稿新写作计划', exact: true }).click();
-  const published = await until('计划 v2 已发布', (book) => book.production.planVersion === 2 && !book.production.append);
+  const published = await until('计划 v2 已自动应用', (book) => book.production.planVersion === 2 && !book.production.append && book.production.plan.outlines.length === 100, 120000);
+  assert.equal(published.chapters.length, 100);
+  assert.deepEqual(published.chapters.slice(0, 80).map((chapter) => chapter.id), originalIds);
+  assert.equal(published.chapters[79].body, tailBody);
+  assert.ok(published.chapters.slice(80).every((chapter) => !chapter.body && chapter.state === '已规划'));
   assert.equal(published.production.plan.kind, 'append');
   assert.equal(published.production.plan.outlines.length, 100);
   assert.equal(published.production.plan.segments.length, 5);
@@ -161,24 +153,19 @@ try {
   await saved();
   await page.screenshot({ path: join(artifacts, 'append-20-release.png') });
 
-  // 续篇段末章定稿后，再追加 1 章：不新建续篇段。
+  // 续篇段末章通过审阅后，再追加 1 章：不新建续篇段。
   await openChapter(99);
   await confirmAction('production-single');
-  await until('第 100 章正本已写入', (book) => book.chapters[99].body && !book.chapters[99].pendingDraft);
-  await action('production-finalize').click();
-  await submit().click();
-  await until('第 100 章已定稿', (book) => book.chapters[99].state === '已完成');
+  await until('第 100 章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[99].pendingDraft);
+  await consolePanel().getByRole('button', { name: '通过审阅' }).click();
+  await until('第 100 章已通过审阅', (book) => book.chapters[99].state === '已完成' && book.chapters[99].body && !book.chapters[99].pendingDraft);
 
   await consolePanel().locator('#writing-continuation > summary').click();
   await action('production-append').click();
   await dialog().locator('[name="count"]').fill('1');
   await dialog().getByRole('button', { name: '追加章节到原作品', exact: true }).click();
-  const single = await until('追加 1 章候选已保存', (book) => book.production.append?.status === 'review' && book.production.append.outlines.length === 1);
-  assert.equal(single.production.append.segments.length, 0);
-  assert.equal(single.chapters.length, 101);
-  await action('production-append-release').click();
-  await dialog().getByRole('button', { name: '定稿新写作计划', exact: true }).click();
-  const final = await until('计划 v3 已发布', (book) => book.production.planVersion === 3 && !book.production.append);
+  const final = await until('计划 v3 已自动应用', (book) => book.production.planVersion === 3 && !book.production.append && book.production.plan.outlines.length === 101, 60000);
+  assert.equal(final.chapters.length, 101);
   assert.equal(final.production.plan.outlines.length, 101);
   assert.equal(final.production.plan.segments.length, 5);
   assert.equal(final.production.targetCount, 101);

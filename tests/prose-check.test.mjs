@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { seed } from '../src/project/example-project.js';
 import { ackFinding, checkChapter, proseCheckBlocked } from '../src/manuscript/prose-check/index.mjs';
 import { approveChapter, queueDraft, stageDraft } from '../src/manuscript/draft-workflow.js';
-import { canAdoptFormal } from '../src/project/formal-writing.js';
+import { canAdoptFormal, formalApprovalFingerprint } from '../src/project/formal-writing.js';
 import { parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
 import { editor, writingWorkflow } from '../src/manuscript/manuscript-view.js';
 
@@ -88,14 +88,18 @@ test('待审稿形态未处理时禁用通过并说明；人工微调后解除�
   assert.match(editor(book, edited, editorArgs), /已人工微调，仅作参考/u);
 });
 
-test('正式档：硬项未处理不能采纳，也就不能定稿', () => {
-  const chapter = { id: 'ch1', title: '第一章', goal: 2500, state: '写作中', beat: '', body: '', referenceIds: [], history: [], version: 3 };
-  const book = { id: 'book', title: '书', genre: '', intro: '', guide: '', chapters: [chapter], threads: [], entries: [], relations: [], production: { planVersion: 1 } };
+test('正式档：硬项未处理不能通过审阅，作者微调后按编辑候选重验', () => {
+  const chapter = { id: 'ch1', title: '第一章', goal: 2500, state: '写作中', beat: '', body: '', referenceIds: [], history: [], version: 3, planVersion: 1 };
+  const plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [{ id: 'ch1', day: 1, placeId: 'port', povId: 'lead', mustDeliver: '找到证据', hold: '暂时保密', actions: [] }] };
+  const book = { id: 'book', title: '书', genre: '', intro: '', guide: '', chapters: [chapter], threads: [], entries: [], relations: [], production: { phase: 'ready', planVersion: 1, plan } };
   const text = '他推开门，屋里没有人';
-  chapter.pendingDraft = { kind: 'draft', projectId: 'book', chapterId: 'ch1', revision: 3, contextVersion: 4, planVersion: 1, context: '', inputs: [], after: text, body: text, proseCheck: checkChapter(text) };
+  const inputFingerprint = formalApprovalFingerprint(book, chapter);
+  chapter.pendingDraft = { id: 'draft-1', kind: 'draft', projectId: 'book', chapterId: 'ch1', revision: 3, contextVersion: 4, planVersion: 1, context: '', inputFingerprint, inputs: [], after: text, body: text, proseCheck: checkChapter(text) };
   assert.equal(canAdoptFormal(book, chapter), false);
   chapter.pendingDraft = { ...chapter.pendingDraft, edited: true };
   assert.equal(canAdoptFormal(book, chapter), true);
+  chapter.pendingDraft = { ...chapter.pendingDraft, inputFingerprint: 'changed' };
+  assert.equal(canAdoptFormal(book, chapter), false, '输入指纹变化使候选过期');
 });
 
 // 本地桩靠重复填充凑字数，会被复读规则判中并挡住采纳；桩文本必须每句只出现一次。

@@ -10,7 +10,7 @@ export const CONTEXT_SIZE = 2;
  *   continuity 的被引用段落原文（不是摘要）
  *   本章契约（chapterContract）—— 注入位置，首版为 null
  *   出场角色状态卡（characterCards）—— 注入位置，首版为空数组
- *   定稿边界（哪些段落不可动、哪些是草稿）
+ *   锁定边界（哪些段落不可动、哪些是草稿）
  *   同一批注的历史提案与拒绝理由
  */
 export function buildRevisionInput(state, annotation, options = {}) {

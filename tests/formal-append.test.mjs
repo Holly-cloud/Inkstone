@@ -37,7 +37,7 @@ async function generate(book, count) {
   return book;
 }
 
-test('追加 20 章作为续篇段：基线、候选、发布新计划版，旧正文与 ID 不变', async () => {
+test('追加 20 章作为续篇段：基线、候选、应用新计划版，旧正文与 ID 不变', async () => {
   const book = await prepared(80);
   const ids = book.chapters.map(chapter => chapter.id);
   const bodies = book.chapters.map(chapter => chapter.body);
@@ -84,7 +84,7 @@ test('追加 1 章不新建续篇段；取消后旧计划与章节完全不变',
   assert.deepEqual(book.chapters.map(chapter => chapter.id), ids);
 });
 
-test('尾章版本变化让续篇基线失效，不能发布', async () => {
+test('尾章版本变化让续篇基线失效，不能应用', async () => {
   const book = await prepared(60);
   await generate(book, 1);
   book.chapters[59].version++;
@@ -112,7 +112,7 @@ test('伏笔不得早于回收章在续篇中揭示', async () => {
   assert.ok(validateAppendPlan(book).some(error => /不得早于回收章揭示/.test(error)));
 });
 
-test('未发布的续篇候选可随作品备份往返，不丢章纲与基线', async () => {
+test('尚未应用的续篇候选可随作品备份往返，不丢章纲与基线', async () => {
   const book = await prepared(60);
   await generate(book, 20);
   const restored = parseBackup(JSON.stringify(book)).projects[0];
@@ -127,8 +127,8 @@ test('未发布的续篇候选可随作品备份往返，不丢章纲与基线',
   assert.equal(restored.production.plan.outlines.length, 80);
 });
 
-test('尾章未定稿时不能开始追加', async () => {
+test('尾章未通过审阅时不能开始追加', async () => {
   const book = await prepared(60);
   book.chapters[59].state = '写作中';
-  assert.throws(() => beginAppend(book, 1), /尾章尚未定稿/);
+  assert.throws(() => beginAppend(book, 1), /尾章尚未通过审阅/);
 });

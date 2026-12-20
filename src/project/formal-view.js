@@ -1,7 +1,7 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
-import { batchLabels, nextFormalBatch, nextFormalRequest, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from './formal-production.js';
+import { batchLabels, nextFormalBatch, nextFormalRequest, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput, hasImportedChapters, importedHandoffPending, importedHandoffIssues, formalCanDraft, preparationEditLocked, preparationLockMessage, planUsesOldSettings } from './formal-production.js';
 import { materialBrief, resolveMaterialUsage } from './material.js';
 import { formalContinuationSummary, formalMaterialBlock, formalWrittenScopeNote } from './material-context.js';
 import { formalDisplayText, internalIdNotice } from './formal-copy.js';
@@ -63,7 +63,7 @@ function liveProcessHtml(book, ui, kind) {
     + '</div>';
 }
 
-function contentReader(book, ui, { display, action, view, released, batch, stop, spent }) {
+function contentReader(book, ui, { display, action, view, released, batch, stop, spent, locked }) {
   const p = book.production;
   const liveKind = ui.running ? (ui.batch?.kind && contentTabs.includes(ui.batch.kind) ? ui.batch.kind : nextFormalBatch(book)?.kind ?? null) : null;
   const liveStartedAt = ui.batchStartedAt || ui.task?.lastAt || new Date().toISOString();
@@ -83,18 +83,18 @@ function contentReader(book, ui, { display, action, view, released, batch, stop,
       + '<span class="prep-tab-name"><span class="batch-mark" aria-hidden="true">' + (batchMarks[state] ?? '○') + '</span>' + escape(batchLabels[kind] ?? kind) + '</span>'
       + '<span class="prep-tab-note">' + note + '</span></button>';
   }).join('');
-  const info = preparationContent(book, display, selectedKind);
+  const info = preparationContent(book, display, selectedKind, { locked });
   const stage = stageByKind.get(selectedKind);
   const selectedStop = stop && stop.kind && stop.kind === selectedKind ? stop : null;
   const generalStop = stop && !contentTabs.includes(stop.kind) ? stop : null;
   const isLive = ui.running && selectedKind === liveKind;
-  const sourceLabel = info.hasContent ? (info.candidate ? '候选 · 待定稿' : '写作计划 第 ' + p.planVersion + ' 版' + (p.pendingPlan ? ' · 新内容尚未更新' : '')) : '';
+  const sourceLabel = info.hasContent ? (info.candidate ? '当前工作内容' : '写作计划 第 ' + p.planVersion + ' 版' + (p.pendingPlan ? ' · 新内容尚未完成' : '')) : '';
   let body = '';
   if (generalStop) {
     const buttons = action('production-restart', '用当前资料重新生成', 'primary');
     body += '<div class="prep-result-stop" role="status"><strong>最终检查未通过</strong>'
       + '<p>' + escape(formalDisplayText(book)(generalStop.reason || '候选已保存，但整套写作计划未通过最终检查。')) + '</p>'
-      + '<p>六类候选都还在本地；可以用当前资料重新生成候选后再定稿。</p>'
+      + '<p>六类工作内容都还在本地；可以修改后继续，或用当前资料重新生成。</p>'
       + (buttons ? '<div class="prep-stop-actions">' + buttons + '</div>' : '') + '</div>';
   }
   if (isLive) body += liveProcessHtml(book, ui, selectedKind);
@@ -115,7 +115,7 @@ function contentReader(book, ui, { display, action, view, released, batch, stop,
       + '<p>' + escape(formalDisplayText(book)(selectedStop.reason || '这一批没有完成。')) + '</p>'
       + (buttons ? '<div class="prep-stop-actions">' + buttons + '</div>' : '') + '</div>';
   }
-  const primary = !released && !ui.running && (!batch || spent) ? action('production-release', '定稿并使用', 'primary') : '';
+  const primary = '';
   return '<div class="prep-reader" data-selected="' + selectedKind + '">'
     + '<div class="prep-tabs" role="tablist" aria-label="内容类型">' + tabs + '</div>'
     + '<section class="prep-content" id="prep-content-' + selectedKind + '" role="tabpanel" aria-labelledby="prep-tab-' + selectedKind + '" data-kind="' + selectedKind + '" data-state="' + escape(stage?.state ?? 'pending') + '">' + body + '</section>'
@@ -160,6 +160,7 @@ function importedHandoffPanel(book, action, released) {
 
 function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const p = book.production, stop = ui.running || released ? null : p.preparation;
+  const locked = Boolean(ui.editLocked || ui.running || preparationEditLocked(book));
   const task = ui.task?.label === formalChainLabel ? ui.task : null;
   const { done, total, remaining } = formalProgress(book);
   const current = stop?.kind ? stop : batch;
@@ -178,7 +179,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
       + '</div>'
     : '';
   const runningStatus = '生成中 · 第 ' + (done + 1) + '/' + total + ' 批' + (liveBatch ? ' · ' + (batchLabels[liveBatch.kind] ?? '') : '') + (liveStage ? ' · ' + liveStage : '');
-  const status = released ? '已完成' : ui.running ? runningStatus : !batch ? '已生成，等待定稿'
+  const status = released ? '准备完成' : ui.running ? runningStatus : !batch ? (p.pendingPlan || p.plan ? '已保存工作内容' : '尚未开始')
     : isFirstPreparation(p) ? '尚未开始' : stop?.state === 'failed' ? '等待重试' : stop?.state === 'paused' ? '已暂停' : stop?.state === 'blocked' ? '未能完成' : position + ' · 等待生成';
   const samples = (task?.steps ?? []).filter((step) => step.status === 'ok' && step.startedAt)
     .map((step) => Date.parse(step.at) - Date.parse(step.startedAt)).filter((ms) => Number.isFinite(ms) && ms >= 0);
@@ -193,7 +194,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const blockers = ui.running || released ? [] : errors.filter((e) => !batch || spent || e.includes('依据已变化') || e.startsWith(internalIdNotice));
   const reason = !ui.running && !released && (spent ? 'AI 生成次数已用完，不能继续生成。' : stop?.state === 'failed' ? stop.reason : '');
   const next = spent ? '请先核对已生成的内容；当前次数用完，无法补齐后续批次。' : rebuild ? '在「生成选项」里选择「用当前资料重新生成」。'
-    : blockers.length ? '补齐下面的内容后再定稿。' : '';
+    : blockers.length ? '补齐下面的内容后再继续。' : '';
   const block = [...new Set([reason, ...blockers].filter(Boolean))];
   const errorCode = stop ? (stop.diagnostic?.code || stop.transportHint || stop.failureCode || '') : '';
   const probe = stop ? errorProbeText(stop) : '';
@@ -221,34 +222,34 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     const scopeLabel = batch ? '下一批' : (isFirstPreparation(book.production) ? '首批' : '素材发送范围');
     return '<p class="prep-note" data-material-coverage>作品素材：' + escape(brief.kindLabel + (brief.usage ? ' · ' + brief.usageLabel : '') + ' · ' + brief.chars + ' 字 · ' + brief.bytes + ' 字节' + (brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : '') + (importedCount ? ' · 已导入前 ' + importedCount + ' 章' : '') + (brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : '')) + '。' + escape(scopeLabel + '发送范围：' + coverageNote) + '</p>'
       + '<p class="prep-note" data-material-check>' + (continuation
-        ? '含已导入正文：前 ' + importedCount + ' 章为作者原稿并受保护，不会由 AI 重写；定稿后需提取其事实与交接，且无必需交接待核对，才可从后续章节续写。'
-        : '含作者自备作品素材：模型分批只收到摘要与节选，未做全书 AI 忠实度校验；定稿前请对照原文人工核对候选。') + '</p>';
+        ? '含已导入正文：前 ' + importedCount + ' 章为作者原稿并受保护，不会由 AI 重写；应用写作计划后需提取其事实与交接，且无必需交接待核对，才可从后续章节续写。'
+        : '含作者自备作品素材：模型分批只收到摘要与节选，未做全书 AI 忠实度校验；应用前请对照原文人工核对内容。') + '</p>';
   })();
   const routeLabel = ui.routes?.prepare || '';
   const routeHint = routeLabel && (batch || ui.running)
     ? '<p class="prep-route" data-prep-route="prepare">本批模型：<strong>' + escape(routeLabel) + '</strong>（大纲规划岗位，可在「模型设置」按岗位切换）</p>'
     : '';
-  const secondary = ui.running || released ? '' : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
+  const secondary = ui.running ? '' : released ? restart : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
   const imported = hasImportedChapters(book);
   const manualRelease = imported || Boolean(book.material && resolveMaterialUsage(book.material, true) === 'continuation');
   const importedPending = imported ? importedHandoffPending(book).length : 0;
   const tail = released
-    ? (imported && importedPending ? '写作计划已可使用；请先提取已导入正文的事实与交接，再从后续章节续写。' : '写作计划已可使用，正文可以开始写了。')
-    : ui.running ? (manualRelease ? '正在逐批生成，完成后会停下来等你核对，由你确认后定稿。' : '正在逐批生成，完成后会自动定稿并使用。')
+    ? (imported && importedPending ? '写作计划已生成并应用；请先提取已导入正文的事实与交接，再从后续章节续写。' : '准备完成，可以开始写正文。')
+    : ui.running ? '正在逐批生成，每批完成即保存；全部齐备并通过校验后自动应用。'
       : spent ? 'AI 生成次数已用完，不能再补后续批次。'
         : stop?.state === 'failed' ? '这一批没有保存，重试就能接着跑。'
           : stop?.state === 'paused' ? '已停在这一批，继续就接着跑。'
-            : stop?.state === 'blocked' ? '整套候选未通过最终检查，可以用当前资料重新生成。'
-              : !batch ? (manualRelease ? '六类内容都已生成，请到「生成结果」核对后定稿并使用。' : '六类内容都已生成，请到「生成结果」核对后定稿并使用。')
-                : isFirstPreparation(p) ? '点「' + startPreparationLabel + '」生成六类基础内容，' + (manualRelease ? '检查通过后会停下来等你核对，由你确认后定稿。' : '检查通过后会自动定稿并使用。')
+            : stop?.state === 'blocked' ? '整套内容未通过最终检查，可以修改或重新生成。'
+              : !batch ? '六类内容已齐备，但还没有通过校验；请先处理下面的提示。'
+                : isFirstPreparation(p) ? '点「' + startPreparationLabel + '」生成六类基础内容，检查通过后自动应用，可开始写正文。'
                   : position + '，还没有开始。';
   const migrationLine = isMigrationProject(book)
     ? (migrationReadyFor(book)
-      ? '<p class="prep-note" data-migration-applied>已按旧书结构设置 · 新书设定 第 ' + escape(String(book.migration.confirmedMapping.mappingVersion ?? 1)) + ' 版 · 共 ' + p.targetCount + ' 章；生成时只参考整理后的旧书结构要点，不带旧书原文或不想保留的旧书内容。</p>'
+      ? '<p class="prep-note" data-migration-applied>已按旧书结构设置 · 新书设定 第 ' + escape(String(book.migration.confirmedMapping.mappingVersion ?? 1)) + ' 版 · 共 ' + p.targetCount + ' 章；生成时只参考整理后的旧书结构要点，不带旧书原文或不想保留的旧书内容。</p>' + (planUsesOldSettings(book) ? '<p class="prep-note" data-migration-settings-stale role="status">新书设定已更新；当前写作计划与已生成内容仍基于旧设定，未自动改写；重新生成筹备后会使用新设定。</p>' : '')
       : '<p class="prep-note" data-migration-pending>还没有确认新书设定：请先在「写作准备 → 参考旧书写新书」完成 ② 分析旧书和 ③ 新书设定，再开始准备。</p>')
     : '';
   const planFacts = '<div class="prep-facts prep-facts-3">'
-    + prepFact('写作计划', '<span class="formal-plan-summary">' + (p.plan ? '写作计划 第 ' + escape(p.planVersion) + ' 版' : '尚未定稿') + '</span> · ' + escape(p.targetCount) + ' 章 · ' + escape(p.defaultGoal) + ' 字/章')
+    + prepFact('写作计划', '<span class="formal-plan-summary">' + (p.plan ? '写作计划 第 ' + escape(p.planVersion) + ' 版' : '尚未应用') + '</span> · ' + escape(p.targetCount) + ' 章 · ' + escape(p.defaultGoal) + ' 字/章')
     + prepFact('生成进度', escape(done) + ' / ' + escape(total) + ' 批已完成')
     + (isMigrationProject(book) ? prepFact('参考旧书', '结构 第 ' + escape(book.migration.profile?.version ?? 1) + ' 版 · 设定 第 ' + escape(book.migration.confirmedMapping?.mappingVersion ?? 1) + ' 版') : prepFact('内容项', '六类内容'))
     + '</div>';
@@ -265,12 +266,13 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + live
     + diagnosticPanel
     + planFacts
+    + (locked ? '<p class="prep-note" data-prep-lock-hint role="status">' + escape(preparationLockMessage) + '</p>' : '')
     + (block.length ? '<div class="preparation-blocker prep-blocker"><h3>还不能继续</h3><ul>' + block.map((item) => '<li>' + escape(formalDisplayText(book)(item)) + '</li>').join('') + '</ul></div>' : '')
     + (next ? '<p class="prep-hint">' + escape(next) + '</p>' : '')
     + '<div class="prep-footer">' + secondary + primary + '</div>'
     + '</section>'
     + (warnings.length ? prepAcc({ title: '生成提醒', meta: warnings.length + ' 条提示 · 不影响继续', body: '<ul class="prep-notes-list">' + warnings.map((w) => '<li>' + escape(w) + '</li>').join('') + '</ul>', cls: 'prep-reminders' }) : '')
-    + '<details class="prep-acc prep-scope" data-prep-scope><summary><span class="prep-acc-title">AI 将使用哪些内容</span><span class="prep-acc-meta">内容范围与说明</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body"><p class="prep-note">' + escape(sendingScope(book, 'prepare', batch)) + '</p>' + materialLine + '<p class="prep-note">每批依次生成，全部完成后会自动定稿写作计划。' + (batch ? '「' + escape(nextPreparationLabel) + '」只生成当前批。' : '') + (stop ? '此前已完成 ' + done + '/' + total + ' 批。' : '') + '</p></div></details>'
+    + '<details class="prep-acc prep-scope" data-prep-scope><summary><span class="prep-acc-title">AI 将使用哪些内容</span><span class="prep-acc-meta">内容范围与说明</span><span class="prep-acc-right">' + PREP_CHEV + '</span></summary><div class="prep-acc-body"><p class="prep-note">' + escape(sendingScope(book, 'prepare', batch)) + '</p>' + materialLine + '<p class="prep-note">每批依次生成，全部齐备并通过校验后自动应用写作计划。' + (batch ? '「' + escape(nextPreparationLabel) + '」只生成当前批。' : '') + (stop ? '此前已完成 ' + done + '/' + total + ' 批。' : '') + '</p></div></details>'
     + preparationOverview(book, ui, true)
     + importedHandoffPanel(book, action, released)
     + '</div>';
@@ -370,11 +372,12 @@ export function preparationOverview(book, ui, embedded = false) {
 
 export function formalView(book, ui) {
   const p = book.production, candidate = p.pendingPlan, plan = p.plan;
-  const released = ['ready', 'writing'].includes(p.phase);
-  const batch = released ? null : nextFormalRequest(book), errors = released ? [] : validateFormalPlan(book);
+  const settled = Boolean(plan) && !candidate;
+  const released = settled && ['ready', 'writing'].includes(p.phase);
+  const batch = settled ? null : nextFormalRequest(book), errors = settled ? [] : validateFormalPlan(book);
+  const locked = Boolean(ui.editLocked || ui.running || preparationEditLocked(book));
   const wrapBlocked = !ui.running && p.preparation?.state === 'blocked' && !p.preparation.kind;
-  const state = capabilityState(book, null, { activeTask: ui.running, otherTaskRunning: Boolean(ui.otherTaskRunning), hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors,
-    showRestart: candidate && (errors.some((e) => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked) });
+  const state = capabilityState(book, null, { activeTask: ui.running, otherTaskRunning: Boolean(ui.otherTaskRunning), desktop: Boolean(ui.desktop), hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors, showRestart: Boolean(candidate) && (errors.some((e) => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked), editLocked: locked });
   const action = (name, label, style = 'toolbar') => {
     const decision = capabilityPolicy(name, state, 'formal');
     return decision.visible ? button(label, name, { style, disabled: !decision.clickable }) : '';
@@ -385,30 +388,29 @@ export function formalView(book, ui) {
   const stop = ui.running ? null : p.preparation;
   const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const batchView = formalBatchView(book, { running: Boolean(ui.running), batch: ui.batch });
-  const prepNote = released ? '已放行'
-    : ui.running ? '已跑 ' + done + '/' + total + ' 批'
+  const prepNote = released ? '准备完成'
+    : ui.running ? '正在生成 · 已跑 ' + done + '/' + total + ' 批'
       : stop?.state === 'failed' ? '第 ' + stop.index + ' 批失败'
         : stop?.state === 'paused' ? '停在 ' + (stop.index ?? done) + '/' + total + ' 批'
-          : stop?.state === 'blocked' ? '停在第 ' + stop.index + ' 批'
-            : !batch ? '等放行' : isFirstPreparation(p) ? '没开始' : '已跑 ' + done + '/' + total + ' 批';
-  const resultsNote = plan ? '已发布' : candidate ? '候选待放行' : '还没有内容';
+          : stop?.state === 'blocked' ? '校验未通过'
+            : !batch ? (candidate || plan ? '已保存工作内容' : '尚未开始') : isFirstPreparation(p) ? '尚未开始' : '已跑 ' + done + '/' + total + ' 批';
   // 导航状态：用通俗徽标 + 单行详情。
-  let prepBadge = '等待生成', prepTone = 'warn', prepDetail = done + ' / ' + total + ' 批已完成';
-  if (released) { prepBadge = '已完成'; prepTone = 'ok'; prepDetail = done + ' / ' + total + ' 批完成 · AI 已用 ' + p.usedCalls + '/' + p.callLimit + ' 次'; }
-  else if (ui.running) { prepBadge = '生成中'; prepTone = 'accent'; prepDetail = '第 ' + (done + 1) + ' / ' + total + ' 批 · ' + (batchLabels[ui.batch?.kind ?? batch?.kind] ?? ''); }
-  else if (!batch) { prepBadge = '待定稿'; prepTone = 'warn'; prepDetail = '内容已生成，等待定稿'; }
-  else if (isFirstPreparation(p)) { prepBadge = '未开始'; prepTone = 'neutral'; prepDetail = '还没有开始生成'; }
+  let prepBadge = '尚未开始', prepTone = 'neutral', prepDetail = '还没有开始生成';
+  if (released) { prepBadge = '准备完成'; prepTone = 'ok'; prepDetail = done + ' / ' + total + ' 批完成 · AI 已用 ' + p.usedCalls + '/' + p.callLimit + ' 次'; }
+  else if (ui.running) { prepBadge = '正在生成'; prepTone = 'accent'; prepDetail = '第 ' + (done + 1) + ' / ' + total + ' 批 · ' + (batchLabels[ui.batch?.kind ?? batch?.kind] ?? ''); }
   else if (stop?.state === 'paused') { prepBadge = '已暂停'; prepTone = 'warn'; prepDetail = '停在第 ' + (stop.index ?? done) + ' / ' + total + ' 批'; }
   else if (stop?.state === 'failed') { prepBadge = '等待重试'; prepTone = 'warn'; prepDetail = '第 ' + stop.index + ' 批未完成'; }
-  else if (stop?.state === 'blocked') { prepBadge = '未能完成'; prepTone = 'warn'; prepDetail = '最终检查未通过'; }
+  else if (stop?.state === 'blocked') { prepBadge = '校验未通过'; prepTone = 'warn'; prepDetail = '最终检查未通过'; }
   else if (spent) { prepBadge = '次数已用完'; prepTone = 'warn'; prepDetail = 'AI 生成次数已用完'; }
-  else if (batch) { prepBadge = '待生成'; prepTone = 'warn'; prepDetail = '第 ' + (done + 1) + ' / ' + total + ' 批 · ' + (batchLabels[batch.kind] ?? ''); }
-  const resultsBadge = plan ? '可使用' : candidate ? '待定稿' : '未生成';
-  const resultsTone = plan ? 'ok' : candidate ? 'warn' : 'neutral';
-  const resultsDetail = plan ? '写作计划 第 ' + p.planVersion + ' 版 · 六类内容' : candidate ? '内容已生成，等待定稿' : '等待生成六类内容';
-  const resultsLede = plan ? '六类内容都已生成，写作计划已可使用，可以随时打开查看。'
-    : candidate ? '六类内容已生成，核对后点「定稿并使用」启用写作计划。'
-      : '还没有生成内容；先在「准备进度」开始准备。';
+  else if (!batch) { prepBadge = candidate || plan ? '已保存工作内容' : '尚未开始'; prepTone = 'warn'; prepDetail = '内容已保存，等待继续'; }
+  else if (isFirstPreparation(p)) { prepBadge = '尚未开始'; prepTone = 'neutral'; prepDetail = '还没有开始生成'; }
+  else if (batch) { prepBadge = '等待生成'; prepTone = 'warn'; prepDetail = '第 ' + (done + 1) + ' / ' + total + ' 批 · ' + (batchLabels[batch.kind] ?? ''); }
+  const resultsBadge = released ? '已生成并应用' : candidate ? (ui.running ? '正在生成' : '已保存工作内容') : plan ? '已生成并应用' : '未生成';
+  const resultsTone = released || (!candidate && plan) ? 'ok' : candidate ? (ui.running ? 'accent' : 'warn') : 'neutral';
+  const resultsDetail = released ? '写作计划 第 ' + p.planVersion + ' 版 · 六类内容已应用' : candidate ? '工作内容已保存，齐备并通过校验后自动应用' : plan ? '写作计划 第 ' + p.planVersion + ' 版 · 六类内容' : '等待生成六类内容';
+  const resultsLede = released ? '六类内容都已生成并应用，写作计划可以使用，也可以随时编辑。'
+    : candidate ? (ui.running ? '正在逐批生成；每批完成即保存，六类齐备并通过校验后自动应用。' : '工作内容已保存；六类齐备并通过校验后自动应用。')
+      : plan ? '六类内容已生成并应用，可以随时打开查看或编辑。' : '还没有生成内容；先在「准备进度」开始准备。';
   const resultsHeadActions = released ? button('去写正文', 'navigate', { value: 'write', style: 'primary' }) : '';
   const placeholder = blockPlaceholder(placeholderPlan(candidate) || placeholderPlan(plan));
   const prepHtml = '<div class="prep-view prep-stack">'
@@ -416,9 +418,10 @@ export function formalView(book, ui) {
     + preparationCard(book, ui, batch, errors, action, warnings, released)
     + '</div>';
   const resultsHtml = '<div class="prep-view prep-stack">'
-    + prepHead({ eyebrow: '写作准备 · 生成与结果', title: '生成结果', badge: resultsBadge + (plan ? ' · 第 ' + p.planVersion + ' 版' : ''), tone: resultsTone, lede: resultsLede, actions: resultsHeadActions })
+    + prepHead({ eyebrow: '写作准备 · 生成与结果', title: '生成结果', badge: resultsBadge + (plan && released ? ' · 第 ' + p.planVersion + ' 版' : ''), tone: resultsTone, lede: resultsLede, actions: resultsHeadActions })
     + (placeholder ? '<p class="prep-note" role="status">' + placeholderNotice + ' · 本作品含旧准备桩内容</p>' : '')
-    + '<div class="prep-tabs-card prep-card">' + contentReader(book, ui, { display, action, view: batchView, released, batch, stop, spent }) + '</div>'
+    + (locked ? '<p class="prep-note" data-prep-lock-hint role="status">' + escape(preparationLockMessage) + '</p>' : '')
+    + '<div class="prep-tabs-card prep-card">' + contentReader(book, ui, { display, action, view: batchView, released, batch, stop, spent, locked }) + '</div>'
     + '</div>';
   return {
     prep: { note: prepDetail, badge: prepBadge, tone: prepTone, detail: prepDetail, todo: !released, html: '<article class="prep-card prep-view prep-preparation" id="formal-preparation-card" aria-label="准备进度" tabindex="-1">' + prepHtml + '</article>' },

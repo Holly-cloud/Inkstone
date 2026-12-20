@@ -1,4 +1,4 @@
-// 筹备连续链 · 新建选档、准备度、连续筹备放行与页面度量（由原 formal-chain-e2e.mjs 按主题拆分）
+// 筹备连续链 · 新建选档、准备度、连续筹备自动应用与页面度量（由原 formal-chain-e2e.mjs 按主题拆分）
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { root, shots, artifacts, launch, stopApp, checkCard } from './helpers/formal-chain.mjs';
 
-test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 }, async () => {
+test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-20-');
   let app;
   try {
@@ -40,8 +40,8 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     assert.match(await page.locator('#formal-preparation-card').innerText(), /第 \d+\/9 批/u);
     assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 \d+ \/ 30 次/u);
     await page.screenshot({ path: join(shots, '20-running-1424x921.png') });
-    await until(() => load().production.phase === 'ready', '20 章连续筹备没有跑到放行');
-    await page.locator('#toast').filter({ hasText: '全部基础内容已准备完成' }).waitFor();
+    await until(() => load().production.phase === 'ready', '20 章连续筹备没有跑到自动应用');
+    await page.locator('#toast').filter({ hasText: '全部基础内容已生成并应用' }).waitFor();
     const book = load(), state = book.production;
     assert.equal(state.mode, 'formal20');
     assert.equal(state.targetCount, 20);
@@ -66,7 +66,7 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
 
-test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 180000 }, async () => {
+test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 180000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-');
   let app;
   try {
@@ -178,21 +178,21 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await page.screenshot({ path: join(artifacts, 'formal-preparation-running.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1200, 820));
 
-    // 不停手，直到全部批次跑完并自动放行。
-    await until(() => load().production.phase === 'ready', '连续筹备没有跑到放行');
-    await page.locator('#toast').filter({ hasText: '全部基础内容已准备完成' }).waitFor();
+    // 不停手，直到全部批次跑完并自动应用。
+    await until(() => load().production.phase === 'ready', '连续筹备没有跑到自动应用');
+    await page.locator('#toast').filter({ hasText: '全部基础内容已生成并应用' }).waitFor();
     const book = load();
     const state = book.production;
     assert.equal(state.defaultGoal, 2500);
     assert.equal(state.callLimit, 90);
     assert.equal(state.usedCalls, 19, '60 章共 19 批，叙事段分三次调用');
-    assert.equal(state.pendingPlan, null, '放行后候选清空');
+    assert.equal(state.pendingPlan, null, '应用后候选清空');
     assert.equal(state.planVersion, 1);
     assert.equal(state.plan.status, 'confirmed');
     assert.ok(state.plan.story && state.plan.world && state.plan.timeline && state.plan.volumes && state.plan.segments && state.plan.outlines, '六层计划齐全');
     assert.equal(state.plan.outlines.length, 60);
     assert.equal(state.plan.segments.length, 3);
-    assert.deepEqual(validateReleasedPlan(book, state.plan), [], '已发布计划通过结构校验');
+    assert.deepEqual(validateReleasedPlan(book, state.plan), [], '已应用计划通过结构校验');
     assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1), '每章可写、正文仍空');
     await overview.getByText(/19 \/ 19 批全部完成/).waitFor();
     assert.match(await overview.innerText(), /19 \/ 19 批全部完成.*总耗时/su);
@@ -229,7 +229,8 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
           return { cardW: Math.round(card.width), rightGap: Math.round(scroll.right - card.right) };
         });
         assert.ok(layout.cardW >= 860, '准备卡在宽屏有足够宽度：' + JSON.stringify(layout));
-        assert.ok(layout.rightGap >= 60, '准备页居中留出边距：' + JSON.stringify(layout));
+        assert.ok(layout.rightGap >= 60, '准备页居中留出边距：' + JSON.stringify(layout));
+
       }
       await page.screenshot({ path: join(shots, name + '.png') });
     }

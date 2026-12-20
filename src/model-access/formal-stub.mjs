@@ -89,7 +89,7 @@ export async function formalTransport(_endpoint, { body, signal }) {
   if (kind === 'world') result = { entries: [lead,rival,place], relations: [{ id: 'duty', from: lead.id, to: rival.id, label: '共同值守', description: '前期依规互相监督。' }] };
   if (kind === 'timeline') result = { events: [{ chapterId: chapters[0], day: 1, event: '发现半枚印章', subjectIds: [lead.id] }, { chapterId: chapters.at(-1), day: count, event: '完成返港交接', subjectIds: [lead.id,rival.id] }], threads: [thread] };
   if (kind === 'volumes') {
-    // 续篇卷接在已发布卷之后：编号与出入卷状态都要接着上一卷，不能从第 1 卷重来。
+    // 续篇卷接在已应用卷之后：编号与出入卷状态都要接着上一卷，不能从第 1 卷重来。
     const base = volumes?.length ?? 0, prior = volumes?.at(-1);
     result = Array.from({length: Math.ceil(chapters.length/40)}, (_,i) => {
       const last = Math.min(i*40+39, chapters.length-1), number = base + i + 1;

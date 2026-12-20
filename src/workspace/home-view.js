@@ -1,6 +1,7 @@
 import { countWords } from '../chapters/chapter-model.js';
 import { escape, fmt, button } from '../shared/ui/dom.js';
 import { icon } from '../shared/ui/icons.js';
+import { bookKindTag } from '../project/book-kind.js';
 
 const PAGE = 24;
 const stages = ['未开始', '写作中', '待审阅', '已完成'];
@@ -31,7 +32,7 @@ export function mountHome(app, { onDelete = null } = {}) {
     return slice.map(({ book, current, stage, detail, words }) => {
       const time = stamp(book.updatedAt);
       const meta = [book.genre?.trim(), current ? '上次打开' : ''].filter(Boolean).join(' · ');
-      return '<li><button class="home-card" type="button" data-action="open-project" data-value="' + escape(book.id) + '"><span class="home-card-top">' + (meta ? '<span class="home-meta">' + escape(meta) + '</span>' : '') + '<span class="home-pill">' + stage + '</span></span><strong class="home-book-name">' + escape(book.title) + '</strong><span class="home-chapter">' + escape(detail) + '</span><span class="home-card-base"><span>' + book.chapters.length + ' 章 · <span data-home-words>' + (words === undefined ? '字数计算中' : fmt(words) + ' 字') + '</span></span><span>' + (time === -Infinity ? '编辑时间未知' : day.format(time)) + '</span></span></button>'
+      return '<li><button class="home-card" type="button" data-action="open-project" data-value="' + escape(book.id) + '"><span class="home-card-top">' + (meta ? '<span class="home-meta">' + escape(meta) + '</span>' : '') + bookKindTag(book) + '<span class="home-pill">' + stage + '</span></span><strong class="home-book-name">' + escape(book.title) + '</strong><span class="home-chapter">' + escape(detail) + '</span><span class="home-card-base"><span>' + book.chapters.length + ' 章 · <span data-home-words>' + (words === undefined ? '字数计算中' : fmt(words) + ' 字') + '</span></span><span>' + (time === -Infinity ? '编辑时间未知' : day.format(time)) + '</span></span></button>'
         + (onDelete ? button('', '', { graphic: 'trash', style: 'subtle icon-button home-delete', title: '删除作品', data: { 'home-delete': book.id } }) : '') + '</li>';
     }).join('');
   }

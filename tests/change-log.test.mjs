@@ -36,13 +36,13 @@ test('采纳与撤回落库；作者手改、回退正式正文不记账；旧�
   const path = database();
   const store = openStore(path);
   try {
-    const { adoptFormal, stageFormalDraft, rollbackFormal } = await import('../src/project/formal-writing.js');
+    const { approveFormalChapter, stageFormalDraft } = await import('../src/project/formal-writing.js');
     const formal = await formalBook(60);
     const projectId = formal.id;
     const snapshot = JSON.stringify({ projects: [{ id: projectId, title: '潮门' }], projectId });
     const chapter = formal.chapters[0];
     chapter.pendingDraft = stageFormalDraft(formal, chapter, { id: 'batch-1', planVersion: 1, parts: [] }, '作者可核对的证据。'.repeat(60), []);
-    adoptFormal(formal, [chapter], JSON.stringify([chapter.pendingDraft]));
+    approveFormalChapter(formal, chapter, { handoffs: [], facts: [] }, { expectedDraftId: chapter.pendingDraft.id });
     const queued = takeChanges();
     assert.equal(queued.length, 1);
     assert.equal(queued[0].source, 'ai');
@@ -53,34 +53,17 @@ test('采纳与撤回落库；作者手改、回退正式正文不记账；旧�
     let rows = store.listChanges(projectId, chapter.id, 20);
     assert.equal(rows.length, 1);
 
-    // 撤回：正文回到该条改前值，版本 +1，原记录标成被谁撤回，日志多一条
-    const versionAfterAdopt = chapter.version;
+    // 已通过审阅的章节不通过撤回自动改正文
     const check = revertCheck(chapter, rows);
-    assert.equal(check.status, 'ok');
-    revertBody(projectId, chapter, check.target);
-    assert.equal(chapter.body, rows[0].before);
-    assert.equal(chapter.version, versionAfterAdopt + 1);
-    assert.equal(store.putSnapshot(snapshot, 1, takeChanges()), 2);
-    rows = store.listChanges(projectId, chapter.id, 20);
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0].op, 'revert');
-    assert.equal(rows[1].revertedBy, rows[0].id);
-    assert.equal(rows[1].op, 'adopt');
-    assert.equal(revertCheck(chapter, rows).status, 'reverted');
-
-    // 回退正式正文：正文写回快照，账本不新增
-    writeBody(chapter, '作者自己接着写的一段');
-    rollbackFormal(formal, chapter, chapter.adoption.snapshotId);
-    assert.equal(takeChanges().length, 0, '回退正式正文不产生记录');
-    const afterRollback = store.putSnapshot(snapshot, 2, []);
-    assert.equal(store.listChanges(projectId, chapter.id, 20).length, 2);
+    assert.equal(check.status, 'protected');
+    assert.equal(chapter.body, queued[0].after);
 
     // 作者手改：直接写正文，不经过账本
     const free = makeChapter('手改');
     writeBody(free, '起');
     for (const text of ['一段', '一段二段', '一段二段三段']) writeBody(free, text);
     assert.equal(takeChanges().length, 0);
-    const afterHandEdit = store.putSnapshot(snapshot, afterRollback, []);
+    const afterHandEdit = store.putSnapshot(snapshot, 1, []);
     assert.equal(store.listChanges(projectId, free.id, 20).length, 0);
 
     // 旧账里的作者记录留在表里，但不再读出来
@@ -97,7 +80,7 @@ test('采纳与撤回落库；作者手改、回退正式正文不记账；旧�
   } finally { store.close(); }
 });
 
-test('作者改过正文后撤回 AI 改动不覆盖手改；已定稿章拒绝', () => {
+test('作者改过正文后撤回 AI 改动不覆盖手改；已通过审阅章拒绝', () => {
   const chapter = makeChapter('第 1 章');
   writeBody(chapter, '甲');
   const adopt = { seq: 1, id: 'a', op: 'adopt', field: 'body', before: '', after: '甲', afterHash: fingerprint('甲'), revertedBy: '' };
@@ -141,39 +124,31 @@ test('备份带改动记录：导出一致，导入改归属', () => {
   assert.equal(parseBackup(JSON.stringify({ projects: [minimalBook(makeChapter('无改动'))], projectId: 'change-book' })).changes, undefined);
 });
 
-test('重写只留目标章唯一旧稿，移除旧候选和历史；保存冲突保持原库', async () => {
-  const store = openStore(database());
-  try {
-    const { adoptFormal, stageFormalDraft, rollbackFormal } = await import('../src/project/formal-writing.js');
-    const formal = await formalBook(60);
-    const [chapter, other] = formal.chapters;
-    const old = '独有旧手稿';
-    recordBodyWrite(formal.id, chapter, old, { op: 'adopt', snapshot: '旧快照' });
-    recordBodyWrite(formal.id, other, '另一章正文', { op: 'adopt', snapshot: '另一章快照' });
-    const rows = takeChanges();
-    const otherBefore = structuredClone(other), key = chapter.id;
-    chapter.priorDraftBodies = ['独有旧候选'];
-    chapter.pendingDraft = stageFormalDraft(formal, chapter, { id: 'batch-rewrite', planVersion: 1, rewrite: true }, '作者可核对的证据。'.repeat(60), []);
-    const snapshot = () => JSON.stringify({ projects: [formal], projectId: formal.id, chapterId: key });
-    const before = snapshot();
-    store.putSnapshot(before, 0, rows);
-    assert.throws(() => adoptFormal(formal, [chapter], '[]'), /候选已变化/);
-    assert.equal(snapshot(), before);
-    const oldSnapshot = chapter.history[0].id;
-    adoptFormal(formal, [chapter], JSON.stringify([chapter.pendingDraft]));
-    assert.equal(chapter.id, key);
-    assert.deepEqual(other, otherBefore);
-    assert.equal(takeChanges().length, 0);
-    assert.throws(() => rollbackFormal(formal, chapter, oldSnapshot), /没有可用/);
-    assert.equal(revertCheck(chapter, rows.slice(0, 1)).status, 'none');
-    assert.throws(() => store.putSnapshot(snapshot(), 0), /保存冲突/);
-    assert.equal(store.listChanges(formal.id, key).length, 1);
-    assert.match(store.getSnapshot(), /独有旧候选/);
-    store.putSnapshot(snapshot(), 1, rows);
-    assert.deepEqual(store.listChanges(formal.id).map(row => row.chapterId), [other.id]);
-    assert.doesNotMatch(store.getSnapshot(), /独有旧候选/);
-    const exported = exportText(formal, 'json', store.listChanges(formal.id));
-    assert.doesNotMatch(exported, /独有旧候选/);
-    assert.equal(parseBackup(exported).projects[0].chapters[0].previousBody, old);
-  } finally { store.close(); }
+test('重写通过审阅只保留目标章历史，移除旧候选；导出与保存冲突行为正确', async () => {
+  const { approveFormalChapter, stageFormalDraft } = await import('../src/project/formal-writing.js');
+  const formal = await formalBook(60);
+  const [chapter, other] = formal.chapters;
+  const old = '独有旧手稿';
+  recordBodyWrite(formal.id, chapter, old, { op: 'adopt', snapshot: '旧快照' });
+  recordBodyWrite(formal.id, other, '另一章正文', { op: 'adopt', snapshot: '另一章快照' });
+  takeChanges();
+  const otherBefore = structuredClone(other);
+  chapter.priorDraftBodies = ['独有旧候选'];
+  const body = '作者可核对的证据。'.repeat(60);
+  chapter.pendingDraft = stageFormalDraft(formal, chapter, { id: 'batch-rewrite', planVersion: 1, rewrite: true }, body, []);
+  assert.equal(chapter.pendingDraft.rewrite, true);
+  approveFormalChapter(formal, chapter, { handoffs: [], facts: [] }, { expectedDraftId: chapter.pendingDraft.id });
+  assert.equal(chapter.body, body);
+  assert.equal(chapter.history[0].body, old);
+  assert.equal(chapter.priorDraftBodies, undefined);
+  assert.equal(chapter.pendingDraft, undefined);
+  assert.deepEqual(other, otherBefore);
+  const changes = takeChanges();
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].op, 'rewrite');
+  const exported = exportText(formal, 'json', changes);
+  assert.doesNotMatch(exported, /独有旧候选/);
+  const restored = parseBackup(exported).projects[0];
+  assert.equal(restored.chapters[0].history[0].body, old);
+  assert.equal(restored.chapters[0].body, body);
 });
