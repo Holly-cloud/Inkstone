@@ -3,33 +3,58 @@ import { test } from 'node:test';
 import { editProject, genreOptions, premiseOptions, projectPage } from '../src/project/project-view.js';
 import { formalProject } from '../src/project/formal-production.js';
 
-test('开书：布局结构、预设、文案裁剪与默认值', () => {
-  let form, submit, created, footArg;
-  const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: (book) => { created = book; return '作品已创建'; } };
+test('新建作品：方案 A 分步结构、写法卡片、固定规格/辅助行与校验', () => {
+  let form, submit, created, footArg, opts;
+  const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save, __, foot, ___, ____, options) { form = markup; submit = save; footArg = foot; opts = options; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);
-  assert.equal(footArg, '<span hidden></span>', '创建分支才使用固定页脚错误占位');
-  assert.match(form, /<span>自由写作<\/span>/u);
-  assert.doesNotMatch(form, /自由写作（章节自己加）/u);
+  assert.equal(footArg, '<span hidden></span>', '创建分支使用固定页脚错误占位');
+  assert.match(form, /<input type="hidden" name="mode" value="formal60">/u);
   assert.doesNotMatch(form, /<select[^>]*name="mode"/u);
-  // 默认回到正式规格默认档（60 章），自由写作改为特殊规格分区且不默认选中
-  assert.match(form, /<div class="mode-list">.*name="mode" value="formal20">.*name="mode" value="formal60" checked>.*name="mode" value="formal80">.*<\/div>/su);
-  assert.match(form, /<div class="mode-special"><span class="mode-special-title">特殊规格<\/span><label class="mode-option mode-option-special"><input type="radio" name="mode" value="manual"><span>自由写作<\/span><\/label><span class="mode-special-hint">不走准备批次，章节自己加<\/span><\/div>/u);
-  assert.doesNotMatch(form, /value="manual" checked/u);
-  assert.match(form, /<span>计划写作 · 20 章<\/span>/u);
-  assert.match(form, /data-genre-options hidden/u);
+  assert.match(opts.headExtra, /<div class="step-counter" data-step-counter aria-live="polite">第 1 步，共 2 步<\/div>/u);
+  assert.match(opts.actions, /data-action="close-dialog"[\s\S]*data-create-back hidden[\s\S]*data-create-next/u);
+
+  // 三种写法卡片（计划写作默认、自由写作、参考旧书写新书），每卡带短说明
+  assert.match(form, /<section class="step" data-step="mode"[\s\S]*<h3[^>]*>选择写作方式<\/h3>/u);
+  assert.match(form, /<label class="mode-card"><input type="radio" name="modeFamily" value="plan" checked[^>]*><span><strong[^>]*>计划写作<span class="mode-tag">默认<\/span><\/strong><span class="mode-desc"[^>]*>先生成写作计划和每章安排，再开始写正文。<\/span><\/span><\/label>/u);
+  assert.match(form, /name="modeFamily" value="free"[^>]*>.*?<strong[^>]*>自由写作<\/strong><span class="mode-desc"[^>]*>不用先做全书计划，自己添加章节，随时开始写。<\/span>/su);
+  assert.match(form, /name="modeFamily" value="migration"[^>]*>.*?<strong[^>]*>参考旧书写新书<\/strong><span class="mode-desc"[^>]*>从旧书 TXT 整理出故事结构/u);
+  assert.equal((form.match(/name="modeFamily"/gu) ?? []).length, 3);
+  assert.doesNotMatch(form, /建项方式|特殊规格|准备批次|create-grid|create-ext|扩展项|mode-options|mode-migration"|data-formal/u);
+
+  // 固定规格行：计划总章数 20/60/80 + 参考旧书 4 档（含遵循旧书规模）；辅助行：使用已有内容
+  assert.match(form, /<div class="spec-slot" data-spec-slot><span class="spec-label"[^>]*>计划总章数<\/span>.*?data-plan-counts[^>]*>.*?value="formal20".*?value="formal60" checked>.*?value="formal80".*?<\/div><div class="pill-radios" data-migration-counts[^>]*hidden>.*?value="migrationSource"><span>遵循旧书规模<\/span>/su);
+  assert.match(form, /data-aux-slot>[\s\S]*name="materialEnabled"[^>]*value="1"/u);
+  assert.match(form, /使用已有内容<span class="opt-tag">可选<\/span>[\s\S]*勾选后，下一步可粘贴已有大纲、正文或剧本。/u);
+  assert.match(form, /data-aux-note hidden><p>创建作品后，再导入旧书 TXT。<\/p><p data-migration-cost-hint hidden>遵循旧书规模：章数随原稿，调用次数、耗时与费用更高/u);
+
+  // 三个步骤分区：初始只显示第 1 步；已有内容与作品信息为 hidden
+  assert.match(form, /<section class="step" data-step="material"[^>]*hidden>/u);
+  assert.match(form, /<section class="step" data-step="info"[^>]*hidden>/u);
+  assert.match(form, /name="materialKind" value="outline" checked/u);
+  assert.match(form, /<fieldset class="usage-box" data-material-usage hidden><legend>已有正文的用法<\/legend>/u);
+  assert.match(form, /name="materialUsage" value="continuation" checked/u);
+  assert.match(form, /data-usage-desc="continuation"[^>]*>分章导入作品，接着往下写；已写章节计入计划总章数。<\/span>/u);
+  assert.match(form, /name="materialUsage" value="reference"/u);
+  assert.match(form, /data-usage-desc="reference"[^>]*>只作参考，不算已写章节；仍从第一章开始规划。<\/span>/u);
+  assert.match(form, /placeholder="粘贴小说大纲、已有正文或剧本；只保存在这台电脑，作为一份只读素材。"/u);
+  assert.match(form, /data-material-usage-row><input[^>]*name="materialUsageAck"/u);
+  assert.doesNotMatch(form, /data-material-panel/u);
+  assert.doesNotMatch(form, /<details|<summary/u);
   for (const genre of genreOptions) assert.ok(form.includes('data-genre-option="' + genre + '"'), genre);
   assert.equal(new Set(genreOptions).size, genreOptions.length);
   assert.ok(premiseOptions.length >= 2 && premiseOptions.length <= 3);
 
-  // 创建窗口：居中双栏结构，右栏直接显示全书创作指导；旧更多设置、内简介、目标字数与长说明全部移除
-  assert.match(form, /class="create-grid"><div class="create-main">/u);
-  assert.match(form, /<aside class="create-ext"[^>]*data-formal hidden><h3 class="ext-title" id="ext-title">扩展项<\/h3><label class="ext-field">全书写作指导<textarea name="guide" rows="6"><\/textarea><\/label><\/aside>/u);
-  assert.match(form, /这是个什么故事？<textarea name="premise"[^>]*aria-describedby="premise-preset-hint"><\/textarea>/u);
-  assert.match(form, /id="premise-preset-title">推荐预设<\/span><span class="preset-hint" id="premise-preset-hint">点一句填入，可修改<\/span>/u);
-  assert.match(form, /<button type="button" class="premise-preset" data-premise-option="[^"]*林岚[^"]*"><span class="sr-only">推荐预设：<\/span><span class="preset-text">/u);
-  assert.equal((form.match(/class="premise-preset"/gu) ?? []).length, premiseOptions.length);
-  assert.doesNotMatch(form, /<details|<summary|更多设置|内容简介|默认目标字数|调用上限|data-mode-hint|data-call-hint|data-goal|premise-example|两三句话就够|直接建一本空书|自动放行|不会发正文|目标字数和调用上限/u);
-  assert.doesNotMatch(form, /formalConsent|我确认素材范围/u);
+  // 作品信息步：必填/可选标记、示例折叠、主线新提示、写作指导可选
+  assert.match(form, /<div class="field" data-field="title"><label for="create-title">书名<span class="req">必填<\/span><\/label>/u);
+  assert.match(form, /<div class="field" data-field="genre"><label for="create-genre">题材<span class="req" data-genre-req>必填<\/span><\/label>/u);
+  assert.match(form, /<div class="field plan-only" data-plan-only data-field="premise">.*?<textarea id="create-premise" name="premise" rows="3" placeholder="用两三句话写清：主人公想做什么、遇到什么阻碍、故事最后会怎样。"/su);
+  assert.match(form, /data-examples-toggle[^>]*aria-expanded="false"[^>]*>查看 3 个示例，可直接填入<\/button>/u);
+  assert.match(form, /<div class="examples" id="create-examples" data-examples-panel hidden><p class="example-hint"[^>]*>点一句填入，可修改；若已手写主线，会替换为所选示例。<\/p>/u);
+  assert.match(form, /<button type="button" class="premise-preset example-card" data-premise-option="[^"]*林岚[^"]*"><span class="sr-only">推荐预设：<\/span><span class="preset-text">/u);
+  assert.equal((form.match(/class="premise-preset example-card"/gu) ?? []).length, premiseOptions.length);
+  assert.match(form, /<div class="field plan-only" data-plan-only data-field="guide"><label for="create-guide">全书写作指导<span class="opt-tag">可选<\/span><\/label><textarea id="create-guide" name="guide" rows="2"/u);
+  assert.match(form, /<p class="next-strip" data-next-strip><\/p>/u);
+  assert.doesNotMatch(form, /更多设置|内容简介|默认目标字数|调用上限|formalConsent|我确认素材范围/u);
 
   // 自由写作：只写书名/题材/模式，隐藏的章节与指导草稿不提交
   let values = new URLSearchParams({ title: '自由书', genre: '都市', mode: 'manual', intro: '不该写入', guide: '不该写入', premise: '不该写入' });
@@ -41,7 +66,7 @@ test('开书：布局结构、预设、文案裁剪与默认值', () => {
   assert.equal(Object.hasOwn(created, 'premise'), false);
   assert.equal(created.production, undefined);
 
-  // 计划写作：无视旧目标字数/调用上限输入，使用 formalProject 默认值；只采集摆放出来的指导
+  // 计划写作：使用 formalProject 默认值；只采集作品信息步字段
   for (const [mode, limit] of [['formal20', 30], ['formal60', 90], ['formal80', 84]]) {
     values = new URLSearchParams({ title: '潮门', genre: '悬疑', mode, intro: '不该写入', guide: ' 第三人称限知 ', premise: ' 寻找真相 ', defaultGoal: '2600', callLimit: '3' });
     assert.equal(submit(values), '作品已创建');
@@ -56,18 +81,27 @@ test('开书：布局结构、预设、文案裁剪与默认值', () => {
     assert.equal(created.chapters[0].goal, 2500);
   }
 
-  // 校验规则保持：书名必填；计划写作题材与主线必填
+  // 参考旧书：即使旧表单残留 materialEnabled 也忽略素材，不静默丢弃也不报错
+  values = new URLSearchParams({ title: '迁书', genre: '悬疑', mode: 'migration60', materialEnabled: '1', materialText: '旧稿', materialKind: 'outline' });
+  assert.equal(submit(values), '作品已创建');
+  assert.equal(created.production.mode, 'formal60');
+  assert.equal(Object.hasOwn(created, 'material'), false);
+
+  // 校验规则：书名必填；计划写作题材与主线必填，主线用完整句子提示
   assert.throws(() => submit(new URLSearchParams({ title: ' ', genre: '', mode: 'manual' })), { message: '请填写书名。' });
   assert.throws(() => submit(new URLSearchParams({ title: '书', genre: ' ', mode: 'formal60', premise: '主线' })), { message: '请填写题材。' });
-  assert.throws(() => submit(new URLSearchParams({ title: '书', genre: '悬疑', mode: 'formal60', premise: ' ' })), { message: '请填写这是个什么故事？' });
+  assert.throws(() => submit(new URLSearchParams({ title: '书', genre: '悬疑', mode: 'formal60', premise: ' ' })), { message: '请用两三句话介绍故事主线和结局。' });
 });
 
-test('开书：无正式档时只给基础字段，不渲染主线与右栏', () => {
+test('新建作品：无正式档时只有自由写作卡片，不渲染主线、指导与参考旧书', () => {
   let form, submit, created, footArg;
   const ui = { allowFormal: false, allowTrial: false, showDialog(_, markup, save, __, foot) { form = markup; submit = save; footArg = foot; }, addProject: (book) => { created = book; return '作品已创建'; } };
   editProject(null, ui);
   assert.equal(footArg, '<span hidden></span>');
-  assert.doesNotMatch(form, /create-ext|name="premise"|name="guide"|name="mode"/u);
+  assert.doesNotMatch(form, /create-ext|name="premise"|name="guide"|name="modeFamily" value="(?:plan|migration|trial)"|mode-options/u);
+  assert.match(form, /<input type="hidden" name="mode" value="manual">/u);
+  assert.match(form, /name="modeFamily" value="free" checked/u);
+  assert.match(form, /data-spec-label>章节安排<\/span>.*?data-spec-static>不设固定章数，按需添加章节<\/span>/su);
   submit(new URLSearchParams({ title: '空书', genre: '', mode: 'manual', guide: '不该写入' }));
   assert.equal(created.title, '空书');
   assert.equal(created.intro, '');

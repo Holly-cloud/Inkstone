@@ -47,6 +47,8 @@ const createFreeBook = async (page, title, genre) => {
   await page.locator('[data-action="new-project"]').first().click();
   await page.locator('#dialog[open]').waitFor();
   await page.getByRole('radio', { name: '自由写作', exact: true }).check();
+  await page.locator('[data-create-next]').click();
+  await page.locator('.step[data-step="info"]').waitFor();
   await page.fill('[name="title"]', title);
   await page.fill('[name="genre"]', genre);
   await page.locator('#dialog button[type="submit"]').click();

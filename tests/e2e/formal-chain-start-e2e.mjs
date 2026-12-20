@@ -17,10 +17,10 @@ test('20 章新建从选档、连续筹备到发布放行', { timeout: 120000 },
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await page.click('.home [data-action="new-project"]');
     const dialog = page.getByRole('dialog', { name: '新建作品' });
-    await dialog.getByRole('radio', { name: '计划写作 · 20 章' }).check();
-    await page.waitForFunction(() => { const node = document.getElementById('dialog'); return node && !node.classList.contains('is-resizing') && node.dataset.creationLayout === 'wide'; });
-    assert.equal(await dialog.locator('details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"], [data-call-hint], [data-mode-hint]').count(), 0);
-    assert.ok(await dialog.locator('.create-ext').isVisible());
+    await dialog.locator('[name="chapterCount"][value="formal20"]').check();
+    assert.equal(await dialog.locator('details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"], [data-call-hint], [data-mode-hint], .create-ext').count(), 0);
+    await dialog.locator('[data-create-next]').click();
+    await dialog.locator('.step[data-step="info"]').waitFor();
     assert.ok(await dialog.getByRole('textbox', { name: '全书写作指导' }).isVisible());
     await dialog.locator('[name="title"]').fill('潮门 · 二十章筹备');
     await dialog.locator('[name="genre"]').fill('悬疑');
@@ -77,7 +77,8 @@ test('60 章新建先停在准备度，主动启动后自动放行', { timeout: 
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
 
     await page.click('.home [data-action="new-project"]');
-    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
     await page.fill('[name="title"]', '潮门 · 连续筹备');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');

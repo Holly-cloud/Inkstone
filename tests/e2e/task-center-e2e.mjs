@@ -52,7 +52,8 @@ async function runTaskCenter() {
     await openHomeProject(page, '雾港来信');
     await page.getByRole('button', { name: '返回首页' }).click();
     await page.click('.home [data-action="new-project"]');
-    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
     await page.fill('[name="title"]', '任务聚合验收');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
@@ -361,7 +362,8 @@ async function runProjectTaskIsolation() {
         await page.locator('.home').waitFor();
       }
       await page.click('.home [data-action="new-project"]');
-      await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+      await page.locator('[data-create-next]').click();
+      await page.locator('.step[data-step="info"]').waitFor();
       await page.fill('[name="title"]', title);
       await page.fill('[name="genre"]', '悬疑');
       await page.fill('[name="premise"]', '选择的代价');

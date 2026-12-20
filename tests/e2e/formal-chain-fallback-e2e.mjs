@@ -26,7 +26,8 @@ test('筹备主线路不合规时临时用基础岗位模型重试成功，后�
       new MutationObserver(record).observe(node, { childList: true, subtree: true, characterData: true, attributes: true });
     });
     await page.click('.home [data-action="new-project"]');
-    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
     await page.fill('[name="title"]', '潮门 · 基础回退');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
@@ -73,7 +74,8 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
       new MutationObserver(record).observe(node, { childList: true, subtree: true, characterData: true, attributes: true });
     });
     await page.click('.home [data-action="new-project"]');
-    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
     await page.fill('[name="title"]', '潮门 · 回退失败');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');

@@ -290,7 +290,7 @@ export function formalImportIssue(analysis, targetCount) {
   const sections = analysis.sections ?? [];
   if (!sections.length) return '已有正文未识别到独立章标题，无法作为正文续写；请改用范本参考或自由写作。';
   const count = sections.length;
-  if (!(count >= 1 && count < targetCount)) return '已有正文识别到 ' + count + ' 章，正文续写需导入少于计划总章数 ' + targetCount + ' 章的前 ' + count + ' 章；请调整建项规格或改用自由写作。';
+  if (!(count >= 1 && count < targetCount)) return '已有正文识别到 ' + count + ' 章，正文续写需导入少于计划总章数 ' + targetCount + ' 章的前 ' + count + ' 章；请调整计划总章数或改用自由写作。';
   let bytes = 0;
   for (const [index, section] of sections.entries()) {
     const block = analysis.text.slice(section.start, section.end).trim();
@@ -298,7 +298,7 @@ export function formalImportIssue(analysis, targetCount) {
     if (!body) return '已有正文第 ' + (index + 1) + ' 章「' + (section.title ?? '') + '」没有正文，无法导入。';
     bytes += utf8Bytes(body);
   }
-  if (bytes > FORMAL_IMPORT_HISTORY_BYTES) return '已有正文前 ' + count + ' 章共 ' + bytes + ' 字节，超过正式档导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节（64 KiB）；请删减原稿或改用范本参考 / 自由写作。';
+  if (bytes > FORMAL_IMPORT_HISTORY_BYTES) return '已有正文前 ' + count + ' 章共 ' + bytes + ' 字节，超过计划写作导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节（64 KiB）；请删减原稿或改用范本参考 / 自由写作。';
   return '';
 }
 

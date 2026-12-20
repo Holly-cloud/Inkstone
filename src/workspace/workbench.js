@@ -9,7 +9,7 @@ import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView, isFirstPreparation } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, releaseFormalPlan, formalProgress, formalChainLabel, formalInput, formalInputProblem, hasImportedChapters, importedHandoffPending, importedHandoffIssues } from '../project/formal-production.js';
-import { analyzeMaterial, formalImportIssue, materialAllowsBootstrap, materialBrief, materialKindLabel, materialSectionsPreview, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage } from '../project/material.js';
+import { MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, formalImportIssue, materialAllowsBootstrap, materialBrief, materialKindLabel, materialSectionsPreview, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from '../project/material.js';
 import { bootstrapMaterialContext, formalContinuationSummary, formalWrittenScopeNote } from '../project/material-context.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject } from '../project/project-view.js';
@@ -271,8 +271,6 @@ function trapPrepDrawerFocus(event) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 }
 let modalSubmit;
-let creationResizeAnim = null;
-let creationEnterTimer = null;
 let editorMemory;
 let modelConnection = { mode: 'loading' };
 let roleSettings = null;        // 岗位与线路目录，来自主进程；改岗位后直接换成新返回的目录
@@ -947,13 +945,13 @@ function render({ restoreFocus = false } = {}) {
   syncPrepDrawer();
 }
 
-function showDialog(title, contents, submit = null, submitLabel = title, foot = '', kind = submit ? 'form' : 'view', resultAction = '') {
+function showDialog(title, contents, submit = null, submitLabel = title, foot = '', kind = submit ? 'form' : 'view', resultAction = '', options = {}) {
   modalSubmit = submit;
   const error = '<p class="form-error" role="alert" hidden></p>';
   const cancel = button('取消', 'close-dialog', { style: 'ghost' });
   const close = button('关闭', 'close-dialog', { style: 'primary' });
-  const actions = submit ? cancel + button(submitLabel, '', { style: 'primary', type: 'submit' }) : kind === 'result' ? resultAction || close : '';
-  dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${kind === 'view' ? button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) : ''}</div><div class="dialog-body">${contents}${foot ? '' : error}</div>${foot ? `<div class="dialog-foot">${error}${foot}</div>` : ''}${actions ? `<div class="dialog-actions">${actions}</div>` : ''}</form>`;
+  const actions = options.actions ?? (submit ? cancel + button(submitLabel, '', { style: 'primary', type: 'submit' }) : kind === 'result' ? resultAction || close : '');
+  dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${options.headExtra ?? ''}${kind === 'view' ? button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) : ''}</div><div class="dialog-body">${contents}${foot ? '' : error}</div>${foot ? `<div class="dialog-foot">${error}${foot}</div>` : ''}${actions ? `<div class="dialog-actions">${actions}</div>` : ''}</form>`;
   dialog.dataset.dialogKind = kind;
   delete dialog.dataset.trace;
   delete dialog.dataset.update;
@@ -963,7 +961,6 @@ function showDialog(title, contents, submit = null, submitLabel = title, foot = 
   const firstField = [...dialog.querySelectorAll('.dialog-body :is(input, textarea, select, button)')].find(node => node.getClientRects().length && !node.disabled);
   (kind === 'confirm' || kind === 'danger' || kind === 'result' ? dialog.querySelector('.dialog-actions button') : firstField ?? dialog.querySelector('.dialog-actions button, .dialog-head button'))?.focus({ preventScroll: true });
 }
-
 const migrationController = createMigrationController({
   desktop, generate, roleLineLabel, notice: (message) => notice(message), render: () => render(), showDialog, dialog,
   saveBook: async (book) => {
@@ -978,34 +975,11 @@ const migrationController = createMigrationController({
   canDraft: (book) => formalCanDraft(book),
 });
 
-function stopCreationResize() {
-  if (!creationResizeAnim) return;
-  const old = creationResizeAnim;
-  creationResizeAnim = null;
-  old.cancel();
-  dialog.classList.remove('is-resizing');
-}
-
-function stopCreationFade() {
-  if (creationEnterTimer) { clearTimeout(creationEnterTimer); creationEnterTimer = null; }
-  dialog.classList.remove('is-entering');
-}
-
-function startCreationFade() {
-  if (creationEnterTimer) { clearTimeout(creationEnterTimer); creationEnterTimer = null; }
-  dialog.classList.remove('is-entering');
-  void dialog.offsetWidth;
-  dialog.classList.add('is-entering');
-  creationEnterTimer = setTimeout(() => {
-    creationEnterTimer = null;
-    dialog.classList.remove('is-entering');
-  }, 250);
-}
-
 function showProjectEditor(book) {
   if (trialJob) return;
-  if (book) { delete dialog.dataset.creating; delete dialog.dataset.creationLayout; }
-  else { dialog.dataset.creating = ''; delete dialog.dataset.creationLayout; }
+  if (book) delete dialog.dataset.creating;
+  else dialog.dataset.creating = '';
+  delete dialog.dataset.creationLayout;
   editProject(book, { showDialog, allowTrial: view !== 'home' && Boolean(trialDb), allowFormal: canClearData, async addProject(newBook) {
     if (!await beginSwitch()) return false;
     const prior = db;
@@ -1037,236 +1011,643 @@ function showProjectEditor(book) {
     } finally { switching = false; }
   } });
   if (book) return;
-  const modeValue = () => dialog.querySelector('[name="mode"]:checked')?.value;
+
+  const modeInput = dialog.querySelector('input[type="hidden"][name="mode"]');
+  const modeCards = [...dialog.querySelectorAll('[name="modeFamily"]')];
+  const planCountRadios = [...dialog.querySelectorAll('[data-plan-counts] input')];
+  const migrationCountRadios = [...dialog.querySelectorAll('[data-migration-counts] input')];
+  const planCounts = dialog.querySelector('[data-plan-counts]');
+  const migrationCounts = dialog.querySelector('[data-migration-counts]');
+  const specLabel = dialog.querySelector('[data-spec-label]');
+  const specStatic = dialog.querySelector('[data-spec-static]');
+  const materialOpt = dialog.querySelector('[data-material-opt]');
+  const auxNote = dialog.querySelector('[data-aux-note]');
+  const migrationCostHint = dialog.querySelector('[data-migration-cost-hint]');
   const materialToggle = dialog.querySelector('[name="materialEnabled"]');
-  const materialPanel = dialog.querySelector('[data-material-panel]');
+  const materialKinds = [...dialog.querySelectorAll('[name="materialKind"]')];
+  const materialUsages = [...dialog.querySelectorAll('[name="materialUsage"]')];
+  const materialUsageBox = dialog.querySelector('[data-material-usage]');
   const materialText = dialog.querySelector('[name="materialText"]');
-  const materialKindRadios = [...dialog.querySelectorAll('[name="materialKind"]')];
-  const materialUsageRadios = [...dialog.querySelectorAll('[name="materialUsage"]')];
-  const materialUsageField = dialog.querySelector('[data-material-usage]');
-  const materialNote = dialog.querySelector('[data-material-note]');
+  const materialSummary = dialog.querySelector('[name="materialSummary"]');
   const materialStats = dialog.querySelector('[data-material-stats]');
   const materialIssues = dialog.querySelector('[data-material-issues]');
   const materialPreview = dialog.querySelector('[data-material-preview]');
-  const materialKindHint = dialog.querySelector('[data-material-kind-hint]');
-  const materialUsageRow = dialog.querySelector('[data-material-usage-row]');
-  const materialAckText = dialog.querySelector('[data-material-ack-text]');
-  const materialAck = dialog.querySelector('[name="materialUsageAck"]');
-  const materialWarningRow = dialog.querySelector('[data-material-warning-row]');
-  const materialOpen = () => materialToggle?.checked === true;
-  const selectedMaterialKind = () => materialKindRadios.find((radio) => radio.checked)?.value ?? 'outline';
-  const selectedMaterialUsage = () => materialUsageRadios.find((radio) => radio.checked)?.value ?? 'continuation';
-  const isMaterialFormal = () => Object.hasOwn(formalModes, modeValue()) && !isMigrationChoice(modeValue());
-  const syncMaterialMeta = () => {
-    const formal = isMaterialFormal();
-    const kind = selectedMaterialKind();
-    const usage = selectedMaterialUsage();
-    if (materialUsageField) materialUsageField.hidden = kind !== 'manuscript';
-    if (materialNote) {
-      if (kind === 'manuscript') {
-        materialNote.textContent = usage === 'continuation'
-          ? (formal ? '把已有正文分章导入为作品的一部分，后续章节从正文之后接着写；已写章节计入目标章数。' : '把已有正文分章导入为作品的一部分，后续章节从正文之后接着写。')
-          : (formal ? '只作参考，不算已写章节；系统仍从第一章规划和生成。' : '只作参考，不导入章节；用来生成起步方案。');
-      } else {
-        materialNote.textContent = formal ? (kind === 'script' ? '将根据剧本内容准备全书（只作准备依据，不承诺逐场忠实改编），模型会分批收到摘要与相关原文片段。' : '将根据你提供的内容准备全书，模型会分批收到摘要与相关原文片段。')
-          : '将基于你提供的内容生成起步方案，作者确认后才写入。';
+  const recognizedSummary = dialog.querySelector('[data-recognized-summary]');
+  const recognizedNote = dialog.querySelector('[data-recognized-note]');
+  const recognizedAnomalies = dialog.querySelector('[data-recognized-anomalies]');
+  const sectionDetails = dialog.querySelector('[data-section-details]');
+  const detailsToggle = dialog.querySelector('[data-details-toggle]');
+  const kindHint = dialog.querySelector('[data-material-kind-hint]');
+  const usageAckRow = dialog.querySelector('[data-material-usage-row]');
+  const ackText = dialog.querySelector('[data-material-ack-text]');
+  const usageAck = dialog.querySelector('[name="materialUsageAck"]');
+  const warningRow = dialog.querySelector('[data-material-warning-row]');
+  const warningAck = dialog.querySelector('[name="materialWarningAck"]');
+  const summaryToggleRow = dialog.querySelector('[data-summary-toggle-row]');
+  const summaryToggle = dialog.querySelector('[data-summary-toggle]');
+  const summaryField = dialog.querySelector('[data-summary-field]');
+  const confirmBox = dialog.querySelector('[data-confirm-box]');
+  const outcome = dialog.querySelector('[data-material-note]');
+  const materialDrop = dialog.querySelector('[data-material-drop]');
+  const alertNode = dialog.querySelector('[data-form-alert]');
+  const examplesToggle = dialog.querySelector('[data-examples-toggle]');
+  const examplesPanel = dialog.querySelector('[data-examples-panel]');
+  const changeMode = dialog.querySelector('[data-change-mode]');
+  const backBtn = dialog.querySelector('[data-create-back]');
+  const nextBtn = dialog.querySelector('[data-create-next]');
+  const premise = dialog.querySelector('[name="premise"]');
+  const modeSummary = dialog.querySelector('[data-mode-summary]');
+  const nextStrip = dialog.querySelector('[data-next-strip]');
+  const genreReq = dialog.querySelector('[data-genre-req]');
+  const errorNodes = {};
+  const fieldInputs = {
+    title: dialog.querySelector('[name="title"]'),
+    genre: dialog.querySelector('[name="genre"]'),
+    premise,
+    materialText,
+    materialSummary,
+    usageAck,
+    warningAck,
+  };
+  const ERROR_ORDER = ['title', 'genre', 'premise', 'materialText', 'materialSummary', 'usageAck', 'warningAck'];
+  ERROR_ORDER.forEach((key) => { errorNodes[key] = dialog.querySelector('[data-error-for="' + key + '"]'); });
+
+  let step = 'mode';
+  let mode = modeInput?.value || 'formal60';
+  let planChoice = ['formal20', 'formal60', 'formal80'].includes(mode) ? mode : 'formal60';
+  let migrationChoice = isMigrationChoice(mode) ? mode : 'migration60';
+  let materialOn = materialToggle?.checked === true;
+  let examplesOpen = false;
+  let previewOpen = false;
+  let summaryOpen = false;
+  let errorsState = {};
+
+  const familyOf = (value) => value === 'manual' ? 'free' : value === trialDirectory ? 'trial' : isMigrationChoice(value) ? 'migration' : Object.hasOwn(formalModes, value) ? 'plan' : 'free';
+  const family = () => familyOf(mode);
+  const materialAllowed = () => { const f = family(); return f === 'plan' || f === 'free'; };
+  const selectedKind = () => materialKinds.find((radio) => radio.checked)?.value ?? 'outline';
+  const selectedUsage = () => materialUsages.find((radio) => radio.checked)?.value ?? 'continuation';
+  const isMaterialFormal = () => family() === 'plan';
+  const planTarget = () => formalModes[mode] ?? 0;
+  const stepSequence = () => {
+    const seq = ['mode'];
+    if (materialOn && materialAllowed()) seq.push('material');
+    seq.push('info');
+    return seq;
+  };
+  const modeLabel = (value) => {
+    if (value === 'manual') return '自由写作';
+    if (value === trialDirectory) return '开发试用档 · 20 章';
+    if (isMigrationChoice(value)) return '参考旧书写新书 · ' + (value === 'migrationSource' ? '遵循旧书规模' : value.replace('migration', '') + ' 章');
+    if (Object.hasOwn(formalModes, value)) return '计划写作 · ' + value.replace('formal', '') + ' 章';
+    return '';
+  };
+
+  const refreshAlert = () => {
+    if (!alertNode) return;
+    const count = Object.values(errorsState).filter(Boolean).length;
+    alertNode.textContent = count ? '请检查标出的 ' + count + ' 项。' : '';
+  };
+  const setFieldError = (key, message) => {
+    const node = errorNodes[key];
+    const input = fieldInputs[key];
+    if (!node) return;
+    if (message) {
+      node.textContent = message;
+      node.hidden = false;
+      if (input) {
+        input.setAttribute('aria-invalid', 'true');
+        const base = input.dataset.createDescribedBy ?? input.getAttribute('aria-describedby') ?? '';
+        if (input.dataset.createDescribedBy === undefined) input.dataset.createDescribedBy = base;
+        const ids = base.split(/\s+/u).filter(Boolean);
+        if (!ids.includes(node.id)) ids.push(node.id);
+        input.setAttribute('aria-describedby', ids.join(' '));
+      }
+    } else {
+      node.textContent = '';
+      node.hidden = true;
+      if (input) {
+        input.removeAttribute('aria-invalid');
+        if (input.dataset.createDescribedBy !== undefined) {
+          if (input.dataset.createDescribedBy) input.setAttribute('aria-describedby', input.dataset.createDescribedBy);
+          else input.removeAttribute('aria-describedby');
+          delete input.dataset.createDescribedBy;
+        }
       }
     }
-    if (materialUsageRow) materialUsageRow.hidden = kind !== 'manuscript' || (!formal && usage === 'reference');
-    if (materialAckText) {
-      materialAckText.textContent = usage === 'continuation'
+  };
+  const clearFieldError = (key) => {
+    if (!errorsState[key]) return;
+    delete errorsState[key];
+    setFieldError(key, '');
+    refreshAlert();
+  };
+  const clearErrors = () => {
+    errorsState = {};
+    ERROR_ORDER.forEach((key) => setFieldError(key, ''));
+    refreshAlert();
+  };
+  function showErrors(errors) {
+    errorsState = { ...errors };
+    ERROR_ORDER.forEach((key) => setFieldError(key, errors[key] || ''));
+    if (errors.materialSummary) {
+      summaryOpen = true;
+      if (step === 'material') renderMaterial();
+    }
+    refreshAlert();
+    const first = ERROR_ORDER.find((key) => Boolean(errors[key]));
+    if (!first) return true;
+    const target = fieldInputs[first];
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center', behavior: 'auto' });
+    }
+    return false;
+  }
+  const collectInfoErrors = () => {
+    const errors = {};
+    if (!(fieldInputs.title?.value ?? '').trim()) errors.title = '请填写书名。';
+    if (family() === 'plan') {
+      if (!(fieldInputs.genre?.value ?? '').trim()) errors.genre = '请填写题材。';
+      if (!(fieldInputs.premise?.value ?? '').trim()) errors.premise = '请用两三句话介绍故事主线和结局。';
+    }
+    return errors;
+  };
+  const collectMaterialErrors = () => {
+    const errors = {};
+    const raw = materialText?.value ?? '';
+    const normalized = normalizeMaterialText(raw);
+    if (!normalized) {
+      errors.materialText = '请粘贴要使用的内容，或点「不使用已有内容」。';
+      return errors;
+    }
+    const analysis = analyzeMaterial(raw, { kind: selectedKind() });
+    if (analysis.tooLong) errors.materialText = '内容超过 256 KiB 上限（当前 ' + analysis.bytes + ' 字节），请删减后再创建。';
+    else if (analysis.issue.blocking) errors.materialText = analysis.issue.blocking;
+    else if (selectedKind() === 'manuscript' && selectedUsage() === 'continuation' && isMaterialFormal()) {
+      const formalIssue = formalImportIssue(analysis, planTarget());
+      if (formalIssue) errors.materialText = formalIssue;
+    }
+    const summary = String(materialSummary?.value ?? '').trim();
+    const summaryBytes = utf8Bytes(summary);
+    if (summaryBytes > MAX_MATERIAL_SUMMARY_BYTES) errors.materialSummary = '摘要超过 6 KiB 上限（当前 ' + summaryBytes + ' 字节），请删减后再创建。';
+    if (analysis.issue.warning && !warningAck?.checked) errors.warningAck = '内容含替换字符或疑似乱码，请检查并勾选确认后再创建。';
+    if (selectedKind() === 'manuscript' && (selectedUsage() === 'continuation' || isMaterialFormal()) && !usageAck?.checked) {
+      errors.usageAck = selectedUsage() === 'continuation'
+        ? '请先勾选确认：我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。'
+        : '请先勾选确认：我知道，已有正文只作参考，不算已写章节，系统仍从第一章开始规划和生成。';
+    }
+    return errors;
+  };
+
+  const syncModeStep = () => {
+    const f = family();
+    modeCards.forEach((radio) => { radio.checked = radio.value === f; });
+    if (modeInput) modeInput.value = mode;
+    const isPlan = f === 'plan';
+    const isMigration = f === 'migration';
+    planCountRadios.forEach((radio) => { radio.checked = isPlan && radio.value === mode; });
+    migrationCountRadios.forEach((radio) => { radio.checked = isMigration && radio.value === mode; });
+    if (planCounts) planCounts.hidden = !isPlan;
+    if (migrationCounts) migrationCounts.hidden = !isMigration;
+    if (specLabel) specLabel.textContent = f === 'free' ? '章节安排' : f === 'trial' ? '章节数量' : '计划总章数';
+    if (specStatic) {
+      if (f === 'free') { specStatic.textContent = '不设固定章数，按需添加章节'; specStatic.hidden = false; }
+      else if (f === 'trial') { specStatic.textContent = '固定 20 章'; specStatic.hidden = false; }
+      else { specStatic.textContent = ''; specStatic.hidden = true; }
+    }
+    const allowed = f === 'plan' || f === 'free';
+    if (materialOpt) materialOpt.hidden = !allowed;
+    if (auxNote) auxNote.hidden = f !== 'migration';
+    if (migrationCostHint) migrationCostHint.hidden = !(f === 'migration' && mode === 'migrationSource');
+    if (!allowed) materialOn = false;
+    if (materialToggle) materialToggle.checked = materialOn && allowed;
+  };
+  const syncInfoFields = () => {
+    const f = family();
+    if (modeSummary) modeSummary.textContent = modeLabel(mode) + (materialOn && materialAllowed() ? ' · 使用已有内容' : '');
+    dialog.querySelectorAll('[data-plan-only]').forEach((node) => { node.hidden = f !== 'plan'; });
+    if (genreReq) genreReq.textContent = f === 'plan' ? '必填' : '可选';
+    if (nextStrip) {
+      const copy = {
+        plan: '创建后进入写作准备，可开始生成写作计划。',
+        free: '创建后直接进入作品信息，可自己添加章节开始写正文。',
+        migration: '创建后进入参考旧书写新书：导入旧书 → 分析旧书 → 新书设定 → 准备与写作。',
+        trial: '仅用于开发试用；创建后进入开发试用流程。',
+      }[f] || '';
+      nextStrip.textContent = copy;
+      nextStrip.hidden = !copy;
+    }
+    if (examplesPanel && examplesToggle) {
+      if (f === 'plan') {
+        examplesPanel.hidden = !examplesOpen;
+        examplesToggle.textContent = examplesOpen ? '收起示例' : '查看 3 个示例，可直接填入';
+        examplesToggle.setAttribute('aria-expanded', examplesOpen ? 'true' : 'false');
+      } else {
+        examplesPanel.hidden = true;
+        examplesToggle.setAttribute('aria-expanded', 'false');
+      }
+    }
+  };
+  const syncMaterialMeta = () => {
+    const formal = isMaterialFormal();
+    dialog.querySelectorAll('[data-usage-desc]').forEach((node) => {
+      if (node.dataset.usageDesc === 'continuation') node.textContent = formal ? '分章导入作品，接着往下写；已写章节计入计划总章数。' : '分章导入作品，后续章节从正文之后接着写。';
+      else node.textContent = formal ? '只作参考，不算已写章节；仍从第一章开始规划。' : '只作参考，不导入章节；用来生成起步方案。';
+    });
+    if (ackText) {
+      ackText.textContent = selectedUsage() === 'continuation'
         ? '我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。'
         : '我知道，已有正文只作参考，不算已写章节，系统仍从第一章开始规划和生成。';
     }
   };
-  const refreshMaterialPreview = () => {
+  function renderMaterial() {
     if (!materialText) return;
     const raw = materialText.value;
     const normalized = normalizeMaterialText(raw);
-    let analysis = analyzeMaterial(raw, { kind: selectedMaterialKind() });
-    if (normalized && materialKindRadios.length && !materialKindRadios.some((radio) => radio.dataset.touched === '1') && analysis.suggestion !== selectedMaterialKind()) {
-      const target = materialKindRadios.find((radio) => radio.value === analysis.suggestion);
-      if (target) { target.checked = true; analysis = analyzeMaterial(raw, { kind: selectedMaterialKind() }); }
+    let analysis = analyzeMaterial(raw, { kind: selectedKind() });
+    if (normalized && materialKinds.length && !materialKinds.some((radio) => radio.dataset.touched === '1') && analysis.suggestion !== selectedKind()) {
+      const target = materialKinds.find((radio) => radio.value === analysis.suggestion);
+      if (target) { target.checked = true; analysis = analyzeMaterial(raw, { kind: selectedKind() }); }
     }
-    const kind = selectedMaterialKind();
-    const usage = selectedMaterialUsage();
+    const kind = selectedKind();
+    const usage = selectedUsage();
+    const formal = isMaterialFormal();
+    const hasText = Boolean(normalized);
     if (materialStats) {
-      if (!normalized) materialStats.textContent = '尚未粘贴内容。';
+      if (!hasText) materialStats.textContent = '尚未粘贴内容。';
       else materialStats.textContent = '已粘贴 ' + analysis.chars + ' 字 · ' + analysis.bytes + ' 字节（上限 256 KiB）' + (analysis.tooLong ? ' · 超出上限，无法创建' : '');
       materialStats.dataset.state = analysis.tooLong ? 'error' : '';
     }
     const issues = [];
-    if (normalized) {
+    if (hasText) {
       if (analysis.tooLong) issues.push('内容超过 256 KiB 上限（当前 ' + analysis.bytes + ' 字节），请删减后再创建。');
       if (analysis.issue.blocking) issues.push(analysis.issue.blocking);
       else if (analysis.issue.warning) issues.push(analysis.issue.warning);
-      if (kind === 'manuscript' && usage === 'continuation' && isMaterialFormal()) {
-        const formalIssue = formalImportIssue(analysis, formalModes[modeValue()] ?? 0);
-        if (formalIssue) issues.push(formalIssue);
-      }
+    }
+    let formalIssue = '';
+    if (hasText && kind === 'manuscript' && usage === 'continuation' && formal) {
+      formalIssue = formalImportIssue(analysis, planTarget());
+      if (formalIssue) issues.push(formalIssue);
     }
     if (materialIssues) materialIssues.innerHTML = issues.map((text) => '<p class="material-issue">' + escape(text) + '</p>').join('');
-    if (materialWarningRow) materialWarningRow.hidden = !analysis.issue.warning;
-    if (materialKindHint) {
-      materialKindHint.textContent = normalized
+    if (materialUsageBox) materialUsageBox.hidden = kind !== 'manuscript';
+    if (kindHint) {
+      kindHint.textContent = normalized
         ? '自动识别建议：' + materialKindLabel(analysis.suggestion) + (analysis.suggestion !== kind ? '（你选择了' + materialKindLabel(kind) + '，将按你的选择保存）' : '；可修改')
         : '粘贴内容后自动识别类型作为建议，可修改；单作品只保留一份素材。';
     }
-    if (!materialPreview) return;
-    if (!normalized) { materialPreview.innerHTML = ''; return; }
-    if (analysis.tooLong || analysis.issue.blocking) {
-      materialPreview.innerHTML = '<p class="material-preview-note">内容超出上限或含无法保存的字符，处理后再创建。</p>';
-      return;
+    const showUsageAck = kind === 'manuscript' && (usage === 'continuation' || formal);
+    const showWarning = Boolean(normalized && analysis.issue.warning && !analysis.issue.blocking);
+    if (usageAckRow) usageAckRow.hidden = !showUsageAck;
+    if (warningRow) warningRow.hidden = !showWarning;
+    if (confirmBox) confirmBox.hidden = !normalized || (!showUsageAck && !showWarning);
+    if (summaryToggleRow) summaryToggleRow.hidden = !hasText;
+    if (summaryToggle) {
+      const hasSummary = Boolean(materialSummary?.value.trim());
+      summaryToggle.textContent = summaryOpen ? '收起摘要' : (hasSummary ? '查看摘要（已填写）' : '添加摘要（可选）');
+      summaryToggle.setAttribute('aria-expanded', summaryOpen ? 'true' : 'false');
     }
-    const unit = kind === 'script' ? '场' : kind === 'outline' ? '节' : '章';
-    let html = '';
-    if (kind === 'manuscript' && analysis.preface) {
-      html += '<p class="material-preface">正文之前：' + analysis.preface.chars + ' 字 · ' + escape(analysis.preface.head) + (analysis.preface.tail && analysis.preface.tail !== analysis.preface.head ? ' … ' + escape(analysis.preface.tail) : '') + '</p>';
-    }
-    if (analysis.sections.length) {
-      html += '<p class="material-preview-count">识别到 ' + analysis.sections.length + ' ' + unit + ' · 共 ' + analysis.chars + ' 字</p><ol class="material-section-list">';
-      for (const [index, section] of analysis.sections.entries()) {
-        html += '<li data-material-section="' + index + '"><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + (section.tail && section.tail !== section.head ? ' … ' + escape(section.tail) : '') + '</p></li>';
-      }
-      html += '</ol>';
+    if (summaryField) summaryField.hidden = !(hasText && summaryOpen);
+
+    const recognizedVisible = hasText && !analysis.tooLong && !analysis.issue.blocking;
+    if (materialPreview) materialPreview.hidden = !recognizedVisible;
+    if (!recognizedVisible) {
+      if (recognizedSummary) recognizedSummary.textContent = '';
+      if (recognizedNote) recognizedNote.textContent = '';
+      if (recognizedAnomalies) recognizedAnomalies.innerHTML = '';
+      if (sectionDetails) { sectionDetails.hidden = true; sectionDetails.innerHTML = ''; }
+      if (detailsToggle) { detailsToggle.hidden = true; detailsToggle.setAttribute('aria-expanded', 'false'); }
     } else {
-      html += '<p class="material-preview-count">' + (kind === 'manuscript' ? '未识别到独立章标题 · 共 ' + analysis.chars + ' 字' : kind === 'script' ? '未识别到独立场次标题 · 共 ' + analysis.chars + ' 字' : '按整份大纲处理 · 共 ' + analysis.chars + ' 字') + '</p>';
-      if (kind === 'manuscript') html += '<p class="material-preview-note">自由写作可选择整篇作为第 1 章或仅作素材；计划写作仅作素材。</p>';
-    }
-    if (kind === 'manuscript' && isMaterialFormal() && analysis.sections.length) {
-      const target = formalModes[modeValue()] ?? 0;
-      if (analysis.sections.length !== target) {
-        const fewer = analysis.sections.length < target;
-        html += '<p class="material-preview-note" data-material-scale-note>已有正文识别到 ' + analysis.sections.length + ' 章，与目标 ' + target + ' 章规模不一致：' + (fewer ? '少于目标，后续章节需扩写' : '多于目标，内容需压缩或合并') + '。' + (usage === 'reference' ? '范本参考不算已写章节，仍按目标章数从第一章规划。' : '正文续写需调整规格、删减原稿或改用范本参考。') + '</p>';
+      const unit = kind === 'script' ? '场' : kind === 'outline' ? '节' : '章';
+      const sections = analysis.sections || [];
+      let summary = '';
+      let note = '';
+      if (sections.length) {
+        summary = '识别到 ' + sections.length + ' ' + unit + ' · 共 ' + analysis.chars + ' 字';
+        note = kind === 'manuscript' ? '已按章节标题切分；确认后按下面的用法处理。' : kind === 'script' ? '已按场次标题切分。' : '已按大纲条目切分。';
+      } else {
+        summary = kind === 'manuscript' ? '未识别到独立章标题 · 共 ' + analysis.chars + ' 字' : kind === 'script' ? '未识别到独立场次标题 · 共 ' + analysis.chars + ' 字' : '按整份大纲处理 · 共 ' + analysis.chars + ' 字';
+        note = kind === 'manuscript' ? '自由写作可选择整篇作为第 1 章或仅作素材；计划写作仅作素材。' : '';
       }
-      if (usage === 'continuation' && analysis.sections.length < target) html += '<p class="material-preview-note" data-material-import-plan>目标 ' + target + ' 章：导入前 ' + analysis.sections.length + ' 章作为已写正文，第 ' + (analysis.sections.length + 1) + '–' + target + ' 章后续规划续写。</p>';
-    }
-    if (analysis.anomalies.length) html += '<ul class="material-anomalies">' + analysis.anomalies.slice(0, 6).map((item) => '<li>' + escape(item) + '</li>').join('') + (analysis.anomalies.length > 6 ? '<li>…另有 ' + (analysis.anomalies.length - 6) + ' 项</li>' : '') + '</ul>';
-    materialPreview.innerHTML = html;
-    syncMaterialMeta();
-  };
-  const applyLayout = (formal, materialExpanded) => {
-    dialog.dataset.creationLayout = formal || materialExpanded ? 'wide' : 'compact';
-    dialog.querySelectorAll('[data-formal]').forEach((node) => { node.hidden = !formal; });
-    if (materialPanel) materialPanel.hidden = !materialExpanded;
-  };
-  const syncMode = ({ animate = false } = {}) => {
-    const materialExpanded = materialOpen();
-    const trialInput = dialog.querySelector('[name="mode"][value="' + trialDirectory + '"]');
-    if (trialInput) {
-      const label = trialInput.closest('.mode-option');
-      if (label) label.hidden = materialExpanded;
-      if (materialExpanded && trialInput.checked) {
-        const fallback = dialog.querySelector('[name="mode"][value="formal60"]') ?? dialog.querySelector('[name="mode"][value="manual"]');
-        if (fallback) fallback.checked = true;
+      if (kind === 'manuscript' && analysis.preface) {
+        note = '正文之前：' + analysis.preface.chars + ' 字 · ' + analysis.preface.head + (analysis.preface.tail && analysis.preface.tail !== analysis.preface.head ? ' … ' + analysis.preface.tail : '') + ' ' + note;
+      }
+      let importPlan = '';
+      if (kind === 'manuscript' && formal && sections.length) {
+        const target = planTarget();
+        if (usage === 'continuation' && sections.length < target && !analysis.tooLong && !analysis.issue.blocking && !formalIssue) {
+          importPlan = '将导入前 ' + sections.length + ' 章作为已写正文，从第 ' + (sections.length + 1) + ' 章继续写；计划共 ' + target + ' 章。';
+        } else if (usage === 'reference' && !analysis.tooLong && !analysis.issue.blocking) {
+          note = '范本参考不算已写章节，仍按 ' + target + ' 章从第一章规划。';
+        }
+      }
+      if (recognizedSummary) recognizedSummary.textContent = summary;
+      if (recognizedNote) recognizedNote.innerHTML = escape(note) + (importPlan ? ' <span data-material-import-plan>' + escape(importPlan) + '</span>' : '');
+      if (recognizedAnomalies) {
+        const anomalies = analysis.anomalies || [];
+        recognizedAnomalies.innerHTML = anomalies.length ? '<ul class="material-anomalies">' + anomalies.map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul>' : '';
+      }
+      let listHtml = '';
+      if (sections.length) {
+        listHtml = '<ol class="material-section-list">' + sections.map((section, index) => {
+          const tail = section.tail && section.tail !== section.head ? ' … ' + section.tail : '';
+          return '<li data-material-section="' + index + '"><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + escape(tail) + '</p></li>';
+        }).join('') + '</ol>';
+        if (sections.length > 40) listHtml += '<p class="recognized-note">共 ' + sections.length + ' 项，明细可在上方框内滚动查看。</p>';
+      }
+      if (sectionDetails) {
+        sectionDetails.innerHTML = listHtml;
+        sectionDetails.hidden = !(previewOpen && sections.length);
+      }
+      if (detailsToggle) {
+        detailsToggle.hidden = !sections.length;
+        detailsToggle.textContent = previewOpen ? '收起章节明细' : '查看' + unit + '明细';
+        detailsToggle.setAttribute('aria-expanded', previewOpen ? 'true' : 'false');
       }
     }
-    const migrationChoice = isMigrationChoice(modeValue());
-    const migrationHints = dialog.querySelector('[data-migration-hints]');
-    if (migrationHints) migrationHints.hidden = !migrationChoice;
-    const formal = Object.hasOwn(formalModes, modeValue()) && !migrationChoice;
-    const wasWide = dialog.dataset.creationLayout === 'wide';
-    syncMaterialMeta();
-    if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      stopCreationResize();
-      stopCreationFade();
-      applyLayout(formal, materialExpanded);
-      return;
+
+    const blocking = Boolean(normalized && (analysis.tooLong || analysis.issue.blocking || formalIssue));
+    if (outcome) {
+      if (!normalized || blocking) {
+        outcome.hidden = true;
+        outcome.textContent = '';
+      } else {
+        let text = '';
+        if (kind === 'manuscript' && usage === 'continuation') {
+          text = formal
+            ? '创建后前 ' + (analysis.sections?.length ?? 0) + ' 章直接写入作品并锁定（AI 不会重写），其余章节后续规划。'
+            : '创建后还需要在弹窗里确认如何导入已有正文。';
+        } else if (kind === 'manuscript') {
+          text = formal ? '创建后不会导入章节；仍按计划总章数从第一章规划和生成。' : '创建后进入作品信息；只作参考，不导入章节。';
+        } else if (kind === 'script') {
+          text = formal ? '创建后进入写作准备；剧本只作准备依据（不承诺逐场忠实改编），AI 会分批参考摘要和相关原文片段。' : '创建后进入作品信息；可用来生成起步方案，你确认后才写入。';
+        } else {
+          text = formal ? '创建后进入写作准备；这份大纲会在生成写作计划时参考（AI 分批收到摘要和相关片段）。' : '创建后进入作品信息；这份大纲可用来生成起步方案，你确认后才写入。';
+        }
+        outcome.textContent = text;
+        outcome.hidden = false;
+      }
     }
-    const from = dialog.getBoundingClientRect();
-    stopCreationResize();
-    if ((formal || materialExpanded) && !wasWide) startCreationFade();
-    else if (!formal && !materialExpanded) stopCreationFade();
-    applyLayout(formal, materialExpanded);
-    const to = dialog.getBoundingClientRect();
-    if (Math.abs(to.width - from.width) < 0.5 && Math.abs(to.height - from.height) < 0.5) return;
-    dialog.classList.add('is-resizing');
-    const anim = dialog.animate([
-      { width: from.width + 'px', height: from.height + 'px' },
-      { width: to.width + 'px', height: to.height + 'px' },
-    ], { duration: 300, easing: 'ease-out' });
-    creationResizeAnim = anim;
-    const cleanup = () => {
-      if (creationResizeAnim !== anim) return;
-      creationResizeAnim = null;
-      dialog.classList.remove('is-resizing');
-    };
-    anim.addEventListener('finish', cleanup, { once: true });
-    anim.addEventListener('cancel', cleanup, { once: true });
+    syncMaterialMeta();
+  }
+
+  function updateChrome() {
+    const seq = stepSequence();
+    if (!seq.includes(step)) step = seq[0];
+    const number = seq.indexOf(step) + 1;
+    dialog.querySelectorAll('.step[data-step]').forEach((section) => { section.hidden = section.dataset.step !== step; });
+    const counter = dialog.querySelector('[data-step-counter]');
+    if (counter) counter.textContent = '第 ' + number + ' 步，共 ' + seq.length + ' 步';
+    if (backBtn) backBtn.hidden = number === 1;
+    if (nextBtn) nextBtn.textContent = step === 'mode' ? (materialOn && materialAllowed() ? '下一步：填写已有内容' : '下一步') : step === 'material' ? '下一步' : '新建作品';
+    syncInfoFields();
+  }
+  function goStep(key, { focus = true, errors = null } = {}) {
+    const seq = stepSequence();
+    if (!seq.includes(key)) key = seq[0];
+    step = key;
+    clearErrors();
+    updateChrome();
+    const body = dialog.querySelector('.dialog-body');
+    if (body) body.scrollTop = 0;
+    if (errors) { showErrors(errors); return; }
+    if (!focus) return;
+    if (step === 'mode') modeCards.find((radio) => radio.checked)?.focus({ preventScroll: true });
+    else if (step === 'material') materialKinds.find((radio) => radio.checked)?.focus({ preventScroll: true });
+    else fieldInputs.title?.focus({ preventScroll: true });
+  }
+  const applyMode = (nextMode) => {
+    mode = nextMode;
+    if (modeInput) modeInput.value = mode;
+    if (!materialAllowed()) materialOn = false;
+    clearErrors();
+    syncModeStep();
+    renderMaterial();
+    updateChrome();
   };
-  dialog.querySelectorAll('[name="mode"]').forEach((radio) => radio.addEventListener('change', () => {
-    syncMode({ animate: true });
-    const line = dialog.querySelector('.form-error');
-    if (line) { line.textContent = ''; line.hidden = true; }
+  modeCards.forEach((radio) => radio.addEventListener('change', () => {
+    if (!radio.checked) return;
+    const f = radio.value;
+    applyMode(f === 'plan' ? planChoice : f === 'free' ? 'manual' : f === 'migration' ? migrationChoice : trialDirectory);
+  }));
+  planCountRadios.forEach((radio) => radio.addEventListener('change', () => {
+    if (!radio.checked) return;
+    planChoice = radio.value;
+    applyMode(radio.value);
+  }));
+  migrationCountRadios.forEach((radio) => radio.addEventListener('change', () => {
+    if (!radio.checked) return;
+    migrationChoice = radio.value;
+    applyMode(radio.value);
   }));
   materialToggle?.addEventListener('change', () => {
-    if (materialOpen()) refreshMaterialPreview();
-    syncMode({ animate: true });
-    const line = dialog.querySelector('.form-error');
-    if (line) { line.textContent = ''; line.hidden = true; }
+    materialOn = materialToggle.checked && materialAllowed();
+    if (!materialOn) materialToggle.checked = false;
+    clearErrors();
+    renderMaterial();
+    updateChrome();
   });
-  materialKindRadios.forEach((radio) => radio.addEventListener('change', () => {
+  materialKinds.forEach((radio) => radio.addEventListener('change', () => {
     radio.dataset.touched = '1';
-    materialUsageRadios.forEach((item) => { item.checked = item.value === 'continuation'; });
-    if (materialAck) materialAck.checked = false;
-    refreshMaterialPreview();
-    syncMaterialMeta();
-    const line = dialog.querySelector('.form-error');
-    if (line) { line.textContent = ''; line.hidden = true; }
+    materialUsages.forEach((item) => { item.checked = item.value === 'continuation'; });
+    if (usageAck) usageAck.checked = false;
+    previewOpen = false;
+    ['materialText', 'materialSummary', 'usageAck', 'warningAck'].forEach((key) => clearFieldError(key));
+    renderMaterial();
   }));
-  materialUsageRadios.forEach((radio) => radio.addEventListener('change', () => {
-    if (materialAck) materialAck.checked = false;
-    refreshMaterialPreview();
-    syncMaterialMeta();
-    const line = dialog.querySelector('.form-error');
-    if (line) { line.textContent = ''; line.hidden = true; }
+  materialUsages.forEach((radio) => radio.addEventListener('change', () => {
+    if (usageAck) usageAck.checked = false;
+    ['materialText', 'materialSummary', 'usageAck', 'warningAck'].forEach((key) => clearFieldError(key));
+    renderMaterial();
   }));
-  materialText?.addEventListener('input', refreshMaterialPreview);
-  refreshMaterialPreview();
-  syncMode();
-  const genre = dialog.querySelector('[name="genre"]');
-  const genreBox = dialog.querySelector('[data-genre-options]');
-  let pickingGenre = false;
-  const filterGenres = () => {
-    if (!genre || !genreBox) return;
-    const term = genre.value.trim().toLowerCase();
-    let shown = 0;
-    for (const option of genreBox.querySelectorAll('[data-genre-option]')) {
-      const match = !term || option.dataset.genreOption.toLowerCase().includes(term);
-      option.hidden = !match;
-      if (match) shown++;
-    }
-    genreBox.hidden = !shown;
-  };
-  genre?.addEventListener('focus', () => { if (!pickingGenre) filterGenres(); });
-  genre?.addEventListener('input', filterGenres);
-  genreBox?.addEventListener('click', (event) => {
-    const option = event.target.closest('[data-genre-option]');
-    if (!option || !genre) return;
-    genre.value = option.dataset.genreOption;
-    pickingGenre = true;
-    genre.focus({ preventScroll: true });
-    pickingGenre = false;
-    genreBox.hidden = true;
+  materialText?.addEventListener('input', () => {
+    clearFieldError('materialText');
+    renderMaterial();
   });
-  const premise = dialog.querySelector('[name="premise"]');
+  materialSummary?.addEventListener('input', () => clearFieldError('materialSummary'));
+  usageAck?.addEventListener('change', () => clearFieldError('usageAck'));
+  warningAck?.addEventListener('change', () => clearFieldError('warningAck'));
+  detailsToggle?.addEventListener('click', () => { previewOpen = !previewOpen; renderMaterial(); });
+  summaryToggle?.addEventListener('click', () => {
+    summaryOpen = !summaryOpen;
+    renderMaterial();
+    if (summaryOpen) {
+      materialSummary?.focus({ preventScroll: true });
+      materialSummary?.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  materialDrop?.addEventListener('click', () => {
+    materialOn = false;
+    if (materialToggle) materialToggle.checked = false;
+    clearErrors();
+    syncModeStep();
+    renderMaterial();
+    goStep('info');
+  });
+  changeMode?.addEventListener('click', () => goStep('mode'));
+  backBtn?.addEventListener('click', () => {
+    const seq = stepSequence();
+    const index = seq.indexOf(step);
+    if (index > 0) goStep(seq[index - 1]);
+  });
+
+  fieldInputs.title?.addEventListener('input', () => clearFieldError('title'));
+  fieldInputs.premise?.addEventListener('input', () => { clearFieldError('premise'); syncPresetSelection(); });
+  examplesToggle?.addEventListener('click', () => { examplesOpen = !examplesOpen; syncInfoFields(); });
   const syncPresetSelection = () => {
     const value = premise?.value ?? '';
     dialog.querySelectorAll('[data-premise-option]').forEach((option) => {
       option.dataset.selected = String(option.dataset.premiseOption === value);
     });
   };
-  premise?.addEventListener('input', syncPresetSelection);
   dialog.querySelectorAll('[data-premise-option]').forEach((option) => option.addEventListener('click', () => {
     if (!premise) return;
     premise.value = option.dataset.premiseOption;
+    clearFieldError('premise');
     syncPresetSelection();
     premise.focus({ preventScroll: true });
     premise.setSelectionRange(premise.value.length, premise.value.length);
   }));
   syncPresetSelection();
-}
 
+  let keepOpenOnCancel = false;
+  const onDialogCancel = (event) => {
+    if (!keepOpenOnCancel) return;
+    event.preventDefault();
+    keepOpenOnCancel = false;
+  };
+  dialog.addEventListener('cancel', onDialogCancel);
+  dialog.addEventListener('close', () => dialog.removeEventListener('cancel', onDialogCancel), { once: true });
+  const genre = fieldInputs.genre;
+  const genreBox = dialog.querySelector('[data-genre-options]');
+  let pickingGenre = false;
+  let genreActive = 0;
+  const genreOptionsList = () => [...(genreBox?.querySelectorAll('[data-genre-option]') ?? [])];
+  const visibleGenreOptions = () => genreOptionsList().filter((option) => !option.hidden);
+  const closeGenreOptions = () => {
+    if (!genreBox) return;
+    genreBox.hidden = true;
+    genre?.setAttribute('aria-expanded', 'false');
+    genre?.removeAttribute('aria-activedescendant');
+    genreOptionsList().forEach((option) => { option.classList.remove('is-active'); option.setAttribute('aria-selected', 'false'); });
+  };
+  const syncGenreActive = () => {
+    const options = visibleGenreOptions();
+    if (!options.length) { genre?.removeAttribute('aria-activedescendant'); return; }
+    if (genreActive < 0) genreActive = options.length - 1;
+    if (genreActive >= options.length) genreActive = 0;
+    options.forEach((option, index) => {
+      option.classList.toggle('is-active', index === genreActive);
+      option.setAttribute('aria-selected', index === genreActive ? 'true' : 'false');
+    });
+    const active = options[genreActive];
+    if (active && genre) {
+      genre.setAttribute('aria-activedescendant', active.id);
+      active.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  const filterGenres = (open = true) => {
+    if (!genre || !genreBox) return;
+    const term = genre.value.trim().toLowerCase();
+    for (const option of genreOptionsList()) {
+      const match = !term || option.dataset.genreOption.toLowerCase().includes(term);
+      option.hidden = !match;
+    }
+    const matches = visibleGenreOptions();
+    if (!open || pickingGenre || !matches.length) { closeGenreOptions(); return; }
+    if (genreActive >= matches.length) genreActive = 0;
+    genreBox.hidden = false;
+    genre.setAttribute('aria-expanded', 'true');
+    syncGenreActive();
+  };
+  const selectGenre = (option) => {
+    if (!genre || !option) return;
+    genre.value = option.dataset.genreOption;
+    pickingGenre = true;
+    closeGenreOptions();
+    clearFieldError('genre');
+    genre.focus({ preventScroll: true });
+    pickingGenre = false;
+  };
+  genre?.addEventListener('focus', () => { if (!pickingGenre) { genreActive = 0; filterGenres(); } });
+  genre?.addEventListener('input', () => { pickingGenre = false; genreActive = 0; clearFieldError('genre'); filterGenres(); });
+  genre?.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== genre) closeGenreOptions(); }, 120); });
+  genre?.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const open = Boolean(genreBox && !genreBox.hidden);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!open) { pickingGenre = false; genreActive = 0; filterGenres(); return; }
+      if (!visibleGenreOptions().length) return;
+      event.preventDefault();
+      genreActive += event.key === 'ArrowDown' ? 1 : -1;
+      syncGenreActive();
+    } else if (event.key === 'Enter' && open) {
+      event.preventDefault();
+      selectGenre(visibleGenreOptions()[genreActive]);
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      keepOpenOnCancel = true;
+      setTimeout(() => { keepOpenOnCancel = false; }, 300);
+      pickingGenre = true;
+      closeGenreOptions();
+      pickingGenre = false;
+    } else if (event.key === 'Escape') {
+      keepOpenOnCancel = false;
+    } else if (event.key === 'Tab' && open) {
+      closeGenreOptions();
+    }
+  });
+  genreBox?.addEventListener('mousedown', (event) => {
+    if (event.target.closest('[data-genre-option]')) event.preventDefault();
+  });
+  genreBox?.addEventListener('click', (event) => {
+    const option = event.target.closest('[data-genre-option]');
+    if (!option) return;
+    selectGenre(option);
+  });
+
+  const form = dialog.querySelector('.dialog-form');
+  form?.addEventListener('submit', (event) => {
+    if (dialog.dataset.creating === undefined) return;
+    if (step === 'mode') {
+      event.preventDefault();
+      event.stopPropagation();
+      goStep(materialOn && materialAllowed() ? 'material' : 'info');
+      return;
+    }
+    if (step === 'material') {
+      event.preventDefault();
+      event.stopPropagation();
+      const errors = collectMaterialErrors();
+      if (Object.keys(errors).length) { showErrors(errors); return; }
+      goStep('info');
+      return;
+    }
+    const infoErrors = collectInfoErrors();
+    if (Object.keys(infoErrors).length) {
+      event.preventDefault();
+      event.stopPropagation();
+      showErrors(infoErrors);
+      return;
+    }
+    if (materialOn && materialAllowed()) {
+      const materialErrors = collectMaterialErrors();
+      if (Object.keys(materialErrors).length) {
+        event.preventDefault();
+        event.stopPropagation();
+        goStep('material', { errors: materialErrors });
+        return;
+      }
+    }
+    clearErrors();
+  });
+
+  syncModeStep();
+  renderMaterial();
+  goStep('mode');
+}
 function showMaterialView(book) {
   const material = book?.material;
   if (!material) return;
@@ -4087,8 +4468,6 @@ document.addEventListener('keydown', (event) => {
 
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
-  stopCreationResize();
-  stopCreationFade();
   delete dialog.dataset.creating;
   delete dialog.dataset.creationLayout;
   dialog.replaceChildren();

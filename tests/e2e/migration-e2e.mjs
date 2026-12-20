@@ -43,8 +43,11 @@ async function waitProject(profile, predicate, message, ms = 60000) {
 async function createProject(page, { title, choice }) {
   await page.locator('.home [data-action="new-project"]').first().click();
   const dialog = page.locator('dialog[open]');
+  await dialog.locator('[name="modeFamily"][value="migration"]').check();
+  await dialog.locator('[name="chapterCount"][value="' + choice + '"]').check();
+  await dialog.locator('[data-create-next]').click();
+  await dialog.locator('.step[data-step="info"]').waitFor();
   await dialog.getByLabel('书名').fill(title);
-  await dialog.locator('input[name="mode"][value="' + choice + '"]').check();
   await dialog.getByRole('button', { name: '新建作品', exact: true }).click();
   await page.locator('#migration-card').waitFor();
 }
@@ -335,10 +338,13 @@ test('遵循原书规模（23 章尾段）：成本提示、目标章数随原�
     await page.locator('.home').waitFor();
     await page.locator('.home [data-action="new-project"]').first().click();
     const dialog = page.locator('dialog[open]');
-    await dialog.getByLabel('书名').fill('遵循原书规模试作');
-    await dialog.locator('input[name="mode"][value="migrationSource"]').check();
+    await dialog.locator('[name="modeFamily"][value="migration"]').check();
+    await dialog.locator('[name="chapterCount"][value="migrationSource"]').check();
     assert.match(await dialog.locator('[data-migration-cost-hint]').innerText(), /更高/);
     assert.match(await dialog.locator('[data-migration-cost-hint]').innerText(), /遵循旧书规模/);
+    await dialog.locator('[data-create-next]').click();
+    await dialog.locator('.step[data-step="info"]').waitFor();
+    await dialog.getByLabel('书名').fill('遵循原书规模试作');
     await dialog.getByRole('button', { name: '新建作品', exact: true }).click();
     await page.locator('#migration-card').waitFor();
     let book = readProject(profile);

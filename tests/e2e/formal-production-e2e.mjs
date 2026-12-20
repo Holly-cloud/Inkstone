@@ -80,13 +80,13 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到放�
       } finally { db.close(); }
     };
     await page.click('.home [data-action="new-project"]');
-    await page.getByRole('radio', { name: '计划写作 · ' + count + ' 章' }).check();
-    await page.waitForFunction(() => { const node = document.getElementById('dialog'); return node && !node.classList.contains('is-resizing') && node.dataset.creationLayout === 'wide'; });
-    assert.equal(await page.locator('[data-mode-hint], [data-call-hint], details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"]').count(), 0);
-    assert.ok(await page.locator('.create-ext').isVisible());
+    await page.locator('[name="chapterCount"][value="formal' + count + '"]').check();
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-mode-hint], [data-call-hint], details, summary, [name="defaultGoal"], [name="callLimit"], [name="intro"], .create-ext').count(), 0);
     assert.ok(await page.getByRole('textbox', { name: '全书写作指导' }).isVisible());
     const creationBox = await page.locator('#dialog').evaluate(node => { const r = node.getBoundingClientRect(); return { w: Math.round(r.width), cx: (r.left + r.right) / 2, inner: innerWidth }; });
-    assert.equal(creationBox.w, 840);
+    assert.equal(creationBox.w, 760);
     assert.ok(Math.abs(creationBox.cx - creationBox.inner / 2) <= 1, JSON.stringify(creationBox));
     await page.fill('[name="title"]','潮门 '+count);
     await page.fill('[name="genre"]','悬疑');

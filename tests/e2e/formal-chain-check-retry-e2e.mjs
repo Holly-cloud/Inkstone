@@ -18,7 +18,8 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
     const { page, load, until } = view;
     await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? '' : '429-validation');
     await page.click('.home [data-action="new-project"]');
-    await page.getByRole('radio', { name: '计划写作 · 60 章' }).check();
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
     await page.fill('[name="title"]', twice ? '潮门 · 伏笔回灌' : '潮门 · 校验回灌');
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');

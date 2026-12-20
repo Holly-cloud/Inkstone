@@ -242,8 +242,29 @@ async function runTrialProduction() {
   async function create(title) {
     await action('switcher').click();
     await action('new-project').click();
+    const dialog = page.locator('#dialog');
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('[name="modeFamily"]').count(), 4, '工作台内存在试用数据时显示第 4 张开发试用档卡');
+    const measure = () => dialog.evaluate((node) => {
+      const r = node.getBoundingClientRect();
+      const rr = (sel) => { const b = node.querySelector(sel).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), Math.round(b.height)]; };
+      return { rect: [Math.round(r.width), Math.round(r.height), Math.round(r.top)], cards: rr('[data-mode-cards]'), spec: rr('[data-spec-slot]'), aux: rr('[data-aux-slot]') };
+    });
+    const baseLayout = await measure();
+    for (const family of ['free', 'migration', 'plan', 'migration']) {
+      await dialog.locator('[name="modeFamily"][value="' + family + '"]').check();
+      if (family === 'migration') await dialog.locator('[data-migration-counts] input[value="migrationSource"]').check();
+      assert.deepEqual(await measure(), baseLayout, family + ' 切换时各块位置与高度应稳定');
+    }
+    await dialog.locator('[name="modeFamily"][value="trial"]').check();
+    assert.deepEqual(await measure(), baseLayout, '切到开发试用档时各块位置与高度应稳定');
+    assert.match(await dialog.locator('[data-spec-label]').innerText(), /章节数量/u);
+    assert.match(await dialog.locator('[data-spec-static]').innerText(), /固定 20 章/u);
+    assert.equal(await dialog.locator('[data-aux-note]').isVisible(), false);
+    assert.equal(await dialog.locator('[name="materialEnabled"]').isVisible(), false);
+    await page.locator('#dialog [data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
     await page.locator('#dialog [name="title"]').fill(title);
-    await page.locator('#dialog [name="mode"][value="' + trialDirectory + '"]').check();
     await page.locator('#dialog [type="submit"]').click();
     await page.locator('.nav [data-value=write]').click();
     await action('trial-cancel').waitFor();

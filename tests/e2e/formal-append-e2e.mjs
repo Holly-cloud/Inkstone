@@ -67,7 +67,9 @@ async function launch() {
 try {
   await launch();
   await page.click('.home [data-action="new-project"]');
-  await page.getByRole('radio', { name: '计划写作 · 80 章' }).check();
+  await page.locator('[name="chapterCount"][value="formal80"]').check();
+  await page.locator('[data-create-next]').click();
+  await page.locator('.step[data-step="info"]').waitFor();
   await page.fill('[name="title"]', '潮门续篇专项');
   await page.fill('[name="genre"]', '悬疑');
   await page.fill('[name="premise"]', '选择的代价');

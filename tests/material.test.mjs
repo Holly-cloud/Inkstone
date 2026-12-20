@@ -117,11 +117,11 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
   let form, submit, created;
   const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save) { form = markup; submit = save; }, addProject(book) { created = book; return '作品已创建'; } };
   editProject(null, ui);
-  assert.match(form, /<input type="checkbox" name="materialEnabled" value="1">/u);
+  assert.match(form, /<input[^>]*name="materialEnabled"[^>]*value="1"[^>]*>/u);
   assert.match(form, /使用已有内容/u);
-  assert.match(form, /data-material-panel hidden/u);
+  assert.match(form, /<section class="step" data-step="material"[^>]*hidden>/u);
   assert.match(form, /name="materialKind" value="outline" checked/u);
-  assert.match(form, /data-material-usage hidden><legend>已有正文用法<\/legend>/u);
+  assert.match(form, /<fieldset class="usage-box" data-material-usage hidden><legend>已有正文的用法<\/legend>/u);
   assert.match(form, /name="materialUsage" value="reference"/u);
   assert.match(form, /name="materialUsage" value="continuation" checked/u);
   assert.match(form, /范本参考/u);
@@ -303,7 +303,7 @@ test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64
   assert.match(formalImportIssue(analyzeMaterial('第一章 重复\n内容。\n\n第一章 重复\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*重复章号/u);
   assert.match(formalImportIssue(analyzeMaterial('第一章 空章\n\n第二章 有内容\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*空章/u);
   const tooBig = '第一章 长章\n' + '字'.repeat(Math.ceil(FORMAL_IMPORT_HISTORY_BYTES / 3) + 16);
-  assert.match(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), new RegExp('超过正式档导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节', 'u'));
+  assert.match(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), new RegExp('超过计划写作导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节', 'u'));
 });
 
 test('正文用法：指纹覆盖用法，旧素材默认规则与备份白名单/畸形拒绝', () => {
