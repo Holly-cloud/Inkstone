@@ -76,7 +76,7 @@ try {
 
   // 生成第 4 章：在调用前被硬性交接冲突拦下（桩环境也不会有真实调用）
   await page.locator('[data-action="production-single"]').click();
-  await page.locator('#dialog [data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   const paused = await waitUntil('第 4 章暂停在 author-review', (current) => current.production.writingBatch?.state === 'paused' && current.production.writingBatch?.failureCode === 'author-review', { read: load });
   assert.equal(paused.production.writingBatch.usedCalls, 0, '冲突在调用前拦下');
   assert.match(paused.production.writingBatch.reason, /章尾预定结果/u);
@@ -165,7 +165,7 @@ try {
 
   // 继续生成第 4 章：下游把作者采信的实际值作为已确认输入；候选需通过审阅后才写入正本
   await resumeAfter.click();
-  await dialog.locator('[data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '继续正文生成不再弹确认框');
   await waitUntil('第 4 章候选进入待审稿', (current) => current.production.writingBatch?.state === 'paused' && Boolean(current.chapters[3].pendingDraft?.body), { read: load, timeout: 60000 });
   await panel.getByRole('button', { name: '通过审阅' }).click();
   const done = await waitUntil('第 4 章通过审阅写入正本', (current) => current.production.writingBatch?.state === 'done' && current.chapters[3].body.trim().length > 0, { read: load, timeout: 60000 });

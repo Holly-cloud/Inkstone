@@ -404,6 +404,71 @@ test('迁书界面：无桌面桥的浏览器预览不给可点的导入/重导�
   assert.match(lockedHtml, /旧书原文比对不可用/);
 });
 
+test('迁书预览界面：文件信息分组、章节表列语义与保存栏保留既有交互钩子', () => {
+  const base = { generate: async () => ({}), roleLineLabel: () => '', notice: () => {}, render: () => {}, showDialog: () => {}, dialog: null, saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false };
+  const desktop = { migrationChooseSource: async () => ({ ok: true, value: null }), migrationSourceStatus: async () => ({ ok: true, value: { exists: true, verified: true } }), migrationIndex: async () => ({ ok: true, value: null }) };
+  const book = migrationProject({ title: '预览界面', genre: '' }, 'migration20');
+  const desk = createMigrationController({ ...base, desktop, getBook: () => book });
+  const vm = desk.buildVm(book);
+  vm.step = 1; vm.splitAt = 0; vm.busy = false; vm.planLocked = false; vm.commitMode = 'new';
+  vm.preview = { token: null, editingIndex: false, fileName: '旧书样本.txt', encoding: 'utf-8', bytes: 2048, sha256: 'a'.repeat(64), totalChapters: 2, chapterCount: 1, charCount: 1234, chapters: [], warnings: [{ message: '第 2 章字数偏少' }] };
+  vm.working = [
+    { index: 0, title: '第一章 开端', start: 0, end: 100, words: 80, ignored: false, flags: [] },
+    { index: 1, title: '第二章 转折', start: 100, end: 200, words: 40, ignored: true, flags: [] },
+  ];
+  const html = renderMigrationCard(vm);
+  assert.match(html, /<section class="prep-card mig-block mig-preview"/);
+  assert.match(html, /class="mig-file"/);
+  assert.match(html, /class="mig-chips" aria-label="文件信息"/);
+  for (const chip of ['TXT', 'utf-8', '2 KB', '2 章', '参与分析 1 章', '约 1,234 字']) assert.match(html, new RegExp('<li class="mig-chip[^"]*">' + chip + '</li>'));
+  assert.doesNotMatch(html, /class="prep-facts prep-facts-3 mig-facts"/);
+  assert.match(html, /<span class="prep-pill" data-tone="neutral">仅保存在本机<\/span>/);
+  assert.doesNotMatch(html, /旧书会保存在这台电脑的旧书资料里/);
+  assert.match(html, /class="mig-checksum-btn" popovertarget="mig-checksum-pop" aria-label="查看完整校验值"/);
+  assert.match(html, /class="mig-checksum-pop" id="mig-checksum-pop" popover role="dialog" aria-label="完整校验值"/);
+  assert.match(html, /<code class="mig-checksum-full">a{64}<\/code>/);
+  assert.doesNotMatch(html, /class="prep-meta-line mig-checksum"/);
+  assert.doesNotMatch(html, /校验值 aaaaaaaaaaaaaaaa…/);
+  assert.match(html, /<th scope="col" class="mig-col-words">字数<\/th>/);
+  assert.equal((html.match(/data-migration-title=/g) ?? []).length, 2);
+  assert.equal((html.match(/data-migration-preview-ignore=/g) ?? []).length, 2);
+  assert.match(html, /data-migration-split-input="0"/);
+  assert.match(html, /data-action="migration-preview-split-apply" data-value="0"/);
+  assert.match(html, /data-action="migration-preview-merge" data-value="0" disabled/);
+  assert.match(html, /data-chapter-index="1" data-ignored="true"/);
+  assert.match(html, /data-chapter-index="1"[\s\S]*?data-migration-preview-ignore="1" checked/);
+  assert.match(html, /class="prep-footer mig-preview-foot"/);
+  assert.match(html, /data-action="migration-commit-source"[^>]*><span>保存章节结果<\/span>/);
+  assert.match(html, /<span class="mig-list-meta">共 2 章/);
+  assert.match(html, /第 2 章字数偏少/);
+  // 标记列不重复显示可编辑行已用勾选表达的「不参与分析」
+  assert.equal((html.match(/>不参与分析</g) ?? []).length, 2, '两行各一个勾选标签，标记列不重复');
+  const allIncludedHtml = renderMigrationCard({ ...vm, preview: { ...vm.preview, chapterCount: 2 } });
+  assert.doesNotMatch(allIncludedHtml, /参与分析 2 章/, '全部章节参与分析时不重复占一枚 chip');
+  const indexHtml = renderMigrationCard({ ...vm, preview: { ...vm.preview, editingIndex: true }, commitMode: 'index' });
+  assert.match(indexHtml, /data-action="migration-commit-index"[^>]*><span>保存章节修改<\/span>/);
+  assert.doesNotMatch(indexHtml, /data-action="migration-commit-source"/);
+});
+
+test('进入与离开章节预览时请求回到页首，行内勾选只重绘不重置滚动', async () => {
+  let resets = 0;
+  const desktop = {
+    migrationImportText: async () => ({ ok: true, value: { token: 't', fileName: '旧书.txt', encoding: 'utf-8', bytes: 10, sha256: 'a'.repeat(64), totalChapters: 1, chapterCount: 1, charCount: 10, chapters: [{ index: 0, title: '第一章 开端', start: 0, end: 10, words: 10, flags: [] }], warnings: [] } }),
+    migrationDiscardStage: async () => ({ ok: true, value: null }),
+  };
+  const book = migrationProject({ title: '滚动复位', genre: '' }, 'migration20');
+  const desk = createMigrationController({ generate: async () => ({}), roleLineLabel: () => '', notice: () => {}, render: () => {}, resetScroll: () => { resets++; }, showDialog: () => {}, dialog: null, saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false, desktop, getBook: () => book });
+  desk.handleChange({ target: { id: 'migration-source-file', files: [new File(['第一章 开端\n旧书正文内容。'], '旧书.txt', { type: 'text/plain' })] } });
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(resets, 1, '打开预览回到页首');
+  assert.ok(desk.buildVm(book).preview);
+  desk.handleChange({ target: { dataset: { migrationPreviewIgnore: '0' }, checked: true, matches: (selector) => selector === '[data-migration-preview-ignore]' } });
+  assert.equal(resets, 1, '行内勾选不重置滚动');
+  await desk.handleAction('migration-preview-cancel', '');
+  assert.equal(resets, 2, '取消预览回到页首');
+  assert.equal(desk.buildVm(book).preview, null);
+});
+
 test('重构方案缺核心叙事字段：界面点名缺项并禁用确认，手改补齐后才可确认', () => {
   const noop = () => {};
   const base = { generate: async () => ({}), roleLineLabel: () => '', notice: noop, render: noop, showDialog: noop, dialog: null, saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false };
@@ -461,4 +526,53 @@ test('非迁书正式作品回归：输入、依据、写入行为不注入任�
   assert.equal(JSON.stringify(plain).includes('migrationCheck'), false);
   // 非迁书作品不能被迁书确认闸拦住
   assert.equal(capabilityState(plain, null, {}).migrationReady, true);
+});
+
+
+test('旧书分析点击即开始、不再弹确认框；未分类失败显示简短原因', async () => {
+  const book = migrationProject({ title: '旧书启动', genre: '' }, 'migration20');
+  book.migration.source = { sourceId: 'src-1', fileName: '旧书.txt', sha256: 'c'.repeat(64), encoding: 'utf-8', bytes: 200, chapterCount: 2, indexCount: 2, charCount: 120, totalChars: 130, parserVersion: 1, importedAt: '2026-12-21T00:00:00.000Z', copyState: 'stored' };
+  const chapters = [
+    { index: 0, title: '第一章', start: 0, end: 60, words: 58, ignored: false, flags: [] },
+    { index: 1, title: '第二章', start: 60, end: 120, words: 58, ignored: false, flags: [] },
+  ];
+  const desktop = {
+    migrationIndex: async () => ({ ok: true, value: { chapters } }),
+    migrationReadRange: async (_projectId, _sourceId, start, end) => ({ ok: true, value: '旧'.repeat(end - start) }),
+    migrationCacheGet: async () => ({ ok: true, value: null }),
+    migrationCacheSet: async () => ({ ok: true, value: true }),
+  };
+  let dialogs = 0;
+  const desk = createMigrationController({
+    desktop, getBook: () => book, roleLineLabel: () => 'Pa 线路 · DeepSeek · deepseek-flash',
+    notice: () => {}, render: () => {}, showDialog: () => { dialogs += 1; }, dialog: null,
+    saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false,
+    generate: async () => { throw Object.assign(new Error('Pa 线路保存的密钥无效或来自旧版格式。可到「模型设置」→ Pa 线路清除后重新输入；作品数据不受影响。'), { failureCode: 'operation' }); },
+  });
+  await desk.handleAction('migration-analyze', '');
+  await new Promise((done) => setTimeout(done, 30));
+  assert.equal(dialogs, 0, '开始分析不再弹确认框');
+  assert.equal(book.migration.analysis.state, 'failed');
+  assert.equal(book.migration.analysis.usedCalls, 1);
+  assert.match(book.migration.analysis.reason, /Pa 线路保存的密钥无效或来自旧版格式/);
+  assert.doesNotMatch(book.migration.analysis.reason, /这一步没有完成/);
+});
+
+test('生成新书设定点击即开始、不再弹确认框', async () => {
+  const book = makeMigrationBook({ choice: 'migration20', chapters: 20, sourceCount: 20, confirm: false });
+  book.migration.analysis = { callLimit: 10, usedCalls: 4, reviewCalls: 0, state: 'done', progress: {} };
+  book.migration.settingsSeed = normalizeSettings({ newGenre: '奇幻', premise: '记忆会流失的修复师在公开校验仪式上复原被篡改的契约。' });
+  let dialogs = 0;
+  const desk = createMigrationController({
+    getBook: () => book, roleLineLabel: () => '', notice: () => {}, render: () => {}, showDialog: () => { dialogs += 1; }, dialog: null,
+    saveBook: async () => {}, getCurrentChapter: () => null, canDraft: () => false,
+    generate: async (task) => {
+      assert.equal(task, 'migration-map');
+      return { reconstruction: { worldRules: ['规则'], conflict: '冲突', solutions: '解法', costs: '代价', consequences: '影响', characters: [], payoffDesign: [], notes: '' } };
+    },
+  });
+  await desk.handleAction('migration-generate-map', '');
+  assert.equal(dialogs, 0, '生成新书设定不再弹确认框');
+  assert.equal(book.migration.mapping?.draft?.conflict, '冲突');
+  assert.equal(book.migration.analysis.usedCalls, 5);
 });

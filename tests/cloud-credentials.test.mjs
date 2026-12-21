@@ -31,7 +31,6 @@ function attachAll({ fetch, config = makeConfig(), secrets = makeSecrets() }) {
     config,
     local: {
       store: { getCredential: () => localCipher, removeCredential: () => { localCipher = null; } },
-      safeStorage: { isEncryptionAvailable: () => true, decryptString: () => localSecret },
     },
     cloud: { secrets, fetch },
   });
@@ -90,7 +89,7 @@ test('登录后拿到账号、服务端模型清单，来源开关写进配置�
   assert.equal(catalog.models[0].name, 'DeepSeek');
   assert.equal(catalog.models[0].model, 'deepseek-chat');
   assert.equal(catalog.account.username, 'holly');
-  assert.ok(secrets.value.accessToken, '登录令牌进了加密会话块');
+  assert.ok(secrets.value.accessToken, '登录令牌进了本机会话文件');
   assert.ok(calls.some((call) => call.path === '/v1/models'), '登录后拉取服务端模型清单');
   const loginCall = calls.find((call) => call.path === '/v1/auth/login');
   assert.deepEqual(loginCall.body, { app: 'inkstone', username: 'holly', password: 'correct-horse-battery' });
@@ -164,7 +163,7 @@ test('账号停用时给出可读提示；本机有密钥就回落到本机线�
   assert.equal(status.mode, 'rejected', '没有本机密钥时如实显示不可用');
   assert.match(status.reason, /停用/);
 
-  localCipher = Buffer.from('cipher');
+  localCipher = Buffer.from(localSecret, 'utf8');
   const fallback = await credentials.resolve('draft');
   assert.equal(fallback.source, undefined);
   assert.equal(fallback.headers.Authorization, 'Bearer ' + localSecret);

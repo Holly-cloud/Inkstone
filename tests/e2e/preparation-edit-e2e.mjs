@@ -74,7 +74,7 @@ try {
   await openHomeProject(page, '筹备编辑验收');
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
   await page.getByRole('button', { name: '继续准备', exact: true }).first().click();
-  await dialog().getByRole('button', { name: '继续准备', exact: true }).click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
   await until('连续准备运行', (b) => b.production.preparation?.state === 'running' && b.production.plan == null);
 
   // 运行中：筹备编辑入口禁用并显示统一提示。

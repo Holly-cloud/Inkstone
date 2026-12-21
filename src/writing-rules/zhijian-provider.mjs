@@ -15,7 +15,7 @@ export class ZhijianRulesProvider {
     this.id = 'zhijian';
     this.name = '纸间模型设置';
     this.available = true;
-    this.note = '走纸间现有的任务路由与加密密钥（桌面版）或环境变量（浏览器调试入口）；请求失败不影响手写。';
+    this.note = '走纸间现有的任务路由与本机密钥（桌面版）或环境变量（浏览器调试入口）；请求失败不影响手写。';
   }
 
   async complete(input) {

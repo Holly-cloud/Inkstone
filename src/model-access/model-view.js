@@ -14,7 +14,7 @@ const protocolName = { gemini: '原生 Gemini 接口', responses: 'Responses 接
 function gatewayCard(gateway, lines, keys, editable) {
   const { mode, selected, saved } = keys[gateway.id] ?? {};
   const custom = !gateway.builtin || selected === 'user';
-  const status = !selected ? '正在检查…' : mode === 'invalid' ? '无法解密' : mode === 'live' ? '已配置' : selected === 'user' ? '未保存' : '未配置';
+  const status = !selected ? '正在检查…' : mode === 'invalid' ? '密钥无效' : mode === 'live' ? '已配置' : selected === 'user' ? '未保存' : '未配置';
   const lineAvailable = keys[gateway.id]?.mode === 'live';
   const models = lines.filter((line) => line.gateway === gateway.id)
     .map((line) => {
@@ -29,7 +29,7 @@ function gatewayCard(gateway, lines, keys, editable) {
         <label><input type="radio" name="local-key-source-${escape(gateway.id)}" value="user" ${selected === 'user' ? 'checked' : ''}><span>自定义密钥</span></label>
       </fieldset>` : '';
   const field = custom
-    ? `<form id="model-key-form-${escape(gateway.id)}" data-key-gateway="${escape(gateway.id)}"><p>${mode === 'invalid' ? '本机无法解开已存密钥，请替换或清除。' : saved ? '已加密保存：••••••••。尚未验证服务。' : '密钥加密保存在本机。'}</p><label for="model-key-input-${escape(gateway.id)}">${saved ? '替换 API 密钥' : 'API 密钥'}</label><div class="model-key-fields"><input id="model-key-input-${escape(gateway.id)}" type="password" required maxlength="1024" autocomplete="new-password" spellcheck="false"><button class="button primary" type="submit">保存密钥</button>${saved ? button('清除密钥', 'clear-model-key', { value: gateway.id, style: 'ghost' }) : ''}</div></form>`
+    ? `<form id="model-key-form-${escape(gateway.id)}" data-key-gateway="${escape(gateway.id)}"><p>${mode === 'invalid' ? '已存密钥无效或来自旧版格式，请替换或清除。' : saved ? '已保存：••••••••。尚未验证服务。' : '密钥保存在本机。'}</p><label for="model-key-input-${escape(gateway.id)}">${saved ? '替换 API 密钥' : 'API 密钥'}</label><div class="model-key-fields"><input id="model-key-input-${escape(gateway.id)}" type="password" required maxlength="1024" autocomplete="new-password" spellcheck="false"><button class="button primary" type="submit">保存密钥</button>${saved ? button('清除密钥', 'clear-model-key', { value: gateway.id, style: 'ghost' }) : ''}</div></form>`
     : '<p>由应用提供，无需输入。</p>';
   return `<div class="gateway-card" data-gateway="${escape(gateway.id)}">
       <div class="gateway-head"><h3 id="model-key-heading-${escape(gateway.id)}">${escape(gateway.name)}</h3><code>${escape(gateway.baseUrl)}</code><span class="model-key-status" role="status" data-mode="${escape(mode || '')}">${status}</span></div>

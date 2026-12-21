@@ -59,10 +59,19 @@ const batchDone = (book, count) => {
 };
 async function confirmAction(name, fields = {}) {
   await action(name).click();
-  const open = dialog();
-  for (const [field, value] of Object.entries(fields)) await open.locator('[name="' + field + '"]').fill(String(value));
-  if (name === 'production-range') await open.getByRole('button', { name: '预览范围' }).click();
-  await open.locator('[data-action="production-writing-confirm"]').click();
+  if (name === 'production-close' || name === 'production-body') {
+    const open = dialog();
+    for (const [field, value] of Object.entries(fields)) await open.locator('[name="' + field + '"]').fill(String(value));
+    await open.locator('[data-action="production-writing-confirm"]').click();
+    return;
+  }
+  if (name === 'production-range') {
+    const open = dialog();
+    for (const [field, value] of Object.entries(fields)) await open.locator('[name="' + field + '"]').fill(String(value));
+    await open.getByRole('button', { name: '预览范围' }).click();
+    return;
+  }
+  assert.equal(await page.locator('#dialog[open]').count(), 0, name + ' 不再弹确认框');
 }
 const directoryRow = (index) => page.locator('.chapter-nav .chapter-tab').nth(index);
 const staleFlag = (index) => directoryRow(index).locator('.chapter-row-flag');
@@ -428,12 +437,12 @@ try {
   const preRebuild = load();
   await openPage(page, 'library');
   await action('production-restart').click();
-  await submit().click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '用当前资料重新生成不再弹确认框');
   await until('重建故事骨架完成', book => book.production.pendingPlan?.story && !book.production.attempt);
   await page.locator('.nav [data-value="project"]').click();
   await page.locator('.page-rail-item[data-value="prep"]').click();
   await action('production-run').click();
-  await submit().click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
   const prepared = await until('下一批世界设定完成', book => book.production.pendingPlan?.world && !book.production.attempt);
   assert.deepEqual(prepared.production.plan, preRebuild.production.plan);
   assert.deepEqual(prepared.chapters, preRebuild.chapters);

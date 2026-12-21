@@ -30,7 +30,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     await openHomeProject(page, '可暂停筹备');
     assert.equal(await page.getByRole('region', { name: '生成阶段' }).count(), 0);
     await page.click('[data-action="production-chain"]');
-    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.usedCalls === 3 && load().production.attempt, '第 3 批没有进入等模型状态');
     await page.locator('[data-action="production-pause"]').click();
     await until(() => load().production.preparation, '暂停后没有留下现场');
@@ -53,9 +53,6 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     assert.match(await pausedPrep.innerText(), /已按你的操作停止/u);
     await page.locator('.task-panel [data-action="close-task-panel"]').click();
     await page.locator('.task-panel').waitFor({ state: 'detached' });
-    await page.locator('#formal-preparation-card').getByRole('button', { name: '继续准备', exact: true }).first().click();
-    await page.getByRole('heading', { name: '继续准备' }).waitFor();
-    await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.screenshot({ path: join(shots, '03-paused.png') });
     console.log('✓ 暂停停在第 3 批（等模型时取消），前 2 批候选保留，现场写明批次与原因');
   } catch (error) { console.error(error.message); throw error; }
@@ -79,10 +76,9 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, '上限筹备');
+    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 2 \/ 3 次/u);
     await page.click('[data-action="production-chain"]');
-    const dialog = page.locator('#dialog');
-    assert.match(await dialog.innerText(), /本次最多 1 次/u);
-    await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.preparation, '触顶后没有留下现场');
 
     const stopped = load().production;
@@ -135,13 +131,11 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
         return original(20);
       };
     });
+    const routeHint = await page.locator('#formal-preparation-card [data-prep-route="prepare"]').innerText();
+    assert.match(routeHint, /本批模型：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位，可在「模型设置」按岗位切换）/u, '继续准备卡片写明本批线路');
+    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 2 \/ 90 次/u);
     await page.click('[data-action="production-chain"]');
-    const dialog = page.locator('#dialog');
-    const offer = await dialog.innerText();
-    assert.match(offer, /剩余 17 批/u);
-    assert.match(offer, /全作 90 次，已用 2 次/u);
-    assert.match(offer, /本批模型：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位；可在「模型设置」切换）/u, '继续准备确认框写明本批线路');
-    await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.preparation, '失败后没有留下现场');
     await page.locator('#toast').filter({ hasText: '准备停在第 3/19 批' }).waitFor();
 
@@ -182,11 +176,11 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     // 恢复线路后从进度条重试第 3 批，再用原入口跑完剩余批次。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = ''; });
     await page.locator('#formal-preparation-card').getByRole('button', { name: '重试本批', exact: true }).first().click();
-    await dialog.getByRole('button', { name: '重试本批', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '重试本批不再弹确认框');
     await until(() => load().production.pendingPlan?.timeline, '进度条没有重试本批');
     assert.equal(load().production.usedCalls, 4, '手动重试只占一次额度');
     await page.click('[data-action="production-chain"]');
-    await dialog.getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.phase === 'ready', '续跑没有跑到自动应用');
     const resumed = load();
     await overview.getByText(/19 \/ 19 批全部完成/u).waitFor();

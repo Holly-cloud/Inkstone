@@ -28,10 +28,10 @@ const draftToPatch = (draft) => ({
   avoid: parseList(draft.avoid, 20, 40),
 });
 
-export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, notice, roleLineLabel, isBusy }) {
+export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, notice, isBusy }) {
   const desktop = globalThis.zhijianDesktop;
   const state = { open: false, book: null, tab: 'sources', sources: [], evidence: {}, form: {}, pasteText: '', preview: null,
-    viewingSource: null, confirm: null, progress: null, extractPlan: null, extractRunning: false, extractCancel: false, currentRequest: null,
+    viewingSource: null, confirm: null, progress: null, extractRunning: false, extractCancel: false, currentRequest: null,
     editingCard: null, cardDraft: null, error: '', busy: false };
 
   const busyNow = () => Boolean(isBusy?.()) || state.extractRunning;
@@ -76,8 +76,7 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
     state.busy = busyNow();
     dialog.innerHTML = techniquePanel(book, { tab: state.tab, sources: state.sources, evidence: state.evidence, form: state.form,
       pasteText: state.pasteText, preview: state.preview, viewingSource: state.viewingSource, confirm: state.confirm, progress: state.progress,
-      extractPlan: state.extractPlan, editingCard: state.editingCard, cardDraft: state.cardDraft, error: state.error, busy: state.busy,
-      roleLabel: roleLineLabel?.('exemplar') || '' });
+      editingCard: state.editingCard, cardDraft: state.cardDraft, error: state.error, busy: state.busy });
     dialog.setAttribute('data-panel', 'techniques');
     dialog.setAttribute('aria-labelledby', 'techniques-title');
   }
@@ -195,7 +194,6 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
         if (!result?.ok) { setError(result?.error || '删除范本失败。'); render(); return; }
         forgetTechniqueSource(book.id, id);
         if (state.viewingSource?.id === id) state.viewingSource = null;
-        if (state.extractPlan?.sourceId === id) state.extractPlan = null;
         state.confirm = null;
         await refreshBoth(book);
         notice('范本已删除；由它提取的技法卡保留，但失去原文证据与照搬比对。');
@@ -211,14 +209,8 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
         const pending = chunks.filter((chunk) => !extracted.includes(chunk.index)).map((chunk) => chunk.index);
         if (!chunks.length) { setError('范本没有可提取的文本。'); render(); return; }
         if (!pending.length) { notice('这份范本的各个分块都已提取过；可在「技法卡」核对或继续编辑。'); return; }
-        state.extractPlan = { sourceId: source.id, name: source.name, chars: source.chars, chunks, extracted, pending };
-        state.confirm = { type: 'extract', sourceId: source.id };
         state.error = '';
-        render(); return;
-      }
-      case 'technique-extract-confirm': {
-        if (!state.extractPlan) return;
-        await runExtraction(book, state.extractPlan.sourceId, state.extractPlan.pending);
+        await runExtraction(book, source.id, pending);
         return;
       }
       case 'technique-extract-retry':
@@ -327,7 +319,7 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
     if (!desktop?.techniqueListSources) { notice('「吸引读者的写法」需要在桌面应用中打开。'); return; }
     if (state.open) return;
     state.open = true; state.book = book; state.error = ''; state.confirm = null; state.progress = null;
-    state.extractPlan = null; state.viewingSource = null; state.editingCard = null; state.cardDraft = null;
+    state.viewingSource = null; state.editingCard = null; state.cardDraft = null;
     render();
     if (!dialog.open) dialog.showModal();
     await refresh(book);
@@ -340,7 +332,7 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
     if (state.currentRequest) { try { void desktop?.cancel?.(state.currentRequest); } catch {} }
     state.currentRequest = null; state.extractRunning = false;
     close({ silent: true });
-    state.sources = []; state.evidence = {}; state.confirm = null; state.progress = null; state.extractPlan = null;
+    state.sources = []; state.evidence = {}; state.confirm = null; state.progress = null;
     state.preview = null; state.pasteText = ''; state.form = {}; state.error = ''; state.editingCard = null; state.cardDraft = null;
   } };
 }

@@ -3,7 +3,7 @@ import { gateways, lineFor, lines, lineConfig } from '../routes.js';
 import { createRedaction } from '../service.mjs';
 
 // 云端凭据：登录账号（或匿名设备）后向服务端换一枚模型密钥，按有效期缓存；
-// 换新、令牌轮换都在这里完成。密钥只在内存与本机加密块里出现，不写日志、不回给界面。
+// 换新、令牌轮换都在这里完成。密钥只在内存与本机会话文件里出现，不写日志、不回给界面。
 const APP = 'inkstone';
 const VENDOR = 'cfgateway';
 const CACHE_SKEW_MS = 5 * 60 * 1000;
@@ -97,7 +97,6 @@ export function subject() {
 }
 
 export function status() {
-  if (!host?.secrets?.available?.()) return { mode: 'rejected', source: 'cloud', account: null, reason: '系统无法加密保存登录状态，云端线路暂不可用。' };
   if (problem?.fatal) return { mode: 'rejected', source: 'cloud', account: publicAccount(), reason: problem.reason };
   if (state?.account && state.account.status !== 'active') return { mode: 'rejected', source: 'cloud', account: publicAccount(), reason: '这个账号已停用。' };
   if (!state?.account && !state?.device) return { mode: 'live', source: 'cloud', account: null, anonymous: true, reason: '未登录，按匿名设备使用云端线路。' };
@@ -278,7 +277,7 @@ export function invalidate() {
 }
 
 export async function login({ baseUrl, username, password }) {
-  if (!host?.secrets?.available?.()) throw cloudError(0, 'no_encryption', '系统无法加密保存登录状态，云端线路暂不可用。');
+  if (!host?.secrets) throw cloudError(0, 'no_storage', '登录状态无法保存，云端线路暂不可用。');
   const origin = normalizeBaseUrl(baseUrl);
   const user = String(username ?? '').trim();
   const pass = String(password ?? '');

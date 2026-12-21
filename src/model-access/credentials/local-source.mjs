@@ -22,24 +22,26 @@ const preference = (gateway = 'pa') => {
 };
 
 // 报错点名线路：每条线路各有各的密钥，只说「没有可用密钥」会让作者不知道去填哪一条。
-const unreadable = (name) => `${name}的密钥保存在本机，只是这台 Windows 账户（或这台电脑）解不开。可到「模型设置」→ ${name}清除后重新输入；作品数据不受影响。`;
+const invalid = (name) => `${name}保存的密钥无效或来自旧版格式。可到「模型设置」→ ${name}清除后重新输入；作品数据不受影响。`;
 
 // 旧版只有一把密钥，就是 Pa 线路的；其余线路的密钥按网关各存一行，互不覆盖。
 const blobOf = (gateway) => (gateway === 'pa' ? host.store.getCredential() : host.store.getGatewayCredential(gateway));
 
-function decrypt(encrypted) {
-  const { safeStorage } = host;
-  if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) return null;
-  return encrypted ? safeStorage.decryptString(Buffer.from(encrypted)) : null;
+// 密钥明文存 UTF-8 字节；旧版条目或损坏内容不符合明文密钥格式，按无效处理并提示重输。
+const keyPattern = /^[\x21-\x7e]{8,1024}$/u;
+function keyText(blob) {
+  if (!blob) return null;
+  const text = Buffer.from(blob).toString('utf8');
+  return keyPattern.test(text) ? text : null;
 }
 
 // 带内置密钥的线路（Pa、BL）各自支持内置/自定义来源；没有内置密钥的线路只认作者自己保存的那把。
 function keyOf(gateway) {
   const supportsBuiltin = Boolean(gateways[gateway]?.builtin);
   const source = preference(gateway);
-  // 选内置时不碰已存密钥：系统解不开也不该影响「用内置密钥」这条明确选择。
+  // 选内置时不碰已存密钥：已存条目无效也不该影响「用内置密钥」这条明确选择。
   if (supportsBuiltin && source === 'builtin') return builtinKeyOf(gateway);
-  const saved = decrypt(blobOf(gateway));
+  const saved = keyText(blobOf(gateway));
   if (!supportsBuiltin) return saved;
   return source === 'user' ? saved : saved ?? builtinKeyOf(gateway);
 }
@@ -51,9 +53,10 @@ export function status(subject, gateway = 'pa') {
   const fallback = builtinKeyOf(gateway);
   if (supportsBuiltin && source === 'builtin') return fallback ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
   try {
-    if (!blobOf(gateway)) return supportsBuiltin && source !== 'user' && fallback ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
-    return decrypt(blobOf(gateway)) ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: unreadable(gateways[gateway].name) };
-  } catch { return { mode: 'invalid', reason: unreadable(gateways[gateway].name) }; }
+    const blob = blobOf(gateway);
+    if (!blob) return supportsBuiltin && source !== 'user' && fallback ? { mode: 'live', credential: 'builtin' } : { mode: 'unavailable' };
+    return keyText(blob) ? { mode: 'live', credential: 'user' } : { mode: 'invalid', reason: invalid(gateways[gateway].name) };
+  } catch { return { mode: 'invalid', reason: invalid(gateways[gateway].name) }; }
 }
 
 export function keyStatus(gateway = 'pa') {
@@ -68,7 +71,7 @@ export function keyStatuses() {
   return Object.fromEntries(Object.keys(gateways).map((id) => [id, keyStatus(id)]));
 }
 
-// 总状态：哪条线路还没有可用密钥（含解不开）。界面据此点名缺哪条，而不是笼统说全线故障。
+// 总状态：哪条线路还没有可用密钥（含无效条目）。界面据此点名缺哪条，而不是笼统说全线故障。
 export function missingLines() {
   return Object.entries(gateways)
     .map(([id, { name }]) => ({ id, name, mode: keyStatus(id).mode }))
@@ -78,7 +81,7 @@ export function missingLines() {
 export function available(subject) {
   subjectOf(subject);
   if (preference() !== 'auto') return status(subject).mode === 'live';
-  try { return Boolean(decrypt(blobOf('pa')) ?? builtinKeyOf('pa')); } catch { return Boolean(builtinKeyOf('pa')); }
+  try { return Boolean(keyText(blobOf('pa')) ?? builtinKeyOf('pa')); } catch { return Boolean(builtinKeyOf('pa')); }
 }
 
 export function catalog(subject) {
@@ -102,15 +105,21 @@ export function resolveLine(line) {
   try {
     key = keyOf(lines[line].gateway);
   } catch {
-    throw Object.assign(new Error('本机密钥无法解开。'), { publicMessage: unreadable(name) });
+    throw Object.assign(new Error('本机密钥无效。'), { publicMessage: invalid(name) });
   }
-  if (!key) throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: `${name}还没有可用的 API 密钥，无法生成。请到「模型设置」→ ${name}填写。` });
+  if (!key) {
+    let saved;
+    try { saved = blobOf(lines[line].gateway); } catch { saved = null; }
+    if (saved && !keyText(saved)) throw Object.assign(new Error('本机密钥无效。'), { publicMessage: invalid(name) });
+    throw Object.assign(new Error('没有可用的密钥。'), { failureCode: 'no-route', publicMessage: `${name}还没有可用的 API 密钥，无法生成。请到「模型设置」→ ${name}填写。` });
+  }
   return { ...lineConfig(line, key), name: lines[line].name, redaction: createRedaction(key) };
 }
 
-export function saveKey(gateway, encrypted) {
-  if (gateway === 'pa') host.store.putCredential(encrypted);
-  else host.store.putGatewayCredential(gateway, encrypted);
+export function saveKey(gateway, key) {
+  const blob = Buffer.from(String(key), 'utf8');
+  if (gateway === 'pa') host.store.putCredential(blob);
+  else host.store.putGatewayCredential(gateway, blob);
 }
 
 export function clear(subject, gateway = 'pa') {

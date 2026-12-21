@@ -5,27 +5,23 @@ import { attach } from '../src/model-access/credentials/local-source.mjs';
 import { gateways, setRoleLines } from '../src/model-access/routes.js';
 
 const secret = 'synthetic-boundary-key';
-let cipher = null;
-const gatewayCiphers = new Map();
-let locked = false;
+const legacyCipher = Buffer.from([0x76, 0x31, 0x30, 0x00, 0x07, 0x08]);
+let stored = null;
+const gatewayStored = new Map();
 attach({
   store: {
-    getCredential: () => cipher,
-    removeCredential: () => { cipher = null; },
-    getGatewayCredential: (gateway) => gatewayCiphers.get(gateway) ?? null,
-    putGatewayCredential: (gateway, value) => { gatewayCiphers.set(gateway, value); },
-    removeGatewayCredential: (gateway) => { gatewayCiphers.delete(gateway); },
-  },
-  safeStorage: {
-    isEncryptionAvailable: () => true,
-    decryptString: () => { if (locked) throw new Error('无法解开'); return secret; },
+    getCredential: () => stored,
+    removeCredential: () => { stored = null; },
+    getGatewayCredential: (gateway) => gatewayStored.get(gateway) ?? null,
+    putGatewayCredential: (gateway, value) => { gatewayStored.set(gateway, value); },
+    removeGatewayCredential: (gateway) => { gatewayStored.delete(gateway); },
   },
 });
 
 const unknownLine = (error) => error.publicMessage === '找不到这个账号的模型设置。';
 
 test('没有保存密钥时不能生成；目录给出网关与四条线路', () => {
-  cipher = null;
+  stored = null;
   const status = credentials.status();
   assert.equal(status.mode, 'unavailable');
   assert.equal(status.source, 'local');
@@ -41,7 +37,7 @@ test('没有保存密钥时不能生成；目录给出网关与四条线路', ()
 });
 
 test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原映射', async () => {
-  cipher = Buffer.from('cipher');
+  stored = Buffer.from(secret, 'utf8');
   const deepseek = await credentials.resolve('draft');
   assert.equal(deepseek.mode, 'live');
   assert.equal(deepseek.line, 'deepseek');
@@ -69,18 +65,19 @@ test('resolve 只给端点与请求头，不给裸密钥；任务路由沿用原
   await assert.rejects(credentials.resolve('nope'), (error) => error.publicMessage === '模型任务无法启动。');
 });
 
-test('状态：能解开是可用，解不开说明原因，不假装演示', () => {
-  cipher = Buffer.from('cipher');
+test('状态：明文密钥可用，旧版密文或无效条目按无效处理并提示重输', () => {
+  stored = Buffer.from(secret, 'utf8');
   assert.equal(credentials.status().mode, 'live');
-  locked = true;
+  stored = legacyCipher;
   const broken = credentials.status();
   assert.equal(broken.mode, 'invalid');
-  assert.match(broken.reason, /解不开/);
-  locked = false;
+  assert.match(broken.reason, /无效/);
+  assert.doesNotMatch(broken.reason, /解不开|加密/);
+  stored = Buffer.from(secret, 'utf8');
 });
 
 test('按主体取凭据：本机只接受 local，账号主体转到云端实现', async () => {
-  cipher = Buffer.from('cipher');
+  stored = Buffer.from(secret, 'utf8');
   assert.equal((await credentials.resolve('draft', 'local')).line, 'deepseek');
   assert.equal(credentials.status(undefined).mode, 'live');
 
@@ -98,23 +95,23 @@ test('清除后没有可用密钥', async () => {
   assert.equal(credentials.status().mode, 'unavailable');
 });
 
-test('自定义状态仅暴露已存标记，解密错误不回显底层内容', async () => {
-  cipher = Buffer.from('cipher');
+test('自定义状态仅暴露已存标记，无效条目不回显底层内容', async () => {
+  stored = Buffer.from(secret, 'utf8');
   assert.deepEqual(credentials.localKeyStatus(), { mode: 'live', credential: 'user', selected: 'user', saved: true });
-  locked = true;
+  stored = legacyCipher;
   try {
     const status = credentials.localKeyStatus();
     assert.equal(status.mode, 'invalid');
     assert.equal(status.selected, 'user');
     assert.equal(status.saved, true);
-    assert.doesNotMatch(JSON.stringify(status), /synthetic-boundary-key|无法解开/);
-    await assert.rejects(credentials.resolve('draft'), error => error.message === '本机密钥无法解开。' && !error.publicMessage.includes(secret));
-  } finally { locked = false; }
+    assert.doesNotMatch(JSON.stringify(status), /synthetic-boundary-key|解不开|加密/);
+    await assert.rejects(credentials.resolve('draft'), error => error.message === '本机密钥无效。' && !error.publicMessage.includes(secret));
+  } finally { stored = Buffer.from(secret, 'utf8'); }
 });
 
 test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 Pa 线路', async () => {
-  cipher = Buffer.from('pa-cipher');
-  gatewayCiphers.clear();
+  stored = Buffer.from(secret, 'utf8');
+  gatewayStored.clear();
   setRoleLines({ plan: 'bl' });
   assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
   await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
@@ -129,21 +126,21 @@ test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 
     gc: { mode: 'unavailable', selected: 'auto', saved: false },
     bl: { mode: 'unavailable', selected: 'builtin', saved: false },
   });
-  gatewayCiphers.set('gc', Buffer.from('gc-cipher'));
+  gatewayStored.set('gc', Buffer.from('synthetic-gc-key', 'utf8'));
   const gc = credentials.resolveLocalLine('gc');
   assert.equal(gc.endpoint, gateways.gc.baseUrl + '/responses');
   assert.equal(credentials.localKeyStatuses().gc.mode, 'live');
   assert.deepEqual(credentials.localMissingLines(), [{ id: 'bl', name: 'BL 线路', mode: 'unavailable' }]);
-  gatewayCiphers.set('bl', Buffer.from('bl-cipher'));
+  gatewayStored.set('bl', Buffer.from('synthetic-bl-key', 'utf8'));
   const bl = await credentials.resolve('outline');
   assert.equal(bl.line, 'bl');
   assert.equal(bl.endpoint, gateways.bl.baseUrl + '/responses');
-  assert.equal(bl.headers.Authorization, 'Bearer ' + secret);
+  assert.equal(bl.headers.Authorization, 'Bearer synthetic-bl-key');
   assert.equal(credentials.localKeyStatuses().bl.mode, 'live');
   assert.deepEqual(credentials.localMissingLines(), []);
   await credentials.clear('local', 'gc');
-  assert.equal(gatewayCiphers.has('gc'), false, '清除只删这一条线路的密钥');
-  assert.equal(gatewayCiphers.get('bl').toString(), 'bl-cipher', 'BL 线路的密钥不动');
-  assert.equal(cipher.toString(), 'pa-cipher', 'Pa 线路的密钥不动');
+  assert.equal(gatewayStored.has('gc'), false, '清除只删这一条线路的密钥');
+  assert.equal(gatewayStored.get('bl').toString(), 'synthetic-bl-key', 'BL 线路的密钥不动');
+  assert.equal(stored.toString(), secret, 'Pa 线路的密钥不动');
   setRoleLines({});
 });

@@ -56,12 +56,12 @@ try {
     await input().fill(key);
     await page.locator('#model-key-form-pa').getByRole('button', { name: '保存密钥', exact: true }).click();
     await keyStatus().filter({ hasText: '已配置' }).waitFor();
-    await page.getByText('密钥已加密保存。', { exact: true }).waitFor();
+    await page.getByText('密钥已保存。', { exact: true }).waitFor();
     assert.equal(await input().inputValue(), '');
     assert.equal(await input().getAttribute('type'), 'password');
     assert.equal((await page.content()).includes(key), false);
     assert.equal(JSON.stringify(await status()).includes(key), false);
-    assert.equal(fs.readFileSync(path.join(profile, 'writing.sqlite')).includes(key), false);
+    assert.equal(JSON.stringify(config()).includes(key), false);
   };
   const panel = () => page.locator('.line-diagnosis');
   const lineCheck = (gateway) => page.locator('.gateway-card[data-gateway="' + gateway + '"] [data-action="check-model-line"]');

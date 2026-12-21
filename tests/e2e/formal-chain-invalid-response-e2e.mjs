@@ -20,9 +20,9 @@ test('筹备 invalid-response 同线路自动重试两次，三次失败保留�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, seed.title);
-    await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-response'; });
-    await page.locator('#dialog').getByRole('button', { name: '准备下一批', exact: true }).click();
+    await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
     await until(() => { const s = load().production; return s.preparation && s.preparation.state !== 'running'; }, '未留下失败现场');
     const p = load().production;
     assert.equal(p.usedCalls, 3, '首次失败和两次自动重试各计一次调用');
@@ -57,7 +57,7 @@ test('筹备 invalid-response 同线路自动重试两次，三次失败保留�
     // 同线路重试一次成功：恢复失败一次模式，再重试后只多占一次调用并保存候选。
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-response-once'; });
     await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
-    await page.locator('#dialog').getByRole('button', { name: '重试本批', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '重试本批不再弹确认框');
     await until(() => load().production.pendingPlan?.story, '重试一次后未保存本批候选');
     assert.equal(load().production.usedCalls, 5);
     assert.equal(load().production.preparation, undefined);
@@ -83,7 +83,7 @@ test('筹备 invalid-response 自动重试后仍格式失败：共享两次重�
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-then-bad'; });
     await openHomeProject(page, seeded.title);
     await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
-    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => { const s = load().production; return s.preparation && s.preparation.state !== 'running'; }, '未到达停止现场');
     const stopped = load().production;
     assert.equal(stopped.usedCalls, 5, '预置 2 次加本批 3 次：响应异常重试与格式修正共享 2 次自动重试');

@@ -79,7 +79,7 @@ try {
 
   // 1) 生成先进入待审稿；修改故事资料使候选过期，通过禁用，退回意见写入独立字段
   await action('production-single').click();
-  await dialog().locator('[data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   await until('第一章候选进入待审稿', (b) => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[0].pendingDraft?.body));
   assert.equal(load().chapters[0].body, '');
   await openPage(page, 'library');
@@ -99,7 +99,7 @@ try {
 
   // 2) 准备编辑使旧批次失效；重新生成并通过审阅：校验、提取与写正本一次提交
   await action('production-single').click();
-  await dialog().locator('[data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   await until('重新生成候选', (b) => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[0].pendingDraft?.body));
   await consolePanel().getByRole('button', { name: '通过审阅' }).click();
   const approved0 = await until('第一章通过审阅', (b) => b.production.writingBatch?.state === 'done' && b.chapters[0].state === '已完成' && b.chapters[0].body.length > 0 && !b.chapters[0].pendingDraft);
@@ -109,7 +109,7 @@ try {
   // 3) 第二章：微调候选后仍待审，通过审阅后写入含微调内容的正文
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();
   await action('production-single').click();
-  await dialog().locator('[data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   const pending1 = await until('第二章候选', (b) => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[1].pendingDraft?.body));
   await consolePanel().getByRole('button', { name: '微调待审稿' }).click();
   await dialog().locator('textarea').fill(pending1.chapters[1].pendingDraft.body + '\n\n她把钥匙收进抽屉。');

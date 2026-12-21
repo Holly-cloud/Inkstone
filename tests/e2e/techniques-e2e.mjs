@@ -94,16 +94,9 @@ try {
   await page.waitForFunction(() => ![...document.querySelectorAll('.technique-source-card')].some((el) => el.textContent.includes('导入范本乙')));
   assert.equal(await page.locator('.technique-source-card').count(), 1);
 
-  // 发送确认框与提取（主进程首次证据校验失败自动修正一次）
+  // 点击提取直接开始，不再弹确认框（主进程首次证据校验失败自动修正一次）
   await sourceA.locator('[data-action="technique-extract"]').click();
-  const extractConfirm = page.locator('#techniques-dialog [aria-label="确认提取吸引读者的写法"]');
-  await extractConfirm.waitFor();
-  const confirmText = await extractConfirm.innerText();
-  assert.match(confirmText, /范本：《范本甲》 · \d+ 字 · 共 1 个分块/u);
-  assert.match(confirmText, /每块 1 次提取 \+ 至多 1 次结构修正，预计最多 2 次调用/u);
-  assert.match(confirmText, /模型岗位：范本拆解/u);
-  assert.match(confirmText, /仅所选范本原文片段与段落序号；不含本作品资料、正文、事实或伏笔/u);
-  await extractConfirm.locator('[data-action="technique-extract-confirm"]').click();
+  assert.equal(await page.locator('#techniques-dialog [aria-label="确认提取吸引读者的写法"]').count(), 0, '提取不再弹确认框');
   await page.locator('.technique-progress').filter({ hasText: '提取完成' }).waitFor();
   assert.match(await page.locator('.technique-progress').innerText(), /新增 1 张草稿卡/u);
   assert.match(await page.locator('.technique-progress').innerText(), /拒收 1 条未通过校验的条目/u, '部分条目不合法只拒收该条并提示被拒条数');
@@ -233,13 +226,12 @@ try {
     await page.getByRole('button', { name: '关闭面板' }).click();
     await page.waitForFunction(() => !document.querySelector('.assistant-floating'));
   }
+  const techHint = page.locator('[data-techniques-hint]');
+  await techHint.waitFor();
+  assert.match(await techHint.innerText(), /将带入 1 条吸引读者的写法（不含范本原文、短引与不想保留的内容）。/u);
   await page.locator('[data-action="production-single"]').first().click();
-  await page.locator('#dialog[open]').waitFor();
-  const formalConfirm = await page.locator('#dialog').innerText();
-  assert.match(formalConfirm, /吸引读者的写法：第 1 章 · 潮门首章 带入 1 条 公开验伪反打〔认知反转〕/u);
-  assert.match(formalConfirm, /不含范本原文、短引与不想保留的内容/u);
-  await page.locator('#dialog [data-action="close-dialog"]').last().click();
-  await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
+  await page.locator('#toast').filter({ hasText: '已开始：生成本章' }).waitFor();
 
   // 隔离：trace 文件若已落盘也不含范本原文标记
   const traceFile = path.join(profile, 'developer', 'model-traces.json');

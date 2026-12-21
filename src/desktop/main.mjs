@@ -1,5 +1,5 @@
 import { failureCode, transportFailureCopy } from '../model-access/failures.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, clipboard } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, clipboard } from 'electron';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -128,7 +128,7 @@ function lineDiagnosis(line) {
   const key = offlineTrial ? { selected: 'builtin', mode: 'unavailable' } : credentials.localKeyStatus(lines[line].gateway);
   const { last, successAt } = store.lineDiagnosis(line);
   return { label: lineLabel(line), model, endpoint, protocol, source: key.selected === 'user' ? '自定义密钥' : key.mode === 'unavailable' ? '未保存' : '内置密钥',
-    available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无法解密' : '无可用密钥', last, successAt };
+    available: key.mode === 'live', state: key.mode === 'live' ? '密钥已配置 · 连通性见最近调用' : key.mode === 'invalid' ? '密钥无效' : '无可用密钥', last, successAt };
 }
 
 function fail(publicMessage, failureCode, transportHint, authorDetail, diagnostic, extra) { throw Object.assign(new Error(publicMessage), { publicMessage, failureCode, transportHint, authorDetail, diagnostic, ...extra }); }
@@ -491,9 +491,8 @@ function registerHandlers() {
       return true;
     }
     if (action !== 'save' || typeof key !== 'string' || !/^[\x21-\x7e]{8,1024}$/u.test(key)) fail('请输入有效的 API 密钥。');
-    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
-    try { credentials.saveLocalKey(gateway, safeStorage.encryptString(key)); }
-    catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
+    try { credentials.saveLocalKey(gateway, key); }
+    catch { fail('密钥未能保存，请检查本机数据目录。'); }
     if (gateways[gateway].builtin) setKeySource('user');
     return true;
   });
@@ -518,13 +517,9 @@ function registerHandlers() {
       const detail = skipped.map((item) => `${gateways[item.id]?.name ?? item.id}：${item.reason}`).join('；');
       fail('没有导入任何密钥' + (detail ? '：' + detail + '。' : '：文件中没有可用的线路密钥。'));
     }
-    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) fail('系统无法加密保存密钥。');
-    const encrypted = [];
-    try { for (const [gateway, key] of valid) encrypted.push([gateway, safeStorage.encryptString(key)]); }
-    catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
-    try { for (const [gateway, cipher] of encrypted) credentials.saveLocalKey(gateway, cipher); }
-    catch { fail('密钥未能加密保存，请检查本机数据目录。'); }
-    for (const [gateway] of encrypted) {
+    try { for (const [gateway, key] of valid) credentials.saveLocalKey(gateway, key); }
+    catch { fail('密钥未能保存，请检查本机数据目录。'); }
+    for (const [gateway] of valid) {
       if (!gateways[gateway].builtin) continue;
       if (gateway === 'pa') appConfig.update({ localKeySource: 'user' });
       else appConfig.update({ gatewayKeySources: { ...appConfig.get().gatewayKeySources, [gateway]: 'user' } });
@@ -868,9 +863,9 @@ else {
       if (app.isPackaged && !isolated && Object.entries(gateways).some(([id, gateway]) => gateway.builtin && !builtinKeys[id])) console.error('纸间：安装包里缺少线路内置密钥，需要作者自己填密钥。');
       credentials.attach({
         config: appConfig,
-        local: { store, safeStorage, builtin: builtinKeys, keySource: () => appConfig.get().localKeySource, gatewayKeySources: () => appConfig.get().gatewayKeySources },
+        local: { store, builtin: builtinKeys, keySource: () => appConfig.get().localKeySource, gatewayKeySources: () => appConfig.get().gatewayKeySources },
         cloud: {
-          secrets: openCloudSession({ file: join(directory, 'account.bin'), safeStorage }),
+          secrets: openCloudSession({ file: join(directory, 'account.bin') }),
           fetch: globalThis.fetch,
         },
       });

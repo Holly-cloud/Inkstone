@@ -1009,6 +1009,9 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .mig-chapter-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
 .mig-review-text { white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.7; background: #f8f6fb; padding: 8px; border-radius: 6px; }
 .mig-panel .prep-footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.mig-help { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.mig-help summary { cursor: pointer; color: var(--accent-strong); font-weight: 600; }
+.mig-help p { margin: 6px 0 0; }
 
 
 /* ── 范本与爽点 ── */

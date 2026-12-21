@@ -172,8 +172,7 @@ test('筹备运行中可切换首页/作品/设置/规则/模型岗位，仅运�
     await page.waitForFunction(() => document.querySelector('#rules-dialog')?.open !== true);
     await page.locator('.page-rail-item[data-value="prep"]').click();
     await page.locator('#formal-preparation-card .button.primary').click();
-    await dialogOpen();
-    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog').evaluate((node) => node.open), false, '继续准备不再弹确认框');
     await page.locator('#formal-preparation-card .prep-live').waitFor();
     assert.ok(book(titleA).usedCalls >= paused.usedCalls, '继续后从已保存批次接上');
 

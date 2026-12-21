@@ -127,14 +127,14 @@ async function runDialogs() {
         check('弹窗：删除确认可用 Esc 关闭', true);
 
         await openHomeProject(page, book.title);
-        await page.locator('.page-rail-item[data-value="prep"]').click();
-        await action('production-restart').click();
-        await proof('02-restart', '用当前资料重新生成', 'confirm', '.dialog-actions button');
-        await escapeDialog();
         await page.locator('.page-rail-item[data-value="results"]').click();
         await page.getByRole('button', { name: '去写正文' }).click();
         await action('production-single').click();
-        await proof('01-generate', '生成本章', 'confirm', '.dialog-actions button');
+        assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
+        // 等待本批停在待审稿；收口仍保留确认框（停止类操作）。
+        await action('production-close').waitFor();
+        await action('production-close').click();
+        await proof('02-close', '收口本批正文', 'confirm', '.dialog-actions button');
         await page.keyboard.press('Shift+Tab');
         assert.equal(await dialog().locator('summary').evaluate(node => document.activeElement === node && getComputedStyle(node).outlineStyle !== 'none'), true);
         await page.keyboard.press('Enter');
@@ -142,11 +142,19 @@ async function runDialogs() {
         await escapeDialog();
         check('弹窗：摘要可用键盘聚焦', true);
 
+        // 收口本批后生成全部未生成章：批次含 60 章，收口确认框可滚动且底部操作区固定。
+        await action('production-close').click();
+        await dialog().locator('button[type="submit"]').click();
+        await dialog().waitFor({ state: 'hidden' });
         await action('production-all').click();
+        assert.equal(await page.locator('#dialog[open]').count(), 0, '生成全部未生成章不再弹确认框');
+        await action('production-close').waitFor();
+        await action('production-close').click();
         await dialog().locator('summary').click();
         const before = await footer().boundingBox();
         const body = dialog().locator('.dialog-body');
-        assert.ok(await body.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }) > 0);
+        const scrolled = await body.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; });
+        assert.ok(scrolled > 0, '长列表弹窗内容可滚动');
         assert.deepEqual(await footer().boundingBox(), before);
         await escapeDialog();
         check('弹窗：表单滚动时底部操作区固定', true);

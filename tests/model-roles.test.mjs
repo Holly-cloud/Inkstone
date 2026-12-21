@@ -121,10 +121,9 @@ test('线路模型选择写进现有配置文件，重启后仍生效，旧配�
 });
 
 test('改岗位后，下一次请求真的发到新线路（本地桩记录实际端点与密钥头）', async () => {
-  let cipher = Buffer.from('cipher');
+  let cipher = Buffer.from('synthetic-key', 'utf8');
   attach({
     store: { getCredential: () => cipher, removeCredential: () => { cipher = null; } },
-    safeStorage: { isEncryptionAvailable: () => true, decryptString: () => 'synthetic-key' },
   });
   const seen = [];
   const transport = async (endpoint, request) => {

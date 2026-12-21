@@ -50,11 +50,9 @@ async function until(what, done, timeout = 120000) {
 async function openChapter(index) {
   await page.locator('.chapter-nav .chapter-tab').nth(index).click();
 }
-async function confirmAction(name, fields = {}) {
+async function confirmAction(name) {
   await action(name).click();
-  const open = dialog();
-  for (const [field, value] of Object.entries(fields)) await open.locator('[name="' + field + '"]').fill(String(value));
-  await open.locator('[data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, name + ' 不再弹确认框');
 }
 async function launch() {
   app = await electron.launch({ executablePath, args: [join(root, "tests/fixtures/transport-entry.mjs"), '--inkstone-test-transports', '--user-data-dir=' + profile], env, cwd: root });

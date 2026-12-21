@@ -23,11 +23,11 @@ const fakeOwn = 'sk-fake-own-111111111111';
 
 function host({ own = null, builtin = null } = {}) {
   const store = {
-    encrypted: own ? Buffer.from('cipher') : null,
-    getCredential() { return this.encrypted; },
-    removeCredential() { this.encrypted = null; },
+    secret: own ? Buffer.from(own, 'utf8') : null,
+    getCredential() { return this.secret; },
+    removeCredential() { this.secret = null; },
   };
-  attach({ store, safeStorage: { isEncryptionAvailable: () => true, decryptString: () => own }, builtin });
+  attach({ store, builtin });
   return store;
 }
 
@@ -158,12 +158,11 @@ test('打包前检查：缺内置密钥就没有安装包；密钥文件本身�
 
 test('显式切换本机来源不会删除已存密钥，内置缺失时不偷偷用自定义', () => {
   let selected = 'builtin';
-  attach({ store: { getCredential: () => Buffer.from('cipher') }, builtin: { pa: fakeBuiltin },
-    safeStorage: { isEncryptionAvailable: () => true, decryptString: () => fakeOwn }, keySource: () => selected });
+  attach({ store: { getCredential: () => Buffer.from(fakeOwn, 'utf8') }, builtin: { pa: fakeBuiltin }, keySource: () => selected });
   assert.equal(resolve('draft').headers.Authorization, 'Bearer ' + fakeBuiltin);
   selected = 'user';
   assert.equal(resolve('draft').headers.Authorization, 'Bearer ' + fakeOwn);
-  attach({ store: { getCredential: () => Buffer.from('cipher') }, keySource: () => 'builtin' });
+  attach({ store: { getCredential: () => Buffer.from(fakeOwn, 'utf8') }, keySource: () => 'builtin' });
   assert.throws(() => resolve('draft'), /没有可用的密钥/);
 });
 
@@ -171,20 +170,19 @@ test('BL 线路内置密钥：未自填时可直接调用，自填优先，清�
   let saved = null;
   let source = 'auto';
   const store = {
-    getCredential: () => Buffer.from('pa-cipher'), removeCredential() {},
+    getCredential: () => Buffer.from(fakeOwn, 'utf8'), removeCredential() {},
     getGatewayCredential: (gateway) => gateway === 'bl' ? saved : null,
     putGatewayCredential: (gateway, value) => { saved = value; },
     removeGatewayCredential: (gateway) => { if (gateway === 'bl') saved = null; },
   };
   setRoleLines({ plan: 'bl' });
-  attach({ store, builtin: { pa: fakeBuiltin, bl: fakeBlBuiltin }, gatewayKeySources: () => ({ bl: source }),
-    safeStorage: { isEncryptionAvailable: () => true, decryptString: () => fakeOwn } });
+  attach({ store, builtin: { pa: fakeBuiltin, bl: fakeBlBuiltin }, gatewayKeySources: () => ({ bl: source }) });
   assert.deepEqual(status('local', 'bl'), { mode: 'live', credential: 'builtin' });
   const outline = await resolve('outline');
   assert.equal(outline.line, 'bl');
   assert.equal(outline.endpoint, 'https://buliangrenai.com/responses');
   assert.equal(outline.headers.Authorization, 'Bearer ' + fakeBlBuiltin);
-  store.putGatewayCredential('bl', Buffer.from('bl-cipher'));
+  store.putGatewayCredential('bl', Buffer.from(fakeOwn, 'utf8'));
   assert.deepEqual(status('local', 'bl'), { mode: 'live', credential: 'user' });
   assert.equal((await resolve('outline')).headers.Authorization, 'Bearer ' + fakeOwn);
   source = 'builtin';

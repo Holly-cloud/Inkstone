@@ -87,7 +87,7 @@ for (const twice of [false, true]) test(twice ? 'world 连续坏回包自动重�
     await openHomeProject(page, book.title);
     const retry = async () => {
       await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
-      await page.locator('#dialog').getByRole('button', { name: load().production.preparation?.state === 'failed' ? '重试本批' : '准备下一批', exact: true }).click();
+      assert.equal(await page.locator('#dialog[open]').count(), 0, '重试本批/准备下一批不再弹确认框');
     };
     await retry();
     await until(() => { const s = load().production; return (s.preparation && s.preparation.state !== 'running') || Boolean(s.pendingPlan?.world); }, 'world 未到达停止或保存现场');
@@ -132,7 +132,6 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
       await openHomeProject(view.page, '逐段筹备');
       const previousPrep = JSON.stringify(view.load().production.preparation ?? null);
       await view.page.locator('#formal-preparation-card [data-action=production-chain]').click();
-      await view.page.locator('#dialog').getByRole('button', { name:'继续准备', exact:true }).click();
       await view.until(() => {
         const state = view.load().production;
         return state.phase === 'ready' || (state.preparation && state.preparation.state !== 'running' && JSON.stringify(state.preparation) !== previousPrep);

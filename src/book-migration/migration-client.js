@@ -80,10 +80,15 @@ function groupByJson(items, limit) {
 function genericFailure(error) {
   const code = failureCode(error?.failureCode);
   const [happened] = transportFailureCopy(code, error?.transportHint);
-  return happened + ' 旧书分析进度已保存在本机，可点「继续分析」重试；已发出的调用可能已计费。';
+  // 未分类失败（如密钥无法解开、本机保存失败）只保留简短原因，不用笼统文案盖住。
+  const detail = code === 'operation' && typeof error?.message === 'string' ? error.message.trim() : '';
+  const reason = detail ? detail.slice(0, 120) : happened;
+  return reason + ' 旧书分析进度已保存在本机，可点「继续分析」重试；已发出的调用可能已计费。';
 }
 
-export function createMigrationController({ desktop, generate, roleLineLabel, notice, render, showDialog, dialog, saveBook, updateBook, getBook, getCurrentChapter, canDraft, editLocked }) {
+export function createMigrationController({ desktop, generate, roleLineLabel, notice, render, resetScroll, showDialog, saveBook, updateBook, getBook, getCurrentChapter, canDraft, editLocked }) {
+  // 进入或离开预览等整块切换时回到页首，避免沿用旧滚动位置把标题与步骤条切掉。
+  const rerender = (top = false) => { if (top && typeof resetScroll === 'function') resetScroll(); render(); };
   const states = new Map();
   const guards = new Map();
   const jobs = new Map();
@@ -156,7 +161,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const p = book.production, mode = p.mode;
     if (mode === 'migrationSource') return { costNote: migrationSourceCostNote(p.targetCount || book.migration.source?.chapterCount || 0), migrationSource: true };
     const labels = { formal20: '20 章', formal60: '60 章', formal80: '80 章' };
-    return { costNote: '准备流程沿用「' + (labels[mode] ?? mode) + '」档：AI 生成次数上限 ' + p.callLimit + ' 次（旧书分析次数另算）；生成输入只带旧书结构要点，不带旧书原文。', migrationSource: false };
+    return { costNote: '沿用「' + (labels[mode] ?? mode) + '」档：AI 生成次数上限 ' + p.callLimit + ' 次（旧书分析另计）；生成只带旧书结构要点，不带原文。', migrationSource: false };
   }
 
   function currentSettings(book, ui) {
@@ -256,7 +261,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     ui.commitMode = 'new';
     ui.reference = null;
     ui.step = 1;
-    render();
+    rerender(true);
   }
 
   function splitWorking(ui, index, offset) {
@@ -297,6 +302,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       clearGuard(book.id);
       ui.step = 2;
       ui.busy = false;
+      if (typeof resetScroll === 'function') resetScroll();
       await saveBook(book);
       notice('已保存章节结果；旧书已保存在这台电脑的旧书资料里，原文件未改动。');
     } catch (error) { ui.busy = false; render(); notice(error.message); }
@@ -309,26 +315,11 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     const chapters = await ensureChapters(book);
     if (!chapters?.length) { notice('无法读取章节清单，请重新导入旧书。'); return; }
     const estimate = estimateMigrationCalls(chapters);
-    const limit = m.analysis?.callLimit ?? estimate.callLimit;
-    const used = m.analysis?.usedCalls ?? 0;
-    const route = migrationRoleLabel() || 'DeepSeek 线路（默认）';
     const profileCandidate = Boolean(m.profile && !m.profile.confirmedAt);
     if (profileCandidate) { notice('旧书结构已生成，请核对并确认，或先在 ③ 前重新分析。'); return; }
-    showDialog('确认发送旧书并开始分析', dialogCopy('会把旧书正文发送给当前线路（' + escapeHtml(route) + '）的模型服务，仅用于本次分析旧书结构；结果保存在这台电脑上。', [
-      '发送范围：本机保存的旧书副本中参与分析章节的正文，分 ' + estimate.extract + ' 批抽取；原文只用于本次分析。',
-      '预计使用 AI 约 ' + estimate.estimated + ' 次（片段抽取 ' + estimate.extract + ' · 合并 ' + estimate.merge + ' · 抽象 ' + estimate.abstract + ' · 新书设定 ' + estimate.map + '）。',
-      '旧书分析使用单独的 AI 分析次数与上限，不占用写作计划的生成次数；本次 AI 分析次数上限 ' + limit + ' 次' + (used ? '（已用 ' + used + ' 次）' : '') + '，触顶暂停，不自动扩额。',
-      '旧书原文、中间结果与校验索引只保存在这台电脑的旧书资料里，不进入作品备份、导出、故事资料或助手；调用记录与错误诊断对旧书分析只留元信息。',
-      '可在「模型设置 → 按岗位选模型」把「旧书分析」切到其它线路；已保存的手动选择不覆盖。',
-    ]), async () => {
-      if (book.migration !== m || source.copyState === 'cleared') throw new Error('作品或旧书状态已变化，请重新确认。');
-      if (m.analysis && !['paused','failed'].includes(m.analysis.state)) throw new Error('分析正在进行或已结束。');
-      if (!m.analysis) m.analysis = { callLimit: estimate.callLimit, usedCalls: 0, reviewCalls: 0, state: 'queued', reason: '', progress: {} };
-      dialog.close();
-      void runAnalysis(book);
-      return false;
-    }, undefined, '', 'confirm');
-    dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
+    if (m.analysis && !['paused','failed'].includes(m.analysis.state)) { notice('分析正在进行或已结束。'); return; }
+    if (!m.analysis) m.analysis = { callLimit: estimate.callLimit, usedCalls: 0, reviewCalls: 0, state: 'queued', reason: '', progress: {} };
+    void runAnalysis(book);
   }
 
   async function runAnalysis(book) {
@@ -522,16 +513,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
     if (!m.analysis) m.analysis = { callLimit: estimateMigrationCalls(ui.chapters ?? []).callLimit || 10, usedCalls: 0, reviewCalls: 0, state: 'done', progress: {} };
     if (m.analysis.usedCalls >= m.analysis.callLimit) { notice('AI 分析次数已用完（' + m.analysis.usedCalls + '/' + m.analysis.callLimit + ' 次），不能生成新书设定。'); return; }
     m.settingsSeed = settings;
-    showDialog('生成新书设定', dialogCopy('会调用模型 1 次生成新书设定草案。', [
-      '发送范围：已确认的旧书结构与新书设定；不发送旧书原文、中间结果或不想保留的内容。',
-      '旧书分析次数：本次确认后已用 ' + (m.analysis.usedCalls + 1) + ' / ' + m.analysis.callLimit + ' 次（单独计算，不占用写作计划的生成次数）。',
-      '生成后你可以修改新书设定或重新生成，再确认。',
-    ]), async () => {
-      if (book.migration !== m || m.profile?.hash !== profile.hash) throw new Error('旧书结构已变化，请重新确认。');
-      dialog.close();
-      await runMapping(book, settings);
-      return false;
-    }, undefined, '', 'confirm');
+    await runMapping(book, settings);
   }
 
   async function runMapping(book, settings) {
@@ -733,7 +715,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
       }
       case 'migration-preview-cancel': {
         await discardPreview(ui);
-        ui.preview = null; ui.working = null; ui.splitAt = null; render(); return true;
+        ui.preview = null; ui.working = null; ui.splitAt = null; rerender(true); return true;
       }
       case 'migration-commit-source': await commitSource(book, ui, false); return true;
       case 'migration-commit-index': await commitSource(book, ui, true); return true;
@@ -746,7 +728,7 @@ export function createMigrationController({ desktop, generate, roleLineLabel, no
         ui.preview = { token: null, editingIndex: true, fileName: source.fileName, encoding: source.encoding, bytes: source.bytes, sha256: source.sha256,
           totalChapters: chapters.length, chapterCount: chapters.filter(c => !c.ignored).length, charCount: source.charCount, chapters: chapters.map(c => ({ ...c })), warnings: [] };
         ui.working = chapters.map(c => ({ ...c }));
-        ui.splitAt = null; ui.reference = null; ui.step = 1; render(); return true;
+        ui.splitAt = null; ui.reference = null; ui.step = 1; rerender(true); return true;
       }
       case 'migration-reference': {
         if (ui.copyMissing || m.source?.copyState === 'cleared') { notice('旧书副本不在或已删除，请先重新导入同一本旧书。'); return true; }

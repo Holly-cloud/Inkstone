@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, openPage, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { DatabaseSync } from 'node:sqlite';
 import { cleanEnv, launchDesktop, stopApp } from './helpers/desktop-session.mjs';
 import { trialEnv } from '../../src/desktop/trial/paths.mjs';
 import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask, releaseFormalPlan } from '../../src/project/formal-production.js';
@@ -42,6 +43,7 @@ try {
     ipcMain.removeHandler('model:generate');
     ipcMain.handle('model:generate', (_event, _requestId, task, input) => {
       if (task === 'draft') return { ok: true, value: '合成夹具：预览续写，未写入。' };
+      if (task === 'formal-prepare') return new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: '测试桩未提供准备批次。', failureCode: 'operation' }), 3000));
       if (task !== 'assistant') throw new Error('Unexpected model task');
       const turns = Array.isArray(input.sessionHistory) ? input.sessionHistory : [];
       const feeds = turns.flatMap((turn) => {
@@ -98,7 +100,8 @@ try {
     await page.locator('#composer [type=submit]').click();
   };
   const calls = () => app.evaluate(() => globalThis.__assistantCalls.map(({ request, fed, tool, roles }) => ({ request, fed, tool, roles })));
-  const snapshot = () => page.evaluate(async () => (await window.zhijianDesktop.load()).value);
+  // 直接读库核对落盘状态，避免调用 desktop.load 重置 preload 的修订号基线。
+  const snapshot = () => { const db = new DatabaseSync(path.join(profile, 'writing.sqlite'), { readOnly: true }); try { return db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? ''; } finally { db.close(); } };
   const body = page.locator('#manuscript');
   const original = await body.inputValue();
   const confirm = page.locator('#dialog[open]');
@@ -379,13 +382,11 @@ try {
   console.log('✓ 正式档：changes 被拦时说明下一步，不落库');
 
   await send('安排二');
-  // 准备批次走它自己的确认框：作品、阶段、批次、影响范围、发送范围、调用上限。
-  const batchDialog = page.getByRole('dialog', { name: '准备下一批' });
-  await batchDialog.locator('.dialog-summary').getByText('故事主线', { exact: false }).waitFor();
-  assert.match(await batchDialog.innerText(), /只保存本批工作内容，不改正典；六类齐备并通过校验后自动应用写作计划。/u);
-  await batchDialog.getByRole('button', { name: '取消' }).click();
-  assert.equal(await snapshot(), beforeFormal);
-  console.log('✓ 正式档：输入带作品 id 后，模型可直接提议准备批次');
+  // 助手提议准备批次：点击启动直接开始，不再弹确认框。
+  await page.locator('#toast').filter({ hasText: '已开始：准备第 1/' }).waitFor();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '准备批次不再弹确认框');
+  await page.locator('#toast').filter({ hasText: '准备停在第 1/19 批' }).waitFor();
+  console.log('✓ 正式档：输入带作品 id 后，模型可直接提议准备批次，点击启动直接开始');
 } finally {
   try { await stopApp(app); } finally { cleanup(); }
 }
@@ -481,7 +482,7 @@ async function runAssistantResponses() {
     await page.locator('[data-gateway="pa"]').getByRole('radio', { name: '自定义密钥', exact: true }).check();
     await page.locator('#model-key-input-pa').fill('synthetic-responses-key');
     await page.locator('#model-key-form-pa').getByRole('button', { name: '保存密钥', exact: true }).click();
-    await page.getByText('密钥已加密保存。', { exact: true }).waitFor();
+    await page.getByText('密钥已保存。', { exact: true }).waitFor();
     await page.locator('#model-key-input-gc').fill('synthetic-responses-gc-key');
     await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
     await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();

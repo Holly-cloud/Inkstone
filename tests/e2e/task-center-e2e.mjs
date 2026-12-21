@@ -89,7 +89,7 @@ async function runTaskCenter() {
     // 正文批次：开始即 toast、顶栏数字、面板可见进度，可在面板暂停并从控制台收口。
     await stub('slow');
     await action('production-single').click();
-    await submitWriting().click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
     await toast().filter({ hasText: '已开始：生成本章' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
     await openPanel();
@@ -117,7 +117,7 @@ async function runTaskCenter() {
     await closePanel();
     await stub('');
     await action('production-single').click();
-    await submitWriting().click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
     await until('第一章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft);
     await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
     const generated = await until('第一章通过审阅写入正本', (book) => book.production.writingBatch?.state === 'done' && book.chapters[0].body && book.chapters[0].confirmedHandoff);
@@ -137,7 +137,7 @@ async function runTaskCenter() {
     await reextract.waitFor();
     await stub('slow');
     await reextract.click();
-    await submitWriting().click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '重新提取事实不再弹确认框');
     const runningNotice = page.locator('.review-notice.is-running');
     await runningNotice.waitFor();
     assert.match(await runningNotice.innerText(), /正在重新提取事实与角色状态/);
@@ -155,7 +155,7 @@ async function runTaskCenter() {
     await closePanel();
     await stub('');
     await reextract.click();
-    await submitWriting().click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '重新提取事实不再弹确认框');
     await until('重新提取完成', (book) => book.chapters[0].characterStates?.revision === book.chapters[0].version);
     await page.locator('.paper .review-notice').waitFor({ state: 'detached' });
     await toast().filter({ hasText: '重新提取完成' }).waitFor();

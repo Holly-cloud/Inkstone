@@ -71,20 +71,23 @@ test('发布冲突不覆盖晚到的主库，也不接管普通硬链接或损�
   assert.equal(statSync(linked).nlink, 2);
 });
 
-test('已有旧库升级只留作品快照，保留密文且重启不重复备份', () => {
+test('已有旧库升级只留作品快照，保留凭据字节并改名为明文列，重启不重复备份', () => {
   const path = database();
-  const encrypted = Buffer.from('synthetic-ciphertext');
-  legacyStore(path, snapshot, { encrypted }).close();
+  const legacyBytes = Buffer.from('synthetic-legacy-bytes');
+  legacyStore(path, snapshot, { encrypted: legacyBytes }).close();
   for (let index = 0; index < 2; index++) {
     const store = openStore(path);
     assert.equal(store.getSnapshot(), savedSnapshot(0));
-    assert.deepEqual(Buffer.from(store.getCredential()), encrypted);
+    assert.deepEqual(Buffer.from(store.getCredential()), legacyBytes);
     store.close();
   }
   assert.equal(backups(path).length, 1);
   assert.equal(readFileSync(join(dirname(path), backups(path)[0]), 'utf8'), snapshot);
   const db = new DatabaseSync(path, { readOnly: true });
-  try { assert.equal(versionOf(db), storeVersion); } finally { db.close(); }
+  try {
+    assert.equal(versionOf(db), storeVersion);
+    assert.deepEqual(db.prepare('PRAGMA table_info(credentials)').all().map((row) => row.name), ['id', 'secret']);
+  } finally { db.close(); }
 });
 
 test('阻塞升级提交会回滚原库，保留快照，释放锁后可重试', () => {

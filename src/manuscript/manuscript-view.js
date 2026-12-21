@@ -152,12 +152,15 @@ function formalWorkflow(book, current, feedback, flags = {}) {
   const appendState = capabilityState(book, null, { errors: append?.status === 'review' ? validateAppendPlan(book) : [] });
   const appendAction = (label, name) => productionButton(appendState, name, label, book.id, 'console-action');
   const copyErrors = formalCopyErrors(append);
+  const techniqueCount = techniqueUsage(book, current).length;
+  const techHint = !pending && !state.finalized && techniqueCount ? `<p class="console-meta" role="status" data-techniques-hint>将带入 ${techniqueCount} 条吸引读者的写法（不含范本原文、短引与不想保留的内容）。</p>` : '';
   return `<div class="writing-console">
     <section class="console-layer" aria-label="本章">
       <div class="console-row"><span class="console-meta">本章</span><span class="console-meta console-status" role="status">${status}</span>${consoleHelp('本章操作说明', '<p>生成完成后先进入待审稿，不直接写正本。通过审阅时会校验正文、提取事实与角色状态，并在一次保存中写入正本、更新资料、标为已通过和推进批次。退回重写会保存意见并保留旧正文；微调只改候选，仍需再次通过。已通过章节可直接编辑正文，也可用「重写本章」生成新待审稿，通过后才替换正本并保留旧稿。</p>')}</div>
       <h3>${escape(chapterLabel(book, current.id))}</h3>
       <p class="console-meta"><span class="console-num">${fmt(countWords(pending?.body ?? current.body))} / ${fmt(current.goal)}</span> 字</p>
       <div class="console-primary">${primary}</div>
+      ${techHint}
       ${state.importedBlocked ? `<p class="console-meta console-error" role="status" data-imported-blocked>已导入前 ${state.importedCount} 章的事实与交接尚未就绪：请先完成提取并处理需核对项，再从第 ${state.importedCount + 1} 章续写。</p>` : ''}
       ${pending ? `<section class="console-review" aria-label="待审稿">
         <p class="console-meta" role="status">${pendingStale ? '候选已过期：计划、资料、章纲、规则、素材或技法已变化，不能通过审阅，请退回后重新生成。' : state.pendingApprovable ? '等待你审阅：通过后会校验并提取事实与角色状态，再一次性写入正本。' : '待审稿未通过硬性校验，请微调或退回重写。'}</p>

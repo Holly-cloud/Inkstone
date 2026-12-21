@@ -88,18 +88,6 @@ export function techniquePanel(book, vm) {
   const confirm = vm.confirm;
   const progress = vm.progress;
   const form = vm.form ?? {};
-  const confirmExtract = confirm?.type === 'extract' ? (() => {
-    const plan = vm.extractPlan;
-    const pending = plan?.pending ?? [];
-    return `<section class="technique-confirm" role="dialog" aria-label="确认提取吸引读者的写法">
-      <h3>确认提取吸引读者的写法</h3>
-      <p>范本：《${escape(plan?.name ?? '')}》 · ${plan?.chars ?? 0} 字 · 共 ${plan?.chunks?.length ?? 0} 个分块（每块约 6,000–8,000 字，相邻重叠约 200–300 字）。</p>
-      <p>待提取 ${pending.length} 块；每块 1 次提取 + 至多 1 次结构修正，预计最多 ${pending.length * 2} 次调用。提取次数单独计算，不占用写作计划的生成次数。</p>
-      <p>模型岗位：范本拆解（${escape(vm.roleLabel || '默认线路')}）；可在「模型设置」按岗位切换。</p>
-      <p>发送范围：仅所选范本原文片段与段落序号；不含本作品资料、正文、事实或伏笔。原文只存本机范本区，换机需重新导入。</p>
-      <div class="technique-actions">${button('确认提取', 'technique-extract-confirm', { style: 'primary', disabled: Boolean(vm.busy) })}${button('取消', 'technique-confirm-cancel', { style: 'ghost' })}</div>
-    </section>`;
-  })() : '';
   const progressHtml = progress ? `<section class="technique-progress" role="status">
       <strong>${progress.status === 'running' ? `正在提取第 ${progress.done + 1}/${progress.total} 块…` : progress.status === 'done' ? `提取完成：${progress.total} 块，新增 ${progress.added ?? 0} 张草稿卡${progress.rejected ? `；拒收 ${progress.rejected} 条未通过校验的条目（证据不命中或字段不合规，仅保存通过校验的卡）` : ''}` : progress.status === 'cancelled' ? `已取消提取：已完成 ${progress.done}/${progress.total} 块，已完成的草稿卡保留` : `第 ${progress.failedChunk + 1} 块提取失败：${escape(progress.error || '未知错误')}；已完成 ${progress.done} 块保留`}</strong>
       <div class="technique-actions">${progress.status === 'running' ? button('取消提取', 'technique-extract-cancel', { style: 'ghost subtle' }) : ''}${progress.status === 'failed' ? button('重试剩余块', 'technique-extract-retry', { value: progress.sourceId, style: 'toolbar' }) : ''}</div>
@@ -117,7 +105,7 @@ export function techniquePanel(book, vm) {
       <div class="technique-grid">${input('范本名称（必填，≤80 字）', 'technique-source-name', form.name, 'required maxlength="80"')}${input('题材（可选）', 'technique-source-genre', form.genre, 'maxlength="40"')}${input('备注（可选）', 'technique-source-note', form.note, 'maxlength="500"')}</div>
       <div class="technique-actions">${button('保存范本到本机', 'technique-source-save', { style: 'primary', disabled: Boolean(vm.busy) })}${button('清空输入', 'technique-source-clear', { style: 'ghost', disabled: Boolean(vm.busy) })}</div>
     </section>
-    ${confirmDelete}${confirmExtract}${progressHtml}
+    ${confirmDelete}${progressHtml}
     <section class="technique-sources" aria-label="本机范本列表"><h3>本机范本</h3>${sourceList}</section>`;
   const cardsHtml = techniqueCardsWorkspace(tech, vm);
   return `<div class="techniques-panel" data-panel="techniques">

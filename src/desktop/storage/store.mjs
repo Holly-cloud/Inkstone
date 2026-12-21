@@ -33,7 +33,8 @@ const changeSchema = `CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS change_log_chapter ON change_log (project_id, chapter_id, seq);`;
 
 // 每条线路各存一把密钥：旧版只有 credentials 一行（Pa 线路），其余线路另存这张表，互不覆盖。
-const gatewayKeySchema = 'CREATE TABLE IF NOT EXISTS gateway_keys (gateway TEXT PRIMARY KEY, encrypted BLOB NOT NULL) STRICT;';
+// 明文存 UTF-8 字节；旧库的 encrypted 列在打开时改名保留原值。
+const gatewayKeySchema = 'CREATE TABLE IF NOT EXISTS gateway_keys (gateway TEXT PRIMARY KEY, secret BLOB NOT NULL) STRICT;';
 
 // 外部范本原文与证据短引只在本机两张独立表，不进作品快照、备份或导出。
 const techniqueSchema = `CREATE TABLE IF NOT EXISTS reference_sources (
@@ -122,12 +123,16 @@ function upgrade(db, path, existing) {
     if (version < 0 || version > storeVersion) stop('数据库版本不受此版纸间支持，请使用对应或更新版本。');
     if (!existing) {
       db.exec(`CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot TEXT NOT NULL CHECK (json_valid(snapshot))) STRICT;
-        CREATE TABLE credentials (id INTEGER PRIMARY KEY CHECK (id = 1), encrypted BLOB NOT NULL) STRICT;`);
+        CREATE TABLE credentials (id INTEGER PRIMARY KEY CHECK (id = 1), secret BLOB NOT NULL) STRICT;`);
     }
     // 只追加的表用幂等建表，不抬 user_version：旧版纸间打开这个库只会忽略它，不必为一次加表逼所有作品走升级快照。
     db.exec(changeSchema);
     db.exec(gatewayKeySchema);
     db.exec(techniqueSchema);
+    for (const table of ['credentials', 'gateway_keys']) {
+      const columns = db.prepare('PRAGMA table_info(' + table + ')').all().map((row) => row.name);
+      if (columns.includes('encrypted') && !columns.includes('secret')) db.exec('ALTER TABLE ' + table + ' RENAME COLUMN encrypted TO secret');
+    }
     if (existing && db.prepare('PRAGMA quick_check').all().some((row) => row.quick_check !== 'ok')) stop('原数据库未通过完整性检查，已停止打开。');
     let snapshot = db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? null;
     if (snapshot !== null) {
@@ -311,8 +316,8 @@ export function openStore(path) {
     recordLineDiagnosis(line, result) {
       db.prepare("INSERT INTO line_diagnosis VALUES (?, ?, ?) ON CONFLICT(line) DO UPDATE SET last=excluded.last, success_at=coalesce(excluded.success_at,line_diagnosis.success_at)").run(line, JSON.stringify(result), result.ok ? result.at : null);
     },
-    getCredential: () => db.prepare('SELECT encrypted FROM credentials WHERE id=1').get()?.encrypted ?? null,
-    putCredential: (encrypted) => db.prepare('INSERT INTO credentials VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted').run(encrypted),
+    getCredential: () => db.prepare('SELECT secret FROM credentials WHERE id=1').get()?.secret ?? null,
+    putCredential: (secret) => db.prepare('INSERT INTO credentials VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET secret=excluded.secret').run(secret),
     removeCredential: () => db.prepare('DELETE FROM credentials WHERE id=1').run(),
     listReferenceSources(projectId) {
       return db.prepare('SELECT id, book_id, name, genre, note, chars, hash, extracted, created_at, updated_at FROM reference_sources WHERE book_id=? ORDER BY created_at ASC, id ASC').all(projectId).map(sourceRow);
@@ -372,8 +377,8 @@ export function openStore(path) {
         db.exec('COMMIT');
       } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
     },
-    getGatewayCredential: (gateway) => db.prepare('SELECT encrypted FROM gateway_keys WHERE gateway=?').get(gateway)?.encrypted ?? null,
-    putGatewayCredential: (gateway, encrypted) => db.prepare('INSERT INTO gateway_keys VALUES (?, ?) ON CONFLICT(gateway) DO UPDATE SET encrypted=excluded.encrypted').run(gateway, encrypted),
+    getGatewayCredential: (gateway) => db.prepare('SELECT secret FROM gateway_keys WHERE gateway=?').get(gateway)?.secret ?? null,
+    putGatewayCredential: (gateway, secret) => db.prepare('INSERT INTO gateway_keys VALUES (?, ?) ON CONFLICT(gateway) DO UPDATE SET secret=excluded.secret').run(gateway, secret),
     removeGatewayCredential: (gateway) => db.prepare('DELETE FROM gateway_keys WHERE gateway=?').run(gateway),
     close: () => db.close(),
   };

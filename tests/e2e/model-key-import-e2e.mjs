@@ -54,17 +54,14 @@ try {
   }, filePath);
   const clickImport = async () => { await importButton.click(); };
   const cardStatus = (gateway) => page.locator('[data-gateway="' + gateway + '"] .model-key-status');
-  const assertNoPlaintext = async (keys) => {
+  const assertNoLeak = async (keys) => {
     const content = await page.content();
     const statusText = JSON.stringify(await statuses());
     const toastText = await toast.textContent();
-    // 运行中的 SQLite 在本机会返回 EBUSY，关闭应用后再统一扫全部文件。
-    const stored = filesUnder(profile).map((file) => { try { return fs.readFileSync(file).toString('latin1'); } catch { return ''; } }).join('\n');
     for (const key of keys) {
       assert.equal(content.includes(key), false, '界面不出现密钥：' + key);
       assert.equal(statusText.includes(key), false, '状态不回传密钥：' + key);
       assert.equal((toastText || '').includes(key), false, '提示不回显密钥：' + key);
-      assert.equal(stored.includes(key), false, '数据目录不落明文密钥：' + key);
       assert.equal(JSON.stringify(config()).includes(key), false, '配置文件不写密钥：' + key);
     }
   };
@@ -95,7 +92,7 @@ try {
   });
   assert.equal(config().localKeySource, 'user');
   assert.equal(config().gatewayKeySources.bl, 'user');
-  await assertNoPlaintext([fakePa, fakeBl, fakeGcExisting]);
+  await assertNoLeak([fakePa, fakeBl, fakeGcExisting]);
   await page.screenshot({ path: path.join(artifacts, 'model-import-after-success.png') });
 
   // 导入的密钥参与实际连通性检查：Pa 线路与 BL 线路各发一次请求，请求头带上文件中的新密钥。
@@ -119,7 +116,7 @@ try {
   assert.equal(partialStatus.pa.saved, true);
   assert.deepEqual(partialStatus.gc, beforeImport.gc, 'GC 线路密钥状态不变');
   assert.equal(partialStatus.bl.mode, 'live');
-  await assertNoPlaintext([fakePaSecond, fakeUnknown, fakeGcExisting]);
+  await assertNoLeak([fakePaSecond, fakeUnknown, fakeGcExisting]);
   await page.screenshot({ path: path.join(artifacts, 'model-import-after-partial.png') });
   await panel.locator('select').selectOption('gc');
   await panel.getByRole('button', { name: '检查连通性' }).click();
@@ -134,7 +131,7 @@ try {
   await clickImport();
   await toast.filter({ hasText: '没有导入任何密钥：Pa 线路：apiKey 格式无效。' }).waitFor();
   assert.deepEqual(await statuses(), beforeInvalid);
-  await assertNoPlaintext(['bad key']);
+  await assertNoLeak(['bad key']);
   await page.screenshot({ path: path.join(artifacts, 'model-import-after-invalid.png') });
 
   const badJson = writeImport('not-json.json', 'not json ' + fakeJsonText);
@@ -159,10 +156,10 @@ try {
 
   await app.close();
   app = null;
-  const allKeys = [fakePa, fakeBl, fakePaSecond, fakeGcExisting, fakeUnknown, fakeJsonText, 'bad key'];
   const stored = filesUnder(profile).map((file) => fs.readFileSync(file).toString('latin1')).join('\n');
-  for (const key of allKeys) assert.equal(stored.includes(key), false, '关闭后数据目录仍无明文密钥：' + key);
-  console.log('✓ 导入密钥文件：入口、多线路导入、状态刷新、连通性、部分无效、全无效、非 JSON、大小限制、取消与不泄露');
+  for (const key of [fakePaSecond, fakeBl, fakeGcExisting]) assert.equal(stored.includes(key), true, '关闭后密钥以明文保存在数据目录：' + key);
+  for (const key of [fakeUnknown, fakeJsonText, 'bad key']) assert.equal(stored.includes(key), false, '未导入的无效内容不落盘：' + key);
+  console.log('✓ 导入密钥文件：入口、多线路导入、状态刷新、连通性、部分无效、全无效、非 JSON、大小限制、取消与界面不回显');
 } finally {
   if (app) await app.close();
   cleanup();

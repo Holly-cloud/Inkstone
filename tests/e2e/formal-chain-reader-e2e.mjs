@@ -29,7 +29,7 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
     const railText = await page.locator('.page-rail').innerText();
     assert.match(railText, /作品信息[\s\S]*故事资料[\s\S]*准备进度[\s\S]*生成结果/u, '左栏按分组显示作品信息、故事资料、准备进度与生成结果');
     await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
-    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.usedCalls >= 2, '继续准备没有进入下一批');
 
     // 启动后切到正文：不被策略拦下，任务入口保留进行中计数与面板。
@@ -110,7 +110,7 @@ test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中�
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await openHomeProject(page, seeded.title);
     await page.locator('#formal-preparation-card .button.primary').click();
-    await page.locator('#dialog').getByRole('button', { name: '继续准备', exact: true }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await page.locator('.page-rail-item[data-value="results"]').click();
     await page.locator('#formal-results-card .prep-live-reader').waitFor();
     assert.equal(await page.locator('.prep-tab[aria-selected="true"]').getAttribute('data-value'), 'segments', '默认选中运行中的叙事段');

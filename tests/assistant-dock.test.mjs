@@ -26,7 +26,7 @@ test('总状态点名缺密钥的线路，不笼统说已配置', () => {
   const status = (missingLines) => assistantDock(book, session, true, { mode: 'live', source: 'local', missingLines }, { onHome: true })
     .match(/<p class="eyebrow model-status">(.*?)<\/p>/u)[1];
   assert.equal(status([{ id: 'gc', name: 'GC 线路', mode: 'unavailable' }]), '已配置 · GC 线路缺密钥');
-  assert.equal(status([{ id: 'gc', name: 'GC 线路', mode: 'invalid' }]), '已配置 · GC 线路密钥解不开');
+  assert.equal(status([{ id: 'gc', name: 'GC 线路', mode: 'invalid' }]), '已配置 · GC 线路密钥无效');
   assert.equal(status([]), '已配置 · 四条任务线路');
 });
 

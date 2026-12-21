@@ -85,7 +85,7 @@ try {
   await openHomeProject(page, '断点续提取验收');
   await page.locator('.nav [data-value="write"]').click();
   await page.locator('[data-action="production-single"]').click();
-  await page.locator('#dialog [data-action="production-writing-confirm"]').click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   const staged = await until('修复后进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.chapters[0].pendingDraft?.body));
   assert.equal(staged.production.writingBatch.usedCalls, 3, '2 段正文 + 1 次修复；生成阶段不提取');
   assert.ok(staged.chapters[0].pendingDraft.body.includes('他收起账本，转身往外走。'));

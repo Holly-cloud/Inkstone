@@ -319,20 +319,9 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.match(coverage, /作品素材：小说大纲/u);
     assert.match(coverage, /不是全文/u);
     assert.match(await page.locator('#formal-preparation-card').innerText(), /未做全书 AI 忠实度校验/u);
-    // 首次启动有素材：先弹明确发送确认；取消不扣额度。
+    // 首次启动有素材：发送范围与批次数留在卡片里，点击直接开始，不再弹确认框。
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
-    const confirm = page.locator('#dialog[open]');
-    await confirm.waitFor();
-    const confirmText = await confirm.innerText();
-    assert.match(confirmText, /会按作品素材开始准备/u);
-    assert.match(confirmText, /发送范围：/u);
-    assert.match(confirmText, /不是全文/u);
-    assert.match(confirmText, /本次不生成正文/u);
-    assert.match(confirmText, /共 9 批/u);
-    await confirm.getByRole('button', { name: '取消' }).click();
-    assert.equal(load().production.usedCalls, 0, '取消首次确认不扣调用');
-    await page.getByRole('button', { name: '开始准备', exact: true }).click();
-    await page.locator('#dialog[open]').getByRole('button', { name: '确认发送并启动' }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '开始准备不再弹确认框');
     await poll(() => load().production.phase === 'ready', '素材正式档筹备计划未应用', 60000);
     book = load();
     assert.equal(book.production.usedCalls, 9);
@@ -403,16 +392,10 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.equal(reference.material.usage, 'reference');
     await page.locator('#formal-preparation-card .prep-scope summary').click();
     assert.match(await page.locator('#formal-preparation-card [data-material-coverage]').innerText(), /已有正文 · 范本参考/u);
-    // 首次开始准备再次显示范本参考声明，并提示规模差异；取消不扣额度。
-    await page.getByRole('button', { name: '开始准备', exact: true }).click();
-    const refConfirm = page.locator('#dialog[open]');
-    await refConfirm.waitFor();
-    const refConfirmText = await refConfirm.innerText();
-    assert.match(refConfirmText, /你提供的已有正文仅作范本参考，不算已写章节，系统仍从第一章规划和生成/u);
-    assert.match(refConfirmText, /已识别 3 章已有正文，与目标 60 章规模不一致：少于目标/u);
-    await shot(page, '02-formal-reference-first-confirm.png');
-    await refConfirm.getByRole('button', { name: '取消' }).click();
-    assert.equal(load().production.usedCalls, 0, '取消首次筹备确认不扣调用');
+    // 范本参考与规模差异提示留在页面卡片里，点击直接开始，不再弹确认框。
+    const referenceCard = await page.locator('#formal-preparation-card').innerText();
+    assert.match(referenceCard, /范本参考/u);
+    await shot(page, '02-formal-reference-card.png');
 
     // 计划写作 + 已有正文「正文续写」：前 K 章占名额并受保护；人工核对发布；提取事实交接后从第 K+1 章续写。
     const continuationText = ['第一章 原稿一', '林岚回到雾港，确认一个可复查的证据。', '', '第二章 原稿二', '她沿着码头找到仓库，确认一个可复查的证据。', '', '第三章 原稿三', '父亲承认旧事，确认一个可复查的证据。'].join('\n');
@@ -452,14 +435,9 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.match(coverageText, /已有正文 · 正文续写 · .*已导入前 3 章/u);
     assert.match(coverageText, /已导入前 3 章已有正文（当前正文共 \d+ 字节，完整提供、不截断）/u);
     assert.match(await page.locator('#formal-preparation-card [data-material-check]').innerText(), /前 3 章为作者原稿并受保护，不会由 AI 重写/u);
+    assert.match(coverageText, /第 4–20 章为后续规划|第 4–20 章/u);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
-    await page.locator('#dialog[open]').waitFor();
-    const contConfirmText = await page.locator('#dialog[open]').innerText();
-    assert.match(contConfirmText, /已导入前 3 章已有正文（完整正文共 \d+ 字节，受保护，不参与 AI 重写）/u);
-    assert.match(contConfirmText, /第 4–20 章为后续规划/u);
-    assert.match(contConfirmText, /全部内容齐备并通过校验后会自动应用写作计划/u);
-    assert.match(contConfirmText, /应用后需完成已导入章节的事实与交接提取/u);
-    await page.locator('#dialog[open]').getByRole('button', { name: '确认发送并启动' }).click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '开始准备不再弹确认框');
     await poll(() => Boolean(load().production.plan) && load().production.phase === 'ready' && load().production.pendingPlan === null, '含导入正文未自动应用计划', 60000);
     cont = load();
     assert.ok(cont.production.plan, '全量通过后自动应用计划');
@@ -474,10 +452,9 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     const handoffPanel = page.locator('#formal-preparation-card .imported-handoff-panel');
     await handoffPanel.waitFor();
     assert.match(await handoffPanel.innerText(), /已导入正文事实与交接/u);
+    assert.match(await handoffPanel.innerText(), /待提取 3 章 · 本次最多 6 次/u);
     await handoffPanel.locator('[data-action="production-import-handoff"]').click();
-    await page.locator('#dialog[open]').waitFor();
-    assert.match(await page.locator('#dialog[open]').innerText(), /会按章序提取《正文续写书》已导入的前 3 章事实与角色状态/u);
-    await page.locator('#dialog[open] button[type="submit"]').click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '提取已导入正文事实不再弹确认框');
     await poll(() => load().production.importedHandoff?.state === 'done', '已导入正文提取未完成', 30000);
     cont = load();
     assert.ok(cont.chapters.slice(0, 3).every((chapter) => chapter.confirmedHandoff?.revision === chapter.version), '前 3 章事实交接已提取');
@@ -490,8 +467,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.match(await page.locator('.material-import-banner').innerText(), /已导入作品素材中的已有正文前 3 章（受保护，AI 不会重写）；后续从第 4 章续写/u);
     const importedBodies = cont.chapters.slice(0, 3).map((chapter) => chapter.body);
     await page.locator('[data-action="production-single"]').click();
-    await page.locator('#dialog[open]').waitFor();
-    await page.locator('#dialog[open] button[type="submit"]').click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
     await poll(() => Boolean(load().chapters[3].pendingDraft?.body), '第 4 章候选未进入待审稿', 60000);
     await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
     await poll(() => { const current = load(); return current.chapters[3].body.trim().length > 0 && current.chapters[3].confirmedHandoff?.revision === current.chapters[3].version; }, '第 4 章未写入', 60000);

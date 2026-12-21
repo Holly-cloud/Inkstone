@@ -66,15 +66,14 @@ async function confirmDialog(page) {
 }
 
 async function runAnalysisFromUi(page, profile, { expectEstimate } = {}) {
+  const card = page.locator('#migration-card');
   await page.getByRole('button', { name: '开始分析', exact: true }).waitFor();
+  const text = await card.innerText();
+  assert.match(text, /旧书正文会发送给当前线路/);
+  assert.match(text, /不占用写作计划的生成次数/);
   if (expectEstimate) assert.match(await page.locator('[data-migration-estimate]').innerText(), expectEstimate);
   await page.getByRole('button', { name: '开始分析', exact: true }).click();
-  await page.locator('dialog[open]').waitFor();
-  const dialogText = await page.locator('dialog[open]').innerText();
-  assert.match(dialogText, /会把旧书正文发送给当前线路/);
-  assert.match(dialogText, /单独的 AI 分析次数|不占用写作计划的生成次数/);
-  assert.match(dialogText, /调用记录|去元信息|只留元信息/);
-  await confirmDialog(page);
+  assert.equal(await page.locator('dialog[open]').count(), 0, '开始分析不再弹确认框');
 }
 
 test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→映射→筹备自动应用→正文防泄漏→清除与重新导入→重启恢复', timeout, async () => {
@@ -90,6 +89,20 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('.home').waitFor();
     assert.equal(await page.evaluate(async () => (await window.zhijianDesktop.setDeveloperMode(true)).ok), true);
     await createProject(page, { title: '迁书二十章试作', choice: 'migration20' });
+    // 侧栏标题不折行，与作品类型标签居中对齐；标题区不再重复眉题
+    const railHead = await page.evaluate(() => {
+      const title = document.querySelector('.prep-rail .rail-title').getBoundingClientRect();
+      const tag = document.querySelector('.prep-rail .kind-tag').getBoundingClientRect();
+      const rail = document.querySelector('.prep-rail');
+      return { titleH: Math.round(title.height), delta: Math.round(Math.abs((title.top + title.height / 2) - (tag.top + tag.height / 2))), overflow: rail.scrollWidth - rail.clientWidth };
+    });
+    assert.ok(railHead.titleH <= 26, '「写作准备」标题不折行：' + JSON.stringify(railHead));
+    assert.ok(railHead.delta <= 2, '「写作准备」与类型标签居中对齐：' + JSON.stringify(railHead));
+    assert.ok(railHead.overflow <= 1, '侧栏头部不横向溢出：' + JSON.stringify(railHead));
+    assert.equal(await page.locator('#migration-card .prep-eyebrow').count(), 0, '标题区不重复显示眉题');
+    // 导入卡片常驻只留格式/大小与本地不改原文件，其余收进默认折叠的更多说明
+    assert.match(await page.locator('#migration-card .mig-block').innerText(), /支持 TXT，单份不超过 8 MiB/u);
+    assert.equal(await page.locator('#migration-card .mig-help').getAttribute('open'), null, '更多说明默认折叠');
     let book = readProject(profile);
     assert.equal(book.migration.version, 1);
     assert.equal(book.production.mode, 'formal20');
@@ -102,7 +115,46 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     const card = page.locator('#migration-card');
     await card.getByText('章节预览与调整').waitFor();
     assert.equal(await card.locator('.mig-table tbody tr').count(), 3);
-    assert.match(await card.innerText(), /旧书会保存在这台电脑的旧书资料里/);
+    assert.match(await card.innerText(), /仅保存在本机/);
+    assert.doesNotMatch(await card.innerText(), /旧书会保存在这台电脑的旧书资料里/);
+    assert.doesNotMatch(await card.innerText(), /校验值 [0-9a-f]{16}/);
+    const chips = await card.locator('.mig-chips .mig-chip').allInnerTexts();
+    assert.equal(chips[0], 'TXT');
+    assert.ok(chips.includes('utf-8') && chips.some(text => /章$/u.test(text)) && chips.some(text => /字$/u.test(text)), '文件属性以短 chip 展示：' + JSON.stringify(chips));
+    assert.equal(await card.locator('#mig-checksum-pop').isVisible(), false, '完整校验值默认不露出');
+    assert.equal(await card.locator('.mig-checksum-btn').getAttribute('aria-label'), '查看完整校验值');
+    await card.locator('.mig-checksum-btn').click();
+    await card.locator('#mig-checksum-pop').waitFor({ state: 'visible' });
+    assert.match(await card.locator('#mig-checksum-pop').innerText(), /SHA-256 校验值\s+[0-9a-f]{64}/u);
+    await page.keyboard.press('Escape');
+    await card.locator('#mig-checksum-pop').waitFor({ state: 'hidden' });
+    await card.locator('.mig-checksum-btn').click();
+    await card.locator('#mig-checksum-pop').waitFor({ state: 'visible' });
+    await card.locator('.mig-file-name').click();
+    await card.locator('#mig-checksum-pop').waitFor({ state: 'hidden' });
+    await card.locator('.mig-checksum-btn').click();
+    await card.locator('#mig-checksum-pop').waitFor({ state: 'visible' });
+    await card.locator('.mig-checksum-btn').click();
+    await card.locator('#mig-checksum-pop').waitFor({ state: 'hidden' });
+    const previewFit = await page.evaluate(() => {
+      const main = document.querySelector('.main-scroll').getBoundingClientRect();
+      const preview = document.querySelector('#migration-card .mig-preview');
+      const heading = preview.querySelector('.prep-card-title').getBoundingClientRect();
+      const footer = preview.querySelector('.mig-preview-foot');
+      const save = footer.querySelector('.button.primary').getBoundingClientRect();
+      const wrap = preview.querySelector('.mig-table-wrap');
+      const heights = [...preview.querySelectorAll('.mig-title-input')].map(input => Math.round(input.getBoundingClientRect().height));
+      return { mainTop: Math.round(main.top), cardTop: Math.round(preview.getBoundingClientRect().top), headingTop: Math.round(heading.top), saveTop: Math.round(save.top), saveBottom: Math.round(save.bottom), vh: innerHeight, sticky: getComputedStyle(footer).position, wrapOverflow: wrap.scrollWidth - wrap.clientWidth, heights };
+    });
+    assert.ok(previewFit.cardTop >= previewFit.mainTop && previewFit.headingTop >= previewFit.mainTop, '预览卡片与标题不被顶部裁切：' + JSON.stringify(previewFit));
+    assert.equal(previewFit.sticky, 'sticky', '保存栏吸在卡片底部');
+    assert.ok(previewFit.saveTop >= previewFit.mainTop && previewFit.saveBottom <= previewFit.vh, '保存章节结果首屏可见：' + JSON.stringify(previewFit));
+    assert.equal(previewFit.wrapOverflow, 0, '章节表在宽窗口不横向溢出');
+    assert.ok(previewFit.heights.length === 3 && previewFit.heights.every(height => height === 32), '标题输入框等高：' + JSON.stringify(previewFit.heights));
+    await page.locator('[data-migration-preview-ignore="1"]').check();
+    assert.equal(await card.locator('.mig-table tbody tr[data-chapter-index="1"]').getAttribute('data-ignored'), 'true');
+    await page.locator('[data-migration-preview-ignore="1"]').uncheck();
+    assert.equal(await card.locator('.mig-table tbody tr[data-chapter-index="1"]').getAttribute('data-ignored'), 'false');
     await card.getByRole('button', { name: '拆分' }).first().click();
     await card.locator('[data-migration-split-input="0"]').fill('80');
     await card.getByRole('button', { name: '在此拆分' }).click();
@@ -136,8 +188,7 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await waitProject(profile, b => b.migration.analysis?.state === 'failed' && b.migration.analysis.usedCalls === 1, '第一次分析失败');
     await page.getByRole('button', { name: '继续分析', exact: true }).waitFor();
     await page.getByRole('button', { name: '继续分析', exact: true }).click();
-    await page.locator('dialog[open]').waitFor();
-    await confirmDialog(page);
+    assert.equal(await page.locator('dialog[open]').count(), 0, '继续分析不再弹确认框');
     book = await waitProject(profile, b => b.migration.profile && !b.migration.profile.confirmedAt && b.migration.analysis?.state === 'done', '蓝图候选生成', 60000);
     assert.equal(book.migration.analysis.usedCalls, 4, '一次失败重试 + 抽取 + 合并 + 抽象');
     assert.equal(book.production.usedCalls, 0, '迁书分析不占正式档 callLimit');
@@ -176,10 +227,9 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('#migration-world-direction').fill('契约力量必须支付可追溯的记忆代价');
     await page.locator('#migration-protagonist').fill('修复行会的年轻抄录员沈砚');
     await page.locator('#migration-characters').fill('主角务实克制；对手守序强硬');
+    assert.match(await page.locator('#migration-card').innerText(), /不发送旧书原文、中间结果或不想保留的内容/);
     await page.getByRole('button', { name: '生成新书设定', exact: true }).click();
-    await page.locator('dialog[open]').waitFor();
-    assert.match(await page.locator('dialog[open]').innerText(), /不发送旧书原文、中间结果或不想保留的内容/);
-    await confirmDialog(page);
+    assert.equal(await page.locator('dialog[open]').count(), 0, '生成新书设定不再弹确认框');
     book = await waitProject(profile, b => Boolean(b.migration.mapping?.draft), '重构方案生成', 60000);
     await page.locator('#migration-card').getByRole('heading', { name: '新书设定', exact: true }).waitFor();
     assert.equal(book.migration.analysis.usedCalls, 5);
@@ -217,7 +267,7 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('.chapter-nav .chapter-tab').first().waitFor();
     await page.locator('.chapter-nav .chapter-tab').first().click();
     await page.locator('[data-action="production-single"]').click();
-    await page.locator('#dialog [data-action="production-writing-confirm"]').click();
+    assert.equal(await page.locator('dialog[open]').count(), 0, '生成本章不再弹确认框');
     book = await waitProject(profile, b => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[0].pendingDraft?.body), '第一章候选进入待审稿', 90000);
     assert.equal(book.chapters[0].body, '');
     await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
@@ -242,7 +292,6 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'migration-forbidden'; });
     await page.locator('.chapter-nav .chapter-tab').nth(1).click();
     await page.locator('[data-action="production-single"]').click();
-    await page.locator('#dialog [data-action="production-writing-confirm"]').click();
     book = await waitProject(profile, b => b.production.writingBatch?.state === 'paused' && b.production.writingBatch?.failureCode === 'semantic', '禁用专名硬拦', 90000);
     assert.equal(book.chapters[1].body, '');
     assert.match(book.production.writingBatch.reason, /新旧内容重复检查未通过/);
@@ -276,7 +325,6 @@ test('迁书 20 章：导入切章预览→失败续跑分析→蓝图确认→�
     await page.locator('.nav [data-value="write"]').click();
     await page.locator('.chapter-nav .chapter-tab').nth(1).click();
     await page.locator('[data-action="production-single"]').click();
-    await page.locator('#dialog [data-action="production-writing-confirm"]').click();
     await waitProject(profile, b => b.production.writingBatch?.state === 'paused' && Boolean(b.chapters[1].pendingDraft?.body), '原书不在时候选进入待审稿', 90000);
     await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
     book = await waitProject(profile, b => Boolean(b.chapters[1].body?.trim()) && b.chapters[1].migrationCheck?.revision === b.chapters[1].version, '原书不在时写入正文并标不可用', 90000);
@@ -373,7 +421,7 @@ test('遵循原书规模（23 章尾段）：成本提示、目标章数随原�
     await page.locator('#migration-new-genre').fill('奇幻');
     await page.locator('#migration-premise').fill('修复行会的抄录员用公开校验复原被篡改的契约，揭开旧案。');
     await page.getByRole('button', { name: '生成新书设定', exact: true }).click();
-    await confirmDialog(page);
+    assert.equal(await page.locator('dialog[open]').count(), 0, '生成新书设定不再弹确认框');
     book = await waitProject(profile, b => Boolean(b.migration.mapping?.draft), '重构方案', 60000);
     await page.locator('#migration-card').getByRole('heading', { name: '新书设定', exact: true }).waitFor();
     assert.match(await page.locator('#migration-card').innerText(), /遵循原书规模|明确增加|更高|章/);
@@ -416,7 +464,6 @@ test('分析暂停与续跑：挂在模型调用时可暂停，继续后完成�
     await waitProject(profile, b => b.migration.source?.copyState === 'stored', '保存原书');
     await page.getByRole('button', { name: '开始分析', exact: true }).waitFor();
     await page.getByRole('button', { name: '开始分析', exact: true }).click();
-    await confirmDialog(page);
     await page.getByRole('button', { name: '暂停分析', exact: true }).waitFor({ timeout: 20000 });
     await page.getByRole('button', { name: '暂停分析', exact: true }).click();
     let book = await waitProject(profile, b => b.migration.analysis?.state === 'paused', '暂停分析');
@@ -425,7 +472,6 @@ test('分析暂停与续跑：挂在模型调用时可暂停，继续后完成�
     await page.getByRole('button', { name: '继续分析', exact: true }).waitFor({ timeout: 15000 });
     await app.evaluate(() => { process.env.ZHIJIAN_MIGRATION_STUB = ''; });
     await page.getByRole('button', { name: '继续分析', exact: true }).click();
-    await confirmDialog(page);
     book = await waitProject(profile, b => Boolean(b.migration.profile && !b.migration.profile.confirmedAt) && b.migration.analysis?.state === 'done', '续跑完成蓝图', 60000);
     assert.equal(book.migration.analysis.usedCalls, 4, '中止一次 + 抽取 + 合并 + 抽象');
     assert.equal(book.production.usedCalls, 0);
@@ -449,7 +495,6 @@ test('分析运行中重载页面：快照残留 running 在恢复时复位为 p
     await importFile(page, profile, original, { expectChapters: 3 });
     await waitProject(profile, b => b.migration.source?.copyState === 'stored', '保存原书');
     await page.getByRole('button', { name: '开始分析', exact: true }).click();
-    await confirmDialog(page);
     await page.getByRole('button', { name: '暂停分析', exact: true }).waitFor({ timeout: 20000 });
     const hanging = await waitProject(profile, b => b.migration.analysis?.state === 'running' && b.migration.analysis?.usedCalls === 1, '运行中的分析已落盘');
     assert.equal(hanging.production.usedCalls, 0);
@@ -466,7 +511,6 @@ test('分析运行中重载页面：快照残留 running 在恢复时复位为 p
     assert.equal(book.migration.analysis.usedCalls, 1);
     await app.evaluate(() => { process.env.ZHIJIAN_MIGRATION_STUB = ''; });
     await page.getByRole('button', { name: '继续分析', exact: true }).click();
-    await confirmDialog(page);
     book = await waitProject(profile, b => Boolean(b.migration.profile && !b.migration.profile.confirmedAt) && b.migration.analysis?.state === 'done', '重载后继续分析完成蓝图', 60000);
     assert.equal(book.migration.analysis.usedCalls, 4, '中断一次 + 抽取 + 合并 + 抽象');
     assert.equal(book.production.usedCalls, 0);
@@ -495,8 +539,7 @@ test('分析预算触顶：触顶暂停且不自动扩额，不占正式档 call
     await page.locator('.home button.home-card[data-value="' + book.id + '"]').click();
     await page.locator('#migration-card').waitFor();
     await page.getByRole('button', { name: '继续分析', exact: true }).click();
-    await page.locator('dialog[open]').waitFor();
-    await confirmDialog(page);
+    assert.equal(await page.locator('dialog[open]').count(), 0, '继续分析不再弹确认框');
     const after = await waitProject(profile, b => b.migration.analysis?.state === 'paused' && b.migration.analysis?.usedCalls === 1 && /AI 分析次数已用完/.test(b.migration.analysis?.reason ?? ''), '预算触顶暂停', 60000);
     assert.match(after.migration.analysis.reason, /AI 分析次数已用完/);
     assert.match(after.migration.analysis.reason, /不会自动增加/);
@@ -512,3 +555,42 @@ test('分析预算触顶：触顶暂停且不自动扩额，不占正式档 call
   }
 });
 
+
+
+test('旧版密钥条目无效：请求发出前失败，界面显示具体原因且不留下调用记录', timeout, async () => {
+  const base = mkdtempSync(join(tmpdir(), 'inkstone-migration-keyfail-e2e-'));
+  const profile = join(base, 'profile'); mkdirSync(profile);
+  const book = migrationProject({ title: '密钥失败试作', genre: '' }, 'migration20');
+  const sourceId = crypto.randomUUID();
+  const staged = stageSourceBytes(migrationRoot(profile), new TextEncoder().encode(sourceText3), { fileName: '原书.txt' });
+  const committed = commitStagedSource(migrationRoot(profile), { projectId: book.id, sourceId, token: staged.token, chapters: staged.chapters });
+  book.migration.source = { ...committed.source, sourceId };
+  const db = openStore(join(profile, 'writing.sqlite'));
+  try {
+    db.putSnapshot(JSON.stringify({ projects: [book], projectId: book.id, chapterId: book.chapters[0].id }), 0);
+    // 旧版加密块（含控制字节，不是合法明文密钥），模拟本机自定义 Pa 密钥来自旧版本。
+    db.putCredential(Buffer.concat([Buffer.from('v10', 'latin1'), Buffer.alloc(79, 7)]));
+  } finally { db.close(); }
+  writeFileSync(join(profile, 'app-config.json'), JSON.stringify({ modelSource: 'local', localKeySource: 'user', roleLines: {}, lineModels: {} }), 'utf8');
+  const { app, page, errors } = await launchDesktop({ root, profile, mode: 'app', blockFetch: '密钥失败用例禁止联网' });
+  try {
+    page.setDefaultTimeout(20000);
+    await page.locator('.home').waitFor();
+    await page.locator('.home button.home-card[data-value="' + book.id + '"]').click();
+    await page.locator('#migration-card').waitFor();
+    await page.getByRole('button', { name: '开始分析', exact: true }).click();
+    assert.equal(await page.locator('dialog[open]').count(), 0, '开始分析不再弹确认框');
+    const failed = await waitProject(profile, b => b.migration.analysis?.state === 'failed', '旧版密钥条目无效时分析失败', 30000);
+    assert.equal(failed.migration.analysis.usedCalls, 1);
+    assert.match(failed.migration.analysis.reason, /Pa 线路保存的密钥无效或来自旧版格式/);
+    assert.match(failed.migration.analysis.reason, /清除后重新输入/);
+    assert.doesNotMatch(failed.migration.analysis.reason, /这一步没有完成/);
+    assert.equal(failed.production.usedCalls, 0);
+    assert.match(await page.locator('#migration-card').innerText(), /Pa 线路保存的密钥无效或来自旧版格式/);
+    assert.equal(existsSync(join(profile, 'developer', 'model-traces.json')), false, '请求发出前失败不写调用记录');
+    assert.deepEqual(errors, []);
+  } finally {
+    await stopApp(app).catch(() => {});
+    rmSync(base, { recursive: true, force: true });
+  }
+});

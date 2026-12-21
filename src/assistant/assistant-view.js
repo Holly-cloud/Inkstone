@@ -54,7 +54,7 @@ function taskPanel(currentSession) {
 export function assistantDock(book, currentSession, desktop, modelConnection, { onHome } = {}) {
   // 总状态点名缺密钥的线路：一条线路能用不等于另一条能用，笼统说「已配置」会让作者到调用时才发现。
   const missing = modelConnection.source === 'local' ? modelConnection.missingLines ?? [] : [];
-  const missingText = missing.map((item) => (item.mode === 'invalid' ? `${item.name}密钥解不开` : `${item.name}缺密钥`)).join('、');
+  const missingText = missing.map((item) => (item.mode === 'invalid' ? `${item.name}密钥无效` : `${item.name}缺密钥`)).join('、');
   const configured = modelConnection.mode === 'live'
     ? modelConnection.source === 'cloud'
       ? `云端 · ${modelConnection.account?.username ?? '匿名设备'}`

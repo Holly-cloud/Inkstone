@@ -38,7 +38,6 @@ async function until(what, done, timeout = 120000) {
 }
 const action = (name) => page.locator('[data-action="' + name + '"]');
 const dialog = () => page.locator('#dialog');
-const submitWriting = () => dialog().locator('[data-action="production-writing-confirm"]');
 const toast = () => page.locator('#toast');
 const stub = (mode) => app.evaluate((_, value) => {
   if (value) process.env.ZHIJIAN_FORMAL_STUB = value;
@@ -75,7 +74,7 @@ try {
   // 1) 命中两条形态规则 → 一次定向修复 → 整章复验通过 → 写入正本。
   await stub('prose-repair-slow');
   await action('production-single').click();
-  await submitWriting().click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   await toast().filter({ hasText: '已开始：生成本章' }).waitFor();
   await page.locator('.task-trigger').click();
   await page.locator('.task-panel').waitFor();
@@ -116,7 +115,7 @@ try {
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();
   await stub('prose-stuck');
   await action('production-single').click();
-  await submitWriting().click();
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
   const stuck = await until('四轮修复后暂停', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.production.writingBatch.chapterIds[book.production.writingBatch.cursor]));
   const batch = stuck.production.writingBatch;
   assert.equal(batch.failureCode, 'semantic');

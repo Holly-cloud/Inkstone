@@ -97,7 +97,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
     if (boundary) {
       await openHomeProject(page, boundary.title);
       await page.click('[data-action="production-run"]');
-      await page.locator('#dialog').getByRole('button', {name:'准备下一批', exact:true}).click();
+      assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
       await page.locator('.preparation-progress').filter({ hasText: 'AI 已用 84 / 84 次' }).waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       assert.equal(load().production.usedCalls, 84);
@@ -156,16 +156,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
     for(let i=0;i<n;i++){
       const run = i === 0 && offset ? page.locator('[data-action="production-restart"]') : page.getByRole('button', { name: '准备下一批', exact: true });
       await run.click();
-      const dialog=page.locator('#dialog');
-      assert.match(await dialog.innerText(), /本次最多.*全作/su);
-      assert.doesNotMatch(await dialog.innerText(), /作品编号|发送范围/u);
-      assert.match(await dialog.locator('.dialog-details').textContent(), /作品编号：.*阶段：.*批次：.*发送范围：/su);
-      if(i===0){
-        await dialog.getByRole('button',{name:'取消',exact:true}).click();
-        assert.equal((await load()).production.usedCalls,0);
-        await run.click();
-      }
-      await dialog.getByRole('button',{name:i === 0 && offset ? '用当前资料重新生成' : '准备下一批',exact:true}).click({timeout:4000});
+      assert.equal(await page.locator('#dialog[open]').count(), 0, '准备批次不再弹确认框');
       const calls = i + 1 + offset + (i >= 4 ? count / 20 - 1 : 0);
       const progress = page.locator('.preparation-progress').filter({hasText: new RegExp('^AI 已用 ' + calls + ' \\/ ')});
       await progress.waitFor();

@@ -7,10 +7,10 @@ import { handoffConflictHtml } from '../shared/ui/handoff-conflict.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
-import { formalView, isFirstPreparation } from '../project/formal-view.js';
-import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, sendingScope, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, applyPreparation, preparationComplete, preparationEditLocked, preparationLockMessage, updatePreparation, formalProgress, formalChainLabel, formalInput, formalInputProblem, hasImportedChapters, importedHandoffPending, importedHandoffIssues, volumeFunctions, arcTensions, arcEmotions } from '../project/formal-production.js';
+import { formalView } from '../project/formal-view.js';
+import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, applyPreparation, preparationComplete, preparationEditLocked, preparationLockMessage, updatePreparation, formalProgress, formalChainLabel, formalInputProblem, hasImportedChapters, importedHandoffPending, importedHandoffIssues, volumeFunctions, arcTensions, arcEmotions } from '../project/formal-production.js';
 import { MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, formalImportIssue, materialAllowsBootstrap, materialBrief, materialKindLabel, materialSectionsPreview, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from '../project/material.js';
-import { bootstrapMaterialContext, formalContinuationSummary, formalWrittenScopeNote } from '../project/material-context.js';
+import { bootstrapMaterialContext } from '../project/material-context.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { projectPage, editProject } from '../project/project-view.js';
 import { bookKindLabel, bookKindTag } from '../project/book-kind.js';
@@ -355,7 +355,6 @@ const techniqueEditor = createTechniqueEditor({
   },
   refreshPage: () => { if (view !== 'home' && project()) render(); },
   notice,
-  roleLineLabel: (role) => roleLineLabel(role) || '',
   isBusy: () => Boolean(formalJob || session().job),
 });
 
@@ -981,7 +980,7 @@ function showDialog(title, contents, submit = null, submitLabel = title, foot = 
   (kind === 'confirm' || kind === 'danger' || kind === 'result' ? dialog.querySelector('.dialog-actions button') : firstField ?? dialog.querySelector('.dialog-actions button, .dialog-head button'))?.focus({ preventScroll: true });
 }
 const migrationController = createMigrationController({
-  desktop, generate, roleLineLabel, notice: (message) => notice(message), render: () => render(), showDialog, dialog,
+  desktop, generate, roleLineLabel, notice: (message) => notice(message), render: () => render(), resetScroll: () => { resetScroll = true; }, showDialog,
   saveBook: async (book) => {
     const target = { workspace: db, book, chapterId: db.chapterId };
     persist(undefined, false, target);
@@ -2063,75 +2062,9 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const book = project(), p = book.production;
   const decision = capabilityPolicy('production-chain', capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm');
   if (!decision.allowed) { if (decision.message) notice(decision.message); return; }
-  const batch = nextFormalRequest(book);
-  if (!batch) return;
-  if (isFirstPreparation(p)) {
-    if (!book.material) { void runFormalBatches(book, { chain: true }); return; }
-    const total = formalProgress(book).total;
-    const imported = hasImportedChapters(book);
-    const usage = resolveMaterialUsage(book.material, true);
-    const brief = materialBrief(book.material, { formal: true });
-    let preview = null;
-    try { preview = formalInput(book, batch).authorMaterial ?? null; } catch { preview = null; }
-    const summary = formalContinuationSummary(book);
-    const estimate = Math.min((total + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls);
-    const firstContext = () => JSON.stringify([formalBasis(book), p]);
-    const firstBefore = firstContext();
-    const firstRoute = roleLineLabel('plan');
-    const manuscriptReference = book.material.kind === 'manuscript' && usage === 'reference';
-    const scaleLine = book.material.kind === 'manuscript' && brief.sectionCount && brief.sectionCount !== p.targetCount
-      ? `已识别 ${brief.sectionCount} 章已有正文，与目标 ${p.targetCount} 章规模不一致：${brief.sectionCount < p.targetCount ? '少于目标，后续章节需扩写' : '多于目标，内容需压缩或合并'}。`
-      : '';
-    const opening = imported && usage === 'continuation' ? [
-      `已保存作品素材：${escape(brief.kindLabel)} · ${escape(brief.usageLabel)} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
-      `已导入前 ${summary.count} 章已有正文（完整正文共 ${summary.bytes} 字节，受保护，不参与 AI 重写），占用总章数 ${p.targetCount} 章的前 ${summary.count} 个名额；第 ${summary.count + 1}–${p.targetCount} 章为后续规划。`,
-      `模型分批发送范围：${escape(formalWrittenScopeNote(book))}`,
-      '全部内容齐备并通过校验后会自动应用写作计划；应用后需完成已导入章节的事实与交接提取，且无必需交接待核对，才可从第 ' + (summary.count + 1) + ' 章续写。本次不生成正文。',
-    ] : [
-      `已保存作品素材：${escape(brief.kindLabel)}${brief.usage ? ' · ' + escape(brief.usageLabel) : ''} · ${brief.chars} 字 · ${brief.bytes} 字节${brief.sectionCount ? ' · ' + brief.sectionCount + ' ' + brief.unit : ''}${brief.summaryChars ? ' · 摘要 ' + brief.summaryChars + ' 字' : ''}。`,
-      ...(manuscriptReference ? ['你提供的已有正文仅作范本参考，不算已写章节，系统仍从第一章规划和生成，不会把原稿当作已写章节。'] : []),
-      ...(scaleLine ? [scaleLine] : []),
-      `模型会分批收到故事主线、素材摘要及相关原文片段；长素材不会整份发送。首批「${escape(formalBatchLabel(batch))}」发送范围：${escape(preview?.note ?? '按批次字段说明发送')}`,
-      '全部内容齐备并通过校验后自动应用写作计划；本次不生成正文。',
-    ];
-    showDialog('开始准备', dialogCopy(`会按作品素材开始准备《${escape(book.title)}》的 ${p.targetCount} 章计划。`, [
-      ...opening,
-      `共 ${total} 批；本次最多 ${estimate} 次（每批校验失败最多重试 2 次），全作上限 ${p.callLimit} 次、已用 ${p.usedCalls} 次。`,
-      ...(firstRoute ? ['本批模型：' + escape(firstRoute) + '（大纲规划岗位；可在「模型设置」切换）'] : []),
-    ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope(book, 'prepare', batch))}</p>`), async () => {
-      if (project() !== book || firstContext() !== firstBefore || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
-      dialog.close();
-      await runFormalBatches(book, { chain: true });
-      return false;
-    }, '确认发送并启动', '', 'confirm');
-    dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
-    return;
-  }
-  const remaining = formalProgress(book).remaining;
-  const imported = hasImportedChapters(book);
-  const continuation = Boolean(book.material && resolveMaterialUsage(book.material, true) === 'continuation');
-  const importedCount = book.chapters.filter((chapter) => chapter.imported?.locked === true).length;
-  const context = () => JSON.stringify([formalBasis(book), p]);
-  const before = context();
-  const routeLabel = roleLineLabel('plan');
-  showDialog('继续准备', dialogCopy(`会连续保存《${escape(book.title)}》剩余 ${remaining} 批候选。`, [
-    imported || continuation
-      ? `从「${escape(formalBatchLabel(batch))}」做到每章写作安排；全部检查通过后自动应用写作计划` + (imported ? '；应用后先提取已导入正文前 ' + importedCount + ' 章的事实与交接，再从第 ' + (importedCount + 1) + ' 章续写。' : '，可开始写正文。')
-      : `从「${escape(formalBatchLabel(batch))}」做到每章写作安排；全部检查通过后自动应用写作计划，可开始写正文。`,
-    '不写正文，不改正典。',
-    `本次最多 ${Math.min((remaining + Math.max(0, remainingSegmentCalls(book) - 1)) * 3, p.callLimit - p.usedCalls)} 次；每批或每段校验失败最多重试 2 次。全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次，触顶即停。`,
-    ...(continuation ? ['已导入正文发送范围：' + escape(formalWrittenScopeNote(book)) + '。'] : book.material ? ['已保存作品素材：模型会分批收到摘要与相关原文片段；本批发送范围：' + escape((() => { try { return formalInput(book, batch).authorMaterial?.note ?? ''; } catch { return ''; } })()) + '。'] : []),
-    ...(routeLabel ? ['本批模型：' + escape(routeLabel) + '（大纲规划岗位；可在「模型设置」切换）'] : []),
-  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope(book, 'prepare', batch))}</p>`), async () => {
-    if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
-    dialog.close();
-    await runFormalBatches(book, { chain: true });
-    return false;
-  }, undefined, '', 'confirm');
-  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
-}
-
-function confirmFormal(action) {
+  if (!nextFormalRequest(book)) return;
+  void runFormalBatches(book, { chain: true });
+}function confirmFormal(action) {
   const book = project(), p = book.production;
   const state = capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit });
   const name = 'production-' + action;
@@ -2140,27 +2073,8 @@ function confirmFormal(action) {
   const restarting = action === 'restart';
   const batch = restarting ? { kind: 'story' } : nextFormalRequest(book);
   if (!batch) return;
-  const context = () => JSON.stringify([formalBasis(book), p]);
-  const before = context();
-  const label = formalBatchLabel(batch);
-  const title = restarting ? '用当前资料重新生成' : p.preparation?.state === 'failed' ? '重试本批' : '准备下一批';
-  const routeLabel = roleLineLabel('plan');
-  const continuation = Boolean(book.material && resolveMaterialUsage(book.material, true) === 'continuation');
-  showDialog(title, dialogCopy(restarting ? `会用当前资料重新生成《${escape(book.title)}》的内容。` : `会保存《${escape(book.title)}》的「${escape(label)}」工作内容。`, [
-    restarting ? '当前写作计划保留到新内容六类齐备并通过校验后自动替换；已有正文、事实与角色状态不改动。' : '只保存本批工作内容，不改正典；六类齐备并通过校验后自动应用写作计划。',
-    `本次最多 ${Math.min((batch.kind === 'segments' ? remainingSegmentCalls(book) : 1) * 3, p.callLimit - p.usedCalls)} 次；全作 ${p.callLimit} 次，已用 ${p.usedCalls} 次。`,
-    ...(continuation ? ['已导入正文发送范围：' + escape(formalWrittenScopeNote(book)) + '。'] : book.material ? ['已保存作品素材：模型会分批收到摘要与相关原文片段；本批发送范围：' + escape((() => { try { return formalInput(book, batch).authorMaterial?.note ?? ''; } catch { return ''; } })()) + '。'] : []),
-    ...(routeLabel ? ['本批模型：' + escape(routeLabel) + '（大纲规划岗位；可在「模型设置」切换）'] : []),
-  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)} · 批次：${escape(label)}</p><p>发送范围：${escape(sendingScope(book, 'prepare', batch))}</p>`), async () => {
-    if (project() !== book || context() !== before || formalJob || closing) throw new Error('作品或候选已变化，请重新确认。');
-    dialog.close();
-    await runFormalBatches(book, { restart: restarting });
-    return false;
-  }, undefined, '', 'confirm');
-  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
-}
-
-function confirmAppend(action, key, data) {
+  void runFormalBatches(book, { restart: restarting });
+}function confirmAppend(action, key, data) {
   const book = project(), p = book?.production;
   const state = capabilityState(book, null, { closing, ...taskFlags(book) });
   const name = 'production-' + action;
@@ -2291,7 +2205,7 @@ function confirmAppend(action, key, data) {
   }
 }
 
-function confirmWriting(action, key, data) {
+async function confirmWriting(action, key, data) {
   const book = project(), current = chapter();
   const pendingBatch = book.production?.writingBatch;
   const handoffConflict = current && ['resume', 'handoff-adopt'].includes(action) && pendingBatch?.state === 'paused' && pendingBatch.chapterIds?.[pendingBatch.cursor] === current.id
@@ -2335,45 +2249,17 @@ function confirmWriting(action, key, data) {
   if (['single','range','all','rewrite','resume'].includes(action)) {
     const resume = action === 'resume';
     const label = { single: '生成本章', range: '从本章起连续生成', all: '生成全部未生成章', rewrite: '重写本章', resume: '继续正文生成' }[action];
-    const preview = count => {
-      const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], estimated: batch.chapterIds.slice(batch.cursor).reduce((sum, id) => sum + (Math.ceil(book.chapters.find(c => c.id === id).goal / 1250) + 1), 0) - batch.parts.length, callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
-      const targets = budget.chapterIds.map(id => book.chapters.find(c => c.id === id));
-      if (!targets.length) throw new Error('所选范围没有可生成章节。');
-      const skipped = budget.skippedIds.map(id => book.chapters.find(c => c.id === id));
-      let assumptions = '', materialLine = '';
-      if (targets.length === 1) {
-        try {
-          const input = formalWritingInput(book, targets[0], resume ? batch : { planVersion: p.planVersion, parts: [] });
-          assumptions = '<ul>' + input.inputs.map(row => '<li>' + escape(row.source === 'plan' ? '计划假设，未确认实现：' + row.value : '已确认来源：' + row.key) + '</li>').join('') + '</ul>';
-          if (input.sourceExcerpt) materialLine = '本章另带入作品素材片段（' + input.sourceExcerpt.range + '，最多约 6 KiB，经未揭晓伏笔过滤），不发送旧稿。';
-        } catch (error) { assumptions = '<p>' + escape(error.message) + '</p>'; }
-      } else if (book.material) materialLine = '如各章有可靠对应的作品素材片段，另带入对应片段（每章最多约 6 KiB，经未揭晓伏笔过滤），不发送旧稿。';
-      const scope = targets.length === 1 ? escape(chapterLabel(book, targets[0].id)) : `《${escape(book.title)}》的 ${targets.length} 章`;
-      const withTech = targets.map((target) => ({ target, used: techniqueUsage(book, target) })).filter((row) => row.used.length);
-      const techNote = withTech.length === 0 ? '' : withTech.length === 1
-        ? '吸引读者的写法：' + chapterLabel(book, withTech[0].target.id) + ' 带入 ' + withTech[0].used.length + ' 条 ' + withTech[0].used.map((item) => item.title + '〔' + item.type + '〕').join('、') + '（抽象形成逻辑，不含范本原文、短引与不想保留的内容）。'
-        : '吸引读者的写法：本批 ' + withTech.length + ' 章带入作者启用的抽象技法卡（每章最多 2 条），不含范本原文、短引与不想保留的内容。';
-      modal(label, dialogCopy(`会为${scope}生成正文，校验和提取成功后直接写入手稿。`, [
-        `预计 ${budget.estimated} 次；每章最多 ${budget.perChapterLimit} 次；${resume ? '本批剩余' : '本批最多'} ${budget.callLimit} 次。`,
-        '遇到冲突、重试、保存失败、超时或触顶时暂停；取消或超时可能已计费，已保存的内容不丢。',
-        `替换正文时只保留上一版旧稿。${skipped.length ? '跳过已有稿或受保护的 ' + skipped.length + ' 章。' : ''}`,
-        ...(techNote ? [techNote] : []),
-      ], header + '<ul>' + targets.map(target).join('') + '</ul>' + (skipped.length ? '<p>跳过章节</p><ul>' + skipped.map(target).join('') + '</ul>' : '') + assumptions
-        + (roleLineLabel('draft') || roleLineLabel('extract')
-          ? '<p data-batch-route="writing">本批模型：起稿 ' + escape(roleLineLabel('draft') || '未设置') + '；提取事实与角色状态 ' + escape(roleLineLabel('extract') || '未设置') + '。可在「模型设置」按岗位切换。</p>'
-          : '<p>默认由 DeepSeek 起稿并提取事实与角色状态；可在「模型设置」按岗位切换。</p>')
-        + '<p>发送本章简报、相关资料、启用规则、交接及已通过审阅的章尾，不发送旧稿。' + escape(materialLine) + '</p>'), async () => {
+    const start = async (count) => {
+      try {
         guard();
+        const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
+        if (!budget.chapterIds.length) throw new Error('所选范围没有可生成章节。');
         if (budget.callLimit <= 0) throw new Error('剩余额度不足。请先收口批次，再单独确认新范围与预算。');
-        dialog.close();
         await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, callLimit:budget.callLimit, chapterUsed:0, perChapterLimit:budget.perChapterLimit, parts:[], rewrite:action === 'rewrite' }, label);
-        return false;
-      });
+      } catch (error) { notice(error.message); }
     };
-    try {
-      if (action === 'range') showDialog('预览范围', dialogCopy(`从${escape(chapterLabel(book, current.id))}起选择要连续生成的章数。`, [], header) + '<label>连续生成章数<input name="count" type="number" min="1" max="' + (book.chapters.length - chapterNumber(book, current.id) + 1) + '" value="' + (data?.count ?? 2) + '" required></label>', values => { guard(); preview(Number(values.get('count'))); return false; });
-      else preview(1);
-    } catch (error) { notice(error.message); }
+    if (action === 'range') showDialog('预览范围', dialogCopy(`从${escape(chapterLabel(book, current.id))}起选择要连续生成的章数。`, [], header) + '<label>连续生成章数<input name="count" type="number" min="1" max="' + (book.chapters.length - chapterNumber(book, current.id) + 1) + '" value="' + (data?.count ?? 2) + '" required></label>', values => { void start(Number(values.get('count'))); return false; });
+    else void start(1);
     return;
   }
   if (action === 'close') {
@@ -2420,41 +2306,35 @@ function confirmWriting(action, key, data) {
   } else if (action === 'handoff') {
     let input;
     try { input = formalHandoffInput(book,current); } catch (error) { notice(error.message); return; }
-    modal('重新提取事实', dialogCopy(`提取成功后会自动更新${chapterName}的资料。`, ['调用模型 1 次。'], details + '<p>默认使用 DeepSeek；发送本章正文、计划键、在场角色名单与当前手填资料。</p>'), async () => {
-      guard();
-      const controller = new AbortController();
-      const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
-      formalJob = { controller, workspace, book, projectId: book.id, kind: 'handoff' };
-      dialog.close();
-      let task = null;
-      try {
-        await save(() => { current.handoffAttempt = attempt; });
-        task = pushTask({ kind: 'handoff', action: '重新提取事实与角色状态', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: '正在等模型返回', target: { view: 'write', chapterId: current.id, dock: 'context' }, source: { type: 'handoff', id: attempt.id }, dedupeKey: 'handoff:' + book.id + ':' + current.id });
-        activeHandoff = { taskId: task.id, projectId: book.id, chapterId: current.id, controller };
-        notice('已开始：重新提取第 ' + chapterNumber(book, current.id) + ' 章事实与角色状态');
-        if (here()) render(); else syncFormalChrome();
-        const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
-        if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
-        const review = stageHandoff(book,current,result);
-        await save(() => { applyFormalHandoff(book,current,review); });
-        const summary = handoffSummary(review);
-        settleTask(task.id, { status: 'done', result: { summary } });
-        notice('重新提取完成：' + summary);
-      } catch (error) {
-        const aborted = controller.signal.aborted;
-        const code = aborted ? 'cancelled' : error.failureCode;
-        const reason = failureText(code, 'handoff', error.authorDetail ?? '', error.transportHint);
-        if (current.handoffAttempt === attempt) { await save(() => { delete current.handoffAttempt; }).catch(() => {}); }
-        if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: '已取消，原正文和资料未改动。' } } : { status: 'failed', error: { code: code || 'operation', message: reason, ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
-        notice(reason);
-      }
-      finally { activeHandoff = activeHandoff?.taskId === task?.id ? null : activeHandoff; formalJob = null; if (here()) render(); else syncFormalChrome(); }
-      return false;
-    });
-
+    try { guard(); } catch (error) { notice(error.message); return; }
+    const controller = new AbortController();
+    const attempt = { id:id(), revision:current.version, fingerprint:writingFingerprint(input) };
+    formalJob = { controller, workspace, book, projectId: book.id, kind: 'handoff' };
+    let task = null;
+    try {
+      await save(() => { current.handoffAttempt = attempt; });
+      task = pushTask({ kind: 'handoff', action: '重新提取事实与角色状态', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: '正在等模型返回', target: { view: 'write', chapterId: current.id, dock: 'context' }, source: { type: 'handoff', id: attempt.id }, dedupeKey: 'handoff:' + book.id + ':' + current.id });
+      activeHandoff = { taskId: task.id, projectId: book.id, chapterId: current.id, controller };
+      notice('已开始：重新提取第 ' + chapterNumber(book, current.id) + ' 章事实与角色状态');
+      if (here()) render(); else syncFormalChrome();
+      const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
+      if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
+      const review = stageHandoff(book,current,result);
+      await save(() => { applyFormalHandoff(book,current,review); });
+      const summary = handoffSummary(review);
+      settleTask(task.id, { status: 'done', result: { summary } });
+      notice('重新提取完成：' + summary);
+    } catch (error) {
+      const aborted = controller.signal.aborted;
+      const code = aborted ? 'cancelled' : error.failureCode;
+      const reason = failureText(code, 'handoff', error.authorDetail ?? '', error.transportHint);
+      if (current.handoffAttempt === attempt) { await save(() => { delete current.handoffAttempt; }).catch(() => {}); }
+      if (task) settleTask(task.id, aborted ? { status: 'cancelled', result: { summary: '已取消，原正文和资料未改动。' } } : { status: 'failed', error: { code: code || 'operation', message: reason, ...(error.transportHint && { transportHint: error.transportHint }), ...(error.diagnostic && { diagnostic: error.diagnostic }) } });
+      notice(reason);
+    }
+    finally { activeHandoff = activeHandoff?.taskId === task?.id ? null : activeHandoff; formalJob = null; if (here()) render(); else syncFormalChrome(); }
   }
 }
-
 function confirmImportedHandoff() {
   const book = project(), p = book?.production;
   if (!book || !isFormal(book)) return;
@@ -2464,22 +2344,8 @@ function confirmImportedHandoff() {
   const pending = importedHandoffPending(book);
   if (!pending.length) { notice('已导入章节的事实与交接已提取。'); return; }
   const perChapterLimit = 2, callLimit = pending.length * perChapterLimit;
-  const importedCount = book.chapters.filter((chapter) => chapter.imported?.locked === true).length;
-  showDialog('提取已导入正文事实', dialogCopy(`会按章序提取《${escape(book.title)}》已导入的前 ${importedCount} 章事实与角色状态，供第 ${importedCount + 1} 章起续写使用。`, [
-    `本次待提取 ${pending.length} 章：${pending.slice(0, 3).map((chapter) => escape(chapterLabel(book, chapter.id))).join('、')}${pending.length > 3 ? ' 等' : ''}。`,
-    `本次预算最多 ${callLimit} 次（每章最多 ${perChapterLimit} 次，含同章失败重试）；提取成功即应用，不另做候选勾选。`,
-    '未获可靠证据的必需交接会标为需作者核对，不会自动视为完整；若正文与当前计划的伏笔揭示时点冲突，会停止并提示修正计划。',
-    '不修改正文与已应用的写作计划。',
-  ], `<p>作品编号：${escape(book.id)} · 阶段：${escape(p.phase)}</p><p>发送范围：${escape(sendingScope(book, 'writing'))}</p>`), async () => {
-    if (project() !== book || formalJob || closing) throw new Error('作品或任务已变化，请重新确认。');
-    dialog.close();
-    await runImportedHandoffs(book, pending.map((chapter) => chapter.id), { perChapterLimit, callLimit });
-    return false;
-  }, '开始提取', '', 'confirm');
-  dialog.querySelector('.dialog-actions [data-action="close-dialog"]')?.focus();
-}
-
-async function runImportedHandoffs(book, chapterIds, { perChapterLimit, callLimit }) {
+  void runImportedHandoffs(book, pending.map((chapter) => chapter.id), { perChapterLimit, callLimit });
+}async function runImportedHandoffs(book, chapterIds, { perChapterLimit, callLimit }) {
   const controller = new AbortController();
   const workspace = db;
   const here = () => db === workspace && project() === book;
@@ -4864,7 +4730,7 @@ async function configureLocalKey(action, key, gateway) {
     const result = await desktop.configure(action, key, gateway);
     modelConnection = await modelStatus();
     if (!result.ok) notice(result.error);
-    else if (action === 'save') notice('密钥已加密保存。');
+    else if (action === 'save') notice('密钥已保存。');
   } catch { notice('未能更新本机密钥设置。'); }
   if (view === 'models') render();
 }
