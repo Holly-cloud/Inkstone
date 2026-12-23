@@ -9,11 +9,12 @@ test('正文说明只收在正式写作台的问号里，资料浮层默认没�
   const formal = formalProject({ title: '正式档测试' });
   const free = seed.projects[0];
   const options = { state: { chapterFeedback: new Map() } };
-  const hint = /生成完成后先进入待审稿，不直接写正本。/u;
+  const hint = /生成完成后会先做必要校验，通过就自动把结果写为最新正文/u;
   const html = writingWorkflow(formal, formal.chapters[0], options);
   assert.match(html.match(/<details class="console-help">.*?<\/details>/u)[0], hint);
   assert.match(html, /0 \/ 2,500/u);
-  assert.match(html, /尾章通过审阅后可用/u);
+  assert.match(html, /尾章完成后可用/u);
+  assert.doesNotMatch(html, /待审稿|通过审阅|收口本批/u);
   assert.equal((html.match(/class="button console-main/gu) ?? []).length, 1);
   assert.match(html, /class="console-actions console-range" role="group" aria-label="批量生成"/u);
   assert.ok(html.indexOf('console-primary') < html.indexOf('console-actions'), '主操作在次级按钮组之前');

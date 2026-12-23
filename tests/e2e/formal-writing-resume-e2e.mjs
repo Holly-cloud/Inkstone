@@ -12,7 +12,7 @@ import { formalProject, formalBasis, nextFormalRequest, validateSegmentRequest, 
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
 
-// 提取失败续跑：已通过校验/修复的正文检查点落盘；继续时只再调用一次提取并写入正本，不重新起草。
+// 自动提取失败重试：正文自动应用后提取失败，正文保持最新版并保留重新提取入口；重启后手动重试只调用提取，不重新起草。
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const { dir, cleanup } = trialTemp(root, 'formal-resume-e2e-');
 const profile = join(dir, 'Inkstone');
@@ -83,37 +83,41 @@ try {
   writeFileSync(join(profile, 'app-config.json'), JSON.stringify({ roleLines: { extract: 'deepseek' } }), 'utf8');
   let page = await launch({ ZHIJIAN_FORMAL_STUB: 'prose-repair-handoff-fail-once' });
   await openHomeProject(page, '断点续提取验收');
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await page.locator('[data-action="production-single"]').click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
-  const staged = await until('修复后进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.chapters[0].pendingDraft?.body));
-  assert.equal(staged.production.writingBatch.usedCalls, 3, '2 段正文 + 1 次修复；生成阶段不提取');
-  assert.ok(staged.chapters[0].pendingDraft.body.includes('他收起账本，转身往外走。'));
-  assert.equal(staged.chapters[0].body, '', '通过审阅前不写正本');
-  await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
-  const failed = await until('审批提取失败保留候选', (book) => book.production.writingBatch?.state === 'paused' && book.production.writingBatch.usedCalls === 4 && !book.chapters[0].approvalAttempt);
-  const batch = failed.production.writingBatch;
-  assert.equal(failed.chapters[0].body, '', '提取失败不写正本');
-  assert.ok(failed.chapters[0].pendingDraft.body.includes('他收起账本，转身往外走。'));
-  await page.locator('#toast').filter({ hasText: '网关返回了网页或 HTML 错误页' }).waitFor();
+  const failed = await until('正文自动应用但提取失败', (book) => book.production.writingBatch?.state === 'done' && book.production.writingBatch.usedCalls === 4 && book.chapters[0].body.includes('他收起账本，转身往外走。') && !book.chapters[0].handoffAttempt && !book.chapters[0].confirmedHandoff);
+  assert.equal(failed.chapters[0].state, '已完成', '提取失败不影响正文已应用');
+  assert.equal(Object.hasOwn(failed.chapters[0], 'pendingDraft'), false);
+  assert.ok(failed.chapters[0].body.includes('把账本合上，屋里静了下来。'));
+  assert.doesNotMatch(failed.chapters[0].body, /不是来道歉的，是来收账的/u);
+  assert.equal(failed.production.writingBatch.cursor, 1);
+  const failedText = await page.getByRole('complementary', { name: '写作控制台' }).innerText();
+  assert.match(failedText, /正文已自动写入，但提取事实与角色状态未完成/u);
+  await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-failed-1424x921.png'), animations: 'disabled' });
   await stop();
 
   page = await launch();
   await openHomeProject(page, '断点续提取验收');
-  await page.locator('.nav [data-value="write"]').click();
-  await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
-  const done = await until('重试审批提取并写正本', (book) => book.production.writingBatch?.state === 'done' && Boolean(book.chapters[0].body));
-  assert.equal(done.production.writingBatch.usedCalls, 5, '重启后只多占一次提取调用，不重新起草或修复');
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.waitForFunction(() => document.querySelector('#manuscript')?.value.includes('他收起账本，转身往外走。'));
+  await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).click();
+  const done = await until('重试提取并写入资料', (book) => book.chapters[0].confirmedHandoff?.revision === book.chapters[0].version && Boolean(book.chapters[0].body));
+  assert.equal(done.production.writingBatch.usedCalls, 4, '手动重新提取不再额外消耗批次生成额度');
   assert.equal(done.production.writingBatch.extraction, undefined);
-  assert.equal(done.chapters[0].pendingDraft, undefined);
+  assert.equal(Object.hasOwn(done.chapters[0], 'pendingDraft'), false);
   assert.equal(done.chapters[0].state, '已完成');
   assert.ok(done.chapters[0].body.includes('他收起账本，转身往外走。'));
   assert.ok(done.chapters[0].body.includes('把账本合上，屋里静了下来。'));
   assert.doesNotMatch(done.chapters[0].body, /不是来道歉的，是来收账的/u);
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await page.getByText('本章', { exact: true }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-done-1424x921.png'), animations: 'disabled' });
-  console.log('PASS formal resume: 审批提取失败保留候选，重启继续只重试提取并写正本（4→5 次）');
+  console.log('PASS formal resume: 正文自动应用、提取失败保留最新正文与重新提取入口，重启重试只提取（批次调用仍 4 次）');
 } finally {
   try { try { await stop(); } catch {} } finally { cleanup(); }
 }

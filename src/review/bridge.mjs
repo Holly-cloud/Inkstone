@@ -266,8 +266,8 @@ export async function runReviewOp(db, chapterId, op, payload = {}) {
 }
 
 async function runFormalReview(project, chapter, source, view, op, payload) {
-  const writable = () => formalCanDraft(project) && chapter.body.trim() && !chapter.pendingDraft && project.production.writingBatch?.state !== 'running';
-  if (!writable()) throw new Error('请先通过审阅本章正文，并等当前任务结束。');
+  const writable = () => formalCanDraft(project) && chapter.body.trim() && project.production.writingBatch?.state !== 'running';
+  if (!writable()) throw new Error('请先写好本章正文，并等当前任务结束。');
   if (op === 'acceptAll') throw new Error('正式正文须逐段接受。');
   const original = chapter.body;
   const version = chapter.version;

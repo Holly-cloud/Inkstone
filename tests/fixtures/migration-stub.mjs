@@ -1,8 +1,10 @@
 import { setTimeout } from 'node:timers/promises';
 
 let abstractCalls = 0;
+let settingsCalls = 0;
 let failOnce = false;
 let hangUsed = false;
+let callCount = 0;
 
 const json = (value) => Response.json({ choices: [{ message: { content: JSON.stringify(value) }, finish_reason: 'stop' }] });
 
@@ -51,7 +53,16 @@ export async function migrationTransport(_endpoint, { body, signal }) {
   signal?.throwIfAborted?.();
   const input = JSON.parse(JSON.parse(body).messages[1].content);
   const mode = process.env.ZHIJIAN_MIGRATION_STUB || '';
-  if (mode === 'hang-once' && !hangUsed) {
+  const tokens = new Set(mode.split(',').map(item => item.trim()).filter(Boolean));
+  const task = typeof input === 'object' && Array.isArray(input.chapters) && input.chapters.every(c => c && typeof c.text === 'string') ? 'migration-extract'
+    : Array.isArray(input.requestedFields) ? 'migration-settings'
+      : input.settings ? 'migration-map'
+        : input.body ? 'migration-review'
+          : input.analysis && input.avoidNames ? 'migration-abstract'
+            : 'migration-merge';
+  callCount += 1;
+  // hang-second：第 2 次调用挂起直到被中止，让“分析中暂停”落在确定的批次上。
+  if (((tokens.has('hang-once') && !hangUsed) || (tokens.has('hang-second') && callCount === 2 && !hangUsed))) {
     hangUsed = true;
     await new Promise((_, reject) => {
       const abort = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
@@ -59,14 +70,10 @@ export async function migrationTransport(_endpoint, { body, signal }) {
       signal?.addEventListener('abort', abort, { once: true });
     });
   }
-  await setTimeout(mode === 'slow' ? 600 : 10, undefined, { signal });
-  if (mode === '429') return new Response(null, { status: 429 });
-  if (mode === 'fail-once' && !failOnce) { failOnce = true; return new Response(null, { status: 500 }); }
-  const task = typeof input === 'object' && Array.isArray(input.chapters) && input.chapters.every(c => c && typeof c.text === 'string') ? 'migration-extract'
-    : input.settings ? 'migration-map'
-      : input.body ? 'migration-review'
-        : input.analysis && input.avoidNames ? 'migration-abstract'
-          : 'migration-merge';
+  const delay = tokens.has('slow') ? 600 : tokens.has('settings-slow') && task === 'migration-settings' ? 1500 : tokens.has('map-slow') && task === 'migration-map' ? 1500 : 10;
+  await setTimeout(delay, undefined, { signal });
+  if (tokens.has('429')) return new Response(null, { status: 429 });
+  if (tokens.has('fail-once') && !failOnce) { failOnce = true; return new Response(null, { status: 500 }); }
   if (task === 'migration-extract') {
     const notes = input.chapters.map((entry) => ({
       chapter: entry.chapter, part: entry.part || 1, of: entry.of || 1,
@@ -90,11 +97,34 @@ export async function migrationTransport(_endpoint, { body, signal }) {
       relationArcs: merged.relationArcs?.length ? merged.relationArcs : baseArcs(),
       knowledge: { gaps: merged.knowledgeGaps?.length ? merged.knowledgeGaps : baseGaps() },
     };
-    if (mode === 'leak-abstract-once' && abstractCalls === 1) {
+    if (tokens.has('leak-abstract-once') && abstractCalls === 1) {
       const forbidden = Array.isArray(input.avoidNames) && input.avoidNames[0] ? input.avoidNames[0] : '林阿九';
       profile.roleSlots = [...profile.roleSlots, { id: 'role-leak', function: '疑似保留原名 ' + forbidden, motivation: '测试', obstacle: '测试', arc: '测试', voice: { sentenceLength: '', directness: '', emotionality: '' }, relations: [] }];
     }
     return json({ profile });
+  }
+  if (task === 'migration-settings') {
+    settingsCalls += 1;
+    const existing = input.existing && typeof input.existing === 'object' ? input.existing : {};
+    const requested = Array.isArray(input.requestedFields) && input.requestedFields.length ? input.requestedFields : ['newGenre', 'premise', 'worldDirection', 'protagonist', 'characters'];
+    const all = {
+      newGenre: '契约奇幻悬疑',
+      premise: '记忆会流失的修复师沈砚在契约城靠公开校验复原被篡改的旧约：总署以封档权压住师父留下的残缺契约，他每复原一条就要失去一段私人记忆；中段他借行会听证会逼出篡改者亲手验印，代价是失去关于师妹的最后记忆；结局旧案翻案、行会独立，但更高层追查他，他带着空白记忆继续查新案。',
+      worldDirection: '契约城的力量来自可验证的契约记录：每次动用契约都要支付一段可追溯的记忆，记录被篡改则力量反噬；校验仪式必须在公开场合由双方亲手验印，因此权力斗争围绕档案与见证人展开。',
+      protagonist: '开局是修复行会的年轻抄录员沈砚，因师父失踪被当成不合格的抄录员，最想查清师父留下的残缺契约；他记性极好却因每次校验失去记忆，最初被总署限时审查。',
+      characters: '沈砚（主角功能位）：抄录员，想查清师父旧案，阻碍是记忆流失与总署封档，从谨慎抄录到主动公开对抗。陆衡（对手功能位）：总署审查官，想保住秩序与职位，阻碍是记录被当众复原，从强硬审查到被迫承认。',
+    };
+    if (tokens.has('settings-invalid-once') && settingsCalls === 1) return json({ settings: { premise: all.premise } });
+    if (tokens.has('settings-overlong-once') && settingsCalls === 1) return json({ settings: { ...all, premise: '长'.repeat(2500) } });
+    const authorGenre = String(input.authorBasis?.newGenre ?? input.settings?.newGenre ?? '').trim();
+    const authorIdea = String(input.authorBasis?.idea ?? input.settings?.idea ?? '').trim();
+    const stamp = authorGenre || authorIdea ? '（依据：' + [authorGenre, authorIdea.slice(0, 16)].filter(Boolean).join('｜') + '）' : '';
+    const settings = {};
+    for (const key of requested) {
+      if (!Object.hasOwn(all, key) || Object.hasOwn(existing, key)) continue;
+      settings[key] = ['premise', 'worldDirection', 'protagonist', 'characters'].includes(key) ? all[key] + stamp : all[key];
+    }
+    return json({ settings });
   }
   if (task === 'migration-map') {
     return json({ reconstruction: {

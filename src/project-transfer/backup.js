@@ -1,11 +1,10 @@
-import { stages, id } from '../chapters/chapter-model.js';
+import { stages, id, migrateLegacyDraft } from '../chapters/chapter-model.js';
 import { entryGroups, threadStages } from '../project/project-model.js';
 import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
 import { formalBasis, formalModes, isFormal, validateFormalPlan, validateReleasedPlan } from '../project/formal-production.js';
 import { buildPlannedHandoffs, characterStateFields } from '../project/formal-writing.js';
-import { PROSE_LEVELS } from '../manuscript/prose-check/index.mjs';
-import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, profileHash } from '../book-migration/migration-model.mjs';
+import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, normalizeSettingsAnnotations, profileHash } from '../book-migration/migration-model.mjs';
 import { normalizeOriginalityReport, normalizeTechniqueUsage, normalizeTechniques } from '../techniques/model.mjs';
 import { MATERIAL_KIND_VALUES, MATERIAL_USAGE_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SECTIONS, MAX_MATERIAL_SUMMARY_BYTES, materialTextIssue, utf8Bytes } from '../project/material.js';
 
@@ -166,19 +165,6 @@ function normalizeProduction(value, book) {
   });
 }
 
-// 形态提示与作者保留理由：漏了这里，导出再导入就丢（spineColors 当年就是这么漏的）。
-function normalizeProseCheck(raw, path) {
-  const value = object(raw, path);
-  const findings = array(value.findings ?? [], path, 500).map((item) => {
-    const row = object(item, path);
-    return { rule: text(row.rule, path, 60, true), level: pick(row.level, PROSE_LEVELS, path), paragraph: integer(row.paragraph, path, 1),
-      excerpt: text(row.excerpt ?? '', path, 400), message: text(row.message ?? '', path, 800), key: text(row.key, path, 500, true) };
-  });
-  const acks = Object.fromEntries(Object.entries(object(value.acks ?? {}, path))
-    .map(([key, reason]) => [text(key, path, 500, true), text(reason, path, 400, true)]));
-  return { version: integer(value.version ?? 1, path, 1, 100), chars: integer(value.chars ?? 0, path, 0), findings, acks };
-}
-
 function normalizeWriting(value, book) {
   const p = book.production;
   const chapters = new Map(book.chapters.map(chapter => [chapter.id, chapter]));
@@ -210,15 +196,8 @@ function normalizeWriting(value, book) {
       return { key: text(key, path, 1000, true), value: text(value, path), quote: text(quote, path), status: pick(status, ['same', 'different', 'missing', 'unknown'], path) };
     }), path, item => item.key), ...facts };
   };
-  const draftIds = new Set();
   for (const [i, chapter] of book.chapters.entries()) {
     const row = value.chapters[i];
-    if (chapter.pendingDraft?.contextVersion === 4) {
-      const draft = row.pendingDraft, key = identifier(draft.id);
-      if (draftIds.has(key)) invalid('正式待审稿：重复标识');
-      draftIds.add(key);
-      Object.assign(chapter.pendingDraft, { id: key, batchId: identifier(draft.batchId), planVersion: planRef(draft.planVersion, '待审稿计划版本'), inputs: inputs(draft.inputs, '待审稿输入') });
-    }
     if (row.adoption !== undefined) {
       const { revision, snapshotId, batchId } = object(row.adoption, '章节采纳记录');
       if (snapshotId === undefined ? chapter.bodyHistoryStart === undefined : !chapter.history.some(snapshot => snapshot.id === snapshotId)) invalid('章节采纳快照');
@@ -241,7 +220,6 @@ function normalizeWriting(value, book) {
       if (acks.length) chapter.recheckAcks = acks;
     }
     if (row.confirmedHandoff !== undefined) chapter.confirmedHandoff = handoff(row.confirmedHandoff, chapter, '确认交接');
-    if (row.handoffReview !== undefined) chapter.handoffReview = handoff(row.handoffReview, chapter, '交接审阅');
     if (row.handoffDecisions !== undefined) {
       const decisions = unique(array(row.handoffDecisions, '交接裁决', 50).map(item => {
         const source = object(item, '交接裁决');
@@ -253,15 +231,6 @@ function normalizeWriting(value, book) {
           value: text(source.value, '交接裁决实际值', 400, true), quote: text(source.quote, '交接裁决原句', 400, true), decidedAt };
       }), '交接裁决', item => item.key);
       if (decisions.length) chapter.handoffDecisions = decisions;
-    }
-    if (row.approvalAttempt !== undefined) {
-      const attempt = object(row.approvalAttempt, '审批中间态');
-      chapter.approvalAttempt = { id: identifier(attempt.id), ...(attempt.mode === 'current' ? { mode: 'current' } : {}),
-        ...(attempt.draftId !== undefined ? { draftId: identifier(attempt.draftId) } : {}),
-        revision: integer(attempt.revision, '审批章节版本', 0, chapter.version),
-        inputFingerprint: text(attempt.inputFingerprint, '审批输入指纹', 500, true),
-        fingerprint: text(attempt.fingerprint, '审批提取指纹', 500, true),
-        ...(attempt.batchId !== undefined ? { batchId: identifier(attempt.batchId), used: integer(attempt.used, '审批提取额度', 1) } : {}) };
     }
   }
   if (value.production.writingBatch === undefined) return;
@@ -358,11 +327,12 @@ function normalizeMigration(raw, book) {
   if (value.analysis != null) {
     const analysis = object(value.analysis, path + '分析');
     const state = pick(analysis.state ?? 'idle', ['idle', 'queued', 'running', 'paused', 'failed', 'done'], path + '分析状态');
+    // 旧数据里的 callLimit 不再迁移也不再参与拦截；只保留实际调用统计。
     out.analysis = {
-      callLimit: integer(analysis.callLimit ?? 0, path + '分析预算', 0, 100000), usedCalls: integer(analysis.usedCalls ?? 0, path + '分析调用', 0, 100000),
+      usedCalls: integer(analysis.usedCalls ?? 0, path + '分析调用', 0, 100000),
       reviewCalls: integer(analysis.reviewCalls ?? 0, path + '评审调用', 0, 100000), state: state === 'running' ? 'paused' : state,
-      ...(state === 'running' ? { reason: '上次运行中断；已保存的批次保留，可点「继续分析」。' } : typeof analysis.reason === 'string' && analysis.reason ? { reason: text(analysis.reason, path, 600) } : {}),
-      progress: smallJson(analysis.progress ?? {}, path + '分析进度', 20000),
+      ...(state === 'running' ? { reason: '上次运行中断；已保存的批次保留，可点「继续读书」。' } : typeof analysis.reason === 'string' && analysis.reason ? { reason: text(analysis.reason, path, 600) } : {}),
+      progress: smallJson(analysis.progress ?? {}, path + 'AI 读书进度', 20000),
     };
   } else out.analysis = null;
   if (value.profile != null) {
@@ -386,6 +356,7 @@ function normalizeMigration(raw, book) {
       draft: normalizeMappingDraft(draftRaw), warning: text(mapping.warning ?? '', path, 1000),
       generatedAt: text(mapping.generatedAt ?? '', path, 80),
       settings: normalizeSettings(mapping.settings ?? {}),
+      ...(typeof mapping.mapError === 'string' && mapping.mapError ? { mapError: text(mapping.mapError, path + '生成失败提示', 600) } : {}),
     };
   } else out.mapping = null;
   if (value.confirmedMapping != null) {
@@ -421,6 +392,7 @@ function normalizeMigration(raw, book) {
     analysisBatches: smallJson(array(provenance.analysisBatches ?? [], path + '批次记录', 400), path + '批次记录', 60000),
   };
   if (value.settingsSeed != null) out.settingsSeed = normalizeSettings(object(value.settingsSeed, path + '设定草稿'));
+  if (value.annotations != null) out.annotations = normalizeSettingsAnnotations(value.annotations);
   if (value.mappingRunning === true) out.mappingRunning = true;
   return out;
 }
@@ -498,11 +470,9 @@ function normalizeProject(raw) {
         return { at, label: text(item.label, '快照名称', 200), body: text(item.body, '快照正文', 4000000) };
       }, 100),
     };
-    if (row.priorDraftBodies !== undefined) chapter.priorDraftBodies = array(row.priorDraftBodies, '旧候选').map(body => text(body, '旧候选正文', 4010000));
     if (row.previousBody !== undefined) chapter.previousBody = text(row.previousBody, '旧稿', 4000000, true);
     if (row.bodyHistoryStart !== undefined) chapter.bodyHistoryStart = integer(row.bodyHistoryStart, '正文历史起点', 1, chapter.version);
     if (row.writingBrief !== undefined) chapter.writingBrief = text(row.writingBrief, '写作要求', 10000);
-    if (row.reviewFeedback !== undefined) chapter.reviewFeedback = text(row.reviewFeedback, '退回重写意见', 1600);
     if (row.segmentId !== undefined) chapter.segmentId = row.segmentId === '' ? '' : identifier(row.segmentId);
     if (row.planVersion !== undefined) chapter.planVersion = integer(row.planVersion, '计划版本');
     if (isFormal(value) && row.planMeta !== undefined) {
@@ -528,13 +498,10 @@ function normalizeProject(raw) {
       if (draft.techniqueDigest !== undefined) text(draft.techniqueDigest, '待审稿技法摘要', 500);
       const pendingUsage = draft.techniquesUsed === undefined ? [] : normalizeTechniqueUsage(draft.techniquesUsed);
       const pendingOriginality = draft.originality === undefined ? null : normalizeOriginalityReport(draft.originality);
-      chapter.pendingDraft = { kind: 'draft', projectId: book.id, chapterId: row.id, revision,
-        context: text(draft.context, '待审稿上下文', 500000), ...([2, 3, 4].includes(draft.contextVersion) ? { contextVersion: draft.contextVersion } : {}), ...(draft.techniqueDigest !== undefined && typeof draft.techniqueDigest === 'string' ? { techniqueDigest: draft.techniqueDigest } : {}), after, body, ...(draft.edited === true ? { edited: true } : {}), ...(rewrite ? { rewrite: true } : {}),
+      chapter.pendingDraft = { revision, after, body, ...(rewrite ? { rewrite: true } : {}),
         ...(pendingUsage.length ? { techniquesUsed: pendingUsage } : {}),
         ...(pendingOriginality && pendingOriginality.findings.length ? { originality: pendingOriginality } : {}),
-        ...(draft.proseCheck != null ? { proseCheck: normalizeProseCheck(draft.proseCheck, '待审稿形态提示') } : {}),
-        ...(draft.migrationCheck != null ? { migrationCheck: normalizeMigrationCheck(draft.migrationCheck, '待审稿迁书检查', revision) } : {}),
-        ...(draft.inputFingerprint !== undefined ? { inputFingerprint: text(draft.inputFingerprint, '待审稿输入指纹', 500, true) } : {}) };
+        ...(draft.migrationCheck != null ? { migrationCheck: normalizeMigrationCheck(draft.migrationCheck, '待审稿迁书检查', revision) } : {}) };
     }
     if (row.migrationCheck !== undefined) chapter.migrationCheck = normalizeMigrationCheck(row.migrationCheck, '迁书检查', chapter.version);
     if (row.techniquesUsed !== undefined) {
@@ -592,6 +559,8 @@ function normalizeProject(raw) {
       if (!/^[a-f0-9]{16}$/u.test(initialFingerprint)) invalid('导入章节指纹');
       chapter.imported = { sourceId, locked, initialFingerprint };
     }
+    migrateLegacyDraft(chapter);
+    if (isFormal(value) && chapter.state === '写作中' && chapter.body.trim()) chapter.state = '已完成';
     return chapter;
   });
   const chapterKeys = new Set(['', ...book.chapters.map((item) => item.id)]);
@@ -797,7 +766,6 @@ function fingerprint(book) {
   delete canonical.updatedAt;
   delete canonical.lastChapterId;
   remapCandidate(book, canonical);
-  for (const item of canonical.chapters) if (item.pendingDraft) item.pendingDraft.projectId = '_';
   return JSON.stringify(canonical);
 }
 
@@ -818,7 +786,6 @@ export function mergeBackup(current, backup, makeId = id) {
       book.id = makeId();
       renamed.set(original.id, book.id);
       remapCandidate(original, book);
-      for (const item of book.chapters) if (item.pendingDraft) item.pendingDraft.projectId = book.id;
       copied++;
     }
     keys.add(book.id);

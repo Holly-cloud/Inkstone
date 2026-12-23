@@ -1,23 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
-import { stageDraft, queueDraft } from '../src/manuscript/draft-workflow.js';
+import { stageDraft, applyGeneratedDraft } from '../src/manuscript/draft-workflow.js';
 import { writeBody } from '../src/chapters/chapter-model.js';
 import { confirmFact } from '../src/story-library/continuity.js';
-import { maxBackup, legacyStorageKey, parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
+import { maxBackup, legacyStorageKey, parseBackup, mergeBackup, exportText } from '../src/project-transfer/backup.js';
 import { openReview, runReviewOp } from '../src/review/bridge.mjs';
 
 function project() {
   return structuredClone(seed.projects[0]);
 }
 
-function withPendingDraft(book) {
+function withGeneratedBody(book) {
   const chapter = book.chapters[0];
   chapter.state = '已完成';
-  queueDraft(book, chapter, stageDraft(book, chapter, '石阶上有一道还没干的水痕。'));
-  chapter.aiReview = { key: 'k', text: '仅供参考的审阅建议' };
   chapter.writingBrief = '保持林岚的视角';
   chapter.povId = 'lin';
+  applyGeneratedDraft(book, chapter, stageDraft(book, chapter, '石阶上有一道还没干的水痕。'));
+  chapter.aiReview = { key: 'k', text: '仅供参考的审阅建议' };
   book.facts = [confirmFact(book, { chapterId: chapter.id, revision: chapter.version, kind: '事件因果', claim: '林岚回到雾港', quote: '林岚站在轮渡的甲板上', scope: '指定视角', knownBy: ['lin'], subjectIds: ['lin'], threadId: '' })];
   return book;
 }
@@ -27,8 +27,8 @@ test('常量', () => {
   assert.equal(legacyStorageKey, 'zhijian-workbench-v1');
 });
 
-test('往返：导出再导入，作品逐字段一致（含待审稿、审阅建议、事实账本）', () => {
-  const book = withPendingDraft(project());
+test('往返：导出再导入，作品逐字段一致（含自动应用正文、审阅建议、事实账本）', () => {
+  const book = withGeneratedBody(project());
   const raw = JSON.stringify({ projects: [book], projectId: book.id, chapterId: book.chapters[0].id });
   const parsed = parseBackup(raw);
   assert.equal(parsed.projects.length, 1);
@@ -38,7 +38,7 @@ test('往返：导出再导入，作品逐字段一致（含待审稿、审阅�
 });
 
 test('v1 与 v2 工作区备份使用相同预览归一化，不导入原库修订号', () => {
-  const book = withPendingDraft(project());
+  const book = withGeneratedBody(project());
   const base = { projects: [book], projectId: book.id, chapterId: book.chapters[0].id };
   assert.deepEqual(parseBackup(JSON.stringify({ ...base, schemaVersion: 1 })), base);
   assert.deepEqual(parseBackup(JSON.stringify({ ...base, schemaVersion: 2, revision: 21 })), base);
@@ -89,6 +89,22 @@ test('拒绝：不是 JSON、过大、重复标识、非法状态、悬空引用
   const badReview = project();
   badReview.review = { version: 1, counters: {}, annotations: [{ id: 'a', chapterId: 'x', startParaId: 'p', endParaId: 'p', fingerprints: {}, type: 'style', severity: 'major', author: 'human', note: '', status: 'open', createdAt: 'now', updatedAt: 'now' }], proposals: [], revisions: [], snapshots: [], settings: {} };
   assert.throws(() => parseBackup(JSON.stringify(badReview)), /批注指纹/);
+});
+
+test('旧备份中的 pendingDraft 导入时自动应用为最新正文并保留旧正文，新导出不再写 pendingDraft', () => {
+  const legacy = project();
+  const chapter = legacy.chapters[0];
+  const old = chapter.body;
+  chapter.pendingDraft = { kind: 'draft', projectId: legacy.id, chapterId: chapter.id, revision: chapter.version, context: '{}', contextVersion: 2,
+    after: '石阶上有一道还没干的水痕。', body: old + '\n\n石阶上有一道还没干的水痕。' };
+  const restored = parseBackup(JSON.stringify(legacy)).projects[0];
+  const migrated = restored.chapters[0];
+  assert.equal(migrated.body, old + '\n\n石阶上有一道还没干的水痕。');
+  assert.equal(migrated.state, '已完成');
+  assert.equal(migrated.previousBody, old);
+  assert.equal(migrated.history[0].body, old);
+  assert.equal(Object.hasOwn(migrated, 'pendingDraft'), false);
+  assert.equal(exportText(restored, 'json').includes('pendingDraft'), false);
 });
 
 test('mergeBackup：相同作品跳过、标识冲突保留副本、新作品追加', () => {

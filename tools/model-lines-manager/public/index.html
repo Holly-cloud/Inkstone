@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#eeecec">
+    <title>模型线路管理器 · 纸间 Inkstone</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='9' fill='%23eadffb'/%3E%3Cpath d='M9 22V10m7 12V10m7 12V10M6 22h20' fill='none' stroke='%2350428b' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V5m7 14V5m7 14V5M3 19h18"/><circle cx="5" cy="9" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="7" r="1.6" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <div class="brand-text">
+            <p class="brand-kicker">INKSTONE · 纸间 · 项目工具</p>
+            <h1>模型线路管理器</h1>
+            <p class="brand-sub">编辑项目源码里的默认服务商、线路和内置密钥。保存后写回源码，之后每次运行和打包都会带上这些配置。</p>
+          </div>
+        </div>
+        <div class="sync-pill" id="sync-pill" data-state="loading" role="status" aria-live="polite">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="sync-text">正在读取源码…</span>
+        </div>
+      </header>
+
+      <main class="main" id="main">
+        <nav class="tabs" role="tablist" aria-label="管理器分区">
+          <button type="button" class="tab" role="tab" id="tab-gateways" aria-controls="panel-gateways" aria-selected="true" data-tab="gateways">
+            <span class="tab-num" aria-hidden="true">1</span>
+            <span class="tab-copy"><span class="tab-title">服务商与密钥</span><span class="tab-meta" id="meta-gateways">读取中…</span></span>
+          </button>
+          <button type="button" class="tab" role="tab" id="tab-lines" aria-controls="panel-lines" aria-selected="false" tabindex="-1" data-tab="lines">
+            <span class="tab-num" aria-hidden="true">2</span>
+            <span class="tab-copy"><span class="tab-title">线路与模型</span><span class="tab-meta" id="meta-lines">读取中…</span></span>
+          </button>
+          <button type="button" class="tab" role="tab" id="tab-roles" aria-controls="panel-roles" aria-selected="false" tabindex="-1" data-tab="roles">
+            <span class="tab-num" aria-hidden="true">3</span>
+            <span class="tab-copy"><span class="tab-title">岗位默认线路</span><span class="tab-meta" id="meta-roles">只读预览</span></span>
+          </button>
+        </nav>
+
+        <div id="notice" class="notice" role="alert" hidden></div>
+
+        <section id="panel-gateways" class="panel" role="tabpanel" aria-labelledby="tab-gateways" data-panel="gateways">
+          <p class="loading">正在读取源码配置…</p>
+        </section>
+        <section id="panel-lines" class="panel" role="tabpanel" aria-labelledby="tab-lines" data-panel="lines" hidden>
+          <p class="loading">正在读取源码配置…</p>
+        </section>
+        <section id="panel-roles" class="panel" role="tabpanel" aria-labelledby="tab-roles" data-panel="roles" hidden>
+          <p class="loading">正在读取源码配置…</p>
+        </section>
+      </main>
+
+      <footer class="save-bar" aria-label="保存更改">
+        <div class="save-copy">
+          <strong id="save-title">正在读取源码配置…</strong>
+          <p id="save-detail">保存会写回 <code>src/model-access/routes.js</code>；有密钥改动时同时写 <code>builtin-key.json</code>。</p>
+        </div>
+        <div class="save-actions">
+          <button type="button" class="btn ghost" id="reset-btn" disabled>重新读取</button>
+          <button type="button" class="btn primary" id="save-btn" disabled>保存到源码</button>
+        </div>
+      </footer>
+    </div>
+
+    <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-body"></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn ghost">取消</button>
+          <button type="submit" value="confirm" class="btn danger" id="confirm-ok">删除</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

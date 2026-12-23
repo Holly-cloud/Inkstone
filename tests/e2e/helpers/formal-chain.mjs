@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
+import { openWorkbenchDrawer } from '../../fixtures/desktop-work.mjs';
 
 // 连续筹备的验收：隔离 userData + 主进程合成桩，不读 .env、不连真实模型、不碰 %APPDATA%\\Inkstone。
 // 桩的 ZHIJIAN_FORMAL_STUB 与正文桩同一套：slow 每批 1.5 秒（看得见进度），429 让这一批直接失败。
@@ -59,12 +60,12 @@ export async function checkCard(page, status, calls, action, blocker = null) {
   assert.equal(await line.count(), 1);
   if (action === '去写正文') {
     assert.equal(await card.locator('.button.primary').count(), 0, '计划应用后准备进度卡不重复主操作');
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     const go = page.locator('#formal-results-card .prep-head-actions .button.primary');
     assert.equal(await go.count(), 1);
     assert.equal(await go.innerText(), action);
     assert.equal(await go.isEnabled(), true);
-    await page.locator('.page-rail-item[data-value="prep"]').click();
+    await openWorkbenchDrawer(page, 'prep');
   } else {
     const primary = card.locator('.button.primary');
     assert.equal(await primary.count(), 1);

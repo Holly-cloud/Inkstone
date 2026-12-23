@@ -154,7 +154,7 @@ export function parseSourceText(text) {
   }
   if (!picked.length) {
     chapters.push({ title: '全文', start: 0, end: normalizedText.length, ignored: false, kind: 'chapter', number: null });
-    warnings.push({ code: 'no-heading', message: '未识别到章节标题，整份文本暂作一章；可拆分后再分析。' });
+    warnings.push({ code: 'no-heading', message: '未识别到章节标题，整份文本暂作一章；可拆分后再开始 AI 读书。' });
   } else {
     picked.forEach((item, index) => {
       chapters.push({ title: item.title, start: item.lineStart, end: picked[index + 1]?.lineStart ?? normalizedText.length,
@@ -173,14 +173,14 @@ export function parseSourceText(text) {
   chapterRangeFlags(chapters, numberFlags);
   for (const jump of numberFlags.jumps) warnings.push({ code: 'chapter-jump', message: '章号疑似跳号：' + jump.from + ' → ' + jump.to + '（请核对是否漏章或识别错误）。' });
   if (chapters.some(c => c.flags.includes('重复标题'))) warnings.push({ code: 'duplicate-title', message: '存在重复章名，请核对是否需要合并或改标题。' });
-  if (chapters.some(c => c.flags.includes('超长章'))) warnings.push({ code: 'long-chapter', message: '存在超过 2 万字的超长章，分析时会按片段拆分并携带少量重叠上下文。' });
+  if (chapters.some(c => c.flags.includes('超长章'))) warnings.push({ code: 'long-chapter', message: '存在超过 2 万字的超长章，AI 读书时会按片段拆分并携带少量重叠上下文。' });
   const lastEffective = [...chapters].reverse().find(c => !c.ignored && c.kind !== 'preface');
   if (lastEffective) {
     const tail = normalizedText.slice(lastEffective.start, lastEffective.end).replace(/\s+/gu, '');
     const unfinishedTail = /(?:未完待续|待续|敬请期待|下一?章见|to\s*be\s*continued)[）)】\]」』]*$/iu.test(tail);
     const noClosing = !/[。！？!?…」』”"）)】\]]$/u.test(tail);
     if (unfinishedTail || noClosing || lastEffective.words < 80) {
-      warnings.push({ code: 'unfinished', message: '旧书结尾可能未收束或未完结（疑似未完待续、结尾缺少收尾标点或末章过短）；仍可试做，分析会照常进行，收束可在旧书结构中合并处理。' });
+      warnings.push({ code: 'unfinished', message: '旧书结尾可能未收束或未完结（疑似未完待续、结尾缺少收尾标点或末章过短）；仍可试做，AI 读书会照常进行，收束可在旧书结构中合并处理。' });
     }
   }
   const effective = chapters.filter(c => !c.ignored);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, seedDesktopFixture, openWorkbenchDrawer, openPrepCard, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
@@ -25,16 +25,17 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
     const { page, load, until } = view;
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await openHomeProject(page, seeded.title);
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
-    const railText = await page.locator('.page-rail').innerText();
-    assert.match(railText, /作品信息[\s\S]*故事资料[\s\S]*准备进度[\s\S]*生成结果/u, '左栏按分组显示作品信息、故事资料、准备进度与生成结果');
+    await page.locator('.wb').waitFor();
+    assert.deepEqual(await page.locator('.wb-group-name').allInnerTexts(), ['本章怎么写', '作品与世界', '人物与关系', '伏笔与承接', '写作规则', '补充参考'], '写作台只列直接参与正文生成的六组资料');
+    await openPrepCard(page);
     await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.usedCalls >= 2, '继续准备没有进入下一批');
 
-    // 启动后切到正文：不被策略拦下，任务入口保留进行中计数与面板。
-    await page.locator('.nav [data-value="write"]').click();
-    await page.waitForFunction(() => document.querySelector('.main-scroll')?.dataset.viewKey?.includes(':write:'));
+    // 启动后切回正文区：不被策略拦下，任务入口保留进行中计数与面板。
+    await closeWorkbenchDrawer(page);
+    await page.locator('.nav [data-value="workbench"]').click();
+    await page.waitForFunction(() => document.querySelector('.main-scroll')?.dataset.viewKey?.includes(':workbench:'));
     assert.equal(await page.locator('.task-trigger .task-count').innerText(), '1');
     await page.locator('.task-trigger').click();
     const runningTask = page.locator('.task-panel .task-view[data-task-state="running"]').filter({ hasText: '准备基础内容' }).first();
@@ -44,13 +45,11 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
 
     // 在正文页停留期间后台批次继续完成，且完成后不自动跳回筹备页。
     await until(() => load().production.pendingPlan?.world, '切页后批次没有继续完成');
-    assert.ok((await page.locator('.main-scroll').getAttribute('data-view-key')).includes(':write:'), '批次结束不强制拉回筹备页');
+    assert.ok((await page.locator('.main-scroll').getAttribute('data-view-key')).includes(':workbench:'), '批次结束不强制拉回准备抽屉');
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
 
-    // 回到写作准备的筹备产出与结果组：横向标签 + 运行中 AI 过程 + 已完成候选可读。
-    await page.locator('.nav [data-value="project"]').click();
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    // 打开写作台生成结果抽屉：横向标签 + 运行中 AI 过程 + 已完成候选可读。
+    await openWorkbenchDrawer(page, 'results');
     await page.locator('#formal-results-card .prep-tabs').waitFor();
     assert.equal(await page.locator('.prep-tab').count(), 6, '六个横向标签');
     assert.equal(await page.locator('.prep-tab[aria-selected="true"]').getAttribute('data-state'), 'running', '运行中默认选中当前批次');
@@ -70,17 +69,18 @@ test('筹备运行中可切页阅读与后台继续：任务面板与回筹备�
     await page.waitForTimeout(250);
     assert.equal(await page.locator('.prep-reader').getAttribute('data-selected'), 'world', '手动选中的标签不会随后台阶段推进跳走');
 
-    // 在产出页打开任务面板暂停：停在本批，仍留在产出页；任务面板「查看准备进度」再回进度接上现场。
+    // 关闭抽屉后从顶栏任务面板暂停：停在本批；任务面板「查看准备进度」回到准备抽屉接上现场。
+    await closeWorkbenchDrawer(page);
     await page.locator('.task-trigger').click();
     await page.locator('.task-panel').waitFor();
     await page.locator('.task-panel .task-view[data-task-state="running"] [data-action="task-pause"]').click();
     await until(() => load().production.preparation, '暂停后没有留下现场');
     assert.equal(load().production.preparation.state, 'paused');
-    assert.equal(await page.locator('.page-rail-item[aria-current="true"]').getAttribute('data-value'), 'results', '暂停后保留用户所在页面');
+    assert.ok((await page.locator('.main-scroll').getAttribute('data-view-key')).includes(':workbench:'), '暂停后仍留在写作台');
     const pausedTask = page.locator('.task-panel .task-view[data-task-state="paused"]').filter({ hasText: '准备基础内容' }).first();
     await pausedTask.locator('[data-action="task-jump"]').click();
     await page.locator('#formal-preparation-card').waitFor();
-    assert.equal(await page.locator('.page-rail-item[aria-current="true"]').getAttribute('data-value'), 'prep');
+    assert.equal(await page.locator('.wb-secondary-drawer').count(), 1, '任务跳转打开准备抽屉');
     await page.locator('#formal-preparation-card .preparation-state').filter({ hasText: '已暂停' }).waitFor();
     await page.locator('#formal-preparation-card').getByRole('button', { name: '继续准备', exact: true }).first().waitFor();
   } catch (error) { console.error(error.message); throw error; }
@@ -109,18 +109,19 @@ test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中�
     const { page } = view;
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await openHomeProject(page, seeded.title);
+    await openPrepCard(page);
     await page.locator('#formal-preparation-card .button.primary').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     await page.locator('#formal-results-card .prep-live-reader').waitFor();
     assert.equal(await page.locator('.prep-tab[aria-selected="true"]').getAttribute('data-value'), 'segments', '默认选中运行中的叙事段');
     const liveText = await page.locator('#formal-results-card .prep-live').innerText();
     assert.match(liveText, /AI 已用 \d+\/90 次/u, '运行过程显示 AI 已用次数');
 
-    // 在当前阅读区滚动并打标记；下一次阶段推进后标记还在、滚动与选中标签不变。
-    await page.waitForFunction(() => { const el = document.querySelector('.main-scroll'); return el.scrollHeight - el.clientHeight >= 40; });
+    // 在当前结果抽屉内滚动并打标记；下一次阶段推进后标记还在、滚动与选中标签不变。
+    await page.waitForFunction(() => { const el = document.querySelector('.wb-drawer-body'); return el.scrollHeight - el.clientHeight >= 40; });
     const before = await page.evaluate(() => {
-      const el = document.querySelector('.main-scroll');
+      const el = document.querySelector('.wb-drawer-body');
       const top = Math.min(60, el.scrollHeight - el.clientHeight);
       el.scrollTop = top;
       el.__noFullRender = 'local';
@@ -129,7 +130,7 @@ test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中�
     assert.equal(before.selected, 'segments');
     // 阶段文字只停留几毫秒，轮询会漏过并跨过多个批次；用 MutationObserver 抓第一次变化。
     await page.evaluate((stage) => new Promise((resolve, reject) => {
-      const el = document.querySelector('.main-scroll');
+      const el = document.querySelector('.wb-drawer-body');
       const timer = setTimeout(() => { observer.disconnect(); reject(new Error('阶段推进没有发生：' + stage)); }, 10000);
       const observer = new MutationObserver(() => {
         const node = el.querySelector('.prep-live-stage');
@@ -138,22 +139,22 @@ test('筹备运行中留在产出阅读区：阶段推进局部刷新，选中�
       observer.observe(el, { childList: true, subtree: true, characterData: true });
     }), before.stage);
     const after = await page.evaluate(() => {
-      const el = document.querySelector('.main-scroll');
+      const el = document.querySelector('.wb-drawer-body');
       return { keep: el.__noFullRender, top: el.scrollTop, selected: document.querySelector('.prep-tab[aria-selected="true"]')?.dataset.value, live: Boolean(document.querySelector('#formal-results-card .prep-live-reader')), tables: document.querySelectorAll('#formal-results-card').length };
     });
     assert.equal(after.keep, 'local', '阶段推进不能整页重绘');
-    assert.equal(after.top, before.top, '阶段推进保持主滚动位置');
+    assert.equal(after.top, before.top, '阶段推进保持抽屉滚动位置');
     assert.equal(after.selected, 'segments', '阶段推进保持选中的内容标签');
     assert.equal(after.live, true);
     assert.equal(after.tables, 1);
     assert.match(await page.locator('#formal-results-card .prep-live').innerText(), /AI 已用 \d+\/90 次/u);
 
     // 手动切到已完成的故事骨架：卡片局部替换，不整页重绘，焦点落到新标签。
-    await page.evaluate(() => { document.querySelector('.main-scroll').scrollTop = 0; });
+    await page.evaluate(() => { document.querySelector('.wb-drawer-body').scrollTop = 0; });
     await page.locator('.prep-tab[data-value="story"]').click();
     await page.locator('#formal-results-card .prep-content').getByText('当前工作内容').waitFor();
     const switched = await page.evaluate(() => ({
-      keep: document.querySelector('.main-scroll').__noFullRender,
+      keep: document.querySelector('.wb-drawer-body').__noFullRender,
       selected: document.querySelector('.prep-tab[aria-selected="true"]')?.dataset.value,
       focus: document.activeElement?.id,
     }));

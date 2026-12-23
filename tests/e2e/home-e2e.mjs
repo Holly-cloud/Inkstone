@@ -11,6 +11,7 @@ import { formalProject } from '../../src/project/formal-production.js';
 import { migrationProject } from '../../src/book-migration/migration-model.mjs';
 import { addRule } from '../../src/writing-rules/rules-model.mjs';
 import { cleanEnv, launchDesktop, readSnapshot, stopApp } from './helpers/desktop-session.mjs';
+import { openWorkbenchDrawer, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts');
@@ -83,11 +84,13 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       await form.locator('.step[data-step="info"]').waitFor();
       await form.getByLabel('书名').fill('新建隔离作品');
       await form.getByRole('button', { name: '新建作品' }).click();
-      await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+      await page.locator('.wb').waitFor();
       assert.equal(await page.locator('.page-title, .page-head').count(), 0);
+      assert.deepEqual(await page.locator('.wb [aria-label="写作准备"], .wb [aria-label="正文"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['写作准备', '正文']);
+      await openWorkbenchDrawer(page, 'basics');
       await page.getByText('作品信息还没填；可在「编辑作品」里补齐').waitFor();
-      assert.deepEqual(await page.getByRole('navigation', { name: '工作台导航' }).getByRole('button').allTextContents().then(items => items.slice(0, 2)), ['写作准备', '正文']);
       if (!data) await page.screenshot({ path: join(run, 'empty-writing-preparation.png') });
+      await closeWorkbenchDrawer(page);
       const saved = snapshot(dir);
       assert.equal(saved.projects[0].id, saved.projectId);
       assert.equal(saved.projects[0].title, '新建隔离作品');
@@ -171,16 +174,16 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
     }), [true, '2px', 'solid']);
     await card.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.page-main').waitFor();
-    assert.equal(await page.locator('.page-main').evaluate(node => node === document.activeElement), true);
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.wb').waitFor();
+    assert.equal(await page.locator('.wb').evaluate(node => node === document.activeElement), true);
+    await page.locator('.nav [data-value="workbench"]').click();
     assert.match(await page.locator('#chapter-heading').innerText(), /雾抵达之前/);
     assert.equal((snapshot(dir)).projects[0].updatedAt, stamp);
     await action(page, 'home').click();
     await card.waitFor();
     assert.equal(await card.evaluate((node) => node === document.activeElement), true);
     await pick(page, noChapters.id).click();
-    await page.locator('.nav [data-value="project"][aria-current="page"]').waitFor();
+    await page.locator('.nav [data-value="workbench"][aria-current="page"]').waitFor();
     assert.equal(await page.locator('#manuscript').count(), 0);
     assert.equal((snapshot(dir)).chapterId, '');
   });
@@ -312,7 +315,7 @@ test('现有切换器导入真实备份文件，保留可选字段', timeout, as
     assert.notEqual(imported.id, exported.id);
     for (const key of ['lastChapterId', 'updatedAt', 'premise', 'rules']) assert.deepEqual(imported[key], incoming[key], key);
     for (const key of ['writingBrief', 'povId']) assert.equal(imported.chapters[1][key], incoming.chapters[1][key], key);
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     assert.match(await page.locator('#chapter-heading').innerText(), /无人认领的信/);
   });
 });
@@ -320,7 +323,7 @@ test('现有切换器导入真实备份文件，保留可选字段', timeout, as
 test('保存失败阻止回首页，持久化正文和作品时间都不变', timeout, async () => {
   await desktop('save-failure', small, async (page, app, dir) => {
     await pick(page, book.id).click();
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.getByRole('button', { name: '手动微调' }).click();
     const text = '未保存的隔离正文';
     await app.evaluate(({ dialog, ipcMain }, unsaved) => {
@@ -360,7 +363,9 @@ test('开发者开关不向首页引入入口，试用作品只在工作台切�
     await action(page, 'switcher').click();
     await page.locator('dialog[open] [data-action="pick-project"][data-scope="' + trialDirectory + '"]').click();
     assert.match(await page.locator('.project-switch').innerText(), /仅试用目录的作品/);
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
+    await page.click('[data-action="wb-console-toggle"]');
+    await page.locator('.ai-control').waitFor();
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('model:generate');
       ipcMain.removeHandler('model:cancel');
@@ -455,17 +460,11 @@ test('作品类型标签：首页卡片、作品页、顶栏切换器与切换�
       assert.ok(fit.button[0] <= fit.button[1] + 1, JSON.stringify(fit));
     };
     const checkProject = async (book, kind, label) => {
-      const tag = page.locator('.prep-rail .kind-tag');
-      await tag.waitFor();
-      const info = await tagInfo(tag);
-      assert.equal(info.kind, kind);
-      assert.ok(info.text.includes(label), JSON.stringify(info));
-      assert.equal(info.sr, '作品类型：');
       await checkTopbar(kind, label);
     };
 
     await pick(page, plan.id).click();
-    await page.locator('.prep-rail').waitFor();
+    await page.locator('.wb').waitFor();
     await checkProject(plan, 'plan', '规划');
 
     await page.locator('.project-switch').click();
@@ -535,11 +534,11 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     assert.ok(offset > 0, 'home scroll must be exercised');
     await chosen.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.locator('#chapter-heading').waitFor();
     const widths = await page.locator('.writing-stage').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').map(parseFloat));
-    assert.equal(widths.length, 3, String(widths));
-    for (const [i, expected] of [206, 826, 344].entries()) assert.ok(Math.abs(widths[i] - expected) < 6, String(widths));
+    assert.equal(widths.length, 2, String(widths));
+    assert.ok(Math.abs(widths[0] - 176) <= 6 && widths[1] > 700, String(widths));
     await action(page, 'home').click();
     await chosen.waitFor();
     assert.deepEqual(await ids(), before);
@@ -729,7 +728,7 @@ test('新建作品：方案 A 固定 760×768、分步向导、第 1 步稳定�
 
     // 提交：正式档默认值落库
     await dialog.locator('[data-create-next]').click();
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await page.locator('.wb').waitFor();
     const saved = snapshot(dir).projects.find(book => book.title === '潮门档案');
     assert.ok(saved, '作品应写入隔离库');
     assert.equal(saved.genre, '悬疑');
@@ -741,8 +740,8 @@ test('新建作品：方案 A 固定 760×768、分步向导、第 1 步稳定�
     assert.equal(saved.production.callLimit, 90);
 
     // 编辑作品窗口未被带偏：宽度仍 544、无固定页脚占位，校验错误仍在 .dialog-body 内
-    await page.locator('.page-rail-item[data-value="basics"]').click();
-    await page.locator('[data-action="edit-project"]').first().click();
+    await openWorkbenchDrawer(page, 'basics');
+    await page.locator('.wb-secondary-drawer [data-action="edit-project"]').first().click();
     const editDialog = page.getByRole('dialog', { name: '编辑作品' });
     await editDialog.waitFor();
     const editInfo = await editDialog.evaluate((node) => {

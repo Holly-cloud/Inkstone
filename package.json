@@ -23,8 +23,10 @@
     "test:e2e:home": "node tests/e2e/home-e2e.mjs",
     "test:e2e:update": "node tests/e2e/update-e2e.mjs",
     "smoke": "node tests/e2e/desktop-smoke.mjs",
+    "manage:model-lines": "node tools/model-lines-manager/server.mjs",
     "measure:save": "node tools/diagnostics/save-latency.mjs",
     "dist:win": "node tools/build/check-builtin-key.mjs && install-electron && node tools/build/dist-win.mjs",
+    "dist:mac": "node tools/build/check-builtin-key.mjs && install-electron && electron-builder --mac",
     "preview:installer": "electron installer --demo"
   },
   "devDependencies": {
@@ -65,6 +67,17 @@
       "shortcutName": "纸间Inkstone",
       "uninstallDisplayName": "纸间Inkstone ${version}",
       "include": "installer.nsh"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "artifactName": "Inkstone-${version}-mac-${arch}.${ext}",
+      "category": "public.app-category.productivity",
+      "icon": "design/icon/inkstone-icon-1024.png",
+      "minimumSystemVersion": "13.0",
+      "identity": "-",
+      "hardenedRuntime": false
     }
   }
 }

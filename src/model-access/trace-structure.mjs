@@ -18,7 +18,7 @@ const fieldSources = {
   inputs: '计划交接', keys: '计划交接', '计划假设，未确认实现': '计划交接', handoffs: '计划交接',
   request: '作者指令', guidance: '作者指令',
   view: '工作台界面', workspaceProjects: '工作台索引', chapters: '工作台索引', currentChapter: '软件定位标识',
-  totalChapters: '工作台索引', hasPendingDraft: '工作台状态',
+  totalChapters: '工作台索引',
   projectId: '软件定位标识', chapterId: '软件定位标识', batchId: '软件定位标识', attemptId: '软件定位标识',
   planVersion: '软件定位标识', revision: '软件定位标识', version: '格式版本',
   targets: '形态校验命中', round: '任务参数',
@@ -43,7 +43,7 @@ const fieldLabels = {
   inputs: '计划交接引用', keys: '计划交接键', '计划假设，未确认实现': '计划假设（未确认实现）', handoffs: '计划交接',
   request: '作者指令', guidance: '本轮续写要求',
   view: '当前界面位置', workspaceProjects: '其他作品', chapters: '章节索引', currentChapter: '当前章节 ID',
-  totalChapters: '章节总数', hasPendingDraft: '是否已有待审稿',
+  totalChapters: '章节总数',
   projectId: '作品 ID', chapterId: '章节 ID', batchId: '批次 ID', attemptId: '尝试 ID',
   planVersion: '计划版本', revision: '章节版本', version: '格式版本',
   targets: '命中段落与规则', round: '修复轮次',
@@ -53,10 +53,9 @@ const fieldLabels = {
 
 // 各任务回包里，软件认得的字段 -> [结构名, 接下来去哪儿]
 const receiveFields = {
-  'formal-chapter': { text: ['正文', '通过检查后进入待审稿候选，由作者通过审阅'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
+  'formal-chapter': { text: ['正文', '通过检查后自动应用为最新正文'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
   'formal-prose-repair': { paragraphs: ['段落改写', '只替换命中段落后复验整章'] },
   'formal-handoff': { handoffs: ['交接候选', '按正文原句核验，成功后写入'], facts: ['事实候选', '按正文原句核验后更新事实账本'], characters: ['角色状态候选', '按正文原句核验后更新角色状态'], mentions: ['他人转述候选', '按正文原句核验后更新转述线索'] },
-  'formal-approval-extract': { handoffs: ['交接候选', '按候选正文原句核验，通过审阅时原子写入'], facts: ['事实候选', '按候选正文原句核验后随通过审阅入账'], characters: ['角色状态候选', '按候选正文原句核验后随通过审阅更新'], mentions: ['他人转述候选', '按候选正文原句核验后随通过审阅更新'] },
   'formal-prepare': { result: ['计划候选', '保存为工作内容，六类齐备并通过校验后自动应用'] },
   assistant: {
     message: ['助手回复', '直接显示给作者'],
@@ -83,9 +82,9 @@ const receiveFields = {
 
 // 纯文本回包 -> [结构名, 接下来去哪儿]
 const textDestinations = {
-  'formal-chapter': ['正文', '通过检查后进入待审稿候选，由作者通过审阅'],
+  'formal-chapter': ['正文', '通过检查后自动应用为最新正文'],
   'formal-prose-repair': ['段落改写', '只替换命中段落后复验整章'],
-  draft: ['正文候选', '进入本章待审区，未写入正文'],
+  draft: ['正文候选', '通过自动校验后写入正文'],
   review: ['审阅建议', '只给作者看，不通过也不退回'],
   outline: ['每章写作安排候选', '写入前由作者确认'],
   brainstorm: ['构思建议', '只给作者看，供作者挑选'],
@@ -94,11 +93,10 @@ const textDestinations = {
   extract: ['信息点（纯文本）', '只给作者看，不写入资料'],
   'rule-complete': ['规则补全', '填回作者正在写的规则草稿'],
   'rule-polish': ['规则建议', '作者采用后才保存'],
-  'trial-chapter': ['试用章节正文', '进入试用章待审区'],
+  'trial-chapter': ['试用章节正文', '自动写入试用章正文'],
   assistant: ['助手回复', '直接给作者看'],
   'formal-prepare': ['计划候选', '保存为工作内容，六类齐备并通过校验后自动应用'],
   'formal-handoff': ['交接结果', '核验后更新本章资料'],
-  'formal-approval-extract': ['交接结果', '通过审阅时与正本同一事务写入'],
 };
 
 const unknownSource = '未登记来源';

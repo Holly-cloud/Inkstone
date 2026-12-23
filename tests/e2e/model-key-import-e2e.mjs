@@ -19,7 +19,7 @@ fs.mkdirSync(artifacts, { recursive: true });
 const fakePa = 'synthetic-import-pa-00000001';
 const fakeBl = 'synthetic-import-bl-00000002';
 const fakePaSecond = 'synthetic-import-pa-00000003';
-const fakeGcExisting = 'synthetic-gc-existing-00004';
+const fakeBlExisting = 'synthetic-bl-existing-00004';
 const fakeUnknown = 'synthetic-import-unknown-00005';
 const fakeJsonText = 'synthetic-not-json-00006';
 
@@ -70,11 +70,12 @@ try {
   assert.equal(await importButton.isEnabled(), true);
   await page.screenshot({ path: path.join(artifacts, 'model-import-after-entry.png') });
 
-  // 先保存 GC 线路已有密钥，后续导入只覆盖文件点名的线路，GC 必须原样保留。
-  await page.locator('#model-key-input-gc').fill(fakeGcExisting);
-  await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
-  await cardStatus('gc').filter({ hasText: '已配置' }).waitFor();
-  const beforeImport = await statuses();
+  // 先保存 BL 线路已有密钥；后续无效导入不能覆盖已存密钥。
+  await page.locator('[data-gateway="bl"]').getByRole('radio', { name: '自定义密钥', exact: true }).check();
+  await page.locator('#model-key-input-bl').waitFor();
+  await page.locator('#model-key-input-bl').fill(fakeBlExisting);
+  await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
+  await cardStatus('bl').filter({ hasText: '已配置' }).waitFor();
 
   const multiFile = writeImport('builtin-key.json', { apiKey: fakePa, gatewayKeys: { bl: fakeBl } });
   await setDialog(multiFile);
@@ -82,17 +83,15 @@ try {
   await toast.filter({ hasText: '已导入密钥：Pa 线路、BL 线路。' }).waitFor();
   assert.equal(await cardStatus('pa').innerText(), '已配置');
   assert.equal(await cardStatus('bl').innerText(), '已配置');
-  assert.equal(await cardStatus('gc').innerText(), '已配置');
   assert.equal(await page.locator('[data-gateway="pa"]').getByRole('radio', { name: '自定义密钥', exact: true }).isChecked(), true);
   assert.equal(await page.locator('[data-gateway="bl"]').getByRole('radio', { name: '自定义密钥', exact: true }).isChecked(), true);
   assert.deepEqual(await statuses(), {
     pa: { mode: 'live', credential: 'user', selected: 'user', saved: true },
-    gc: { mode: 'live', credential: 'user', selected: 'user', saved: true },
     bl: { mode: 'live', credential: 'user', selected: 'user', saved: true },
   });
   assert.equal(config().localKeySource, 'user');
   assert.equal(config().gatewayKeySources.bl, 'user');
-  await assertNoLeak([fakePa, fakeBl, fakeGcExisting]);
+  await assertNoLeak([fakePa, fakeBl, fakeBlExisting]);
   await page.screenshot({ path: path.join(artifacts, 'model-import-after-success.png') });
 
   // 导入的密钥参与实际连通性检查：Pa 线路与 BL 线路各发一次请求，请求头带上文件中的新密钥。
@@ -106,23 +105,23 @@ try {
   await panel.getByText('检查成功', { exact: false }).waitFor();
   assert.equal((await app.evaluate(() => globalThis.diagnosisRequests.at(-1))).headers.Authorization, 'Bearer ' + fakeBl);
 
-  // 文件里有一条无效与一条未知线路：有效的 Pa 导入，其余不导入，GC 已存密钥不被无效值覆盖。
-  const partialFile = writeImport('partial-key.json', { apiKey: fakePaSecond, gatewayKeys: { gc: 'short', mystery: fakeUnknown } });
+  // 文件里有一条无效与一条未知线路：有效的 Pa 导入，其余不导入，BL 已存密钥不被无效值覆盖。
+  const beforePartial = await statuses();
+  const partialFile = writeImport('partial-key.json', { apiKey: fakePaSecond, gatewayKeys: { bl: 'short', mystery: fakeUnknown } });
   await setDialog(partialFile);
   await clickImport();
-  await toast.filter({ hasText: '已导入：Pa 线路；未导入：GC 线路（密钥格式无效）、mystery（不是已知线路）' }).waitFor();
+  await toast.filter({ hasText: '已导入：Pa 线路；未导入：BL 线路（密钥格式无效）、mystery（不是已知线路）' }).waitFor();
   const partialStatus = await statuses();
   assert.equal(partialStatus.pa.mode, 'live');
   assert.equal(partialStatus.pa.saved, true);
-  assert.deepEqual(partialStatus.gc, beforeImport.gc, 'GC 线路密钥状态不变');
-  assert.equal(partialStatus.bl.mode, 'live');
-  await assertNoLeak([fakePaSecond, fakeUnknown, fakeGcExisting]);
+  assert.deepEqual(partialStatus.bl, beforePartial.bl, 'BL 线路密钥状态不变');
+  await assertNoLeak([fakePaSecond, fakeUnknown, fakeBlExisting]);
   await page.screenshot({ path: path.join(artifacts, 'model-import-after-partial.png') });
-  await panel.locator('select').selectOption('gc');
+  await panel.locator('select').selectOption('bl');
   await panel.getByRole('button', { name: '检查连通性' }).click();
   for (let attempt = 0; attempt < 100 && (await app.evaluate(() => globalThis.diagnosisRequests?.length ?? 0)) < 3; attempt++) await page.waitForTimeout(30);
-  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 3, 'GC 检查已发出');
-  assert.equal((await app.evaluate(() => globalThis.diagnosisRequests.at(-1))).headers.Authorization, 'Bearer ' + fakeGcExisting, 'GC 仍使用导入前保存的密钥');
+  assert.equal(await app.evaluate(() => globalThis.diagnosisRequests.length), 3, 'BL 检查已发出');
+  assert.equal((await app.evaluate(() => globalThis.diagnosisRequests.at(-1))).headers.Authorization, 'Bearer ' + fakeBl, 'BL 仍使用导入后保存的密钥');
 
   // 全部无效：明确中文错误，不改变已存密钥，也不回显文件里的密钥值。
   const invalidFile = writeImport('invalid-key.json', { apiKey: 'bad key', gatewayKeys: {} });
@@ -157,7 +156,7 @@ try {
   await app.close();
   app = null;
   const stored = filesUnder(profile).map((file) => fs.readFileSync(file).toString('latin1')).join('\n');
-  for (const key of [fakePaSecond, fakeBl, fakeGcExisting]) assert.equal(stored.includes(key), true, '关闭后密钥以明文保存在数据目录：' + key);
+  for (const key of [fakePaSecond, fakeBl]) assert.equal(stored.includes(key), true, '关闭后密钥以明文保存在数据目录：' + key);
   for (const key of [fakeUnknown, fakeJsonText, 'bad key']) assert.equal(stored.includes(key), false, '未导入的无效内容不落盘：' + key);
   console.log('✓ 导入密钥文件：入口、多线路导入、状态刷新、连通性、部分无效、全无效、非 JSON、大小限制、取消与界面不回显');
 } finally {

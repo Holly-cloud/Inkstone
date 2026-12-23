@@ -55,10 +55,10 @@ export function preparationSaveViolation(previousDb, nextDb, activeKindsByBook =
       if (after && !same(chapterPlanFields(chapter), chapterPlanFields(after)) && !has(kinds, 'prepare', 'append')) return 'AI 正在生成或改写，本批结束前不能改动每章写作安排。';
     }
     const prevM = prev.migration ?? {}, nextM = next.migration ?? {};
-    if (!same(prevM.profile, nextM.profile) && !kinds.has('migration-analysis')) return '旧书分析正在进行，暂时不能改动旧书结构。';
+    if (!same(prevM.profile, nextM.profile) && !kinds.has('migration-analysis')) return 'AI 读书正在进行，暂时不能改动旧书结构。';
     if (!same(prevM.confirmedMapping, nextM.confirmedMapping) || !same(prevM.settingsSeed, nextM.settingsSeed)) return 'AI 正在生成或改写，本批结束前不能改动新书设定。';
     if (!same(prevM.mapping, nextM.mapping) && !kinds.has('migration-map')) return 'AI 正在生成或改写，本批结束前不能改动新书设定。';
-    if (!same(prevM.analysis, nextM.analysis) && !has(kinds, 'migration-analysis', 'migration-map')) return 'AI 正在生成或改写，本批结束前不能改动旧书分析。';
+    if (!same(prevM.analysis, nextM.analysis) && !has(kinds, 'migration-analysis', 'migration-map')) return 'AI 正在生成或改写，本批结束前不能改动 AI 读书进度。';
   }
   return '';
 }

@@ -16,10 +16,16 @@ Inkstone（中文名「纸间」）是本地优先的 Windows 长篇小说写作
 - 全局助手操作分为 read（直接执行）、write（展示操作与影响范围，经作者确认后执行）和 destructive（不向模型开放，仅限人工操作）。
 - 当前决定：维持 `0.3.x`、Windows x64、本地数据和未签名安装包的发布约定。沿用授权网关和任务到模型的映射，不自行改线。
 
+## 结构落点
+
+本项目源码按使用场景组织在 `src/`，落点判断以本文件「入口与边界」为准；与通用约定冲突时以本项目规则为准，并在本节登记例外。
+
 ## 入口与边界
 
 - 正常开发与人工验收：`npm run desktop`。不要用试用工作区替代人工正常验收。`src/desktop/main.mjs` 启动应用，`src/desktop/preload.cjs` 暴露白名单接口，`src/workspace/index.html` 和 `workbench.js` 组装界面。
 - 正文与章节资料看 `src/manuscript/`；大纲、章节和目录看 `src/chapters/`；作品、资料、伏笔、段落审阅、写作规则和作品迁移找 `src/` 下对应功能目录。公共 UI 在 `src/shared/ui/`，模型线路与传输在 `src/model-access/`。
+- 界面复用：表单控件、提示条、卡片与按钮组先查共享区——渲染助手在 `src/shared/ui/`（`fields.js` 的字段/分组/计数反馈、`dom.js` 的按钮/提示条/按钮组），样式在 `src/workspace/ui/patterns/`（如 `form-controls.css`、`feedback.css`）。新界面统一复用，缺少的补进共享区再使用，不要临时拼裸 `input` / `textarea` / `select` 或一次性控件样式；新增样式或脚本文件要同步登记到 `src/workspace/assets.mjs`。
+- 长页面/多分区阅读页的侧栏设计：信息量大、分节较多的长页面或阅读页优先采用共享信息侧栏布局，用侧栏约束信息、保持页面规整，不要每页自造目录或导航。渲染入口是 `src/shared/ui/info-rail.js`（`infoRail` / `infoRailLayout` / `syncInfoRails`），样式入口是 `src/workspace/ui/patterns/info-rail.css`：桌面端在主内容区旁提供 sticky 本页目录（序号、来源/状态标签、当前节高亮）与概览摘要；语义用 `nav` + `aria-label` + `aria-current="location"`，目录项为可聚焦链接并支持方向键；点击目录项滚动并聚焦对应分节，滚动时高亮当前节，页面重绘后由 `syncInfoRails` 恢复高亮与折叠状态，不抢焦点、不打断改写或按节编辑流程；窄屏（≤1159px，含 760）折叠为顶部可展开目录，不挤压正文、不遮挡顶部操作与底部按钮。`infoRail` 还提供常驻操作槽：`lead`（侧栏顶部常驻入口，如改写笔形按钮）、`meta`（侧栏内可折叠的紧凑元信息）与 `actions`（底部固定主操作区）；长页面/阅读页的最终操作区（进入下一步、返回修改、重新生成等）应常驻在侧栏操作区或窄屏常驻操作条，关键入口不依赖用户滑到页面最底部才能看见和点击，页面底部不再重复整套操作区；主按钮不折叠，窄屏折叠目录时仍保持可见可点，元信息可折叠但不得挤走主按钮。新页面直接复用该布局与操作槽并在渲染后调用 `syncInfoRails`。
 - `tools/` 是浏览器调试、试用和诊断入口；`tests/` 是回归与夹具；`docs/history/` 存放历史验收记录。移动文件时一起检查渲染资源、桌面打包、测试及文档。
 
 ## 项目数据与验证

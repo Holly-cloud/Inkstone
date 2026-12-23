@@ -14,7 +14,7 @@ export const MIGRATION_CHOICES = Object.freeze({
 });
 export const MIGRATION_CHOICE_LIST = Object.freeze(Object.values(MIGRATION_CHOICES));
 export const migrationStageLabels = Object.freeze({ import: '未导入旧书', parsed: '旧书已导入', analyzed: '旧书结构已确认', confirmed: '新书设定已确认', cleared: '旧书副本已删除', none: '非参考旧书作品' });
-export const migrationStageSteps = Object.freeze(['import', 'analyzed', 'confirmed']);
+export const MIGRATION_STEP_LABELS = Object.freeze(['导入旧书', 'AI 读书', '新书设定', '准备与写作']);
 
 export function isMigrationChoice(choice) { return Object.hasOwn(MIGRATION_CHOICES, choice); }
 export function isMigrationProject(book) { return Boolean(book && typeof book === 'object' && book.migration && typeof book.migration === 'object'); }
@@ -47,7 +47,7 @@ export function migrationCallLimitFor(choice, count = 0) {
 export function formalPreparationEstimateForCount(count) {
   const n = Math.max(1, Number.isInteger(count) ? count : 1);
   const segments = Math.ceil(n / 20), outlines = Math.ceil(n / 5);
-  return { chapters: n, segments, outlines, batches: 4 + segments + outlines, calls: 4 + segments + outlines, callLimit: migrationCallLimitFor('migrationSource', n) };
+  return { chapters: n, segments, outlines, batches: 4 + segments + outlines, calls: 4 + segments + outlines };
 }
 
 export function migrationProject(details, choice) {
@@ -72,6 +72,12 @@ export function migrationStage(book) {
 }
 export function migrationStepOf(stage) {
   return stage === 'confirmed' ? 4 : stage === 'analyzed' ? 3 : stage === 'parsed' || stage === 'cleared' ? 2 : 1;
+}
+// 完成态只看真实阶段（旧书导入 / 结构确认 / 设定确认），与当前浏览到哪一步无关。
+export function migrationStepDone(stage, step) {
+  return (step === 1 && (stage === 'parsed' || stage === 'analyzed' || stage === 'confirmed'))
+    || (step === 2 && (stage === 'analyzed' || stage === 'confirmed'))
+    || (step === 3 && stage === 'confirmed');
 }
 
 // ---------- 分析批次规划与预算估算 ----------
@@ -113,7 +119,24 @@ export function estimateMigrationCalls(chapters) {
   const merge = extract <= 1 ? 1 : groups + (groups > 1 ? 1 : 0);
   const abstract = 1, map = 1;
   const estimated = extract + merge + abstract + map;
-  return { extract, merge, abstract, map, estimated, callLimit: estimated + 3 + Math.ceil(extract / 3), effectiveChapters: (chapters ?? []).filter(c => !c.ignored).length };
+  return { extract, merge, abstract, map, estimated, effectiveChapters: (chapters ?? []).filter(c => !c.ignored).length };
+}
+
+// 分析阶段与整体进度只从已保存的 progress 推导，卡片与任务视图共用同一份口径。
+export function migrationAnalysisStatus(analysis) {
+  const progress = analysis?.progress ?? {};
+  const extract = progress.extract, merge = progress.merge;
+  if (analysis?.state === 'done' || progress.abstract?.done) return { stage: 'abstract', phase: 'AI 读书完成', percent: 100, done: 1, total: 1 };
+  if (!extract || !(extract.total > 0)) return { stage: 'prepare', phase: '准备 AI 读书', percent: 0, done: 0, total: 0 };
+  const part = (item) => item && item.total > 0 ? Math.min(1, Math.max(0, (item.done ?? 0) / item.total)) : 0;
+  const stage = progress.stage || (extract.done < extract.total ? 'extract' : merge ? (merge.done < merge.total ? 'merge' : 'abstract') : 'extract');
+  if (stage === 'merge' && merge) {
+    const done = merge.done ?? 0, total = Math.max(1, merge.total ?? 1);
+    return { stage: 'merge', phase: '合并笔记（第 ' + Math.min(done + 1, total) + '/' + total + ' 批）', percent: 60 + Math.round(part(merge) * 25), done, total };
+  }
+  if (stage === 'abstract') return { stage: 'abstract', phase: '抽象旧书结构', percent: 85, done: merge?.done ?? 0, total: Math.max(1, merge?.total ?? 1) };
+  const done = extract.done ?? 0, total = extract.total;
+  return { stage: 'extract', phase: done < total ? '抽取第 ' + (done + 1) + '/' + total + ' 批' : '整理章节笔记', percent: Math.round(part(extract) * 60), done, total };
 }
 
 // ---------- 原书元数据与阶段 ----------
@@ -349,30 +372,282 @@ export function checkPlanLeak(text, sourceText, forbidden = [], { minRun = 12 } 
 
 // ---------- 新设定与重构映射 ----------
 const MAPPING_STRATEGY = '守住节奏与爽点位';
+export const SETTINGS_LIMITS = Object.freeze({ newGenre: 60, premise: 2400, worldDirection: 1200, protagonist: 1200, characters: 1600 });
+// 作者亲手写的短创意：不参与 AI 补全字段，只作为 AI 与重构方案的优先约束保存。
+export const SETTINGS_IDEA_LIMIT = 600;
+export const SETTINGS_AI_FIELDS = Object.freeze(['newGenre', 'premise', 'worldDirection', 'protagonist', 'characters']);
+const SETTINGS_FIELD_LABELS = Object.freeze({ newGenre: '新题材', premise: '新书的主线与结局', worldDirection: '世界设定方向', protagonist: '主角起点', characters: '主要角色方向' });
+const SETTINGS_MIN_LENGTHS = Object.freeze({ newGenre: 2, premise: 60, worldDirection: 30, protagonist: 20, characters: 30 });
+const GENERIC_SETTINGS_TEXT = /^(?:一个|一段|一场)?(?:(?:精彩|热血|励志|宏大|感人|有趣|惊险|刺激|充满挑战|跌宕起伏|扣人心弦)(?:的)?)+(?:故事|世界|冒险|旅程|小说|人生|传奇)?$/u;
+
+export function settingsMissingAiFields(settings) {
+  const obj = settings && typeof settings === 'object' ? settings : {};
+  return SETTINGS_AI_FIELDS.filter(key => !String(obj[key] ?? '').trim());
+}
+
+// 本次点击真正需要 AI 生成/重写的字段：只有被用户亲手写过（来源 user 且有内容）的字段才保留；
+// 旧 AI 字段与无来源记录的旧内容在「和 AI 一起写 / 全部交给 AI」里都必须重新生成。
+export function settingsAiTargets(settings, { sources = {}, mode = 'self' } = {}) {
+  const obj = settings && typeof settings === 'object' ? settings : {};
+  const src = sources && typeof sources === 'object' ? sources : {};
+  const isUser = key => src[key] === 'user' && Boolean(String(obj[key] ?? '').trim());
+  if (mode === 'hybrid') {
+    const targets = ['premise', 'worldDirection', 'protagonist', 'characters'].filter(key => !isUser(key));
+    if (!String(obj.newGenre ?? '').trim()) targets.unshift('newGenre');
+    return targets;
+  }
+  if (mode === 'ai') return SETTINGS_AI_FIELDS.filter(key => !isUser(key));
+  return settingsMissingAiFields(obj);
+}
+
+function settingsReplyContainer(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) return raw.settings;
+  if (raw.result && typeof raw.result === 'object' && !Array.isArray(raw.result)) {
+    if (raw.result.settings && typeof raw.result.settings === 'object' && !Array.isArray(raw.result.settings)) return raw.result.settings;
+    return raw.result;
+  }
+  return raw;
+}
+
+// AI 填写新书设定只接收请求字段：缺项、超长、空泛、重复填充、命中规避内容或与旧书原文重合都整包拒绝，避免半截脏数据进表单。
+export function validateAiSettingsReply(raw, { requested = SETTINGS_AI_FIELDS, forbidden = [], sourceText = '' } = {}) {
+  const container = settingsReplyContainer(raw);
+  if (!container) return { ok: false, code: 'structure', reason: '模型返回的新书设定格式无效。', settings: null };
+  const fields = (Array.isArray(requested) && requested.length ? requested : SETTINGS_AI_FIELDS).filter(key => Object.hasOwn(SETTINGS_LIMITS, key));
+  if (!fields.length) return { ok: false, code: 'structure', reason: '没有可填写的字段。', settings: null };
+  const out = {}, problems = [], terms = forbiddenTerms(forbidden);
+  let code = 'structure';
+  for (const key of fields) {
+    const label = SETTINGS_FIELD_LABELS[key];
+    if (!Object.hasOwn(container, key)) { problems.push('缺少「' + label + '」'); continue; }
+    const value = container[key];
+    if (typeof value !== 'string' || !value.trim()) { problems.push('「' + label + '」为空或不是文字'); continue; }
+    const text = value.trim();
+    if (text.length > SETTINGS_LIMITS[key]) { problems.push('「' + label + '」超过 ' + SETTINGS_LIMITS[key] + ' 字上限'); continue; }
+    const bare = text.replace(/[\s，。,.!！?？、;；:："'“”‘’（）()]/gu, '');
+    if (text.length < (SETTINGS_MIN_LENGTHS[key] ?? 1) || !bare || GENERIC_SETTINGS_TEXT.test(bare)) { problems.push('「' + label + '」过于空泛'); code = 'semantic'; continue; }
+    const compact = text.replace(/\s+/gu, '');
+    if (compact.length >= 30 && new Set(compact).size / compact.length < 0.12) { problems.push('「' + label + '」内容重复空泛'); code = 'semantic'; continue; }
+    const norm = normalizeForOverlap(text);
+    const hit = terms.find(term => { const n = normalizeTerm(term); return n.length >= 2 && (norm.includes(n) || text.toLowerCase().includes(term.toLowerCase())); });
+    if (hit) { problems.push('「' + label + '」包含不想保留的内容「' + hit + '」'); code = 'semantic'; continue; }
+    out[key] = text;
+  }
+  if (problems.length) return { ok: false, code, reason: problems[0] + '。', settings: null };
+  if (sourceText) {
+    const leak = checkPlanLeak(Object.values(out).join('\n'), sourceText, [], { minRun: 12 });
+    if (leak.hard) return { ok: false, code: 'semantic', reason: '模型返回的新书设定与旧书原文重合。', settings: null };
+  }
+  return { ok: true, code: '', reason: '', settings: out };
+}
+
 export function normalizeSettings(raw) {
-  const obj = raw && typeof raw === 'object' ? raw : {};
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   return {
-    newGenre: str(obj.newGenre, 60), premise: str(obj.premise, 2400), worldDirection: str(obj.worldDirection, 1200),
-    protagonist: str(obj.protagonist, 1200), characters: str(obj.characters, 1600), forbidden: str(obj.forbidden, 600),
-    strategy: str(obj.strategy, 60) || MAPPING_STRATEGY,
+    idea: mappingText(obj.idea, SETTINGS_IDEA_LIMIT),
+    newGenre: mappingText(obj.newGenre, 60), premise: mappingText(obj.premise, 2400), worldDirection: mappingText(obj.worldDirection, 1200),
+    protagonist: mappingText(obj.protagonist, 1200), characters: mappingText(obj.characters, 1600), forbidden: mappingText(obj.forbidden, 600),
+    strategy: mappingText(obj.strategy, 60) || MAPPING_STRATEGY,
   };
 }
 
+export const SETTINGS_ANNOTATION_FIELDS = Object.freeze(['newGenre', 'idea', 'premise', 'worldDirection', 'protagonist', 'characters', 'forbidden']);
+export const SETTINGS_ANNOTATION_LIMITS = Object.freeze({ count: 200, quote: 600, note: 1000 });
+
+// 设定批注：与字段和所选原文片段关联；原文被改后仍保留记录，由界面判断是否失效。
+export function normalizeSettingsAnnotations(raw) {
+  return array(raw).slice(0, SETTINGS_ANNOTATION_LIMITS.count).map((row, at) => {
+    const obj = row && typeof row === 'object' ? row : {};
+    const field = SETTINGS_ANNOTATION_FIELDS.includes(obj.field) ? obj.field : '';
+    const quote = str(obj.quote, SETTINGS_ANNOTATION_LIMITS.quote);
+    const note = str(obj.note, SETTINGS_ANNOTATION_LIMITS.note);
+    if (!field || !quote || !note) return null;
+    const atText = str(obj.at, 80), updatedAt = str(obj.updatedAt, 80);
+    return { id: str(obj.id, 80) || 'ann-' + (at + 1), field, quote, note, ...(atText ? { at: atText } : {}), ...(updatedAt ? { updatedAt } : {}) };
+  }).filter(Boolean);
+}
+
+// 模型可能把字段返回成数组、对象、单数键或别名（solution/cost/worldRule/payoff_design...）：取可见文字并保留有效内容，不静默清空。
+const MAPPING_KEY_ALIASES = Object.freeze({
+  worldRules: ['worldRules', 'world_rules', 'worldRule', 'world_rule', 'rules', 'ruleSet', 'rule_set'],
+  conflict: ['conflict', 'conflicts', 'coreConflict', 'core_conflict', 'mainConflict', 'main_conflict', 'centralConflict', 'central_conflict'],
+  solutions: ['solutions', 'solution', 'howToSolve', 'how_to_solve', 'resolution', 'resolutions', 'solve'],
+  costs: ['costs', 'cost', 'price', 'prices', 'sacrifice', 'sacrifices', 'victoryCost', 'victory_cost', 'costOfVictory', 'cost_of_victory'],
+  consequences: ['consequences', 'consequence', 'impact', 'impacts', 'effects', 'effect', 'outcomes', 'outcome', 'aftermath'],
+  characters: ['characters', 'character', 'roles', 'roleCards', 'role_cards', 'cast', 'characterList', 'character_list'],
+  payoffDesign: ['payoffDesign', 'payoff_design', 'payoffChains', 'payoff_chains', 'payoffs', 'payoff', 'payoffPlan', 'payoff_plan'],
+  notes: ['notes', 'note', 'remarks', 'remark', 'comments', 'comment'],
+});
+const MAPPING_ROW_KEYS = Object.freeze({
+  slotId: ['slotId', 'slot_id', 'roleId', 'role_id', 'roleSlotId', 'role_slot_id', 'id'],
+  name: ['name', 'characterName', 'character_name', 'character', 'title', 'label'],
+  motivation: ['motivation', 'goal', 'desire', 'want', 'function', 'role', 'pursuit'],
+  obstacle: ['obstacle', 'block', 'conflict', 'difficulty', 'challenge'],
+  arc: ['arc', 'growth', 'change', 'development', 'storyArc', 'story_arc'],
+  chainId: ['chainId', 'chain_id', 'payoffId', 'payoff_id', 'id', 'chain'],
+  setup: ['setup', 'hook', 'foreshadow', 'foreshadowing', 'background', 'premise'],
+  pressure: ['pressure', 'conflict', 'tension', 'build', 'development', 'struggle'],
+  payoff: ['payoff', 'payoffText', 'payoff_text', 'resolution', 'reward', 'result', 'climax'],
+  upgrade: ['upgrade', 'escalation', 'escalate', 'upgradeText', 'upgrade_text', 'next', 'growth'],
+});
+const MAPPING_VISIBLE_KEYS = Object.freeze(['text', 'content', 'value', 'detail', 'description', 'desc', 'label', 'name', 'title', 'summary', 'body', 'item', 'rule', 'setup', 'payoff', 'upgrade', 'note', 'notes']);
+
+function flattenVisibleText(value, depth = 0) {
+  if (value == null || depth > 4) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'boolean') return '';
+  if (Array.isArray(value)) return value.map(item => flattenVisibleText(item, depth + 1)).filter(Boolean).join('\n');
+  if (typeof value === 'object') {
+    const picked = [];
+    for (const key of MAPPING_VISIBLE_KEYS) {
+      if (!Object.hasOwn(value, key)) continue;
+      const text = flattenVisibleText(value[key], depth + 1);
+      if (text && !picked.includes(text)) picked.push(text);
+    }
+    if (picked.length) return picked.join('；');
+    const rest = [];
+    for (const key of Object.keys(value)) {
+      const text = flattenVisibleText(value[key], depth + 1);
+      if (text && !rest.includes(text)) rest.push(text);
+    }
+    if (rest.length) return rest.join('；');
+    try { const json = JSON.stringify(value); return json && json !== '{}' && json !== '[]' ? json : ''; } catch { return ''; }
+  }
+  return '';
+}
+
+function mappingText(value, limit = 600) {
+  return flattenVisibleText(value).trim().slice(0, limit);
+}
+
+function pickAlias(obj, keys) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+  for (const key of keys) {
+    if (!Object.hasOwn(obj, key)) continue;
+    const value = obj[key];
+    if (value == null) continue;
+    if (typeof value === 'string' && !value.trim()) continue;
+    if (Array.isArray(value) && !value.length) continue;
+    return value;
+  }
+  return undefined;
+}
+
+function mappingField(obj, keys, limit = 600) {
+  return mappingText(pickAlias(obj, keys), limit);
+}
+
+function mappingList(value, itemLimit = 300, count = 30) {
+  const rows = [];
+  const push = (item) => {
+    if (rows.length >= count) return;
+    const text = flattenVisibleText(item).trim().slice(0, itemLimit);
+    if (text) rows.push(text);
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (rows.length >= count) break;
+      if (typeof item === 'string') for (const line of item.split(/\r?\n/u)) push(line);
+      else push(item);
+    }
+  } else if (value != null) {
+    const flat = flattenVisibleText(value);
+    for (const line of flat.split(/\r?\n/u)) push(line);
+  }
+  return rows;
+}
+
+function mappingPipeRow(text, keys) {
+  const parts = String(text).split('|').map(part => part.trim());
+  if (parts.length < 2) return null;
+  return Object.fromEntries(keys.map((key, index) => [key, (parts[index] ?? '').slice(0, key === 'arc' || key === 'upgrade' || key === 'motivation' || key === 'obstacle' || key === 'setup' || key === 'pressure' || key === 'payoff' ? 240 : key === 'name' ? 80 : 60)]));
+}
+
+function normalizeCharacters(value) {
+  const rows = [];
+  const MAX = 24;
+  const add = (row) => {
+    if (rows.length >= MAX || !row) return;
+    const item = { slotId: String(row.slotId ?? '').trim().slice(0, 60), name: String(row.name ?? '').trim().slice(0, 80),
+      motivation: String(row.motivation ?? '').trim().slice(0, 240), obstacle: String(row.obstacle ?? '').trim().slice(0, 240), arc: String(row.arc ?? '').trim().slice(0, 240) };
+    if (item.slotId || item.name || item.motivation || item.obstacle || item.arc) rows.push(item);
+  };
+  const fromItem = (item) => {
+    if (item == null) return;
+    if (typeof item === 'string' || typeof item === 'number') {
+      const raw = String(item).trim();
+      if (!raw) return;
+      const piped = mappingPipeRow(raw, ['slotId', 'name', 'motivation', 'obstacle', 'arc']);
+      if (piped) return add(piped);
+      return add({ slotId: '', name: raw.slice(0, 80), motivation: '', obstacle: '', arc: raw.slice(80, 320) });
+    }
+    if (Array.isArray(item)) return fromItem(item.map(part => flattenVisibleText(part)).filter(Boolean).join('|'));
+    if (typeof item !== 'object') return;
+    const row = {
+      slotId: mappingField(item, MAPPING_ROW_KEYS.slotId, 60), name: mappingField(item, MAPPING_ROW_KEYS.name, 80),
+      motivation: mappingField(item, MAPPING_ROW_KEYS.motivation, 240), obstacle: mappingField(item, MAPPING_ROW_KEYS.obstacle, 240), arc: mappingField(item, MAPPING_ROW_KEYS.arc, 240),
+    };
+    if (row.slotId || row.name || row.motivation || row.obstacle || row.arc) return add(row);
+    const flat = flattenVisibleText(item).trim();
+    if (flat) add({ slotId: '', name: flat.slice(0, 80), motivation: '', obstacle: '', arc: flat.slice(80, 320) });
+  };
+  if (Array.isArray(value)) value.forEach(fromItem);
+  else if (value != null) fromItem(value);
+  return rows;
+}
+
+function normalizePayoffDesign(value) {
+  const rows = [];
+  const MAX = 60;
+  const add = (row, at) => {
+    if (rows.length >= MAX || !row) return;
+    const item = { chainId: String(row.chainId ?? '').trim().slice(0, 60) || 'payoff-' + (at + 1), setup: String(row.setup ?? '').trim().slice(0, 240),
+      pressure: String(row.pressure ?? '').trim().slice(0, 240), payoff: String(row.payoff ?? '').trim().slice(0, 240), upgrade: String(row.upgrade ?? '').trim().slice(0, 240) };
+    if (item.chainId || item.setup || item.pressure || item.payoff || item.upgrade) rows.push(item);
+  };
+  const fromItem = (item, at) => {
+    if (item == null) return;
+    if (typeof item === 'string' || typeof item === 'number') {
+      const raw = String(item).trim();
+      if (!raw) return;
+      const piped = mappingPipeRow(raw, ['chainId', 'setup', 'pressure', 'payoff', 'upgrade']);
+      if (piped) return add(piped, at);
+      return add({ chainId: '', setup: raw.slice(0, 240), pressure: '', payoff: '', upgrade: '' }, at);
+    }
+    if (Array.isArray(item)) return fromItem(item.map(part => flattenVisibleText(part)).filter(Boolean).join('|'), at);
+    if (typeof item !== 'object') return;
+    const row = {
+      chainId: mappingField(item, MAPPING_ROW_KEYS.chainId, 60), setup: mappingField(item, MAPPING_ROW_KEYS.setup, 240),
+      pressure: mappingField(item, MAPPING_ROW_KEYS.pressure, 240), payoff: mappingField(item, MAPPING_ROW_KEYS.payoff, 240), upgrade: mappingField(item, MAPPING_ROW_KEYS.upgrade, 240),
+    };
+    if (row.chainId || row.setup || row.pressure || row.payoff || row.upgrade) return add(row, at);
+    const flat = flattenVisibleText(item).trim();
+    if (flat) add({ chainId: '', setup: flat.slice(0, 240), pressure: flat.slice(240, 480), payoff: flat.slice(480, 720), upgrade: flat.slice(720, 960) }, at);
+  };
+  if (Array.isArray(value)) value.forEach((item, at) => fromItem(item, at));
+  else if (value != null) fromItem(value, 0);
+  return rows;
+}
+
 export function normalizeMappingDraft(raw) {
-  const input = raw && typeof raw === 'object' ? (raw.reconstruction ?? raw.result?.reconstruction ?? raw.result ?? raw) : {};
+  const root = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  let input = root;
+  if (root.reconstruction && typeof root.reconstruction === 'object' && !Array.isArray(root.reconstruction)) input = root.reconstruction;
+  else if (root.result && typeof root.result === 'object' && !Array.isArray(root.result)) {
+    input = root.result.reconstruction && typeof root.result.reconstruction === 'object' && !Array.isArray(root.result.reconstruction) ? root.result.reconstruction : root.result;
+  } else if (root.mapping && typeof root.mapping === 'object' && !Array.isArray(root.mapping)) {
+    input = root.mapping.reconstruction && typeof root.mapping.reconstruction === 'object' && !Array.isArray(root.mapping.reconstruction) ? root.mapping.reconstruction : root.mapping;
+  }
   const obj = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
-  const characters = array(obj.characters).slice(0, 24).map((row, at) => {
-    const item = row && typeof row === 'object' ? row : {};
-    return { slotId: str(item.slotId ?? item.slot_id, 60), name: str(item.name, 80), motivation: str(item.motivation, 240), obstacle: str(item.obstacle, 240), arc: str(item.arc, 240) };
-  });
-  const payoffDesign = array(obj.payoffDesign ?? obj.payoff_design).slice(0, 60).map((row, at) => {
-    const item = row && typeof row === 'object' ? row : {};
-    return { chainId: str(item.chainId ?? item.chain_id, 60) || 'payoff-' + (at + 1), setup: str(item.setup, 240), pressure: str(item.pressure, 240), payoff: str(item.payoff, 240), upgrade: str(item.upgrade, 240) };
-  });
   return {
-    worldRules: strList(obj.worldRules ?? obj.world_rules, 300, 30),
-    conflict: str(obj.conflict, 600), solutions: str(obj.solutions, 600), costs: str(obj.costs, 600), consequences: str(obj.consequences, 600),
-    characters, payoffDesign, notes: str(obj.notes, 1200),
+    worldRules: mappingList(pickAlias(obj, MAPPING_KEY_ALIASES.worldRules), 300, 30),
+    conflict: mappingField(obj, MAPPING_KEY_ALIASES.conflict, 600), solutions: mappingField(obj, MAPPING_KEY_ALIASES.solutions, 600),
+    costs: mappingField(obj, MAPPING_KEY_ALIASES.costs, 600), consequences: mappingField(obj, MAPPING_KEY_ALIASES.consequences, 600),
+    characters: normalizeCharacters(pickAlias(obj, MAPPING_KEY_ALIASES.characters)),
+    payoffDesign: normalizePayoffDesign(pickAlias(obj, MAPPING_KEY_ALIASES.payoffDesign)),
+    notes: mappingField(obj, MAPPING_KEY_ALIASES.notes, 1200),
   };
 }
 export function mappingDraftText(draft) {
@@ -387,7 +662,7 @@ export function computeChapterTargets(profile, targetCount, { sourceChapters = 0
   const rhythm = profile?.rhythm?.chapters ?? [];
   const N = Math.max(sourceChapters || 0, rhythm.length ? Math.max(...rhythm.map(r => r.index || 0)) : 0, 0);
   const warnings = [];
-  if (!T || !profile) return { targets: [], warnings: ['尚未分析旧书或没有已确认的旧书结构。'] };
+  if (!T || !profile) return { targets: [], warnings: ['尚未完成 AI 读书或没有已确认的旧书结构。'] };
   const rowAt = n => rhythm.find(row => row.index === n) ?? rhythm[Math.min(rhythm.length - 1, Math.max(0, n - 1))] ?? { intensity: 5, tension: '推进', emotion: '紧', hookIn: '', hookOut: '', pressure: '', payoff: '' };
   const segmentFor = n => (profile.structure?.segments ?? []).find(seg => n >= seg.sourceRange[0] && n <= seg.sourceRange[1]) ?? null;
   const targets = [];
@@ -452,7 +727,8 @@ const MIGRATION_PROTOCOL = Object.freeze({
   segments: '迁书约束：段的功能、转折、读者期待、揭晓/暂扣窗口与 arc 情绪强度按给出的目标章落点安排；强度/情绪是估计值。',
   outlines: '迁书约束：每章按给出的迁书落点写功能、章首钩子、章尾变化、兑现与暂留项；不得复用原书专名或复述原事件。',
 });
-export function migrationProtocolClause(kind) { return MIGRATION_PROTOCOL[kind] ?? ''; }
+const MIGRATION_AUTHOR_PRIORITY = '最高优先：作者已写的新题材、核心创意（idea）、主线结局与设定是创作依据，必须延续其中的人物、世界与冲突，不得忽略或另起无关设定；';
+export function migrationProtocolClause(kind) { return MIGRATION_PROTOCOL[kind] ? MIGRATION_AUTHOR_PRIORITY + MIGRATION_PROTOCOL[kind] : ''; }
 
 export function buildMigrationBrief(book, batch) {
   if (!isMigrationProject(book) || !migrationReadyFor(book)) return null;
@@ -461,9 +737,9 @@ export function buildMigrationBrief(book, batch) {
   if (!['story', 'world', 'timeline', 'volumes', 'segments', 'outlines'].includes(kind)) return null;
   const clip = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : value;
   const base = {
-    kind, newGenre: clip(mapping.newGenre ?? '', 60), premise: clip(mapping.premise ?? '', 400),
+    kind, idea: clip(mapping.idea ?? '', SETTINGS_IDEA_LIMIT), newGenre: clip(mapping.newGenre ?? '', 60), premise: clip(mapping.premise ?? '', 600),
     worldDirection: clip(mapping.worldDirection ?? '', 300), protagonist: clip(mapping.protagonist ?? '', 260), strategy: mapping.strategy || MAPPING_STRATEGY,
-    rule: '以下是题材无关的叙事蓝图与作者新设定：遵守功能、节奏、爽点与信息差约束；新题材与作者创作指导优先；不得复用原书专名或复述原事件。',
+    rule: '以下是题材无关的叙事蓝图与作者新设定：作者已写的新题材、核心创意（idea）、主线与结局、世界与人物设定是最高优先的创作依据，所有生成都必须直接延续它们；蓝图只提供功能、节奏、爽点链与信息差参考，与作者设定冲突时按作者设定改写蓝图落点；不得忽略作者内容另起无关设定；不得复用原书专名或复述原事件。',
     roleSlots: (profile.roleSlots ?? []).slice(0, 8).map(slot => ({ id: slot.id, function: clip(slot.function, 80), motivation: clip(slot.motivation, 60), obstacle: clip(slot.obstacle, 60), arc: clip(slot.arc, 80) })),
     payoffChains: (profile.payoffChains ?? []).slice(0, 10).map(chain => ({ id: chain.id, type: clip(chain.type, 30), setup: clip(chain.setup, 60), pressure: clip(chain.pressure, 50), payoff: clip(chain.payoff, 60), upgrade: clip(chain.upgrade, 50), expectation: clip(chain.expectation, 50) })),
   };
@@ -487,11 +763,12 @@ export function buildMigrationBrief(book, batch) {
   }
   const bytes = text => new TextEncoder().encode(JSON.stringify(text)).length;
   let size = bytes(base);
+  // 超限时只裁蓝图数组，作者写下的 idea/新题材/设定不丢，也不让单元素数组卡在循环里。
   while (size > PROFILE_LIMITS.briefBytes) {
-    const dropFrom = ['chapterTargets', 'structure', 'knowledgeGaps', 'relationArcs', 'payoffChains', 'roleSlots'].find(key => Array.isArray(base[key]) && base[key].length > 1)
-      ?? (Array.isArray(base.chapterTargets) && base.chapterTargets.length ? 'chapterTargets' : null);
+    const dropFrom = ['chapterTargets', 'structure', 'knowledgeGaps', 'relationArcs', 'payoffChains', 'roleSlots'].find(key => Array.isArray(base[key]) && base[key].length);
     if (!dropFrom) { base.truncated = true; break; }
-    base[dropFrom] = base[dropFrom].slice(0, Math.max(1, Math.floor(base[dropFrom].length / 2)));
+    base[dropFrom] = base[dropFrom].slice(0, Math.floor(base[dropFrom].length / 2));
+    if (!base[dropFrom].length) delete base[dropFrom];
     base.truncated = true;
     size = bytes(base);
   }
@@ -569,5 +846,5 @@ export function migrationModeLabel(mode) {
 export function migrationSourceCostNote(count) {
   if (!count) return '「遵循旧书规模」按原稿有效章数生成同等数量的章节安排与正文：AI 使用次数、耗时与费用随旧书章数明显增加，远高于 80 章档；解析原稿后给出估算。';
   const estimate = formalPreparationEstimateForCount(count);
-  return '「遵循旧书规模」将按原稿 ' + count + ' 章生成 ' + count + ' 章计划与正文：约分 ' + estimate.batches + ' 批生成、AI 使用次数上限约 ' + estimate.callLimit + ' 次；AI 使用次数、耗时与费用随旧书章数明显增加，远高于 80 章档。';
+  return '「遵循旧书规模」将按原稿 ' + count + ' 章生成 ' + count + ' 章计划与正文：约分 ' + estimate.batches + ' 批生成、预计调用约 ' + estimate.calls + ' 次（按实际调用统计）；AI 使用次数、耗时与费用随旧书章数明显增加，远高于 80 章档。';
 }

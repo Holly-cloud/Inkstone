@@ -9,8 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { MARKER_FILE } from '../../src/desktop/trial/paths.mjs';
-import { seed } from '../../src/project/example-project.js';
-import { queueDraft, stageDraft } from '../../src/manuscript/draft-workflow.js';
 import { formalProject, formalBasis, nextFormalBatch, formalInput, formalTask, applyPreparation } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
@@ -46,7 +44,7 @@ async function launch() {
   await page.waitForSelector('.home', { timeout: 30000 });
   await openHomeProject(page, '雾港来信');
   // 点导航后等正文视图真的挂上，别让重渲染插进 mousedown/mouseup 之间把点击吞掉。
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.locator('#chapter-heading').waitFor();
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   return { app, page };
@@ -67,12 +65,7 @@ async function runDialogs() {
   }
   p.pendingPlan.status = 'review';
   applyPreparation(book);
-  const draftBook = structuredClone(seed.projects[0]);
-  draftBook.id = 'dialog-draft-book';
-  draftBook.title = '海风待审稿';
-  const chapter = draftBook.chapters[0];
-  queueDraft(draftBook, chapter, stageDraft(draftBook, chapter, '石阶上有一道还没干的水痕。'));
-  seedDesktopFixture(profile, [book, draftBook]);
+  seedDesktopFixture(profile, [book]);
   mkdirSync(evidence, { recursive: true });
   let app, page;
   const server = createServer();
@@ -127,44 +120,44 @@ async function runDialogs() {
         check('弹窗：删除确认可用 Esc 关闭', true);
 
         await openHomeProject(page, book.title);
-        await page.locator('.page-rail-item[data-value="results"]').click();
+        await page.locator('.wb-upstream summary').first().click();
+        await page.locator('[data-action="wb-secondary"][data-value="results"]').click();
+        await page.locator('#formal-results-card').waitFor();
         await page.getByRole('button', { name: '去写正文' }).click();
-        await action('production-single').click();
+        await action('wb-generate-chapter').click();
         assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
-        // 等待本批停在待审稿；收口仍保留确认框（停止类操作）。
-        await action('production-close').waitFor();
-        await action('production-close').click();
-        await proof('02-close', '收口本批正文', 'confirm', '.dialog-actions button');
+        // 自动校验通过后直接写入正文并自动提取，不再停在待审稿、也没有收口入口。
+        await page.waitForFunction(() => document.querySelector('.chapter-state')?.textContent.includes('已完成'), null, { timeout: 30000 });
+        await page.waitForFunction(() => !document.querySelector('.task-trigger .task-count'), null, { timeout: 30000 });
+        await action('wb-console-toggle').click();
+        await action('production-body').waitFor({ timeout: 20000 });
+        await page.getByRole('complementary', { name: '写作控制台' }).getByText('已完成', { exact: true }).first().waitFor();
+        check('正文生成自动应用并标为已完成，无待审稿与收口入口', (await page.locator('.candidate-preview, [data-action="production-close"], [data-action="approve-chapter"], [data-action="return-draft"]').count()) === 0);
+        await action('production-body').click();
+        await proof('02-body', '编辑正文', 'form', '[name="text"]');
         await page.keyboard.press('Shift+Tab');
         assert.equal(await dialog().locator('summary').evaluate(node => document.activeElement === node && getComputedStyle(node).outlineStyle !== 'none'), true);
         await page.keyboard.press('Enter');
-        assert.match(await dialog().innerText(), /作品：.*计划 v1/su);
+        assert.match(await dialog().innerText(), /作品：.*计划 v\d/su);
         await escapeDialog();
         check('弹窗：摘要可用键盘聚焦', true);
 
-        // 收口本批后生成全部未生成章：批次含 60 章，收口确认框可滚动且底部操作区固定。
-        await action('production-close').click();
-        await dialog().locator('button[type="submit"]').click();
-        await dialog().waitFor({ state: 'hidden' });
-        await action('production-all').click();
-        assert.equal(await page.locator('#dialog[open]').count(), 0, '生成全部未生成章不再弹确认框');
-        await action('production-close').waitFor();
-        await action('production-close').click();
-        await dialog().locator('summary').click();
+        // 较长的筹备表单弹窗：内容区可滚动且底部操作区固定。
+        await page.locator('.wb-upstream summary').first().click();
+        await page.locator('[data-action="wb-secondary"][data-value="results"]').click();
+        await page.locator('.prep-tab[data-value="story"]').click();
+        await page.locator('#formal-results-card [data-action="prep-edit"]').first().click();
+        await dialog().getByRole('heading', { name: '编辑故事主线', exact: true }).waitFor();
         const before = await footer().boundingBox();
-        const body = dialog().locator('.dialog-body');
-        const scrolled = await body.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; });
-        assert.ok(scrolled > 0, '长列表弹窗内容可滚动');
+        const formBody = dialog().locator('.dialog-body');
+        const scrolled = await formBody.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; });
+        assert.ok(scrolled > 0, '长表单弹窗内容可滚动');
         assert.deepEqual(await footer().boundingBox(), before);
         await escapeDialog();
         check('弹窗：表单滚动时底部操作区固定', true);
+        await page.keyboard.press('Escape');
+        await page.locator('.wb-secondary-drawer').waitFor({ state: 'detached' });
 
-        await page.getByRole('button', { name: '返回首页' }).click();
-        await openHomeProject(page, draftBook.title);
-        await page.locator('.nav [data-value=write]').click();
-        await action('return-draft').click();
-        await proof('04-rewrite', '退回 AI 重写', 'form', '[name="brief"]');
-        await escapeDialog();
         await action('model-settings').click();
         await dialog().getByRole('button', { name: '清除整个数据', exact: true }).click();
         await proof('05-clear-data', '清除整个数据', 'danger-form', '[name="clear-confirmation"]', true);
@@ -191,6 +184,7 @@ async function runDialogs() {
         try { await stopApp(app); } finally { cleanup(); }
       }
   } catch (error) {
+    console.log('  [dialogs] ' + String(error?.message ?? error).split('\n').slice(0, 6).join(' | '));
     check('弹窗场景执行完成', false, String(error?.message ?? error).split('\n')[0]);
   }
 }
@@ -223,7 +217,7 @@ try {
     const panel = page.locator('.assistant-floating');
     const measure = () => page.evaluate(() => {
       const bounds = (element) => element?.getBoundingClientRect().toJSON() ?? null;
-      const columns = ['.chapter-directory', '.editor-pane', '.ai-control'].map((selector) => bounds(document.querySelector(selector)));
+      const columns = ['.wb-prep', '.wb-body-stage .chapter-directory', '.wb-body-stage .editor-pane'].map((selector) => bounds(document.querySelector(selector)));
       const assistant = bounds(document.querySelector('.assistant-floating'));
       const overflow = ['.main-scroll', '.chapter-nav', '.paper-content', '.ai-control', '.assistant-scroll'].map((selector) => document.querySelector(selector)).filter(Boolean).map((element) => element.scrollWidth - element.clientWidth);
       const paddingRight = getComputedStyle(document.querySelector('.main-scroll')).paddingRight;
@@ -254,12 +248,8 @@ try {
     await launcher.waitFor();
     const after = await measure();
     const restored = !(await panel.isVisible()) && await launcher.evaluate((element) => element === document.activeElement);
-    const aligned = (columns, rightEdge) => {
-      const [left, paper, right] = columns;
-      return [paper, right].every((column) => Math.abs(column.top - left.top) <= 1 && Math.abs(column.bottom - left.bottom) <= 1) && Math.abs(left.left - 16) <= 1 && Math.abs(right.right - rightEdge) <= 2 && Math.abs(paper.left - left.right - 16) <= 1 && Math.abs(right.left - paper.right - 16) <= 1;
-    };
-    const sameColumns = JSON.stringify(during.columns) === JSON.stringify(before.columns) && JSON.stringify(after.columns) === JSON.stringify(before.columns);
-    check('悬浮球打开 376×500 浮窗覆盖在内容上、不改写作台布局、关闭回到悬浮球（' + width + 'px）', visible && titleHint && focusVisible && opened && fits && restored && aligned(before.columns, width - 16) && aligned(during.columns, width - 16) && aligned(after.columns, width - 16) && during.assistantPosition === 'fixed' && during.paddingRight === '0px' && sameColumns && [before, during, after].every(({ overflow }) => overflow.every((extra) => extra <= 1)), JSON.stringify(during));
+    const sameColumns = JSON.stringify(during.columns) === JSON.stringify(before.columns) && JSON.stringify(after.columns) === JSON.stringify(before.columns) && before.columns[0] && before.columns[1] && before.columns[2];
+    check('悬浮球打开 376×500 浮窗覆盖在内容上、不改写作台布局、关闭回到悬浮球（' + width + 'px）', visible && titleHint && focusVisible && opened && fits && restored && during.assistantPosition === 'fixed' && during.paddingRight === '0px' && sameColumns && [before, during, after].every(({ overflow }) => overflow.every((extra) => extra <= 1)), JSON.stringify(during));
     console.log('  布局实测 ' + width + 'px：' + JSON.stringify(during));
   }
   check('专项模型工具入口已隐藏', (await page.locator('.specialist-tools').count()) === 0);
@@ -336,14 +326,13 @@ try {
   check('导入的副本带着批注', (await page.textContent('dialog[open] .switch-list')).includes('雾港来信（导入副本）'));
   await page.click('dialog[open] [data-action="close-dialog"]');
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-04-imported.png') });
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.locator('#chapter-heading').waitFor();
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  const columns = () => page.locator('.chapter-directory, .editor-pane, .ai-control').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+  const columns = () => page.locator('.wb-prep, .wb-body-stage .chapter-directory, .wb-body-stage .editor-pane').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
   const baseline = await columns();
-  const rest = 1440 - 32 - 32 - 204;
-  check('1440px 三栏宽 204 / 827 / 345 px（左栏固定，其余按 60:25 分）', baseline.length === 3 && Math.abs(baseline[0] - 204) < 1 && Math.abs(baseline[1] - rest * 60 / 85) < 1 && Math.abs(baseline[2] - rest * 25 / 85) < 1, JSON.stringify(baseline));
+  check('1440px 写作台左准备 388 / 目录 176 / 正文其余宽（不挤压正文）', baseline.length === 3 && Math.abs(baseline[0] - 388) < 1 && Math.abs(baseline[1] - 176) < 1 && Math.abs(baseline[2] - 838) < 1, JSON.stringify(baseline));
   console.log('  开发者模式切换前基准宽度：' + JSON.stringify(baseline));
   // 弹窗是覆盖式：打开/关闭不改三栏宽度、不动正文滚动位置，Esc 关闭后焦点回到触发按钮。
   await page.waitForTimeout(300); // 等窗口尺寸调整和正文高度重算落定

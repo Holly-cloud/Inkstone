@@ -127,3 +127,8 @@ export function clear(subject, gateway = 'pa') {
   if (gateway === 'pa') host.store.removeCredential();
   else host.store.removeGatewayCredential(gateway);
 }
+
+export function clearAll() {
+  subjectOf('local');
+  host.store.clearModelCredentials();
+}

@@ -3,12 +3,12 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
-import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, openPage, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPage, openPrepCard, openWorkbenchDrawer, closeWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { killProcessTree } from './helpers/platform.mjs';
 import { formalBasis, formalProject } from '../../src/project/formal-production.js';
 import { formalWritingInput, writingFingerprint } from '../../src/project/formal-writing.js';
 import { lineConfig, lineFor } from '../../src/model-access/routes.js';
@@ -24,7 +24,7 @@ const results = [
   ['outlines', /章已有安排/u, '第 1 章', /核验第 1 份港务记录/su],
 ];
 async function checkResults(page, badge, empty = false) {
-  await page.locator('.page-rail-item[data-value="results"]').click();
+  await openWorkbenchDrawer(page, 'results');
   for (const [kind, summary, detail, body] of results) {
     await page.locator('.prep-tab[data-value="' + kind + '"]').click();
     const panel = page.locator('#formal-results-card .prep-content');
@@ -41,7 +41,7 @@ async function checkResults(page, badge, empty = false) {
     }
   }
   // 看完产出回到筹备组，后面的筹备操作都在那张卡上。
-  await page.locator('.page-rail-item[data-value="prep"]').click();
+  await openWorkbenchDrawer(page, 'prep');
 }
 for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自动应用', {timeout:60000}, async()=>{
   const {dir,cleanup}=trialTemp(root,'formal-e2e-');
@@ -96,7 +96,8 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
     await page.getByRole('button',{name:'取消',exact:true}).click();
     if (boundary) {
       await openHomeProject(page, boundary.title);
-      await page.click('[data-action="production-run"]');
+      await openPrepCard(page);
+      await page.locator('#formal-preparation-card [data-action="production-run"]').click();
       assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
       await page.locator('.preparation-progress').filter({ hasText: 'AI 已用 84 / 84 次' }).waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
@@ -104,10 +105,11 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
       assert.ok(load().production.pendingPlan.story);
       assert.equal(await page.locator('[data-action="production-run"]').count(), 0);
       await page.locator('.preparation-blocker').filter({ hasText: 'AI 生成次数已用完' }).waitFor();
+      await closeWorkbenchDrawer(page);
       await page.locator('[data-action="home"]').first().click();
     }
     await openHomeProject(page, title);
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await page.locator('.wb').waitFor();
     assert.equal(load().production.phase, count === 60 ? 'plan' : 'setup');
     if (count === 80) {
       const before = load();
@@ -125,32 +127,35 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
         assert.equal(await page.locator('#dialog [name="premise"]').inputValue(), before.premise);
         await page.keyboard.press('Escape');
       }
-      await page.locator('.nav [data-value="write"]').press('Enter');
+      await page.locator('.nav [data-value="workbench"]').press('Enter');
       await page.getByText('写作准备尚未完成或正在更新，完成后即可生成正文。').waitFor();
       assert.equal(await page.locator('#formal-preparation-card').count(), 0);
-      await page.locator('.nav [data-value=project]').click();
-      await page.locator('.page-rail-item[data-value="prep"]').click();
+      await page.locator('.nav [data-value="workbench"]').click();
+      await openPrepCard(page);
       assert.deepEqual(load(), before);
     }
     if (count === 60) {
-      await page.locator('.page-rail-item[data-value="results"]').click();
+      await openWorkbenchDrawer(page, 'results');
       await page.locator('.prep-tab[data-value="story"]').click();
       const storyPanel = page.locator('#formal-results-card .prep-content');
       assert.match(await storyPanel.innerText(), /开局[\s\S]*从 第 1 章 到 未知条目：第 12 号记账册失踪。/u);
-      await page.locator('.page-rail-item[data-value="prep"]').click();
+      await openWorkbenchDrawer(page, 'prep');
       await page.locator('.preparation-blocker').filter({ hasText: '含内部 ID，需重写' }).waitFor();
-      const shown = await page.locator('.page-shell').innerText();
+      const shown = await page.locator('.wb-secondary-drawer').innerText();
       assert.ok(!shown.includes(known) && !shown.includes(unknown));
       assert.ok(load().production.pendingPlan.story.opening.includes(known));
       assert.equal(await page.locator('[data-action="production-release"]').count(), 0);
       await page.screenshot({path:join(root,'tests','artifacts','formal-copy-uuid.png')});
     }
+    await openPrepCard(page);
     assert.equal(await page.locator('[data-action="continue"]').count(),0);
     assert.equal(await page.locator('[data-action="production-release"]').count(),0);
+    await closeWorkbenchDrawer(page);
     await page.click('[data-action="model-settings"]');
     await page.check('#developer-mode');
     await page.locator('[data-action="model-traces"]').waitFor();
     await page.click('#dialog .dialog-head [data-action="close-dialog"]');
+    await openPrepCard(page);
     const n=5+count/5;
     const offset = count === 60 ? 1 : 0;
     for(let i=0;i<n;i++){
@@ -165,16 +170,16 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
       assert.equal(load().production.attempt,undefined);
       if(i===5){
         const exit=once(app.process(),'exit');
-        const killed = spawnSync('taskkill', ['/PID', String(app.process().pid), '/T', '/F'], { encoding: 'utf8' });
-        assert.equal(killed.status, 0, killed.stderr);
+        const killed = killProcessTree(app.process().pid);
+        assert.equal(killed.ok, true, killed.detail);
         await exit;
         page=await launch();
         await openHomeProject(page, title);
-        await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
-        await page.locator('.page-rail-item[data-value="results"]').click();
+        await page.locator('.wb').waitFor();
+        await openWorkbenchDrawer(page, 'results');
         await page.locator('.prep-tab[data-value="outlines"]').click();
         await page.locator('#formal-results-card .prep-content').getByText(/5\/\d+ 章已有安排/u).waitFor();
-        await page.locator('.page-rail-item[data-value="prep"]').click();
+        await openWorkbenchDrawer(page, 'prep');
       }
       const book=await load();
       assert.equal(book.production.usedCalls,calls);
@@ -189,7 +194,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
         assert.ok(book.chapters.every(c => !c.beat && !c.body));
       }
     }
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     const appliedBook = load();
     assert.equal(appliedBook.production.phase, 'ready');
     assert.equal(appliedBook.production.planVersion, 1);
@@ -199,14 +204,14 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
     await checkResults(page, '写作计划 第 1 版');
     assert.equal(await page.locator('[data-action="production-release"]').count(), 0, '不再提供人工终审入口');
     if (count === 60) {
-      await page.locator('.page-rail-item[data-value="prep"]').click();
+      await openWorkbenchDrawer(page, 'prep');
       const card = page.locator('#formal-preparation-card');
       assert.match(await card.innerText(), /AI 将使用哪些内容/u, '发送范围收在折叠块里');
       assert.equal(await card.locator('.preparation-state').innerText(), '准备完成');
       assert.equal(await card.locator('.preparation-progress').innerText(), 'AI 已用 20 / 90 次');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);
       assert.equal(await card.locator('.button.primary').count(), 0, '已应用后准备卡不再重复主操作');
-      await page.locator('.page-rail-item[data-value="results"]').click();
+      await openWorkbenchDrawer(page, 'results');
       const resultCard = page.locator('#formal-results-card');
       assert.equal(await resultCard.locator('[data-action="production-release"]').count(), 0);
       assert.equal(await resultCard.getByRole('button', { name: '去写正文', exact: true }).count(), 1);
@@ -214,7 +219,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
       await page.screenshot({ path: join(root, '.tmp', 'formal-chain-evidence', '05-ready-to-release.png') });
     }
     // 随时编辑六类筹备：保存即自动应用并更新投影。
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     await page.locator('.prep-tab[data-value="story"]').click();
     await page.locator('#formal-results-card [data-action="prep-edit"][data-kind="story"]').click();
     await page.locator('#dialog[open] textarea[name="proposition"]').fill('编辑后的故事核心主题：权衡与代价');
@@ -227,11 +232,13 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
     assert.equal(edited.production.pendingPlan, null);
     // 编辑后仍可直接去写正文。
     await page.getByRole('button', { name: '去写正文', exact: true }).click();
+    await page.click('[data-action="wb-console-toggle"]');
+    await page.locator('.ai-control').waitFor();
     const writing = page.locator('.writing-control');
     await writing.getByText(new RegExp('全书 0/' + count + ' 章')).waitFor();
     assert.doesNotMatch(await writing.innerText(), /计划 v2|放行/u, '正文页不夹筹备信息');
     assert.equal(await writing.locator('[data-action="production-all"]').isEnabled(), true);
-    await page.locator('.nav [data-value="project"]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     const readyPath = join(dir, 'ready.json');
     const exportBook = async filePath => {
       await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, filePath);

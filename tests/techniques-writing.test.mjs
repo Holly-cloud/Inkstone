@@ -4,10 +4,9 @@ import { makeChapter } from '../src/chapters/chapter-model.js';
 import { seed } from '../src/project/example-project.js';
 import { formalWritingInput, proseRepairInput, writingFingerprint } from '../src/project/formal-writing.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
-import { stageDraft, queueDraft, approveChapter, draftIsCurrent } from '../src/manuscript/draft-workflow.js';
+import { stageDraft, draftProblem, draftIsCurrent, applyGeneratedDraft } from '../src/manuscript/draft-workflow.js';
 import { updateTechniqueCard, setTechniquesEnabled, setCardEnabled, removeTechniqueCard, visibleTechniquesUsed } from '../src/techniques/model.mjs';
 import { setTechniqueSourceTexts, clearTechniqueSourceTexts } from '../src/techniques/source-cache.mjs';
-import { checkChapter } from '../src/manuscript/prose-check/index.mjs';
 import { originalityGate } from '../src/techniques/originality.mjs';
 import { techniquesUsedLine } from '../src/techniques/technique-view.js';
 
@@ -54,17 +53,20 @@ test('正式队列：硬重合先走修复回路，改写复验通过才写入�
   const { book, batch, chapter } = formalFixture();
   setTechniqueSourceTexts(book.id, { 'ref-1': SOURCE });
   try {
-    let repairs = 0;
+    let repairs = 0, extracted = 0;
     const save = async () => {};
     await runFormalWriting(book, batch, { save,
       generate: async () => ({ text: '开头。' + C32 + '。' }),
-      repair: async () => { repairs += 1; return { paragraphs: [{ paragraph: 1, text: '她推门进屋，把旧信放在桌上。' }] }; } });
-    assert.equal(batch.state, 'paused', batch.reason);
+      repair: async () => { repairs += 1; return { paragraphs: [{ paragraph: 1, text: '她推门进屋，把旧信放在桌上。' }] }; },
+      extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; } });
+    assert.equal(batch.state, 'done', batch.reason);
     assert.equal(repairs, 1);
-    assert.equal(chapter.body, '');
-    assert.equal(chapter.pendingDraft.body, '她推门进屋，把旧信放在桌上。');
-    assert.equal(chapter.pendingDraft.techniquesUsed[0].title, '反打卡');
-    assert.equal(chapter.confirmedHandoff, undefined, '通过审阅前不提取交接');
+    assert.equal(extracted, 1);
+    assert.equal(chapter.body, '她推门进屋，把旧信放在桌上。');
+    assert.equal(chapter.state, '已完成');
+    assert.equal(chapter.techniquesUsed[0].title, '反打卡');
+    assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
+    assert.equal(chapter.confirmedHandoff.revision, chapter.version, '正文应用后自动提取交接');
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const stuck = formalFixture();
@@ -92,12 +94,12 @@ test('正式队列：仅较轻重合或禁用清单命中时只提示并照常�
     let repairs = 0;
     await runFormalWriting(book, batch, { save: async () => {},
       generate: async () => ({ text: ackBody }), repair: async () => { repairs += 1; return { paragraphs: [] }; } });
-    assert.equal(batch.state, 'paused', batch.reason);
+    assert.equal(batch.state, 'done', batch.reason);
     assert.equal(repairs, 0);
-    assert.equal(chapter.body, '');
-    assert.equal(chapter.pendingDraft.body, ackBody);
-    assert.equal(chapter.pendingDraft.originality.findings[0].level, 'ack');
-    assert.equal(chapter.pendingDraft.originality.findings[0].rule, 'originality-overlap');
+    assert.equal(chapter.body, ackBody);
+    assert.equal(chapter.originality.findings[0].level, 'ack');
+    assert.equal(chapter.originality.findings[0].rule, 'originality-overlap');
+    assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const avoidCase = formalFixture();
@@ -105,9 +107,10 @@ test('正式队列：仅较轻重合或禁用清单命中时只提示并照常�
     const text = '她推门进屋，桌上放着范本禁词。';
     await runFormalWriting(avoidCase.book, avoidCase.batch, { save: async () => {},
       generate: async () => ({ text }), repair: async () => { throw new Error('禁用清单命中不阻断也不修复'); } });
-    assert.equal(avoidCase.batch.state, 'paused', avoidCase.batch.reason);
-    assert.equal(avoidCase.chapter.pendingDraft.originality.findings[0].rule, 'originality-avoid');
-    assert.equal(avoidCase.chapter.pendingDraft.originality.findings[0].level, 'ack');
+    assert.equal(avoidCase.batch.state, 'done', avoidCase.batch.reason);
+    assert.equal(avoidCase.chapter.body, text);
+    assert.equal(avoidCase.chapter.originality.findings[0].rule, 'originality-avoid');
+    assert.equal(avoidCase.chapter.originality.findings[0].level, 'ack');
   } finally { clearTechniqueSourceTexts(avoidCase.book.id); }
 });
 
@@ -115,12 +118,11 @@ function freeFixture(id = 'free-t') {
   const book = structuredClone(seed.projects[0]);
   book.id = id;
   book.techniques = { version: 1, enabled: true, cards: [card()], chapterOverrides: {} };
-  const chapter = book.chapters.find((item) => !item.pendingDraft);
-  delete chapter.pendingDraft;
+  const chapter = book.chapters.find((item) => item.body && item.state !== '已完成') ?? book.chapters[0];
   return { book, chapter };
 }
 
-test('自由档整章重写：候选整章替换而非追加，通过后旧正文进版本历史；改卡使旧候选失效', () => {
+test('自由档整章重写：自动校验通过后整章替换而非追加，旧正文进版本历史；改卡使旧候选失效', () => {
   const { book, chapter } = freeFixture('free-rewrite');
   setTechniqueSourceTexts(book.id, { 'ref-1': SOURCE });
   try {
@@ -130,9 +132,7 @@ test('自由档整章重写：候选整章替换而非追加，通过后旧正�
     assert.equal(proposal.body, '整章重写后的干净正文。');
     assert.equal(proposal.techniqueDigest.includes('tech-1'), true);
     assert.equal(proposal.techniquesUsed[0].title, '反打卡');
-    assert.equal(queueDraft(book, chapter, proposal), true);
-    assert.equal(chapter.pendingDraft.rewrite, true);
-    assert.equal(approveChapter(book, chapter), true);
+    assert.equal(applyGeneratedDraft(book, chapter, proposal), true);
     assert.equal(chapter.body, '整章重写后的干净正文。', '重写是整章替换而非追加');
     assert.equal(chapter.version, originalVersion + 1);
     assert.equal(chapter.history[0].body, originalBody, '旧正文保存在版本历史');
@@ -152,33 +152,30 @@ test('自由档整章重写：候选整章替换而非追加，通过后旧正�
 
   const invalid = freeFixture('free-stale');
   const staleProposal = stageDraft(invalid.book, invalid.chapter, '另一版整章正文。', 2, { rewrite: true });
-  assert.equal(queueDraft(invalid.book, invalid.chapter, staleProposal), true);
   const before = invalid.chapter.body;
   updateTechniqueCard(invalid.book, 'tech-1', { title: '改过的卡' });
-  assert.equal(draftIsCurrent(invalid.book, invalid.chapter, invalid.chapter.pendingDraft), false);
-  assert.equal(approveChapter(invalid.book, invalid.chapter), false, '改卡后旧稿失效，不可通过');
+  assert.equal(draftIsCurrent(invalid.book, invalid.chapter, staleProposal), false);
+  assert.throws(() => applyGeneratedDraft(invalid.book, invalid.chapter, staleProposal), /依据已变化|未写入正文/u, '改卡后旧稿失效，不可应用');
   assert.equal(invalid.chapter.body, before);
   setTechniquesEnabled(invalid.book, false);
-  assert.equal(draftIsCurrent(invalid.book, invalid.chapter, invalid.chapter.pendingDraft), false, '关闭总开关同样使旧候选失效');
+  assert.equal(draftIsCurrent(invalid.book, invalid.chapter, staleProposal), false, '关闭总开关同样使旧候选失效');
 });
 
-test('自由档原创性：≥30 字硬重合阻断采纳，作者编辑后重验；仅 15–29 字提示不阻断', () => {
+test('自由档原创性：≥30 字硬重合在自动校验里阻断写入，仅 15–29 字提示不阻断', () => {
   const blocked = freeFixture('free-hard');
   setTechniqueSourceTexts(blocked.book.id, { 'ref-1': SOURCE });
   try {
     const originalBody = blocked.chapter.body;
     const bad = '开头。' + C32 + '。';
-    assert.equal(queueDraft(blocked.book, blocked.chapter, stageDraft(blocked.book, blocked.chapter, bad)), true);
-    assert.equal(blocked.chapter.pendingDraft.originality.findings[0].level, 'hard');
-    assert.equal(approveChapter(blocked.book, blocked.chapter), false, '硬重合不可采纳');
+    const badProposal = stageDraft(blocked.book, blocked.chapter, bad);
+    assert.match(draftProblem(blocked.book, blocked.chapter, badProposal), /自动校验|原创|重合/u);
+    assert.throws(() => applyGeneratedDraft(blocked.book, blocked.chapter, badProposal), /自动校验|原创|重合/u, '硬重合不可应用');
     assert.equal(blocked.chapter.body, originalBody);
-    blocked.chapter.pendingDraft = { ...blocked.chapter.pendingDraft, edited: true };
-    assert.equal(approveChapter(blocked.book, blocked.chapter), false, '作者编辑过也不能跳过原创性重验');
-    // 作者把候选改成干净正文后重验通过
-    const clean = '她推门进屋，把旧信放在桌上。';
-    blocked.chapter.pendingDraft = { ...blocked.chapter.pendingDraft, edited: true, body: clean, after: clean, proseCheck: checkChapter(clean) };
-    assert.equal(approveChapter(blocked.book, blocked.chapter), true);
-    assert.equal(blocked.chapter.body, clean);
+    assert.equal(Object.hasOwn(blocked.chapter, 'pendingDraft'), false);
+    // 重新生成干净正文后自动应用
+    const cleanProposal = stageDraft(blocked.book, blocked.chapter, '她推门进屋，把旧信放在桌上。');
+    assert.equal(applyGeneratedDraft(blocked.book, blocked.chapter, cleanProposal), true);
+    assert.equal(blocked.chapter.body.endsWith('她推门进屋，把旧信放在桌上。'), true);
     assert.equal(blocked.chapter.history[0].body, originalBody);
   } finally { clearTechniqueSourceTexts(blocked.book.id); }
 
@@ -187,20 +184,20 @@ test('自由档原创性：≥30 字硬重合阻断采纳，作者编辑后重�
   try {
     const filler = Array.from({ length: 80 }, (_, i) => '第' + i + '刻平静叙述').join('，');
     const soft = '开头。' + C32.slice(0, 20) + '，' + filler + '。';
-    assert.equal(queueDraft(ack.book, ack.chapter, stageDraft(ack.book, ack.chapter, soft)), true);
-    assert.equal(ack.chapter.pendingDraft.originality.findings[0].level, 'ack');
-    assert.equal(approveChapter(ack.book, ack.chapter), true, '较轻重合只提示不阻断');
-    assert.equal(ack.chapter.body.endsWith(soft), true);
+    const gate = originalityGate(ack.book, ack.chapter, soft);
+    assert.equal(gate.blocked, false);
+    assert.equal(gate.report.findings[0].level, 'ack');
+    assert.equal(applyGeneratedDraft(ack.book, ack.chapter, stageDraft(ack.book, ack.chapter, soft)), true);
+    assert.equal(ack.chapter.body.endsWith(soft), true, '较轻重合只提示不阻断');
   } finally { clearTechniqueSourceTexts(ack.book.id); }
 });
 
-test('自由档续写采纳也复制 techniquesUsed 到章节，供资料栏显示', () => {
+test('自由档续写自动应用也复制 techniquesUsed 到章节，供资料栏显示', () => {
   const { book, chapter } = freeFixture('free-append-used');
   const original = chapter.body;
   const proposal = stageDraft(book, chapter, '她又添了一句。');
   assert.equal(proposal.techniquesUsed[0].id, 'tech-1');
-  assert.equal(queueDraft(book, chapter, proposal), true);
-  assert.equal(approveChapter(book, chapter), true);
+  assert.equal(applyGeneratedDraft(book, chapter, proposal), true);
   assert.equal(chapter.body.endsWith('她又添了一句。'), true);
   assert.equal(chapter.body.startsWith(original), true);
   assert.equal(chapter.techniquesUsed[0].id, 'tech-1');
@@ -218,9 +215,9 @@ test('禁用词命中 + 15–29 字重合：正式队列进入修复回路，自
       generate: async () => ({ text: comboBody }),
       repair: async () => { repairs += 1; return { paragraphs: [{ paragraph: 1, text: '她推门进屋，把旧信放在桌上。' }] }; } });
     assert.equal(repairs, 1, '较轻重合与禁用清单同现升级为硬项，进入修复回路');
-    assert.equal(batch.state, 'paused', batch.reason);
-    assert.equal(chapter.body, '');
-    assert.equal(chapter.pendingDraft.body, '她推门进屋，把旧信放在桌上。');
+    assert.equal(batch.state, 'done', batch.reason);
+    assert.equal(chapter.body, '她推门进屋，把旧信放在桌上。');
+    assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
   } finally { clearTechniqueSourceTexts(book.id); }
 
   const blockedFormal = formalFixture();
@@ -235,9 +232,9 @@ test('禁用词命中 + 15–29 字重合：正式队列进入修复回路，自
   setTechniqueSourceTexts(free.book.id, { 'ref-1': SOURCE });
   try {
     const before = free.chapter.body;
-    assert.equal(queueDraft(free.book, free.chapter, stageDraft(free.book, free.chapter, comboBody)), true);
-    assert.equal(free.chapter.pendingDraft.originality.findings.every((item) => item.level === 'hard'), true);
-    assert.equal(approveChapter(free.book, free.chapter), false);
+    const proposal = stageDraft(free.book, free.chapter, comboBody);
+    assert.match(draftProblem(free.book, free.chapter, proposal), /自动校验|原创|重合/u);
+    assert.throws(() => applyGeneratedDraft(free.book, free.chapter, proposal), /自动校验|原创|重合/u);
     assert.equal(free.chapter.body, before);
   } finally { clearTechniqueSourceTexts(free.book.id); }
 
@@ -245,9 +242,9 @@ test('禁用词命中 + 15–29 字重合：正式队列进入修复回路，自
   setTechniqueSourceTexts(rewrite.book.id, { 'ref-1': SOURCE });
   try {
     const before = rewrite.chapter.body;
-    assert.equal(queueDraft(rewrite.book, rewrite.chapter, stageDraft(rewrite.book, rewrite.chapter, comboBody, 2, { rewrite: true })), true);
-    assert.equal(rewrite.chapter.pendingDraft.rewrite, true);
-    assert.equal(approveChapter(rewrite.book, rewrite.chapter), false, '整章重写组合同样阻断');
+    const proposal = stageDraft(rewrite.book, rewrite.chapter, comboBody, 2, { rewrite: true });
+    assert.equal(proposal.rewrite, true);
+    assert.throws(() => applyGeneratedDraft(rewrite.book, rewrite.chapter, proposal), /自动校验|原创|重合/u, '整章重写组合同样阻断');
     assert.equal(rewrite.chapter.body, before);
   } finally { clearTechniqueSourceTexts(rewrite.book.id); }
 });

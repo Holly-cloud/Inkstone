@@ -6,6 +6,7 @@
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR_NAME } from '../trial/paths.mjs';
+import { platformFor } from '../platform/index.mjs';
 
 export const LOCATION_FILE = 'inkstone-data-location.json';
 const DATABASE_FILE = 'writing.sqlite';
@@ -20,7 +21,7 @@ export function validDirName(name) {
   return typeof name === 'string' && name !== '' && name === name.trim() && !/[\\/:*?"<>|]/.test(name) && name !== '.' && name !== '..';
 }
 
-const sameName = (left, right, platform) => platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+const sameName = (left, right, platform) => platformFor(platform).paths.nameKey(left) === platformFor(platform).paths.nameKey(right);
 
 // 返回 { state: 'ok' | 'missing' | 'corrupt' | 'unreadable', dir?, at?, error? }
 export function readLocation(file) {

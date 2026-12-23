@@ -4,7 +4,7 @@ import { icon } from '../shared/ui/icons.js';
 import { bookKindTag } from '../project/book-kind.js';
 
 const PAGE = 24;
-const stages = ['未开始', '写作中', '待审阅', '已完成'];
+const stages = ['未开始', '写作中', '已完成'];
 const stamp = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : -Infinity;
 const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' });
 const counts = new WeakMap();
@@ -136,7 +136,7 @@ export function mountHome(app, { onDelete = null } = {}) {
       const recorded = book.lastChapterId ?? (current ? workspace.chapterId : '');
       const selected = book.chapters.find((chapter) => chapter.id === recorded);
       const last = selected ?? book.chapters.findLast((chapter) => /\S/u.test(chapter.body));
-      const stage = book.chapters.some((chapter) => chapter.pendingDraft) ? stages[2] : book.chapters.length && book.chapters.every((chapter) => chapter.state === '已完成') ? stages[3] : last && /\S/u.test(last.body) || book.chapters.some((chapter) => /\S/u.test(chapter.body)) ? stages[1] : stages[0];
+      const stage = book.chapters.length && book.chapters.every((chapter) => chapter.state === '已完成') ? stages[2] : last && /\S/u.test(last.body) || book.chapters.some((chapter) => /\S/u.test(chapter.body)) ? stages[1] : stages[0];
       return { book, current, stage, detail: last ? (selected ? '继续位置' : '末章正文') + ' · 第 ' + (book.chapters.indexOf(last) + 1) + ' 章 · ' + last.title : '尚未开始正文' };
     });
     books.sort((a, b) => stamp(b.book.updatedAt) - stamp(a.book.updatedAt) || a.book.title.localeCompare(b.book.title, 'zh-CN') || a.book.id.localeCompare(b.book.id));

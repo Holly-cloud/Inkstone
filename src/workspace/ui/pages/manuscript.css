@@ -31,15 +31,10 @@
 .chapter-row-text { flex: 1; min-width: 0; }
 .chapter-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chapter-row-state { display: block; color: var(--quiet); line-height: 1.2; }
-.chapter-row-state[data-state="待审阅"] { color: var(--accent-strong); font-weight: 700; }
 .chapter-row-state[data-state="已完成"] { color: var(--color-success); }
 .chapter-row-flag { color: var(--color-warning-ink); font-size: var(--font-micro); white-space: nowrap; }
 .directory-empty { padding: 9px; color: var(--quiet); font-size: var(--size-small); }
 
-.workflow-steps { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 0 0 9px; list-style: none; color: var(--muted); font-size: var(--size-small); }
-.workflow-steps li { display: flex; align-items: center; gap: 6px; border-radius: 9px; padding: 3px 7px; }
-.workflow-steps li[aria-current] { color: var(--accent-strong); background: var(--accent-fill); }
-.step-index { font-variant-numeric: tabular-nums; }
 .workflow-heading h3 { font-size: var(--size-medium); }
 .workflow-heading p, .review-feedback { color: var(--muted); font-size: var(--size-small); overflow-wrap: anywhere; }
 .workflow-heading p { margin-top: 3px; }
@@ -53,18 +48,6 @@
 
 .manuscript-tools { display: flex; flex-wrap: wrap; gap: 3px; margin-left: -8px; }
 .manuscript-tools .button { min-height: 31px; padding-inline: 7px; }
-.candidate-preview { font: 400 var(--size-medium)/1.95 var(--serif); }
-.candidate-preview p { overflow-wrap: anywhere; white-space: pre-wrap; }
-.candidate-preview .eyebrow { font-family: var(--sans); }
-.original-copy { margin-top: 11px; border-top: 1px solid var(--rule); padding-top: 8px; }
-.original-copy summary { color: var(--muted); font-family: var(--sans); }
-.original-copy p { margin-top: 9px; }
-.candidate-copy { background: #f1eafa; border-left: 2px solid #c7b5ea; padding: 8px 10px; border-radius: 0 8px 8px 0; }
-.prose-check { font: 400 var(--size-small)/1.7 var(--sans); margin-bottom: 8px; }
-.prose-check summary { cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
-.prose-check ul { margin: 6px 0 0; padding-left: 18px; }
-.prose-check li { margin-bottom: 4px; overflow-wrap: anywhere; }
-.prose-check strong { color: var(--color-warning-ink); }
 .change-log { font: 400 var(--size-small)/1.7 var(--sans); border-top: 1px solid var(--edge); padding-top: 10px; margin-top: 10px; }
 .change-log summary { cursor: pointer; color: var(--muted); }
 .change-log-list { margin: 6px 0; padding-left: 18px; }
@@ -141,7 +124,6 @@
 .writing-control .ai-control-head h2 { color: var(--proof-ink); font: 700 18px/1.4 var(--proof-serif); }
 .writing-control .ai-control-scroll { padding: 0; background: #fff; color: var(--proof-ink); border-radius: 0 0 var(--card-radius) var(--card-radius); }
 .writing-control .workflow-card { background: none; border: 0; border-radius: 0; box-shadow: none; }
-.writing-control .workflow-steps { display: none; }
 .writing-console { font-size: 13px; line-height: 1.55; }
 .console-layer { padding: 12px clamp(10px, 1.25vw, 18px); }
 .console-layer + .console-layer { border-top: 1px solid var(--proof-rule); }

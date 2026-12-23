@@ -58,20 +58,20 @@ test('准备内容齐备后提示自动应用，应用后转起稿第一章', as
   assert.match(now.text, /可以开写第 1 章/);
 });
 
-test('有待审稿时转为审阅建议，重核标记优先于它', async () => {
+test('旧待审稿不再转成审阅建议，重核标记仍优先于起稿', async () => {
   const book = await prepare();
   releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
   book.chapters[0].pendingDraft = { id: 'draft-1' };
-  const review = step(book);
-  assert.equal(review.key, 'review:' + book.chapters[0].id);
-  assert.match(review.text, /现在审第 1 章的待审稿/);
+  const write = step(book);
+  assert.equal(write.key, 'write:' + book.chapters[0].id);
+  assert.doesNotMatch(write.text, /待审稿|通过审阅/);
   book.chapters[1].recheck = [{ key: '角色状态', reason: '角色状态对应正文已改版，需复核。', hard: true }];
   const recheck = step(book);
   assert.equal(recheck.key, 'recheck:' + book.chapters[1].id);
   assert.match(recheck.text, /先处理需重核的第 2 章（阻塞）/);
 });
 
-test('全书通过审阅后只剩续篇或收尾', async () => {
+test('全书完成后只剩续篇或收尾', async () => {
   const book = await prepare();
   releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
   for (const chapter of book.chapters) chapter.state = '已完成';
@@ -93,7 +93,7 @@ test('线路没通时先引导配置，而不是让作者去准备资料', () =>
 test('自由作品先说建章，再补基本内容', () => {
   const empty = { chapters: [], entries: [], relations: [], threads: [] };
   assert.equal(step(empty).key, 'manual:chapter');
-  assert.match(step(empty).text, /点顶部「正文」/);
+  assert.match(step(empty).text, /点顶部「写作台」/);
   assert.doesNotMatch(step(empty).text, /「大纲」/);
   const book = { chapters: [{ id: 'a', title: '第一章', body: '', state: '已规划' }], entries: [] };
   const now = step(book);

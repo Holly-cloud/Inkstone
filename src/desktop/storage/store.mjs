@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { inspectStoreFiles } from '../trial/files.mjs';
+import { currentPlatform } from '../platform/index.mjs';
 
 export const storeVersion = 2;
 
@@ -171,7 +172,7 @@ export function storeFileExists(path) {
 export function hasStoreEvidence(dir, name = 'writing.sqlite') {
   try {
     return readdirSync(dir).some((entry) => {
-      const file = process.platform === 'win32' ? entry.toLowerCase() : entry;
+      const file = currentPlatform().paths.nameKey(entry);
       return [name, name + '.initialized', name + '-wal', name + '-shm', name + '-journal'].includes(file) || file.startsWith(name + '.pre-v');
     });
   } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
@@ -380,6 +381,14 @@ export function openStore(path) {
     getGatewayCredential: (gateway) => db.prepare('SELECT secret FROM gateway_keys WHERE gateway=?').get(gateway)?.secret ?? null,
     putGatewayCredential: (gateway, secret) => db.prepare('INSERT INTO gateway_keys VALUES (?, ?) ON CONFLICT(gateway) DO UPDATE SET secret=excluded.secret').run(gateway, secret),
     removeGatewayCredential: (gateway) => db.prepare('DELETE FROM gateway_keys WHERE gateway=?').run(gateway),
+    clearModelCredentials() {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM credentials').run();
+        db.prepare('DELETE FROM gateway_keys').run();
+        db.exec('COMMIT');
+      } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+    },
     close: () => db.close(),
   };
 }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalBatch, validateFormalPlan, releaseFormalPlan, validateReleasedPlan, importedHandoffPending, importedHandoffIssues, importedHandoffReady, sendingScope, formalInputProblem } from '../src/project/formal-production.js';
 import { materialFromInput, formalImportRows, materialFingerprint } from '../src/project/material.js';
 import { writeBody } from '../src/chapters/chapter-model.js';
-import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, canAdoptFormal, rollbackFormal, finalizeFormal, replaceFormalManually, writingFingerprint } from '../src/project/formal-writing.js';
+import { formalWritingInput, formalHandoffInput, stageHandoff, applyFormalHandoff, applyFormalDraft, replaceFormalManually, writingFingerprint } from '../src/project/formal-writing.js';
 import { rangeBudget } from '../src/project/formal-writing-queue.js';
 import { capabilityPolicy, capabilityState } from '../src/workspace/capability-policy.js';
 import { runModel } from '../src/model-access/service.mjs';
@@ -104,12 +104,11 @@ test('正文续写：依据纳入导入章正文/版本/状态/确认事实，�
   assert.equal(custom.chapters[3].title !== undefined, true);
 });
 
-test('正文续写：导入章受保护不可 AI 重写/采纳/回退；作者可手改、改回写作中与通过审阅', async () => {
+test('正文续写：导入章受保护不可 AI 重写或自动应用；作者可手改且保持已完成', async () => {
   const book = await releasedBook();
   const [imported, planned] = [book.chapters[0], book.chapters[3]];
   assert.throws(() => formalWritingInput(book, imported, { planVersion: 1, parts: [] }), /导入的已有正文.*不能让 AI 重写/u);
-  assert.equal(canAdoptFormal(book, imported), false);
-  assert.throws(() => rollbackFormal(book, imported), /受保护/u);
+  assert.throws(() => applyFormalDraft(book, imported, { body: 'AI 不能覆盖导入章。', inputs: [] }), /受保护/u);
   const budget = rangeBudget(book, book.chapters[0].id, 'all', 0);
   assert.equal(budget.chapterIds.includes(imported.id), false);
   assert.equal(budget.skippedIds.includes(imported.id), true);
@@ -123,15 +122,12 @@ test('正文续写：导入章受保护不可 AI 重写/采纳/回退；作者�
   const blocked = capabilityPolicy('production-single', plannedState, 'formal');
   assert.equal(blocked.allowed, false);
   assert.match(blocked.message, /先完成已导入前 3 章的事实与交接提取.*第 4 章续写/u);
-  // 作者手改导入章：版本递增，依据仍受保护。
+  // 作者手改导入章：版本递增，依据仍受保护，直接保持已完成，不再需要人工通过。
   replaceFormalManually(book, imported, imported.body + '作者手改。');
   assert.equal(imported.version, 2);
-  assert.equal(imported.imported.locked, true);
-  // 改回写作中后再通过审阅仍可用。
-  imported.state = '写作中';
-  finalizeFormal(book, imported);
   assert.equal(imported.state, '已完成');
   assert.equal(imported.imported.locked, true);
+  assert.equal(Object.hasOwn(imported, 'pendingDraft'), false);
 });
 
 const extractImported = (book, { unknownHardFor = null } = {}) => {

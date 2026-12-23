@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPrepCard, openWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { formalProject, formalBasis, nextFormalRequest, formalInput, formalTask, applyPreparation } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
@@ -72,13 +72,14 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openHomeProject(page, '筹备编辑验收');
+  await openPrepCard(page);
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
   await page.getByRole('button', { name: '继续准备', exact: true }).first().click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
   await until('连续准备运行', (b) => b.production.preparation?.state === 'running' && b.production.plan == null);
 
   // 运行中：筹备编辑入口禁用并显示统一提示。
-  await page.locator('.page-rail-item[data-value="results"]').click();
+  await openWorkbenchDrawer(page, 'results');
   await page.locator('.prep-tab[data-value="story"]').click();
   await page.locator('#formal-results-card [data-prep-lock-hint]').filter({ hasText: 'AI 正在生成或改写，本批结束后即可编辑筹备内容' }).waitFor();
   assert.equal(await page.locator('#formal-results-card [data-action="prep-edit"][data-kind="story"]').isDisabled(), true, '准备运行中编辑入口禁用');

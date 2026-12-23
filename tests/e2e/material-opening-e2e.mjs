@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openPrepCard, openWorkbenchDrawer, closeWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { cleanEnv, launchDesktop, readSnapshot, stopApp, until } from './helpers/desktop-session.mjs';
 import { launch as launchFormal, stopApp as stopFormal } from './helpers/formal-chain.mjs';
 
@@ -47,7 +47,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
   const shotsDir = path.join(root, 'tests', 'artifacts', 'material-gaps-1424x921');
   fs.mkdirSync(shotsDir, { recursive: true });
   const shot = (page, name) => page.screenshot({ path: path.join(shotsDir, name), animations: 'disabled' });
-  // —— 自由写作阶段：素材导入、默认写作中/可选定为通过审阅、无章标题处理、超限拦截、无简介起步方案 ——
+  // —— 自由写作阶段：素材导入、默认写作中/可选定为已完成、无章标题处理、超限拦截、无简介起步方案 ——
   const freeTemp = trialTemp(root, 'material-free-');
   let profile = path.join(freeTemp.dir, 'profile');
   let launched;
@@ -110,27 +110,27 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     const dialogText = await page.locator('#dialog[open]').innerText();
     assert.match(dialogText, /识别到 3 章/u);
     assert.match(dialogText, /默认保持「写作中」/u);
-    assert.match(dialogText, /导入后将这些章节标记为已完成（通过审阅）/u);
-    assert.equal(await page.locator('#dialog [name="materialFinalize"]').isChecked(), false, '通过审阅选项默认不勾选');
+    assert.match(dialogText, /导入后将这些章节标记为已完成/u);
+    assert.equal(await page.locator('#dialog [name="materialFinalize"]').isChecked(), false, '标记已完成选项默认不勾选');
     await page.locator('#dialog button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelector('#chapter-heading')?.textContent.includes('真相'));
     saved = await until('导入三章', (book) => book.chapters.length === 3, { read: () => bookOf('自由导入书') });
     assert.deepEqual(saved.chapters.map((chapter) => chapter.title), ['第一章 来信', '第二章 旧案', '第三章 真相']);
-    assert.ok(saved.chapters.every((chapter) => chapter.state === '写作中' && chapter.body.length > 0), '默认写作中，不替作者标记通过审阅');
+    assert.ok(saved.chapters.every((chapter) => chapter.state === '写作中' && chapter.body.length > 0), '默认写作中，不替作者标记已完成');
     const banner = await page.locator('.material-import-banner').innerText();
     assert.match(banner, /继续本章/u);
     assert.match(banner, /新建下一章/u);
     assert.match(await page.locator('#chapter-heading').innerText(), /第三章 真相/u, '默认定位最后导入的章节');
     await page.locator('.material-import-banner [data-action="continue"]').click();
-    await page.waitForSelector('.candidate-preview');
+    await page.waitForFunction(() => document.querySelector('#manuscript')?.value.endsWith('新的续写段落。'));
+    assert.equal(await page.locator('.candidate-preview').count(), 0, '续写自动应用，不再进入待审稿');
+    assert.match(await page.locator('.chapter-kicker').innerText(), /已完成/u);
     await page.locator('.assistant-floating [data-action="close-dock"]').click().catch(() => {});
     await page.locator('.material-import-banner [data-action="add-chapter"]').click();
     await page.getByRole('heading', { name: '新建章节' }).waitFor();
-    const unfinalized = page.locator('#dialog [data-previous-unfinalized]');
-    await unfinalized.waitFor();
-    assert.match(await unfinalized.innerText(), /上一章「第三章 真相」尚未通过审阅/u);
-    assert.match(await unfinalized.innerText(), /确认现稿通过/u);
-    await shot(page, '03-free-next-chapter-unfinalized.png');
+    assert.equal(await page.locator('#dialog [data-previous-unfinalized]').count(), 0, '不再提示上一章待审');
+    assert.doesNotMatch(await page.locator('#dialog').innerText(), /通过审阅|确认现稿通过|尚未通过|待审稿/u);
+    await shot(page, '03-free-next-chapter.png');
     await page.fill('#dialog [name="title"]', '第四章 新章');
     await page.fill('#dialog [name="beat"]', '林岚整理旧信。');
     await page.locator('#dialog button[type="submit"]').click();
@@ -143,14 +143,15 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     ({ app, page, errors } = launched);
     await page.locator('.home-card', { hasText: '自由导入书' }).click();
     await page.waitForSelector('.topbar');
-    await page.locator('.nav [data-value="write"]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.waitForFunction(() => document.querySelector('#chapter-heading')?.textContent.includes('第四章 新章'));
     assert.equal(bookOf('自由导入书').material.rawText, manuscriptText.trim(), '重启后素材原文保持');
     await page.locator('.material-import-banner [data-action="continue"]').click();
-    await page.waitForSelector('.candidate-preview');
+    await page.waitForFunction(() => document.querySelector('#manuscript')?.value.includes('新的续写段落。'));
+    assert.equal(await page.locator('.candidate-preview').count(), 0, '初稿自动应用，不再进入待审稿');
     await page.locator('.assistant-floating [data-action="close-dock"]').click().catch(() => {});
 
-    // 2) 预览勾选标记通过审阅 -> 导入后标记已完成。
+    // 2) 预览勾选标记已完成 -> 导入后标记已完成。
     await openCreate();
     await page.getByRole('radio', { name: '已有正文', exact: true }).check();
     await page.fill('[name="materialText"]', manuscriptText);
@@ -162,7 +163,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await page.locator('#dialog [name="materialFinalize"]').check();
     await page.locator('#dialog button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelector('#chapter-heading')?.textContent.includes('真相'));
-    const finalized = await until('导入并标记通过审阅', (book) => book.chapters.length === 3, { read: () => bookOf('完成导入书') });
+    const finalized = await until('导入并标记已完成', (book) => book.chapters.length === 3, { read: () => bookOf('完成导入书') });
     assert.ok(finalized.chapters.every((chapter) => chapter.state === '已完成'));
 
     // 3) 无章标题正文：整篇作为第 1 章；选「仅作素材」则不导入。
@@ -234,12 +235,14 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await fillInfo('大纲起步书', '悬疑');
     await page.locator('#dialog button[type="submit"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
-    await page.locator('.page-main').waitFor();
-    assert.match(await page.locator('.page-body').innerText(), /作品素材/u);
-    assert.match(await page.locator('.page-body').innerText(), /生成起步方案/u);
+    await openWorkbenchDrawer(page, 'basics');
+    assert.match(await page.locator('.wb-secondary-drawer').innerText(), /作品素材/u);
+    assert.match(await page.locator('.wb-secondary-drawer').innerText(), /生成起步方案/u);
     await page.locator('[data-action="ai-bootstrap"]').click();
+    await closeWorkbenchDrawer(page);
     await page.locator('[data-action="apply-artifact"]').first().waitFor();
     await page.locator('[data-action="apply-artifact"]').first().click();
+    if (await page.locator('.assistant-floating [data-action="close-dock"]').count()) await page.locator('.assistant-floating [data-action="close-dock"]').click();
     const boot = await until('起步方案写入', (book) => book.chapters.length === 2 && book.premise.includes('林岚'), { read: () => bookOf('大纲起步书') });
     assert.equal(boot.entries.length, 1);
     assert.equal(boot.intro, '', '不自动把大纲填进简介');
@@ -260,18 +263,20 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await fillInfo('自由参考书', '悬疑');
     await page.locator('#dialog button[type="submit"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
-    await page.locator('.page-main').waitFor();
+    await openWorkbenchDrawer(page, 'basics');
     assert.equal(await page.locator('#dialog[open]').count(), 0, '范本参考不弹导入章节确认');
     const freeRef = bookOf('自由参考书');
     assert.equal(freeRef.material.kind, 'manuscript');
     assert.equal(freeRef.material.usage, 'reference');
     assert.equal(freeRef.chapters.length, 0, '范本参考不导入章节');
-    const freeRefPage = await page.locator('.page-body').innerText();
+    const freeRefPage = await page.locator('.wb-secondary-drawer').innerText();
     assert.match(freeRefPage, /已有正文 · 范本参考/u);
     assert.doesNotMatch(freeRefPage, /导入已有正文/u);
     await page.locator('[data-action="ai-bootstrap"]').click();
+    await closeWorkbenchDrawer(page);
     await page.locator('[data-action="apply-artifact"]').first().waitFor();
     await page.locator('[data-action="apply-artifact"]').first().click();
+    if (await page.locator('.assistant-floating [data-action="close-dock"]').count()) await page.locator('.assistant-floating [data-action="close-dock"]').click();
     const refBoot = await until('参考起步方案写入', (book) => book.chapters.length === 2 && book.premise.includes('林岚'), { read: () => bookOf('自由参考书') });
     assert.equal(refBoot.material.usage, 'reference');
     const refBootstrapCall = await app.evaluate(() => globalThis.__calls.filter((call) => call.task === 'bootstrap').at(-1));
@@ -309,7 +314,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '查清旧案。');
     await page.locator('#dialog button[type="submit"]').click();
-    await page.locator('#formal-preparation-card').waitFor();
+    await openPrepCard(page);
     let book = load();
     assert.equal(book.production.usedCalls, 0, '创建和保存素材不调用模型');
     assert.equal(book.material.kind, 'outline');
@@ -328,6 +333,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.ok(book.material && book.material.kind === 'outline', '筹备后素材仍保留');
     assert.ok(book.production.plan.outlines.length === 20);
     // 导出 JSON 备份自然带上素材；TXT 不含素材原文。
+    await closeWorkbenchDrawer(page);
     const exportedJson = path.join(formalTemp.dir, 'material-export.json');
     const exportedTxt = path.join(formalTemp.dir, 'material-export.txt');
     await app.evaluate(({ dialog }, paths) => {
@@ -382,7 +388,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '查清旧案。');
     await page.locator('#dialog button[type="submit"]').click();
-    await page.locator('#formal-preparation-card').waitFor();
+    await openPrepCard(page);
     assert.equal(await page.locator('#dialog[open]').count(), 0, '计划写作+已有正文范本参考不弹导入章节确认');
     const reference = load();
     assert.equal(reference.title, '范本参考书');
@@ -396,6 +402,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     const referenceCard = await page.locator('#formal-preparation-card').innerText();
     assert.match(referenceCard, /范本参考/u);
     await shot(page, '02-formal-reference-card.png');
+    await closeWorkbenchDrawer(page);
 
     // 计划写作 + 已有正文「正文续写」：前 K 章占名额并受保护；人工核对发布；提取事实交接后从第 K+1 章续写。
     const continuationText = ['第一章 原稿一', '林岚回到雾港，确认一个可复查的证据。', '', '第二章 原稿二', '她沿着码头找到仓库，确认一个可复查的证据。', '', '第三章 原稿三', '父亲承认旧事，确认一个可复查的证据。'].join('\n');
@@ -420,7 +427,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '查清旧案。');
     await page.locator('#dialog button[type="submit"]').click();
-    await page.locator('#formal-preparation-card').waitFor();
+    await openPrepCard(page);
     let cont = load();
     assert.equal(cont.title, '正文续写书');
     assert.equal(cont.material.kind, 'manuscript');
@@ -448,7 +455,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
       ['第一章 原稿一', true, true], ['第二章 原稿二', true, true], ['第三章 原稿三', true, true],
     ]);
     // 发布后提取已导入章节事实与交接。
-    await page.locator('.page-rail-item[data-value="prep"]').click();
+    await openWorkbenchDrawer(page, 'prep');
     const handoffPanel = page.locator('#formal-preparation-card .imported-handoff-panel');
     await handoffPanel.waitFor();
     assert.match(await handoffPanel.innerText(), /已导入正文事实与交接/u);
@@ -460,17 +467,15 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.ok(cont.chapters.slice(0, 3).every((chapter) => chapter.confirmedHandoff?.revision === chapter.version), '前 3 章事实交接已提取');
     assert.match(await handoffPanel.innerText(), /已导入前 3 章的事实与交接提取完成，可从第 4 章续写/u);
     // 从第 4 章续写；生成后前 3 章原稿逐字不变。
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     await page.getByRole('button', { name: '去写正文', exact: true }).click();
-    await page.waitForSelector('.writing-console');
+    await page.locator('#chapter-heading').waitFor();
     assert.match(await page.locator('#chapter-heading').innerText(), /核验第 4 份港务记录/u);
     assert.match(await page.locator('.material-import-banner').innerText(), /已导入作品素材中的已有正文前 3 章（受保护，AI 不会重写）；后续从第 4 章续写/u);
     const importedBodies = cont.chapters.slice(0, 3).map((chapter) => chapter.body);
-    await page.locator('[data-action="production-single"]').click();
+    await page.locator('[data-action="wb-generate-chapter"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
-    await poll(() => Boolean(load().chapters[3].pendingDraft?.body), '第 4 章候选未进入待审稿', 60000);
-    await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
-    await poll(() => { const current = load(); return current.chapters[3].body.trim().length > 0 && current.chapters[3].confirmedHandoff?.revision === current.chapters[3].version; }, '第 4 章未写入', 60000);
+    await poll(() => { const current = load(); return current.production.writingBatch?.state === 'done' && current.chapters[3].body.trim().length > 0 && current.chapters[3].state === '已完成' && current.chapters[3].confirmedHandoff?.revision === current.chapters[3].version && !Object.hasOwn(current.chapters[3], 'pendingDraft'); }, '第 4 章未自动应用并提取', 60000);
     const written = load();
     assert.deepEqual(written.chapters.slice(0, 3).map((chapter) => chapter.body), importedBodies, '前 3 章导入正文逐字不变');
     assert.ok(written.chapters.slice(0, 3).every((chapter) => chapter.imported?.locked === true));

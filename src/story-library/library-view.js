@@ -26,8 +26,8 @@ function ledgerPage(book, group, factChapterId, currentChapterId, state) {
   const candidateBatch = state.factBatch?.chapterId === selected?.id && state.factBatch?.revision === selected?.version ? state.factBatch : null;
   return page('',
     `${tabs([...entryGroups, '事实账本'], group, 'group', '资料类别')}
-    <section class="sheet"><h2>从已通过章节添加事实</h2>${selected ? `<div class="fact-source">${select('来源章节', 'fact-source', sources.map((item) => [item.id, chapterLabel(book, item.id)]), selected.id)}<div class="row-actions">${button('手动添加', 'add-fact', { value: selected.id, style: 'toolbar' })}${button('DeepSeek 提取候选', 'extract-facts', { value: selected.id, style: 'primary', disabled: !!state.job })}${state.job?.label === '提取事实候选' ? button('取消', 'cancel-ai', { style: 'toolbar' }) : ''}</div></div>` : '<p>还没有已通过审阅的章节，可以先写作并通过人工审阅。</p>'}
-    ${state.job?.label === '提取事实候选' ? '<p role="status">正在提取已通过正文中的候选事实…</p>' : ''}${selected && state.chapterFeedback.get(selected.id) ? `<p role="status">${escape(state.chapterFeedback.get(selected.id))}</p>` : ''}
+    <section class="sheet"><h2>从已完成章节添加事实</h2>${selected ? `<div class="fact-source">${select('来源章节', 'fact-source', sources.map((item) => [item.id, chapterLabel(book, item.id)]), selected.id)}<div class="row-actions">${button('手动添加', 'add-fact', { value: selected.id, style: 'toolbar' })}${button('DeepSeek 提取候选', 'extract-facts', { value: selected.id, style: 'primary', disabled: !!state.job })}${state.job?.label === '提取事实候选' ? button('取消', 'cancel-ai', { style: 'toolbar' }) : ''}</div></div>` : '<p>还没有已完成的章节，可以先写作生成正文。</p>'}
+    ${state.job?.label === '提取事实候选' ? '<p role="status">正在提取已完成正文中的候选事实…</p>' : ''}${selected && state.chapterFeedback.get(selected.id) ? `<p role="status">${escape(state.chapterFeedback.get(selected.id))}</p>` : ''}
     ${candidateBatch ? `<p>候选不参与生成。请逐项核对原文、可见范围和伏笔归属。</p>${candidateBatch.items.map((item) => `<details class="review-item"><summary>${escape(item.kind)} · ${escape(item.claim)}</summary><p>${escape(item.quote)}</p>${button('核对并确认', 'review-fact', { value: item.key, style: 'toolbar' })}</details>`).join('') || '<p>这次没有可核对的候选。</p>'}` : ''}</section>
     ${(book.facts ?? []).map((fact) => `<article class="sheet"><div class="card-head"><div>${badge(fact.kind)} ${badge(factStatus(book, fact))}<h2>${escape(fact.claim)}</h2></div>${button('核对事实', 'edit-fact', { value: fact.id, style: 'toolbar' })}</div><p>${escape(chapterLabel(book, fact.chapterId))} · 原文版本 ${fact.revision} · ${escape(fact.scope)}</p><details class="review-item"><summary>查看来源原文</summary><p>${escape(fact.quote)}</p></details></article>`).join('') || '<p class="empty">还没有确认的事实。</p>'}`);
 }
@@ -64,7 +64,7 @@ export function editEntry(book, key, group, { notice, showDialog }) {
 
 export function editFact(book, chapterId, existing, candidate, { notice, showDialog, discardCandidate }) {
   const source = book.chapters.find((item) => item.id === chapterId);
-  if (!source || source.state !== '已完成') { notice('请先通过审阅来源章节，再核对事实。'); return; }
+  if (!source || source.state !== '已完成') { notice('请先完成来源章节，再核对事实。'); return; }
   const revision = source.version;
   const initial = existing ?? candidate;
   const checklist = (label, name, items, checked) => `<fieldset><legend>${label}</legend><div class="check-grid">${items.map((item) => `<label><input name="${name}" type="checkbox" value="${escape(item.id)}"${checked.includes(item.id) ? ' checked' : ''}>${escape(item.name)}</label>`).join('')}</div></fieldset>`;

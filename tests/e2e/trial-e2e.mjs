@@ -16,6 +16,7 @@ import { importDesktopFixture, openHomeProject, seedDesktopFixture } from '../fi
 import { MARKER_FILE, TRIAL_FALLBACK_ENV, TRIAL_FLAG, TRIAL_PROFILE_FLAG, appDataDir, officialDataDir, samePath } from '../../src/desktop/trial/paths.mjs';
 import { trialCount, trialDirectory } from '../../src/project/trial-production.js';
 import { launchDesktop, readSnapshot, stopApp } from './helpers/desktop-session.mjs';
+import { countProcesses, killProcessTree } from './helpers/platform.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ELECTRON = trialBinary(ROOT);
@@ -52,10 +53,7 @@ function walkSqlite(dir) {
   return found;
 }
 
-function electronCount() {
-  const run = spawnSync('powershell', ['-NoProfile', '-Command', '(Get-Process electron -ErrorAction SilentlyContinue | Measure-Object).Count'], { encoding: 'utf8' });
-  return Number(String(run.stdout).trim()) || 0;
-}
+const electronCount = () => countProcesses('electron');
 
 async function runNegative({ name, expectCode, extra, env, dropFallbackEnv = false, flag = TRIAL_FLAG, expectNoDir = null }) {
   step = `反例：${name}`;
@@ -131,7 +129,10 @@ async function normalTrial() {
   const base = trialDir('trial-e2e-ok-');
   const profile = path.join(base, 'profile');
   const fallback = path.join(base, 'fallback');
-  const rulesButton = (page) => page.locator('.page-shell [data-action="dock"][data-value="rules"]');
+  const openRules = async (page) => {
+    await page.locator('.wb-prep [data-action="wb-group"][data-value="rules"]').click();
+    await page.locator('.wb-prep [data-action="rules-open"]').click();
+  };
   const launchNormal = () => launchDesktop({ root: ROOT, profile, mode: 'trial', fallback, executablePath: ELECTRON, timeout: 90000, consoleErrors });
   seedDesktopFixture(profile);
   let launched = await launchNormal();
@@ -139,7 +140,7 @@ async function normalTrial() {
   try {
     let page = launched.page;
     await openHomeProject(page, '雾港来信');
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     check('试用启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
     check('载入的是合成工作区', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
     const marker = JSON.parse(fs.readFileSync(path.join(profile, MARKER_FILE), 'utf8'));
@@ -149,7 +150,7 @@ async function normalTrial() {
     await importDesktopFixture(app, page, base, (book) => {
       book.rules = { version: 1, counters: { rule: 1 }, settings: { autoSuggest: false, provider: 'fake' }, items: [{ id: 'rule-1', text: '备份中的旧规则', enabled: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }] };
     });
-    await rulesButton(page).click();
+    await openRules(page);
     await page.waitForSelector('#rules-dialog[open]');
     check('备份恢复的已存规则无需理解即可显示', (await page.textContent('.rules-card .rules-text')) === '备份中的旧规则');
     await page.click('[data-action="rule-new"]');
@@ -169,7 +170,7 @@ async function normalTrial() {
     app = launched.app;
     page = launched.page;
     await openHomeProject(page, '桌面验收 · 潮汐档案');
-    await rulesButton(page).click();
+    await openRules(page);
     await page.waitForSelector('#rules-dialog[open]', { state: 'visible', timeout: 8000 });
     const texts = await page.locator('.rules-card .rules-text').allTextContents();
     check('重启后规则仍在（数据确实落在隔离目录）', texts.join('|') === '备份中的旧规则', texts.join(' | '));
@@ -217,11 +218,11 @@ async function launcherChecks() {
   check('启动器报出了子进程号', Number.isInteger(pid) && pid > 0, stdout);
   check('数据库在隔离目录里', fs.existsSync(path.join(profile, 'writing.sqlite')));
   check('兜底目录里没有数据库', !fs.existsSync(path.join(fallback, 'writing.sqlite')));
-  if (Number.isInteger(pid) && pid > 0) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { encoding: 'utf8' });
+  if (Number.isInteger(pid) && pid > 0) killProcessTree(pid);
   await wait(1000);
 }
 
-// 合并自 trial-production-e2e：试用中断恢复、足量待审稿审批与取消仅保留整章。
+// 合并自 trial-production-e2e：试用中断恢复、自动应用与取消仅保留整章。
 async function runTrialProduction() {
   step = '试用生产';
   console.log(`\n[${step}]`);
@@ -237,6 +238,11 @@ async function runTrialProduction() {
     await page.waitForSelector('.home');
   }
   const action = (name) => page.locator('[data-action="' + name + '"]');
+  const openConsole = async () => {
+    if (await page.locator('.wb-console-open').count()) return;
+    await page.locator('[data-action="wb-console-toggle"]').click();
+    await page.locator('.ai-control').waitFor();
+  };
   const load = (scope) => readSnapshot(profile, scope);
   const traces = () => page.evaluate(async () => (await window.zhijianDesktop.modelTraces()).value);
   async function create(title) {
@@ -266,7 +272,8 @@ async function runTrialProduction() {
     await page.locator('.step[data-step="info"]').waitFor();
     await page.locator('#dialog [name="title"]').fill(title);
     await page.locator('#dialog [type="submit"]').click();
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
+    await openConsole();
     await action('trial-cancel').waitFor();
   }
   async function saved() {
@@ -277,38 +284,40 @@ async function runTrialProduction() {
   seedDesktopFixture(profile);
   await start();
   await openHomeProject(page, '雾港来信');
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   const normalBefore = load();
   await action('model-settings').click();
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
   await page.locator('.dialog-head [data-action="close-dialog"]').click();
   await create('断点试用');
-  await page.waitForFunction(() => document.querySelectorAll('.chapter-nav [data-state="已生成 · 待审阅"]').length >= 2, null, { polling: 15 });
+  await page.waitForFunction(() => document.querySelectorAll('.chapter-nav [data-state="已完成"]').length >= 2, null, { polling: 15 });
   await stopApp(app, { force: true });
   app = null;
   await start();
   assert.equal(await page.locator('.home button.home-card', { hasText: '断点试用' }).count(), 0);
   assert.deepEqual(load(), normalBefore);
   await openHomeProject(page, '雾港来信');
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   const normalAfterOpen = load();
   await action('switcher').click();
   await action('pick-project').filter({ hasText: '断点试用' }).click();
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await openConsole();
   await action('trial-resume').waitFor();
   const before = (await load(trialDirectory)).projects[0];
   assert.ok(before.production.next >= 2 && before.production.next < trialCount);
-  assert.ok(before.chapters.slice(before.production.next).every((chapter) => !chapter.pendingDraft && !chapter.body));
+  assert.ok(before.chapters.slice(before.production.next).every((chapter) => !Object.hasOwn(chapter, 'pendingDraft') && !chapter.body));
+  assert.ok(before.chapters.slice(0, before.production.next).every((chapter) => chapter.body.length >= 100 && chapter.state === '已完成'));
   assert.deepEqual(load(), normalAfterOpen);
   assert.ok(fs.existsSync(path.join(profile, trialDirectory, 'writing.sqlite')));
   console.log('✓ 真实进程中断，隔离库恢复已保存检查点，无半章');
   check('试用生产：真实进程中断后恢复已保存检查点，无半章', true);
   await action('trial-resume').click();
-  await page.getByText('已生成完毕，请逐章审阅', { exact: true }).waitFor();
+  await page.getByText('已生成完毕', { exact: true }).waitFor();
   const book = (await load(trialDirectory)).projects[0];
   assert.equal(book.chapters.length, trialCount);
-  assert.ok(book.chapters.every((chapter) => chapter.pendingDraft?.after.length >= 100 && !chapter.body));
+  assert.ok(book.chapters.every((chapter) => chapter.body.length >= 100 && chapter.state === '已完成' && !Object.hasOwn(chapter, 'pendingDraft')));
   const completed = (await traces()).filter((row) => row.task === 'trial-chapter' && row.status === 'ok').map((row) => JSON.parse(row.user).chapterId);
   assert.deepEqual(new Set(completed), new Set(book.chapters.map((chapter) => chapter.id)));
   for (const chapter of before.chapters.slice(0, before.production.next)) assert.equal(completed.filter((id) => id === chapter.id).length, 1);
@@ -317,31 +326,29 @@ async function runTrialProduction() {
   await page.locator('.trace-list summary').first().waitFor();
   assert.match(await page.locator('.trace-list').innerText(), /trial20-stub|trial-chapter/);
   await page.locator('.dialog-head [data-action="close-dialog"]').click();
-  console.log('✓ 足量待审稿与固定线路记录；已落盘章未重复请求');
+  console.log('✓ 足量自动应用与固定线路记录；已落盘章未重复请求');
   check('试用生产：固定线路记录与已落盘章不重复请求', true);
   for (let i = 0; i < trialCount; i++) {
     const row = page.locator('.chapter-nav .chapter-tab').nth(i);
     await row.click();
-    assert.match(await page.locator('.candidate-copy').innerText(), /许灯/);
-    const approve = action('approve-chapter');
-    assert.ok(await approve.isEnabled(), '第 ' + (i + 1) + ' 章审批按钮不可用');
-    await approve.click();
+    await page.waitForFunction(() => document.querySelector('#manuscript')?.value.includes('许灯'));
     assert.match(await row.innerText(), /已完成/);
+    assert.equal(await action('approve-chapter').count(), 0, '不再提供逐章审批入口');
   }
   await saved();
-  assert.ok((await load(trialDirectory)).projects[0].chapters.every((chapter) => chapter.body && chapter.version === 1 && chapter.history[0].body === '' && !chapter.pendingDraft));
-  console.log('✓ 二十章均可打开并逐章审批，保存原正文历史');
-  check('试用生产：二十章待审稿与逐章审批保留原正文历史', true);
+  assert.ok((await load(trialDirectory)).projects[0].chapters.every((chapter) => chapter.body && chapter.version === 1 && chapter.history.length === 0 && chapter.state === '已完成' && !Object.hasOwn(chapter, 'pendingDraft')));
+  console.log('✓ 二十章均可打开且自动应用完成，无待审稿');
+  check('试用生产：二十章自动应用完成并保留整章', true);
   await create('取消试用');
-  await page.waitForFunction(() => Boolean(document.querySelector('.chapter-nav [data-state="已生成 · 待审阅"]')), null, { polling: 15 });
+  await page.waitForFunction(() => Boolean(document.querySelector('.chapter-nav [data-state="已完成"]')), null, { polling: 15 });
   await action('trial-cancel').click();
   await action('trial-resume').waitFor();
   await saved();
   const cancelled = (await load(trialDirectory)).projects.find((item) => item.title === '取消试用');
   assert.equal(cancelled.production.sessionState, 'paused');
   assert.ok(cancelled.production.next > 0 && cancelled.production.next < trialCount);
-  assert.ok(cancelled.chapters.slice(0, cancelled.production.next).every((chapter) => chapter.pendingDraft?.after.length >= 100 && !chapter.body));
-  assert.ok(cancelled.chapters.slice(cancelled.production.next).every((chapter) => !chapter.pendingDraft && !chapter.body));
+  assert.ok(cancelled.chapters.slice(0, cancelled.production.next).every((chapter) => chapter.body.length >= 100 && chapter.state === '已完成' && !Object.hasOwn(chapter, 'pendingDraft')));
+  assert.ok(cancelled.chapters.slice(cancelled.production.next).every((chapter) => !chapter.body && !Object.hasOwn(chapter, 'pendingDraft')));
   console.log('✓ 取消仅保留先前存好的整章，没有残留半章');
   check('试用生产：取消仅保留先前存好的整章，没有残留半章', true);
   await stopApp(app);

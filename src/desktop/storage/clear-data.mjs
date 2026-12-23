@@ -1,7 +1,8 @@
 import { lstatSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { inspectTrialPath } from '../trial/files.mjs';
-import { DATA_DIR_NAME, samePath, within } from '../trial/paths.mjs';
+import { DATA_DIR_NAME } from '../trial/paths.mjs';
+import { currentPlatform, resolvePlatform } from '../platform/index.mjs';
 import { developerDirectory, legacyDeveloperFiles } from './model-trace.mjs';
 
 import { trialDirectory } from '../../project/trial-production.js';
@@ -19,15 +20,16 @@ const normalDirectories = [
   'GPUCache', 'GPUPersistentCache', 'GrShaderCache', 'Local Storage', 'Network', 'Session Storage', 'ShaderCache', 'Shared Dictionary',
 ];
 
-function clearDataTarget(app) {
+function clearDataTarget(app, platform = currentPlatform()) {
+  const paths = resolvePlatform(platform).paths;
   const directory = resolve(app.getPath('userData'));
   const appPath = app.getAppPath();
-  if (!samePath(basename(directory), DATA_DIR_NAME) ||
-      !samePath(directory, app.getPath('sessionData')) ||
-      within(appPath, directory) || within(directory, appPath)) {
+  if (paths.nameKey(basename(directory)) !== paths.nameKey(DATA_DIR_NAME) ||
+      !paths.samePath(directory, app.getPath('sessionData')) ||
+      paths.within(appPath, directory) || paths.within(directory, appPath)) {
     throw new Error('不是独立的纸间数据目录：' + directory);
   }
-  const inspected = inspectTrialPath(dirname(directory), directory);
+  const inspected = inspectTrialPath(dirname(directory), directory, { platform });
   if (!inspected.ok) throw new Error('数据目录不安全或不可访问：' + inspected.detail);
   return { directory, env: app.isPackaged ? null : join(appPath, '.env') };
 }
@@ -40,17 +42,18 @@ function pending(directory) {
   });
 }
 
-export function scheduleClearData(app, scope) {
+export function scheduleClearData(app, scope, { platform = currentPlatform() } = {}) {
   if (!Object.hasOwn(markers, scope)) throw new Error('清除范围无效。');
-  const { directory } = clearDataTarget(app);
+  const { directory } = clearDataTarget(app, platform);
   if (pending(directory).length) throw new Error('已有待完成的清除，请重新启动纸间。');
   writeFileSync(join(directory, markers[scope]), '', { flag: 'wx', mode: 0o600, flush: true });
 }
 
-export function clearPendingData(app) {
+export function clearPendingData(app, { platform = currentPlatform() } = {}) {
+  const resolved = resolvePlatform(platform);
   const jobs = pending(app.getPath('userData'));
   if (!jobs.length) return null;
-  const { directory, env } = clearDataTarget(app);
+  const { directory, env } = clearDataTarget(app, resolved);
   const [{ scope, path: marker, state }] = jobs;
   if (jobs.length !== 1 || !state.isFile() || state.nlink !== 1 || state.size !== 0) throw new Error('待清除标记不安全，未开始清除：' + marker);
   const removed = [];
@@ -65,7 +68,7 @@ export function clearPendingData(app) {
       if (!state) return;
       if (state.isDirectory() && !state.isSymbolicLink()) {
         if (!tree) throw Object.assign(new Error(), { code: '不是普通文件' });
-        const safety = inspectTrialPath(directory, path);
+        const safety = inspectTrialPath(directory, path, { platform: resolved });
         if (!safety.ok) throw Object.assign(new Error(), { code: safety.code });
         const before = failures.length;
         for (const name of readdirSync(path)) remove(join(path, name), true);
@@ -82,12 +85,12 @@ export function clearPendingData(app) {
   } else {
     attempt(directory, () => {
       for (const name of readdirSync(directory)) {
-        const key = process.platform === 'win32' ? name.toLowerCase() : name;
+        const key = resolved.paths.nameKey(name);
         const path = join(directory, name);
-        // Electron 持有的进程锁不是用户数据。
-        if (samePath(path, marker) || (process.platform === 'win32' && key === 'lockfile')) continue;
-        if (scope === 'all' || normalDirectories.some((entry) => samePath(entry, name))) remove(path, true);
-        else if (normalFiles.some((entry) => samePath(entry, name)) || /^writing[.]sqlite[.](?:pre-v|init-)/u.test(key)) remove(path, false);
+        // Electron 持有的进程锁不是用户数据（Windows lockfile、macOS Singleton*）。
+        if (resolved.paths.samePath(path, marker) || resolved.clearData.skipName(name, key)) continue;
+        if (scope === 'all' || normalDirectories.some((entry) => resolved.paths.samePath(entry, name))) remove(path, true);
+        else if (normalFiles.some((entry) => resolved.paths.samePath(entry, name)) || /^writing[.]sqlite[.](?:pre-v|init-)/u.test(key)) remove(path, false);
       }
     });
     if (env) remove(env, false);

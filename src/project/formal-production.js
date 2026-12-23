@@ -1,7 +1,7 @@
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
 import { formalCopyErrors, hasInternalId } from './formal-copy.js';
-import { buildPlannedHandoffs, formalApprovalFingerprint, handoffDefinition, refreshWritingChecks } from './formal-writing.js';
+import { buildPlannedHandoffs, handoffDefinition, refreshWritingChecks } from './formal-writing.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { parseReplyJson } from '../model-access/reply-json.js';
 import { buildMigrationBrief, formalBasisSuffix, isMigrationProject, normalizeMappingDraft, normalizeSettings } from '../book-migration/migration-model.mjs';
@@ -688,14 +688,6 @@ export function applyPreparation(book, { forceAll = false, validated = false } =
     }
   });
   p.plan = plan;
-  // 重算待审稿指纹：无关章节只跟随计划版本，受影响的保留旧版本从而过期；禁用通过并提示退回重写。
-  for (const chapter of book.chapters) {
-    const draft = chapter.pendingDraft;
-    if (!draft || chapter.imported?.locked === true) continue;
-    let fp = '';
-    try { fp = formalApprovalFingerprint(book, chapter); } catch { fp = ''; }
-    if (fp && fp === draft.inputFingerprint) draft.planVersion = planVersion;
-  }
   p.pendingPlan = null;
   delete p.preparation;
   if (!['ready', 'writing'].includes(p.phase)) p.phase = 'ready';
@@ -743,7 +735,7 @@ function applyMigrationPatch(book, patch) {
   patchObject(patch, '新书设定修改格式无效。');
   const m = book.migration, confirmed = m?.confirmedMapping;
   if (!m || !confirmed?.confirmedAt) { const e = new Error('请先在「参考旧书写新书」确认新书设定，再修改。'); e.fieldErrors = [e.message]; throw e; }
-  const keys = ['newGenre', 'premise', 'worldDirection', 'protagonist', 'characters', 'forbidden', 'strategy'];
+  const keys = ['idea', 'newGenre', 'premise', 'worldDirection', 'protagonist', 'characters', 'forbidden', 'strategy'];
   rejectKeys(patch, [...keys, 'reconstruction'], '新书设定');
   const settingsPatch = Object.fromEntries(keys.filter(key => Object.hasOwn(patch, key)).map(key => [key, patch[key]]));
   const merged = normalizeSettings({ ...Object.fromEntries(keys.map(key => [key, confirmed[key] ?? ''])), ...settingsPatch });
@@ -756,7 +748,7 @@ function applyMigrationPatch(book, patch) {
   }
   m.confirmedMapping = { ...confirmed, ...merged, reconstruction, mappingVersion: (confirmed.mappingVersion ?? 1) + 1, confirmedAt: new Date().toISOString() };
   m.settingsSeed = merged;
-  if (m.mapping) m.mapping = { ...m.mapping, settings: merged };
+  if (m.mapping) m.mapping = { ...m.mapping, settings: merged, draft: reconstruction };
 }
 function workForEdit(book) {
   const p = book.production;

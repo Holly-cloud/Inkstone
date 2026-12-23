@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { launchTrial, trialBinary } from './trial-launch.mjs';
 import { inspectProfileContents, inspectStoreFiles, inspectTrialPath } from '../src/desktop/trial/files.mjs';
 import { appDataDir, officialDataDir, resolveTrialLaunch, samePath, TRIAL_PROFILE_FLAG } from '../src/desktop/trial/paths.mjs';
+import { currentPlatform } from '../src/desktop/platform/index.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
-const platform = process.platform;
+const platform = currentPlatform().id;
 const binary = trialBinary(root, platform);
-const plan = resolveTrialLaunch(process.argv.slice(2), { root, officialDir: officialDataDir(appDataDir({ platform })), platform });
+const plan = resolveTrialLaunch(process.argv.slice(2), { root, officialDir: officialDataDir(appDataDir({ platform }), platform), platform });
 
 function refuse(code, message) {
   console.error(`纸间试用入口已拒绝启动（${code}）：${message}`);

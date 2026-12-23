@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { seedDesktopFixture, openWorkbenchDrawer, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 import { cleanEnv, launchDesktop, readProject, stopApp, until } from './helpers/desktop-session.mjs';
 import { makeChapter } from '../../src/chapters/chapter-model.js';
 import { formalProject } from '../../src/project/formal-production.js';
@@ -55,6 +55,7 @@ try {
   }
 
   // 作品页入口与摘要
+  await openWorkbenchDrawer(page, 'basics');
   assert.equal(await page.locator('[data-action="techniques-open"]').count(), 1, '作品与规则卡片提供范本与爽点入口');
   assert.match(await page.locator('.prep-card[aria-label="写作规则与技巧"]').innerText(), /吸引读者的写法\s*未开启 · 0 条/u);
   await page.locator('[data-action="techniques-open"]').click();
@@ -134,9 +135,12 @@ try {
   await page.locator('#techniques-dialog [data-action="techniques-close"]').click();
   await page.waitForFunction(() => !document.querySelector('#techniques-dialog[open]'));
   assert.match(await page.locator('.prep-card[aria-label="写作规则与技巧"]').innerText(), /吸引读者的写法\s*已开启 · 1 条/u);
+  await closeWorkbenchDrawer(page);
 
   // 正文：按章选卡与整章重写入口
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await page.locator('.workflow-card').waitFor();
   if (await page.locator('.assistant-floating').count()) {
     await page.getByRole('button', { name: '关闭面板' }).click();
@@ -144,6 +148,8 @@ try {
   }
   assert.match(await page.locator('.workflow-card').innerText(), /将带入 1 条吸引读者的写法（不含范本原文与短引）/u);
   assert.equal(await page.locator('[data-action="rewrite-chapter"]').count(), 1, '已有正文且无待审稿时提供整章重写');
+  await page.click('[data-action="wb-console-close"]');
+  await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
   await page.locator('.context-button').click();
   await page.locator('.techniques-dock').waitFor();
   assert.match(await page.locator('.techniques-dock').innerText(), /本章将带入 1 张（不含范本原文与短引）：公开验伪反打〔认知反转〕/u);
@@ -160,37 +166,25 @@ try {
   await page.locator('.context-button').click();
   await page.waitForFunction(() => !document.querySelector('#tool-dock'));
 
-  // 整章重写：模型只收到抽象投影；候选为整章替换、待审文案与微调
+  // 整章重写：模型只收到抽象投影；生成完成自动校验并自动替换正文、保存旧稿
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await page.locator('[data-action="rewrite-chapter"]').click();
-  await page.locator('.candidate-preview').waitFor();
-  await until('整章重写候选进待审区', (saved) => saved.chapters[0].pendingDraft?.rewrite === true && saved.chapters[0].pendingDraft?.body === rewriteText, { read: () => readProject(profile) });
-  const candidateText = await page.locator('.candidate-preview').innerText();
-  assert.match(candidateText, /整章重写稿/u);
-  assert.match(candidateText, /本章技法 · 公开验伪反打〔认知反转〕/u);
-  assert.match(await page.locator('.workflow-card').innerText(), /整章重写稿尚未写入正文。通过时会替换现有正文，旧正文保存在版本历史/u);
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '整章重写不再弹确认框');
+  await until('整章重写自动应用并留历史并记录已用技法', (saved) => saved.chapters[0].state === '已完成' && saved.chapters[0].body === rewriteText && saved.chapters[0].history?.[0]?.body === originalBody && saved.chapters[0].techniquesUsed?.[0]?.title === '公开验伪反打', { read: () => readProject(profile) });
+  await page.waitForFunction((value) => document.querySelector('#manuscript')?.value === value, rewriteText);
+  assert.equal(await page.locator('.candidate-preview').count(), 0, '不再显示待审稿候选预览');
+  for (const name of ['tweak-draft', 'approve-chapter', 'return-draft']) assert.equal(await page.locator('[data-action="' + name + '"]').count(), 0, name + ' 入口已移除');
+  assert.doesNotMatch(await page.locator('.workflow-card').innerText(), /待审稿|通过审阅|整章重写稿尚未写入/u);
+  assert.match(await page.locator('.workflow-card').innerText(), /本章已完成/u);
   const probe = JSON.parse(fs.readFileSync(probeFile, 'utf8'));
   assert.equal(probe.rewrite, true);
   assert.equal(probe.techniques[0].title, '公开验伪反打');
   assert.ok(probe.techniques[0].logic.formula);
   const probeJson = JSON.stringify(probe);
   for (const banned of [marker, '示例禁词', 'sourceId', 'avoid', '范本甲', '旧港的钟楼']) assert.equal(probeJson.includes(banned), false, '草稿请求不应含 ' + banned);
-
-  await page.locator('[data-action="tweak-draft"]').click();
-  await page.getByRole('heading', { name: '微调整章重写稿' }).waitFor();
-  assert.match(await page.locator('#dialog').innerText(), /编辑重写后的整章候选/u);
-  await page.locator('#dialog textarea[name="candidate"]').fill(rewriteText + '（作者微调）');
-  await page.locator('#dialog button[type="submit"]').click();
-  await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
-  await until('微调保存并重验', (saved) => saved.chapters[0].pendingDraft?.edited === true && saved.chapters[0].pendingDraft?.body.endsWith('（作者微调）'), { read: () => readProject(profile) });
-  assert.match(await page.locator('.candidate-preview').innerText(), /人工微调后的整章重写稿/u);
-
-  // 通过审阅前替换确认与版本历史
-  await page.locator('[data-action="approve-chapter"]').click();
-  await page.getByRole('heading', { name: '通过整章重写' }).waitFor();
-  assert.match(await page.locator('#dialog').innerText(), /将以重写稿替换本章现有正文，旧正文保存在版本历史，可回退/u);
-  await page.locator('#dialog button[type="submit"]').click();
-  await page.waitForFunction(() => !document.querySelector('#dialog[open]') && !document.querySelector('.candidate-preview'));
-  await until('重写稿替换正文并留历史并记录已用技法', (saved) => saved.chapters[0].state === '已完成' && saved.chapters[0].body === rewriteText + '（作者微调）' && saved.chapters[0].history?.[0]?.body === originalBody && saved.chapters[0].techniquesUsed?.[0]?.title === '公开验伪反打', { read: () => readProject(profile) });
+  await page.click('[data-action="wb-console-close"]');
+  await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
   await page.locator('.context-button').click();
   await page.locator('.techniques-dock').waitFor();
   assert.match(await page.locator('.techniques-dock').innerText(), /本章技法 · 公开验伪反打〔认知反转〕/u);
@@ -213,14 +207,16 @@ try {
   await page.waitForFunction(() => Boolean(document.querySelector('.messages [data-action="apply-artifact"]')), null, { timeout: 20000 });
   await page.locator('.messages [data-action="apply-artifact"]').last().click();
   await page.waitForFunction(() => document.querySelector('.messages')?.textContent.includes('硬性原创性冲突'), null, { timeout: 20000 });
-  assert.equal(readProject(profile).chapters[0].body, rewriteText + '（作者微调）', '助手硬重合写入被阻断，正本不动');
+  assert.equal(readProject(profile).chapters[0].body, rewriteText, '助手硬重合写入被阻断，正本不动');
 
   // 正式档生成确认：单章带入技法卡且注明不含范本原文与短引
   await page.locator('.topbar .brand').click();
   await page.waitForSelector('.home');
   await page.locator('.home-card', { hasText: formalBook.title }).click();
   await page.waitForSelector('.topbar');
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await page.locator('.writing-console').waitFor();
   if (await page.locator('.assistant-floating').count()) {
     await page.getByRole('button', { name: '关闭面板' }).click();

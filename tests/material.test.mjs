@@ -5,7 +5,7 @@ import {
   formalImportIssue, formalImportRows, isChapterHeading, isSceneHeading, materialAllowsBootstrap, materialBrief, materialFingerprint,
   materialFromInput, materialTextIssue, normalizeMaterialText, resolveMaterialUsage, takeUtf8, utf8Bytes,
 } from '../src/project/material.js';
-import { editProject, projectPage } from '../src/project/project-view.js';
+import { editProject, prepSecondary } from '../src/project/project-view.js';
 import { editChapter } from '../src/chapters/chapter-views.js';
 import { formalProject } from '../src/project/formal-production.js';
 import { writeBody } from '../src/chapters/chapter-model.js';
@@ -138,14 +138,14 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
   assert.equal(created.material.usage, 'continuation');
   assert.equal(created.material.summary, '自填摘要');
   assert.equal(created.material.sections.length, 3);
-  assert.match(projectPage(created), /data-action="import-material"/u);
+  assert.match(prepSecondary(created), /data-action="import-material"/u);
 
   // 自由写作 + 范本参考：不要求勾选确认，不出现导入入口，可基于参考生成起步方案。
   const freeRef = new URLSearchParams({ title: '参考书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialUsage: 'reference', materialText: manuscript });
   assert.equal(submit(freeRef), '作品已创建');
   assert.equal(created.material.usage, 'reference');
   assert.equal(materialAllowsBootstrap(created), true);
-  const freeRefPage = projectPage(created);
+  const freeRefPage = prepSecondary(created);
   assert.doesNotMatch(freeRefPage, /data-action="import-material"/u);
   assert.match(freeRefPage, /data-action="ai-bootstrap"/u);
   assert.match(freeRefPage, /已有正文 · 范本参考/u);
@@ -154,7 +154,7 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
   const legacyFree = { ...structuredClone(created), material: materialFromInput({ rawText: manuscript, kind: 'manuscript' }), chapters: [] };
   assert.equal(resolveMaterialUsage(legacyFree.material, false), 'continuation');
   assert.equal(materialAllowsBootstrap(legacyFree), true);
-  assert.match(projectPage(legacyFree), /data-action="import-material"/u);
+  assert.match(prepSecondary(legacyFree), /data-action="import-material"/u);
 
   const clean = new URLSearchParams({ title: '无素材', genre: '', mode: 'manual' });
   submit(clean);
@@ -197,7 +197,7 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
 
 test('准备页：素材只读摘要与无简介启动起步方案；导入章节后不再提供起步方案', () => {
   const book = { id: 'f1', title: '续写书', intro: '', premise: '', guide: '', chapters: [], entries: [], relations: [], threads: [], material: materialFromInput({ rawText: outline, kind: 'outline', createdAt: '2026-12-18T00:00:00.000Z' }) };
-  const page = projectPage(book);
+  const page = prepSecondary(book);
   assert.match(page, /prep-card-title">作品素材<\/h2>/u);
   assert.match(page, /小说大纲 · /u);
   assert.match(page, /查看原文/u);
@@ -206,12 +206,12 @@ test('准备页：素材只读摘要与无简介启动起步方案；导入章�
   assert.match(page, /不是全文|全文/u);
   assert.doesNotMatch(page, /先填写内容简介/u);
   book.chapters = [{ id: 'c1', title: '第一章', state: '写作中', body: '已有正文。', version: 1, goal: 2500, beat: '', referenceIds: [], history: [] }];
-  const imported = projectPage(book);
+  const imported = prepSecondary(book);
   assert.doesNotMatch(imported, /data-action="ai-bootstrap"/u);
   const formal = formalProject({ title: '计划书', genre: '悬疑', premise: '查清旧案。' }, 'formal60');
   formal.material = materialFromInput({ rawText: manuscript, kind: 'manuscript' });
   const formalUi = { prep: { note: '未开始', todo: true, html: '' }, results: { note: '无', todo: true, html: '' } };
-  const formalPage = projectPage(formal, { formal: formalUi, group: 'basics' });
+  const formalPage = prepSecondary(formal, { formal: formalUi, group: 'basics' });
   assert.match(formalPage, /作品素材/u);
   assert.match(formalPage, /已有正文 · /u);
 });
@@ -270,7 +270,7 @@ const importedBook = () => {
   return book;
 };
 
-test('导入已有正文后新建下一章前提示上一章未通过审阅', () => {
+test('导入已有正文后新建下一章不再出现通过审阅或确认现稿通过提示', () => {
   const book = {
     id: 'f-next', title: '续写提示', intro: '', premise: '', guide: '', entries: [],
     chapters: [{ id: 'c1', title: '第三章 原稿结尾', state: '写作中', body: '已有正文。', version: 1, goal: 2500, beat: '', referenceIds: [], history: [] }],
@@ -279,18 +279,9 @@ test('导入已有正文后新建下一章前提示上一章未通过审阅', ()
   let markup = '';
   const capture = { showDialog: (_title, html) => { markup = html; }, openChapter() {} };
   editChapter(book, undefined, capture);
-  assert.match(markup, /data-previous-unfinalized/u);
-  assert.match(markup, /上一章「第三章 原稿结尾」尚未通过审阅/u);
-  assert.match(markup, /确认现稿通过/u);
+  assert.doesNotMatch(markup, /data-previous-unfinalized|通过审阅|确认现稿通过|待审稿/u);
   editChapter(book, book.chapters[0], capture);
-  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '编辑已有章节不提示');
-  book.chapters[0].state = '已完成';
-  editChapter(book, undefined, capture);
-  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '前章已通过审阅不再提示');
-  book.material = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'reference' });
-  book.chapters[0].state = '写作中';
-  editChapter(book, undefined, capture);
-  assert.doesNotMatch(markup, /data-previous-unfinalized/u, '范本参考不导入正文，不显示导入通过审阅提示');
+  assert.doesNotMatch(markup, /data-previous-unfinalized|通过审阅|确认现稿通过/u);
 });
 
 test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64 KiB 上限', () => {

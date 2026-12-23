@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { trialTemp } from './fixtures/trial-temp.mjs';
+import { isWindows } from './e2e/helpers/platform.mjs';
 
 // 桌面快捷方式保留与更名：用 electron-builder 自带的 makensis 在沙盒目录里跑自定义 NSIS 宏，不安装、不碰真实桌面。
 const root = join(import.meta.dirname, '..');
@@ -33,7 +34,7 @@ test('NSIS 配置保留现有安装选项、接入自定义脚本并使用新快
   assert.equal(nsis.uninstallDisplayName, SHORTCUT_NAME + ' ${version}');
 });
 
-test('桌面快捷方式：首次安装创建，更新保留，换目录或旧位置未知时重建，旧名迁移无重复，卸载删除', { skip: missing && '缺少 electron-builder 的 NSIS 缓存' }, (t) => {
+test('桌面快捷方式：首次安装创建，更新保留，换目录或旧位置未知时重建，旧名迁移无重复，卸载删除', { skip: !isWindows ? '仅 Windows：依赖 NSIS makensis、PowerShell 快捷方式校验与注册表' : missing && '缺少 electron-builder 的 NSIS 缓存' }, (t) => {
   const { dir, cleanup } = trialTemp(root, 'nsis-shortcut-');
   t.after(cleanup);
   const registryKey = 'Software\\InkstoneNsisTest' + process.pid;

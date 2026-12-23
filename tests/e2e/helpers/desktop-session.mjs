@@ -1,6 +1,5 @@
 // 桌面 E2E 共享辅助：统一隔离 profile 启动、环境清洗与禁网、轮询读库、停止与页面报错收集。
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import electronPath from 'electron';
 import { _electron as electron } from 'playwright-core';
 import { trialArgs, trialEnv } from '../../../src/desktop/trial/paths.mjs';
+import { killProcessTree } from './platform.mjs';
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -131,10 +131,8 @@ export async function stopApp(app, { force = false, viaExit = false } = {}) {
   if (!child || child.exitCode !== null) return;
   if (force) {
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(10000) });
-    if (process.platform === 'win32') {
-      const killed = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { encoding: 'utf8' });
-      assert.equal(killed.status, 0, killed.stderr);
-    } else child.kill('SIGKILL');
+    const killed = killProcessTree(child.pid);
+    assert.equal(killed.ok, true, killed.detail);
     await exited;
     return;
   }
@@ -145,4 +143,6 @@ export async function stopApp(app, { force = false, viaExit = false } = {}) {
     return;
   }
   await app.close();
+  // 等子进程真正退出再让测试清理临时目录，避免 Windows 上目录句柄未释放导致 EPERM。
+  if (child.exitCode === null) await once(child, 'exit', { signal: AbortSignal.timeout(8000) }).catch(() => {});
 }

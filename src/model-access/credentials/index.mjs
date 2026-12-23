@@ -44,6 +44,7 @@ export const localKeyStatus = local.keyStatus;
 export const localKeyStatuses = local.keyStatuses;
 export const localMissingLines = local.missingLines;
 export const saveLocalKey = local.saveKey;
+export const clearLocalKeys = local.clearAll;
 export const resolveLocalLine = local.resolveLine;
 
 export function catalog(s) {

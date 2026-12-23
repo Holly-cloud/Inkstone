@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateFormalPlan, applyPreparation, updatePreparation, preparationEditLocked, formalCanDraft, planUsesOldSettings, preparationLockMessage, mergePlanThreads } from '../src/project/formal-production.js';
-import { formalWritingInput, stageFormalDraft, formalDraftStale, canApproveFormal, approveFormalChapter, handoffCurrent } from '../src/project/formal-writing.js';
+import { formalWritingInput, stageFormalDraft, applyFormalDraft, handoffCurrent } from '../src/project/formal-writing.js';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 import { preparationSaveViolation } from '../src/desktop/preparation-guard.mjs';
@@ -126,29 +126,35 @@ test('部分生成时只校验已生成范围；已有完整计划后重新生�
   assert.equal(p.planVersion, 1);
 });
 
-test('待审稿：无关章节继续有效；受影响章节过期并禁用通过；上游修改使下游候选过期', async () => {
+test('筹备变更只标记受影响章节基于旧筹备，不重写已自动应用的正文与历史', async () => {
   const book = await ready();
   const p = book.production;
   const batch = { id: 'batch', planVersion: p.planVersion, parts: [] };
   const [c0, c1, c2] = book.chapters;
-  c1.pendingDraft = stageFormalDraft(book, c1, batch, '雨停了，她把登记簿放回柜中。'.repeat(12), formalWritingInput(book, c1, batch).inputs);
-  c2.pendingDraft = stageFormalDraft(book, c2, batch, '风停了，他把潮门记录合上。'.repeat(12), formalWritingInput(book, c2, batch).inputs);
-  assert.equal(formalDraftStale(book, c1), false);
-  // 修改第 10 章章纲：第 2、3 章候选不受影响
+  applyFormalDraft(book, c1, stageFormalDraft(book, c1, batch, '雨停了，她把登记簿放回柜中。门外传来一阵脚步声，她合上账本，起身走向窗边。', formalWritingInput(book, c1, batch).inputs));
+  applyFormalDraft(book, c2, stageFormalDraft(book, c2, batch, '风停了，他把潮门记录合上。潮水退去以后，码头上只剩几盏昏黄的灯还亮着。', formalWritingInput(book, c2, batch).inputs));
+  assert.equal(c1.state, '已完成');
+  assert.equal(c2.state, '已完成');
+  const before = [structuredClone(c1), structuredClone(c2)];
+  // 修改第 10 章章纲：没有正文的第 2、3 章正文不被改写
   updatePreparation(book, { outlines: [{ id: book.chapters[9].id, beat: '第 10 章换成新的详细剧情内容' }] });
-  assert.equal(formalDraftStale(book, c1), false, '无关章节候选继续有效');
-  assert.equal(formalDraftStale(book, c2), false, '无关章节候选继续有效');
-  // 修改第 2 章章纲：第 2 章过期，第 3 章仍有效
+  assert.equal(c1.body, before[0].body);
+  assert.equal(c2.body, before[1].body);
+  assert.deepEqual(c1.history, before[0].history);
+  assert.deepEqual(c2.history, before[1].history);
+  assert.equal(c1.preparationStale, undefined, '无关章节不标旧筹备');
+  assert.equal(c2.preparationStale, undefined, '无关章节不标旧筹备');
+  // 修改第 2 章章纲：第 2 章标基于旧筹备，正文保持已自动应用的最新版
   updatePreparation(book, { outlines: [{ id: c1.id, beat: '第 2 章换成新的详细剧情内容文本' }] });
-  assert.equal(formalDraftStale(book, c1), true, '受影响候选过期');
-  assert.equal(canApproveFormal(book, c1), false, '过期候选禁用通过');
-  assert.equal(formalDraftStale(book, c2), false, '下游未引用变化时仍有效');
-  // 修改第 1 章章尾预定结果：下游第 2 章候选因交接输入变化而过期
-  const currentBatch = { id: 'batch', planVersion: book.production.planVersion, parts: [] };
-  c1.pendingDraft = stageFormalDraft(book, c1, currentBatch, '雨停了，她把登记簿放回柜中。'.repeat(12), formalWritingInput(book, c1, currentBatch).inputs);
-  assert.equal(formalDraftStale(book, c1), false);
+  assert.equal(c1.body, before[0].body, '筹备变更不重写正文');
+  assert.equal(c1.state, '已完成');
+  assert.ok(c1.preparationStale, '受影响章节标记基于旧筹备');
+  assert.ok(c1.recheck?.some((row) => row.key === 'preparation' && /基于旧筹备/.test(row.reason)));
+  // 修改第 1 章章尾预定结果：下游第 2 章因交接定义变化标记旧筹备，仍不重写正文
+  const latest = structuredClone(c1.body);
   updatePreparation(book, { outlines: [{ id: c0.id, mustDeliver: '换成一个新的章尾预定结果' }] });
-  assert.equal(formalDraftStale(book, c1), true, '上游修改使下游候选过期');
+  assert.equal(c1.body, latest);
+  assert.ok(c1.preparationStale);
 });
 
 test('已有正文与已通过章节不被改写：只标记基于旧筹备/需复核，不自动重写', async () => {
@@ -209,14 +215,23 @@ test('统一生成锁：运行中任务锁定并提示；暂停批次可编辑�
 
 test('迁书设定确认后可改：保存即更新当前设定，不改已生成计划或正文，只标记基于旧设定', async () => {
   const book = await ready();
-  book.migration = { confirmedMapping: { confirmedAt: '2026-01-01T00:00:00.000Z', mappingVersion: 1, newGenre: '奇幻', premise: '原主线', worldDirection: '规则', protagonist: '主角', characters: '角色', forbidden: '', strategy: '守住节奏与爽点位', profileHash: 'h', chapterTargets: [], reconstruction: { conflict: '旧冲突' } }, profile: { confirmedAt: '2026-01-01T00:00:00.000Z', hash: 'h' } };
+  book.migration = { confirmedMapping: { confirmedAt: '2026-01-01T00:00:00.000Z', mappingVersion: 1, newGenre: '奇幻', premise: '原主线', worldDirection: '规则', protagonist: '主角', characters: '角色', forbidden: '', strategy: '守住节奏与爽点位', profileHash: 'h', chapterTargets: [], reconstruction: { conflict: '旧冲突', solutions: '旧解法', costs: '旧代价', consequences: '旧影响', worldRules: ['旧规则'], characters: [{ slotId: 'role-1', name: '沈砚', motivation: '查案', obstacle: '失忆', arc: '担当' }], payoffDesign: [{ chainId: 'payoff-1', setup: '质疑', pressure: '验印', payoff: '复原', upgrade: '资源' }], notes: '保留说明' } }, profile: { confirmedAt: '2026-01-01T00:00:00.000Z', hash: 'h' } };
+  book.migration.mapping = { version: 1, profileHash: 'h', draft: structuredClone(book.migration.confirmedMapping.reconstruction) };
   book.production.plan.mappingVersion = 1;
   book.chapters[0].body = '作者正文';
   const planBefore = structuredClone(book.production.plan);
   const bodyBefore = book.chapters[0].body;
-  updatePreparation(book, { migration: { premise: '新的主线与结局', forbidden: '旧元素' } });
+  updatePreparation(book, { migration: { premise: '新的主线与结局', forbidden: '旧元素', reconstruction: { costs: '作者改过的代价', solutions: '' } } });
   assert.equal(book.migration.confirmedMapping.mappingVersion, 2);
   assert.equal(book.migration.confirmedMapping.premise, '新的主线与结局');
+  assert.equal(book.migration.confirmedMapping.reconstruction.costs, '作者改过的代价');
+  assert.equal(book.migration.confirmedMapping.reconstruction.solutions, '', '空的辅助字段可保存');
+  assert.equal(book.migration.confirmedMapping.reconstruction.conflict, '旧冲突', '未在补丁中的重建字段保留');
+  assert.equal(book.migration.confirmedMapping.reconstruction.worldRules[0], '旧规则');
+  assert.equal(book.migration.confirmedMapping.reconstruction.characters[0].name, '沈砚');
+  assert.equal(book.migration.confirmedMapping.reconstruction.payoffDesign[0].chainId, 'payoff-1');
+  assert.equal(book.migration.confirmedMapping.reconstruction.notes, '保留说明');
+  assert.equal(book.migration.mapping.draft.costs, '作者改过的代价');
   assert.deepEqual(book.production.plan, planBefore, '不自动改写已生成计划');
   assert.equal(book.chapters[0].body, bodyBefore, '不改已生成正文');
   assert.equal(planUsesOldSettings(book), true);

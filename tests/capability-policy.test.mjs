@@ -40,17 +40,17 @@ test('正式档不再有人工应用入口，准备与正文动作按状态决�
   assert.equal(decide('append-release', { released: true, hasAppend: true, appendStatus: 'review', errors: [] }).visible, false);
   assert.equal(decide('finalize', { hasBody: true }).visible, false);
   assert.equal(decide('reopen', { finalized: true }).visible, false);
-  assert.equal(decide('body', { draftable: true, hasBody: true }).allowed, true, '已通过章节允许直接编辑正文');
-  assert.equal(decide('body', { draftable: true, hasBody: true, pending: true }).allowed, false, '存在待审稿时不直接改正本');
+  assert.equal(decide('body', { draftable: true, hasBody: true }).allowed, true, '已完成章节允许直接编辑正文');
   assert.equal(decide('chain', { draftable: false, hasBatch: true }).allowed, true, '未应用时可继续准备');
   assert.equal(decide('run', { phase: 'writing', draftable: true, hasBatch: true }).visible, false, '已应用不再显示批次生成');
   assert.equal(decide('restart', { hasPlan: true }).visible, true, '已应用仍可用当前资料重新生成');
   const writing = capabilityPolicy('production-single', { formal: true, draftable: false, hasChapter: true, canStart: true }, 'formal');
   assert.equal(writing.allowed, false, '新内容未应用前禁用正文生成');
-  const pending = capabilityPolicy('approve-chapter', { ...base, pending: true, pendingStale: true, pendingApprovable: false }, 'formal');
-  assert.deepEqual([pending.visible, pending.clickable, pending.allowed, pending.message], [true, false, false, '候选依据已更新，需退回后重新生成。']);
-  const resume = decide('resume', { resumable: true, batchState: 'paused', batchVersionMatches: true, reviewPending: true });
-  assert.equal(resume.allowed, false);
+  for (const name of ['approve-chapter', 'return-draft', 'tweak-draft', 'close']) {
+    assert.equal(decide(name, { pending: true, resumable: true }).visible, false, name + ' 旧审批入口不再存在');
+  }
+  const resume = decide('resume', { resumable: true, batchState: 'paused', batchVersionMatches: true });
+  assert.equal(resume.allowed, true);
   const append = decide('append', { released: true, hasAppend: false, draftable: true });
   assert.equal(append.allowed, true);
   assert.equal(decide('append', { released: true, hasAppend: false, draftable: false }).allowed, false, '筹备未应用不能追加');
@@ -84,7 +84,5 @@ test('正文最后一位额度为提取保留，检查点存在时仍可续跑',
   } } }, null, {}).budgetSpent;
   assert.equal(spent({ usedCalls: 8, chapterUsed: 8 }), false);
   assert.equal(spent({ usedCalls: 9, chapterUsed: 9 }), true);
-  assert.equal(spent({ usedCalls: 9, chapterUsed: 9, extraction: { validated: true } }), false);
-  assert.equal(spent({ usedCalls: 10, chapterUsed: 10, extraction: { validated: true } }), true);
   assert.equal(spent({ usedCalls: 9, chapterUsed: 8 }), true, '整批只剩提取预留位时同样不能再起草');
 });

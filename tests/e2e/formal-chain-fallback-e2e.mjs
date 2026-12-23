@@ -6,6 +6,7 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { diagnosticText } from '../../src/model-access/failures.js';
 import { fallbackFailedNotice, fallbackSuccessNotice } from '../../src/model-access/compliance-retry.js';
 import { root, shots, launch, stopApp } from './helpers/formal-chain.mjs';
+import { openPrepCard, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 
 test('筹备主线路不合规时临时用基础岗位模型重试成功，后续批次仍走原线路', { timeout: 120000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-compliance-fallback-');
@@ -32,6 +33,7 @@ test('筹备主线路不合规时临时用基础岗位模型重试成功，后�
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
+    await openPrepCard(page);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => load().production.phase === 'ready', '基础岗位重试后没有跑到自动应用');
     const state = load().production;
@@ -80,6 +82,7 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
+    await openPrepCard(page);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => load().production.preparation, '没有留下失败现场');
     const state = load().production;
@@ -117,6 +120,7 @@ test('筹备主线路与基础岗位都失败时保留首次失败并记录双�
     assert.match(detail, /降级提示：AI刚才流口水了，正在让deepseek接手。/u);
     assert.match(detail, /原模型尝试：BL 线路 · GPT · gpt-6\.3-astra/u);
     assert.match(detail, /基础岗位尝试：Pa 线路 · DeepSeek · deepseek-flash/u);
+    await closeWorkbenchDrawer(page);
     await page.locator('.task-trigger').click();
     await page.locator('.task-panel').waitFor();
     const failedTask = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '准备基础内容' }).first();

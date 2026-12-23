@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, seedDesktopFixture, openPrepCard, openWorkbenchDrawer, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
@@ -24,6 +24,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
     await page.fill('[name="genre"]', '悬疑');
     await page.fill('[name="premise"]', '选择的代价');
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
+    await openPrepCard(page);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => { const p = load()?.production; return (p?.preparation && p.preparation.state !== 'running') || p?.phase === 'ready'; }, '未到达校验停止或自动应用现场');
     const state = load().production;
@@ -50,6 +51,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
       assert.ok(![first.replyCheck.detail, second.replyCheck.detail, third.replyCheck.detail, reason].join(' ').includes('12345678-aaaa-4321-bbbb-1234567890ab'));
       assert.ok(state.pendingPlan.story && state.pendingPlan.world);
       assert.equal(state.pendingPlan.timeline, undefined);
+      await closeWorkbenchDrawer(page);
       await page.locator('.task-trigger').click();
       await page.locator('.task-panel').waitFor();
       const failedPrep = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '准备基础内容' }).first();
@@ -85,6 +87,7 @@ for (const twice of [false, true]) test(twice ? 'world 连续坏回包自动重�
     app = launched;
     await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = mode; }, twice ? 'world-twice' : 'world-retry');
     await openHomeProject(page, book.title);
+    await openPrepCard(page);
     const retry = async () => {
       await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
       assert.equal(await page.locator('#dialog[open]').count(), 0, '重试本批/准备下一批不再弹确认框');
@@ -130,6 +133,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
     const run = async mode => {
       await app.evaluate((_, value) => { process.env.ZHIJIAN_FORMAL_STUB = value; }, mode);
       await openHomeProject(view.page, '逐段筹备');
+      await openPrepCard(view.page);
       const previousPrep = JSON.stringify(view.load().production.preparation ?? null);
       await view.page.locator('#formal-preparation-card [data-action=production-chain]').click();
       await view.until(() => {
@@ -164,18 +168,20 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
       assert.equal(await failedBatch.locator('[data-action="production-run"]').isVisible(), true, '失败批接回现有重试入口');
       assert.match(await view.page.locator('.formal-plan-summary').innerText(), /^尚未应用/u);
       assert.equal(stopped.pendingPlan.outlines, undefined);
-      assert.match(await view.page.locator('.page-rail-item[data-value="results"]').innerText(), /已保存工作内容/u, '生成结果现状在索引里就能看到');
+      await openWorkbenchDrawer(view.page, 'results');
+      assert.match(await view.page.locator('#formal-results-card').innerText(), /已保存工作内容/u, '生成结果现状在结果抽屉里可见');
+      await openWorkbenchDrawer(view.page, 'prep');
       const scope = view.page.locator('#formal-preparation-card .prep-scope');
       assert.match(await scope.locator('summary').innerText(), /AI 将使用哪些内容/u, '发送范围收在折叠块里');
       await scope.locator('summary').click();
       assert.match(await scope.innerText(), /不含正文、其他作品或密钥/u, '点开后能看到完整发送范围');
       assert.equal(await view.page.locator(".page-shell .chapter-directory").count(), 0);
-      const failedScreen = await view.page.evaluate(() => {
-        const item = document.querySelector('.page-rail-item[data-value="results"]');
-        const area = document.querySelector('.main-scroll').getBoundingClientRect();
-        return { bottom: Math.round(item.getBoundingClientRect().bottom), area: Math.round(area.bottom), text: item.innerText };
+      const failedScreen = await view.page.locator('.wb-secondary-drawer').evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        const body = node.querySelector('.wb-drawer-body');
+        return { left: Math.round(rect.left), right: Math.round(rect.right), width: innerWidth, overflow: body.scrollWidth - body.clientWidth };
       });
-      assert.ok(failedScreen.bottom <= failedScreen.area, '失败态首屏也看得到产出组：' + JSON.stringify(failedScreen));
+      assert.ok(failedScreen.left >= 0 && failedScreen.right <= failedScreen.width + 1 && failedScreen.overflow <= 1, '失败态准备抽屉完整可见：' + JSON.stringify(failedScreen));
       await view.page.screenshot({ path: join(shots, '04-failed.png') });
       await stopApp(app);
       view = await launch(dir);

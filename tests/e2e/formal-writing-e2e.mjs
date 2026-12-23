@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 import { transportFailureCases } from '../fixtures/transport-failures.mjs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, openPage, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPage, openPrepCard, openWorkbenchDrawer, closeWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const { dir, cleanup } = trialTemp(root, 'formal-writing-e2e-');
@@ -58,8 +58,8 @@ const batchDone = (book, count) => {
   return Boolean(batch && batch.chapterIds.length === count && batch.cursor === count && batch.state === 'done');
 };
 async function confirmAction(name, fields = {}) {
-  await action(name).click();
-  if (name === 'production-close' || name === 'production-body') {
+  await page.locator('[data-action="' + name + '"]').last().click();
+  if (name === 'production-body') {
     const open = dialog();
     for (const [field, value] of Object.entries(fields)) await open.locator('[name="' + field + '"]').fill(String(value));
     await open.locator('[data-action="production-writing-confirm"]').click();
@@ -105,7 +105,7 @@ try {
   await dialog().getByRole('heading', { name: '编辑伏笔' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'entry-free-thread.png') });
   await page.keyboard.press('Escape');
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   assert.equal(await page.getByText('这是正式档：请用下面的「采纳本章」「定稿本章」或「重写本章」按钮。', { exact: true }).count(), 0);
   await page.getByRole('button', { name: '章节资料', exact: true }).click();
   const context = page.getByRole('complementary', { name: '章节资料', exact: true });
@@ -127,13 +127,15 @@ try {
   await page.getByRole('button', { name: '新建作品', exact: true }).click();
   await saved();
 
+  await openPrepCard(page);
   await page.getByRole('button', { name: '开始准备', exact: true }).click();
   await until('连续筹备跑到自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
+  await closeWorkbenchDrawer(page);
   await action('model-settings').click();
   await page.locator('#developer-mode').check();
   await action('model-traces').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
-  await page.locator('.page-rail-item[data-value="results"]').click();
+  await openWorkbenchDrawer(page, 'results');
   await page.getByRole('button', { name: '去写正文', exact: true }).click();
 
   const published = load();
@@ -164,16 +166,18 @@ try {
       button.click();
       button.remove();
     });
-    await page.locator('#toast').filter({ hasText: /正式档每章写作安排请在「写作准备」的生成结果或详情里编辑/u }).waitFor();
+    await page.locator('#toast').filter({ hasText: /正式档每章写作安排请在「写作台」的写作准备里直接编辑/u }).waitFor();
     await dialog().waitFor({ state: 'hidden' });
   }
   assert.deepEqual(load(), published);
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
 
   await openChapter(0);
   assert.equal(await page.locator('.chapter-nav .chapter-row-flag').count(), 0, '未改正文前不显示重新提取标记');
   const panel = consolePanel();
-  await panel.getByText('尾章通过审阅后可用', { exact: true }).waitFor();
+  await panel.getByText('尾章完成后可用', { exact: true }).waitFor();
   assert.equal(await panel.locator('details[open]').count(), 0);
   const bookLine = await panel.getByRole('region', { name: '全书' }).innerText();
   assert.match(bookLine, /全书 0\/60 章/u);
@@ -184,13 +188,16 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'production-single');
   await proof('01-unstarted');
   const uniqueReasons = new Set();
+  let failureCalls = 0;
   for (const [mode, failureCode, transportStage, transportCode, httpStatus, happened, next] of transportFailureCases) {
     await app.evaluate((_, mode) => { process.env.ZHIJIAN_FORMAL_STUB = 'transport-' + mode; }, mode);
-    await confirmAction('production-single');
+    // 首个失败从新的单章批次开始；失败批次暂停后可继续重试，累计消耗本批调用。
+    await confirmAction(failureCalls === 0 ? 'production-single' : 'production-resume');
+    failureCalls += mode === 'html' ? 3 : 1;
     const failed = await until('传输失败：' + mode, book => book.production.writingBatch?.state === 'paused');
     const { reason, usedCalls } = failed.production.writingBatch;
     const retried = mode === 'html';
-    assert.equal(usedCalls, retried ? 3 : 1);
+    assert.equal(usedCalls, failureCalls);
     assert.equal(failed.chapters[0].body, '');
     assert.equal(reason, retried
       ? happened + ' 网关返回了网页或 HTML 错误页；已自动重试 2 次仍失败。 此前已保存的章节和检查点仍在。 ' + next
@@ -202,7 +209,7 @@ try {
       assert.equal(failed.production.writingBatch.diagnostic.code, 'invalid-response');
       assert.equal(failed.production.writingBatch.diagnostic.httpStatus, 200);
       await page.locator('.task-trigger').click();
-      const taskItem = page.locator('.task-panel .task-view').filter({ hasText: '生成本章' }).first();
+      const taskItem = page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '继续正文生成' }).first();
       await taskItem.getByText('错误码：invalid-response', { exact: true }).waitFor();
       await taskItem.getByRole('button', { name: '复制诊断', exact: true }).waitFor();
       await taskItem.locator('details.failure-diagnostic summary').click();
@@ -215,54 +222,43 @@ try {
     const row = rows.findLast(row => row.task === 'formal-chapter');
     assert.deepEqual([row.failureCode, row.transportStage, row.transportCode, row.httpStatus], [failureCode, transportStage, transportCode, httpStatus]);
     assert.doesNotMatch(JSON.stringify(row), /fixture-(?:url|header)-secret|diagnostic\.invalid|FIXTURE_UNKNOWN_SECRET|arbitrary_param/u);
-    await confirmAction('production-close');
-    await until('失败批次已收口：' + mode, book => book.production.writingBatch.state === 'closed');
   }
   assert.equal(uniqueReasons.size, 6);
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'provider-400'; });
-  await confirmAction('production-single');
+  await confirmAction('production-resume');
+  failureCalls += 1;
   const rejected = await until('线路拒绝请求', book => book.production.writingBatch?.state === 'paused');
   assert.equal(rejected.production.writingBatch.failureCode, 'rejected');
+  assert.equal(rejected.production.writingBatch.usedCalls, failureCalls);
   assert.match(rejected.production.writingBatch.reason, /模型服务拒绝了本次请求/u);
   assert.match(rejected.production.writingBatch.reason, /Pa 线路 · DeepSeek · deepseek-flash：线路拒绝请求（HTTP 400 · invalid_request_error · 请求被拒绝）/u);
   assert.match(rejected.production.writingBatch.reason, /更换岗位所用线路/u);
   assert.doesNotMatch(rejected.production.writingBatch.reason, /没有提供有效响应/u);
   await panel.getByText(/请求被拒绝/u).waitFor();
-  await confirmAction('production-close');
-  await until('拒绝批次已收口', book => book.production.writingBatch.state === 'closed');
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'bad-json'; });
+  // 上一批调用已触顶，主按钮回到生成本章，可新起一批。
+  await action('production-single').waitFor();
   await confirmAction('production-single');
   const syntaxFailed = await until('语法解析失败', book => book.production.writingBatch?.state === 'paused');
   assert.equal(syntaxFailed.production.writingBatch.failureCode, 'syntax');
   assert.match(syntaxFailed.production.writingBatch.reason, /回包 JSON 语法错误：JSON 不完整/u);
   assert.match(syntaxFailed.production.writingBatch.reason, /第 \d+ 个字符附近/u);
   await panel.getByText(/回包 JSON 语法错误：JSON 不完整/u).waitFor();
-  await confirmAction('production-close');
-  await until('语法失败批次已收口', book => book.production.writingBatch.state === 'closed');
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
-  await confirmAction('production-single');
+  await confirmAction('production-resume');
   await panel.getByText('生成中', { exact: true }).waitFor();
   await proof('02-running');
   await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
-  const staged = await until('正文候选进入待审稿并暂停', book => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft && book.production.writingBatch.cursor === 0);
-  await panel.getByText('待审稿', { exact: true }).first().waitFor();
-  await proof('03-pending');
-  const [pendingFirst, other] = staged.chapters;
-  assert.equal(pendingFirst.body, '', '待审稿未通过审阅前不改正本');
-  assert.ok(pendingFirst.pendingDraft.body);
-  assert.ok(!staged.facts?.some(row => row.chapterId === pendingFirst.id), '待审稿未通过前不提取事实');
-  assert.equal(pendingFirst.characterStates, undefined);
+  const generated = await until('正文自动应用并完成自动提取', book => batchDone(book, 1) && book.chapters[0].state === '已完成' && Boolean(book.chapters[0].body) && book.chapters[0].confirmedHandoff?.revision === book.chapters[0].version && book.facts?.some(row => row.chapterId === book.chapters[0].id) && book.chapters[0].characterStates?.entries?.length);
+  await panel.getByText('已完成', { exact: true }).first().waitFor();
+  await proof('03-applied');
+  const [first, other] = generated.chapters;
+  assert.ok(first.body && !Object.hasOwn(first, 'pendingDraft') && !first.previousBody);
+  assert.ok(generated.facts.some(row => row.chapterId === first.id && row.revision === first.version));
+  assert.ok(first.characterStates.entries.length);
   const successRow = JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8')).findLast(row => row.task === 'formal-chapter');
   assert.deepEqual([successRow.status, successRow.transportStage, successRow.transportCode], ['ok', null, null]);
   console.log('PASS transport diagnosis: 6 distinct renderer failures, 1 successful response');
-  await panel.getByRole('button', { name: '通过审阅' }).click();
-  const generated = await until('通过审阅：正本与事实同时写入', book => batchDone(book, 1) && book.chapters[0].state === '已完成' && book.facts?.some(row => row.chapterId === book.chapters[0].id));
-  await panel.getByText('已通过', { exact: true }).first().waitFor();
-  await proof('03-approved');
-  const [first] = generated.chapters;
-  assert.ok(first.body && !first.pendingDraft && !first.previousBody);
-  assert.ok(generated.facts.some(row => row.chapterId === first.id && row.revision === first.version));
-  assert.ok(first.characterStates.entries.length);
   assert.equal(await action('production-adopt').count(), 0);
   assert.equal(await action('review-toggle').count(), 1);
 
@@ -315,16 +311,23 @@ try {
   assert.equal(reviewed.chapters[0].body, first.body.replace(changedText.replace('［已采纳拒绝反馈］', ''), () => changedText));
   await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
   await staleFlag(0).waitFor();
-  assert.match(await directoryRow(0).innerText(), /已通过[\s\S]*需重新提取/u);
+  assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需重新提取/u);
   assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
   assert.match(await staleFlag(0).getAttribute('title'), /需重新提取事实与角色状态/u);
   assert.equal(await staleFlag(1).count(), 0, '普通章节不显示重新提取标记');
   await changes.nth(1).locator('[data-action="review-accept"]').waitFor();
   for (const width of [1280, 850]) {
     await page.setViewportSize({ width, height: 900 });
-    const paper = await page.locator('.paper').boundingBox();
-    const dock = await page.locator('.dock[data-dock="review"]').boundingBox();
-    assert.ok(dock.x >= paper.x + paper.width - 1 || dock.y >= paper.y + paper.height - 1, '批注面板不能覆盖正文');
+    const layout = await page.evaluate(() => {
+      const dock = document.querySelector('.dock[data-dock="review"]');
+      const stage = document.querySelector('.wb-body-stage');
+      const box = dock?.getBoundingClientRect();
+      const close = dock?.querySelector('[data-action="close-dock"]')?.getBoundingClientRect();
+      return { width: innerWidth, height: innerHeight, dock: box ? { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width } : null, close: close ? { right: close.right, bottom: close.bottom } : null, overflow: stage.scrollWidth - stage.clientWidth, position: dock ? getComputedStyle(dock).position : '' };
+    });
+    assert.ok(layout.dock && layout.position === 'absolute' && layout.dock.width >= 300, width + 'px 批注面板保持可读浮层：' + JSON.stringify(layout));
+    assert.ok(layout.dock.left >= 0 && layout.dock.right <= width + 1 && layout.dock.top >= 0 && layout.dock.bottom <= 901 && layout.overflow <= 1, width + 'px 批注面板完整落在窗口内且不横向溢出：' + JSON.stringify(layout));
+    assert.ok(layout.close && layout.close.right <= width + 1 && layout.close.bottom <= 901, width + 'px 关闭按钮可见：' + JSON.stringify(layout));
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await proof('formal-review-accepted');
@@ -347,14 +350,20 @@ try {
   assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
   for (const suffix of ['她在门口等候。', '她锁好门窗。']) {
     const previous = load().chapters[0].body;
+    if (!(await page.locator('.wb-console-open').count())) {
+      await page.click('[data-action="wb-console-toggle"]');
+      await page.locator('.ai-control').waitFor();
+    }
     await confirmAction('production-body', { text: first.body + '\n\n' + suffix });
     const saved = await until('手改已保存', book => book.chapters[0].body.endsWith(suffix));
     assert.equal(saved.chapters[0].previousBody, previous);
     assert.deepEqual(saved.chapters[1], other);
     await panel.getByText('事实与角色状态未更新；过期结果不会用于后续起稿。').waitFor();
     await staleFlag(0).waitFor();
-    assert.match(await directoryRow(0).innerText(), /已通过[\s\S]*需重新提取/u);
+    assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需重新提取/u);
     assert.equal(await staleFlag(1).count(), 0);
+    await page.click('[data-action="wb-console-close"]');
+    await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
     await action('previous-body').click();
     const old = dialog().getByRole('textbox', { name: '旧稿' });
     assert.equal(await old.inputValue(), previous);
@@ -384,16 +393,16 @@ try {
   assert.ok(edited.production.plan.world.entries.some(row => row.description === marker));
   assert.ok(edited.production.plan.world.entries.some(row => row.description === newMarker));
   assert.deepEqual(edited.chapters.map(chapter => [chapter.body, chapter.state, chapter.version, chapter.history]), beforeEdit.chapters.map(chapter => [chapter.body, chapter.state, chapter.version, chapter.history]));
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await openChapter(1);
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'raw-prose'; });
   await confirmAction('production-single');
-  await until('第二章正文候选进入待审稿', book => book.production.writingBatch?.state === 'paused' && book.chapters[1].pendingDraft);
-  await panel.getByRole('button', { name: '通过审阅' }).click();
-  await until('第二章通过审阅写入正本', book => batchDone(book, 1) && book.chapters[1].state === '已完成' && book.chapters[1].body && !book.chapters[1].pendingDraft);
+  await until('第二章正文自动应用并自动提取', book => batchDone(book, 1) && book.chapters[1].state === '已完成' && Boolean(book.chapters[1].body) && !Object.hasOwn(book.chapters[1], 'pendingDraft') && book.chapters[1].confirmedHandoff?.revision === book.chapters[1].version);
   await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
   const traces = () => JSON.parse(readFileSync(join(profile, 'developer', 'model-traces.json'), 'utf8'));
-  for (const task of ['formal-chapter', 'formal-approval-extract']) {
+  for (const task of ['formal-chapter', 'formal-handoff']) {
     const calls = traces().filter(row => row.task === task && JSON.parse(row.user).chapterId === edited.chapters[1].id);
     assert.ok(calls.length, task);
     for (const call of calls) {
@@ -403,27 +412,16 @@ try {
     }
   }
   await openChapter(0);
+  const beforeRewrite = load().chapters[0].body;
   await confirmAction('production-rewrite');
-  const stagedRewrite = await until('重写已通过章节进入待审稿', book => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft?.rewrite);
-  assert.match(stagedRewrite.chapters[0].body, /她锁好门窗。$/u);
-  assert.equal(stagedRewrite.chapters[0].state, '已完成');
-  assert.ok(stagedRewrite.chapters[0].pendingDraft.body && stagedRewrite.chapters[0].pendingDraft.body !== stagedRewrite.chapters[0].body);
-  assert.ok(stagedRewrite.chapters[1].body);
-  await panel.getByRole('button', { name: '微调待审稿' }).click();
-  await dialog().getByRole('textbox').fill(stagedRewrite.chapters[0].pendingDraft.body + '\n\n她把钥匙收进抽屉。');
-  await submit().click();
-  await until('微调已保存仍待审', book => book.chapters[0].pendingDraft?.edited === true && book.chapters[0].pendingDraft.body.endsWith('她把钥匙收进抽屉。') && book.chapters[0].state === '已完成');
-  await panel.getByRole('button', { name: '通过审阅' }).click();
-  await dialog().getByRole('heading', { name: '通过审阅并替换正文' }).waitFor();
-  await dialog().locator('button[type="submit"]').click();
-  const approvedRewrite = await until('重写通过审阅替换正文', book => book.production.writingBatch?.state === 'done' && !book.chapters[0].pendingDraft && book.chapters[0].body.endsWith('她把钥匙收进抽屉。'));
-  assert.equal(approvedRewrite.chapters[0].state, '已完成');
-  assert.equal(approvedRewrite.chapters[0].history[0].body, stagedRewrite.chapters[0].body);
-  assert.ok(approvedRewrite.chapters[0].previousBody);
-  await panel.getByText('已通过', { exact: true }).first().waitFor();
-  await proof('04-approved-rewrite');
+  const rewritten = await until('重写自动应用并保留旧稿', book => batchDone(book, 1) && book.chapters[0].state === '已完成' && book.chapters[0].body !== beforeRewrite && book.chapters[0].body.includes('她把两处记号分别抄下来') && !book.chapters[0].body.endsWith('她锁好门窗。') && book.chapters[0].previousBody === beforeRewrite && book.chapters[0].history?.[0]?.body === beforeRewrite && !Object.hasOwn(book.chapters[0], 'pendingDraft'));
+  assert.ok(rewritten.chapters[1].body);
+  await panel.getByText('已完成', { exact: true }).first().waitFor();
+  await proof('04-rewritten');
   assert.equal(await action('production-finalize').count(), 0);
   assert.equal(await action('production-reopen').count(), 0);
+  assert.equal(await action('production-close').count(), 0);
+  assert.equal(await action('approve-chapter').count(), 0);
   await action('production-body').waitFor();
   await action('previous-body').waitFor();
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = '429'; });
@@ -432,16 +430,16 @@ try {
   await panel.getByText(/此前已保存的章节和检查点仍在/u).waitFor();
   await proof('05-failed');
   await app.evaluate(() => { delete process.env.ZHIJIAN_FORMAL_STUB; });
-  await confirmAction('production-close');
-  await until('失败批次已收口', book => book.production.writingBatch.state === 'closed');
+  await confirmAction('production-resume');
+  await until('重试后第二章自动应用并完成提取', book => batchDone(book, 1) && book.chapters[2].state === '已完成' && Boolean(book.chapters[2].body) && !Object.hasOwn(book.chapters[2], 'pendingDraft') && book.chapters[2].confirmedHandoff?.revision === book.chapters[2].version);
   const preRebuild = load();
   await openPage(page, 'library');
   await action('production-restart').click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '用当前资料重新生成不再弹确认框');
   await until('重建故事骨架完成', book => book.production.pendingPlan?.story && !book.production.attempt);
-  await page.locator('.nav [data-value="project"]').click();
-  await page.locator('.page-rail-item[data-value="prep"]').click();
-  await action('production-run').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await openPrepCard(page);
+  await page.locator('#formal-preparation-card [data-action="production-run"]').click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
   const prepared = await until('下一批世界设定完成', book => book.production.pendingPlan?.world && !book.production.attempt);
   assert.deepEqual(prepared.production.plan, preRebuild.production.plan);

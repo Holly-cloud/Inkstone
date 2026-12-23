@@ -19,7 +19,7 @@ export function originalityPanel(report) {
   const rows = [...findings].sort((a, b) => order[a.level] - order[b.level] || a.paragraph - b.paragraph);
   const blocked = originalityBlocked(report);
   const label = { hard: '必须改', ack: '需核对' };
-  return `<details class="originality-check" role="group" aria-label="原创性提示"${blocked ? ' open' : ''}><summary>原创性提示 ${rows.length} 条${blocked ? ' · 含有硬性重合，需改写后再通过' : ' · 只作提示，不阻断通过'}</summary><ul>${rows.map((item) => {
+  return `<details class="originality-check" role="group" aria-label="原创性提示"${blocked ? ' open' : ''}><summary>原创性提示 ${rows.length} 条${blocked ? ' · 含有硬性重合，需改写' : ' · 仅作提示'}</summary><ul>${rows.map((item) => {
     const key = originalityFindingKey(item);
     const noted = report.acks?.[key];
     return `<li><strong>${escape(label[item.level] ?? item.level)}</strong> · 第 ${item.paragraph} 段 · ${escape(item.message)}${item.level === 'ack' ? (noted ? ` · 已保留：${escape(noted)}` : button('写保留理由', 'originality-ack', { value: key, style: 'ghost subtle' })) : ''}</li>`;

@@ -42,7 +42,8 @@ function railGroup(label, items, currentId) {
   return '<div class="rail-group"><p class="rail-group-label">' + escape(label) + '</p>' + items.map((item) => railItem(item, currentId)).join('') + '</div>';
 }
 
-export function projectPage(book, { formal = null, migration = null, rulesOpen, techniquesOpen = false, group = 'basics', locked = false } = {}) {
+// 次级入口内容：上游筹备、完整资料、准备进度、生成结果与迁书档案；由写作台右侧抽屉承载，不再单独占顶层页面。
+export function prepSecondary(book, { formal = null, migration = null, rulesOpen, techniquesOpen = false, group = 'basics', locked = false } = {}) {
   const bootstrap = canBootstrap(book);
   const formalBook = isFormal(book);
   const material = book.material ? materialBrief(book.material, { formal: formalBook }) : null;

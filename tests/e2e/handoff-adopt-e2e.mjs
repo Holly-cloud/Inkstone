@@ -69,7 +69,9 @@ try {
   page.setDefaultTimeout(10000);
   await page.setViewportSize({ width: 1424, height: 921 });
   await openHomeProject(page, '交接裁决验收');
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   await page.locator('#chapter-heading', { hasText: '源流断点' }).waitFor();
   const panel = page.getByRole('complementary', { name: '写作控制台' });
   const load = () => readProject(profile);
@@ -163,12 +165,11 @@ try {
   assert.equal(await resumeAfter.isDisabled(), false, '裁决后可继续生成');
   await page.screenshot({ path: join(artifacts, 'handoff-conflict-resolved-1424x921.png'), animations: 'disabled' });
 
-  // 继续生成第 4 章：下游把作者采信的实际值作为已确认输入；候选需通过审阅后才写入正本
+  // 继续生成第 4 章：下游把作者采信的实际值作为已确认输入；生成完成自动应用并自动提取
   await resumeAfter.click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '继续正文生成不再弹确认框');
-  await waitUntil('第 4 章候选进入待审稿', (current) => current.production.writingBatch?.state === 'paused' && Boolean(current.chapters[3].pendingDraft?.body), { read: load, timeout: 60000 });
-  await panel.getByRole('button', { name: '通过审阅' }).click();
-  const done = await waitUntil('第 4 章通过审阅写入正本', (current) => current.production.writingBatch?.state === 'done' && current.chapters[3].body.trim().length > 0, { read: load, timeout: 60000 });
+  const done = await waitUntil('第 4 章自动应用并完成', (current) => current.production.writingBatch?.state === 'done' && current.chapters[3].body.trim().length > 0 && current.chapters[3].state === '已完成' && !Object.hasOwn(current.chapters[3], 'pendingDraft'), { read: load, timeout: 60000 });
+  assert.equal(await panel.getByRole('button', { name: '通过审阅' }).count(), 0, '不再提供通过审阅入口');
   const next = done.chapters[3];
   assert.ok(next.writingInputs.some((row) => row.key === source.id + ':章尾预定结果' && row.source === 'confirmed' && row.value === '旧纹显出双环；老坊主改口称伪造。' && row.revision === source.version), '第 4 章写作输入含作者采信的实际值');
   assert.equal(done.chapters[2].body, '旧纹在灯下显出双环。老坊主改口称新描伪造。');

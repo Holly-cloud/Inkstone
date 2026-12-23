@@ -5,7 +5,6 @@ import { beginAppend, nextAppendBatch, appendInput, stageAppendBatch, validateAp
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 import { writeBody } from '../src/chapters/chapter-model.js';
-import { finalizeFormal } from '../src/project/formal-writing.js';
 import { parseBackup } from '../src/project-transfer/backup.js';
 
 // 走真实批次序列：先卷、再段、最后章纲，模型用本地桩。
@@ -25,7 +24,7 @@ async function prepare(count) {
   return { book, kinds };
 }
 
-const finishTail = (book) => { const tail = book.chapters.at(-1); writeBody(tail, '尾章正文：潮门重开，失联船返港。'); finalizeFormal(book, tail); };
+const finishTail = (book) => { const tail = book.chapters.at(-1); writeBody(tail, '尾章正文：潮门重开，失联船返港。'); tail.state = '已完成'; };
 
 async function append(book, count) {
   beginAppend(book, count, '续篇：航标员的下落');

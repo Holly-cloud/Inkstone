@@ -50,7 +50,7 @@ test('接收侧把线路信封和解析后的正文、汇报分开，标出去�
   const receive = traceReceive({ task: 'formal-chapter', status: 'ok', errorCode: null, response: envelope(JSON.stringify({ text: '本章正文', report: '人物冲突需作者裁决' })) });
   assert.deepEqual(receive.blocks.map((block) => block.title), ['正文', '需立即汇报', '线路回包信封']);
   assert.match(receive.blocks[2].destination, /只取其中的正文/);
-  assert.match(receive.blocks[0].destination, /待审稿候选/);
+  assert.match(receive.blocks[0].destination, /自动应用为最新正文/);
   assert.equal(receive.blocks[0].text, '本章正文');
   assert.match(receive.blocks[1].destination, /直接给作者看/);
 });
@@ -83,7 +83,7 @@ test('纯文本任务保留换行并给出单一去向；损坏或失败的回�
   const draft = traceReceive({ task: 'draft', status: 'ok', errorCode: null, response: envelope('第一段\n第二段') });
   assert.deepEqual(draft.blocks.map((block) => block.title), ['正文候选', '线路回包信封']);
   assert.equal(draft.blocks[0].text, '第一段\n第二段');
-  assert.match(draft.blocks[0].destination, /未写入正文/);
+  assert.match(draft.blocks[0].destination, /写入正文/);
   const failed = traceReceive({ task: 'draft', status: 'error', errorCode: 502, response: 'upstream exploded' });
   assert.equal(failed.blocks.length, 1);
   assert.match(failed.blocks[0].destination, /丢弃/);

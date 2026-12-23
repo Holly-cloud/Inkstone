@@ -1,6 +1,6 @@
 # 纸间 · Inkstone 写作工作台
 
-Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台，两个名字指同一个产品，中文名是「纸间」。默认打开可编辑的示例小说《雾港来信》。写作由 AI 起稿、人工微调；审阅由人决定通过或退回，AI 只提供建议。
+Inkstone（中文名「纸间」）是一款 Windows 桌面写作工作台（另有 macOS 内部定制版），两个名字指同一个产品，中文名是「纸间」。默认打开可编辑的示例小说《雾港来信》。写作由 AI 起稿、人工微调；审阅由人决定通过或退回，AI 只提供建议。
 
 ## 安装与配置
 
@@ -31,6 +31,12 @@ Pa 线路的 [Codex 接入说明](https://docs.packyapi.ai/docs/cli/3-codex.html
 PowerShell 侧注意执行策略：默认策略可能挡住 `npm.ps1`，报「无法加载文件……因为在此系统上禁止运行脚本」。此时用 `npm.cmd ci`、`npm.cmd run desktop` 这类 `npm.cmd` 写法，或先确认 `Get-ExecutionPolicy` 的取值再决定是否放宽。
 
 Electron 渲染层通过白名单 IPC 访问主进程，桌面不启动 HTTP 服务。保留 `npm start` 作为浏览器单模型调试预览，入口为 `http://127.0.0.1:4173`。
+
+### macOS 内部定制版（未签名 / ad-hoc）
+
+Mac 版只提供给极少数人内部定制使用，不公开发布、不签名公证、不上架、不做应用内更新；最低要求 macOS 13（Electron 45 下限）。源码运行（推荐）：在目标 Mac 上安装 Node.js 24 LTS 或 26.x，把仓库放在 `~/Documents` 等真实路径，执行 `npm ci`（`postinstall` 会下载 darwin 版 Electron 二进制；仓库根需自备 `builtin-key.json`），然后 `npm run desktop`。数据目录为 `~/Library/Application Support/Inkstone`，与 Windows 用法一致。
+
+需要交给不想装 Node 的使用者时，在 Mac 上打包（Windows 无法交叉构建 Mac 包）：`npm run dist:mac -- --arm64` 或 `npm run dist:mac -- --x64` 产出 `dist/Inkstone-<version>-mac-<arch>.dmg`。双击挂载后把 `Inkstone.app` 拖入「应用程序」，首次启动右键（或按住 Control 点击）→「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Inkstone.app`；每次重新打包都要重新放行。DMG 本身未签名、未公证（仅 ad-hoc 临时签名），只供内部使用。配置在 `package.json` 的 `build.mac`：默认 `target` 仅 `dmg`、ad-hoc 临时签名（`identity: "-"`）、`hardenedRuntime: false`、不配置公证/entitlements/发布，图标用 `design/icon/inkstone-icon-1024.png`。如临时需要 zip，可追加目标名，如 `npm run dist:mac -- zip --arm64`；zip 仅作备用（未来自动更新才需要），不作为默认交付。Mac 内部版禁用应用内更新，`update/latest.json` 与 `tools/release` 仍只服务 Windows 旧客户端。
 
 ### Windows 桌面真实使用
 

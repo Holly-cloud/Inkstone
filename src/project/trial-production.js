@@ -1,5 +1,5 @@
 import { id, makeChapter } from '../chapters/chapter-model.js';
-import { queueDraft, stageDraft } from '../manuscript/draft-workflow.js';
+import { applyGeneratedDraft, stageDraft } from '../manuscript/draft-workflow.js';
 
 export const trialCount = 20;
 export const trialDirectory = 'trial20';
@@ -24,7 +24,7 @@ export async function runTrial(book, { save, generate, signal }) {
   while (run.next < run.targetCount) {
     signal.throwIfAborted();
     const chapter = book.chapters[run.next];
-    if (!chapter || chapter.body.trim() || chapter.pendingDraft) throw new Error('检查点与章节不一致，未覆盖已有稿件。');
+    if (!chapter || chapter.body.trim()) throw new Error('检查点与章节不一致，未覆盖已有稿件。');
     const ordinal = run.next + 1;
     chapter.beat ||= ordinal === run.targetCount ? '许灯找齐最后一封信的收件凭证，在停航前交接整册。' : '许灯核对当日一封错投的信，发现疑点并补齐送达记录。';
     const input = trialInput(book, chapter);
@@ -35,14 +35,18 @@ export async function runTrial(book, { save, generate, signal }) {
     const version = chapter.version;
     const text = await generate(trialTask, input, signal);
     signal.throwIfAborted();
-    if (typeof text !== 'string' || text.trim().length < 100 || text.length > 8000 || book.chapters[run.next] !== chapter || chapter.version !== version || chapter.beat !== input.beat || chapter.body.trim() || !queueDraft(book, chapter, stageDraft(book, chapter, text.trim(), 3))) throw new Error('未收到可保存的完整候选稿。');
+    if (typeof text !== 'string' || text.trim().length < 100 || text.length > 8000 || book.chapters[run.next] !== chapter || chapter.version !== version || chapter.beat !== input.beat || chapter.body.trim()) throw new Error('未收到可保存的完整稿件。');
+    const before = structuredClone(chapter);
+    const previous = { next: run.next, phase: run.phase, sessionState: run.sessionState, cursorChapterId: run.cursorChapterId };
+    applyGeneratedDraft(book, chapter, stageDraft(book, chapter, text.trim(), 3));
     run.next++;
     const last = run.next === run.targetCount;
     if (last) { run.phase = 'complete'; run.sessionState = 'idle'; }
     delete run.cursorChapterId;
     await save(() => {
-      delete chapter.pendingDraft;
-      run.next--;
+      for (const key of Object.keys(chapter)) if (!Object.hasOwn(before, key)) delete chapter[key];
+      Object.assign(chapter, before);
+      run.next = previous.next;
       run.phase = 'writing';
       run.cursorChapterId = chapter.id;
       run.sessionState = 'paused';

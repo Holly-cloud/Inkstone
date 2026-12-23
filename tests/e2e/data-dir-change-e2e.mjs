@@ -11,6 +11,9 @@ import { seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { locationFile } from '../../src/desktop/storage/data-location.mjs';
 import { openStore } from '../../src/desktop/storage/store.mjs';
 import { DATA_DIR_NAME } from '../../src/desktop/trial/paths.mjs';
+import { skipUnless } from './helpers/platform.mjs';
+
+if (skipUnless('win32', '依赖 Windows PowerShell UI Automation（data-dir-dialog.ps1）读取原生对话框；macOS 请手工验证数据目录变更提示。')) process.exit(0);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HELPER = path.join(ROOT, 'tests', 'e2e', 'data-dir-dialog.ps1');

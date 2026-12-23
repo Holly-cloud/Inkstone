@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, seedDesktopFixture, openPrepCard, openWorkbenchDrawer, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
@@ -29,7 +29,8 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'slow'; });
     await openHomeProject(page, '可暂停筹备');
     assert.equal(await page.getByRole('region', { name: '生成阶段' }).count(), 0);
-    await page.click('[data-action="production-chain"]');
+    await openPrepCard(page);
+    await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.usedCalls === 3 && load().production.attempt, '第 3 批没有进入等模型状态');
     await page.locator('[data-action="production-pause"]').click();
@@ -46,6 +47,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     await checkCard(page, /已暂停/u, /AI 已用 3 \/ 90 次 · 预计剩余：跑完两批再估算/u, '继续准备');
     const overview = page.getByRole('region', { name: '生成阶段' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
+    await closeWorkbenchDrawer(page);
     await page.locator('.task-trigger').click();
     await page.locator('.task-panel').waitFor();
     const pausedPrep = page.locator('.task-panel .task-view[data-task-state="paused"]').filter({ hasText: '准备基础内容' }).first();
@@ -76,8 +78,9 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, '上限筹备');
+    await openPrepCard(page);
     assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 2 \/ 3 次/u);
-    await page.click('[data-action="production-chain"]');
+    await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.preparation, '触顶后没有留下现场');
 
@@ -120,7 +123,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, '半程筹备');
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await openPrepCard(page);
 
     await app.evaluate(() => {
       process.env.ZHIJIAN_FORMAL_STUB = 'slow';
@@ -154,7 +157,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     const card = page.locator('#formal-preparation-card');
     await checkCard(page, /等待重试/u, /^AI 已用 3 \/ 90 次 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
     const overview = page.getByRole('region', { name: '生成阶段' });
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     const panel = page.locator('#formal-results-card .prep-content');
     await panel.getByText('等待模型返回时，本机超时').waitFor();
     assert.match(await panel.innerText(), /这一批还没有保存内容/u);
@@ -168,7 +171,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
       assert.match(await page.locator('.prep-tab[data-value="' + kind + '"]').innerText(), /未开始/u);
     }
     assert.deepEqual(load().production, stopped, '失败时浏览结果不改动停止现场和调用计数');
-    await page.locator('.page-rail-item[data-value="prep"]').click();
+    await openWorkbenchDrawer(page, 'prep');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-failed.png') });
     await page.screenshot({ path: join(shots, 'failed-timeout.png') });
     await card.screenshot({ path: join(shots, '6-failed-card.png') });

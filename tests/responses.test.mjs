@@ -6,7 +6,7 @@ import { traceReceive } from '../src/model-access/trace-structure.mjs';
 import { failureText } from '../src/model-access/failures.js';
 import { responsesFixture, responsesStreamEvents, sseResponse, chapterCall } from './fixtures/responses-fixture.mjs';
 
-for (const [line, field, value] of [['gc', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
+for (const [line, field, value] of [['deepseek', 'text', '正文'], ['deepseek', 'report', '需立即汇报']]) test(line + '/' + field + '：保留正文／汇报契约，按顺序取文本并记录用量', async () => {
   const config = lineConfig(line, 'synthetic-key');
   const reply = { [field]: value };
   const fixture = responsesFixture(config.model, '{"' + field + '":', JSON.stringify(value) + '}');
@@ -180,7 +180,7 @@ test('正文回包兼容纯正文、围栏说明与未转义换行，残缺 JSON
 });
 
 test('Responses：拒绝截断、无正文和非 Responses 回包', async () => {
-  const config = lineConfig('gc', 'synthetic-key');
+  const config = lineConfig('deepseek', 'synthetic-key');
   for (const fixture of [
     { ...responsesFixture(config.model, '{"text":"截断"}'), status: 'incomplete' },
     responsesFixture(config.model),

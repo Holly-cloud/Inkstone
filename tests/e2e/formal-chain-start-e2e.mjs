@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { root, shots, artifacts, launch, stopApp, checkCard } from './helpers/formal-chain.mjs';
+import { openWorkbenchDrawer, openPrepCard, closeWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 
 test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-20-');
@@ -26,8 +27,7 @@ test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 },
     await dialog.locator('[name="genre"]').fill('悬疑');
     await dialog.locator('[name="premise"]').fill('选择的代价');
     await dialog.getByRole('button', { name: '新建作品', exact: true }).click();
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
-    await page.locator('#formal-preparation-card').waitFor();
+    await openPrepCard(page);
     await checkCard(page, /尚未开始/u, /AI 已用 0 \/ 30 次 · 预计剩余：跑完两批再估算/u, '开始准备');
     const routeHint = page.locator('#formal-preparation-card [data-prep-route="prepare"]');
     await routeHint.waitFor();
@@ -57,10 +57,12 @@ test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 },
     assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1));
     await checkCard(page, /已完成/u, /^AI 已用 9 \/ 30 次$/u, '去写正文');
     await page.screenshot({ path: join(shots, '20-released-1424x921.png') });
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     await page.locator('.prep-tab[data-value="outlines"]').click();
     assert.match(await page.locator('#formal-results-card').innerText(), /20\/20 章已有安排/u);
     await page.getByRole('button', { name: '去写正文', exact: true }).click();
+    await page.locator('[data-action="wb-console-toggle"]').click();
+    await page.locator('.ai-control').waitFor();
     await page.locator('.writing-control').getByText('全书 0/20 章').waitFor();
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
@@ -84,7 +86,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await page.fill('[name="premise"]', '选择的代价');
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
 
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await openPrepCard(page);
     await checkCard(page, /尚未开始/u, /AI 已用 0 \/ 90 次 · 预计剩余：跑完两批再估算/u, '开始准备');
     assert.match(await page.locator('#formal-preparation-card [data-prep-route="prepare"]').innerText(), /本批模型：Pa 线路 · DeepSeek · deepseek-flash/u);
     // 发送范围不再折叠：进页面就能读到，不用先点开。
@@ -95,41 +97,44 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     const firstScreen = await page.evaluate(() => {
-      const items = [...document.querySelectorAll('.page-rail-item')];
-      const results = document.querySelector('.page-rail-item[data-value="results"]');
-      const area = document.querySelector('.main-scroll').getBoundingClientRect();
-      return { count: items.length, bottom: Math.round(results.getBoundingClientRect().bottom), area: Math.round(area.bottom), note: results.innerText };
+      const drawer = document.querySelector('.wb-secondary-drawer');
+      const rect = drawer.getBoundingClientRect();
+      const body = drawer.querySelector('.wb-drawer-body');
+      const card = document.querySelector('#formal-preparation-card').getBoundingClientRect();
+      return { drawerW: Math.round(rect.width), drawerH: Math.round(rect.height), left: Math.round(rect.left), right: Math.round(rect.right), cardLeft: Math.round(card.left), cardRight: Math.round(card.right), viewport: innerWidth, overflow: body.scrollWidth - body.clientWidth };
     });
-    assert.equal(firstScreen.count, 4, '四组都在索引里');
-    assert.ok(firstScreen.bottom <= firstScreen.area, '首屏看得到产出组：' + JSON.stringify(firstScreen));
+    assert.ok(firstScreen.left >= 0 && firstScreen.right <= firstScreen.viewport && firstScreen.cardLeft >= firstScreen.left && firstScreen.cardRight <= firstScreen.right, '首屏抽屉内准备卡完整可见：' + JSON.stringify(firstScreen));
+    assert.ok(firstScreen.drawerH >= 500 && firstScreen.overflow <= 1, '准备抽屉高度充足且不横向溢出：' + JSON.stringify(firstScreen));
     await page.screenshot({ path: join(shots, '01-not-started.png') });
-    // 窄窗（621–899px）打开助手也走覆盖浮层：不改底层布局、不被裁出窗口。
+    // 窄窗（621–899px）打开助手也走覆盖浮层：不改底层写作台布局、不被裁出窗口。
+    await closeWorkbenchDrawer(page);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 900));
     await page.waitForFunction(() => innerWidth === 760);
     const beforeOpen = await page.evaluate(() => {
-      const card = document.querySelector('.prep-card').getBoundingClientRect();
+      const wb = document.querySelector('.wb').getBoundingClientRect();
       const scroll = document.querySelector('.main-scroll');
-      return { card: { left: Math.round(card.left), width: Math.round(card.width), right: Math.round(card.right) }, paddingRight: getComputedStyle(scroll).paddingRight, overflow: scroll.scrollWidth - scroll.clientWidth };
+      return { layout: { left: Math.round(wb.left), width: Math.round(wb.width), right: Math.round(wb.right) }, paddingRight: getComputedStyle(scroll).paddingRight, overflow: scroll.scrollWidth - scroll.clientWidth };
     });
     await page.locator('.assistant-ball').click();
     await page.locator('.assistant-floating #assistant-input').waitFor();
     const overlay = await page.evaluate(() => {
       const panel = document.querySelector('.assistant-floating');
       const rect = panel.getBoundingClientRect();
-      const card = document.querySelector('.prep-card').getBoundingClientRect();
+      const wb = document.querySelector('.wb').getBoundingClientRect();
       const scroll = document.querySelector('.main-scroll');
-      return { panel: { left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), bottom: Math.round(rect.bottom) }, position: getComputedStyle(panel).position, card: { left: Math.round(card.left), width: Math.round(card.width), right: Math.round(card.right) }, paddingRight: getComputedStyle(scroll).paddingRight, overflow: scroll.scrollWidth - scroll.clientWidth, width: innerWidth, height: innerHeight };
+      return { panel: { left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), bottom: Math.round(rect.bottom) }, position: getComputedStyle(panel).position, layout: { left: Math.round(wb.left), width: Math.round(wb.width), right: Math.round(wb.right) }, paddingRight: getComputedStyle(scroll).paddingRight, overflow: scroll.scrollWidth - scroll.clientWidth, width: innerWidth, height: innerHeight };
     });
     assert.equal(overlay.position, 'fixed', '助手浮窗是覆盖浮层：' + JSON.stringify(overlay));
     assert.equal(overlay.paddingRight, '0px', '打开助手不挤占正文宽度：' + JSON.stringify(overlay));
-    assert.deepEqual(overlay.card, beforeOpen.card, '打开助手不改底层布局：' + JSON.stringify({ beforeOpen, overlay }));
+    assert.deepEqual(overlay.layout, beforeOpen.layout, '打开助手不改底层布局：' + JSON.stringify({ beforeOpen, overlay }));
     assert.ok(overlay.panel.left >= 0 && overlay.panel.top >= 0 && overlay.panel.right <= overlay.width && overlay.panel.bottom <= overlay.height, '窄窗助手浮窗不被裁出窗口：' + JSON.stringify(overlay));
     assert.ok(overlay.overflow <= 1 && beforeOpen.overflow <= 1, '窄窗打开助手没有横向溢出：' + JSON.stringify({ beforeOpen, overlay }));
     await page.screenshot({ path: join(shots, '01b-assistant-open.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424);
     await page.locator('.assistant-floating [data-action=close-dock]').click();
-    await page.locator('#formal-preparation-card').waitFor();
+    await page.locator('.assistant-floating').waitFor({ state: 'hidden' });
+    await openPrepCard(page);
     const overview = page.getByRole('region', { name: '生成阶段' });
     await page.waitForTimeout(1600);
     assert.equal(load().production.phase, 'setup');
@@ -214,66 +219,80 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await checkCard(page, /已完成/u, /^AI 已用 19 \/ 90 次$/u, '去写正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
-    // 四组各选一次，留存交付用的实机截图；1424×921 与窄窗各一张。
+    // 四组各选一次，留存交付用的实机截图；检查次级抽屉内容完整、位置一致且不溢出。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     const tops = [];
-    for (const [id, name] of [['basics', '07-group-basics'], ['library', '08-group-library'], ['prep', '09-group-prep'], ['results', '10-group-results']]) {
-      await page.locator('.page-rail-item[data-value="' + id + '"]').click();
-      await page.waitForFunction((key) => document.querySelector('.page-rail-item[aria-current="true"]')?.dataset.value === key, id);
-      tops.push(Math.round(await page.locator('.page-main').evaluate(el => el.getBoundingClientRect().top)));
+    for (const [id, name] of [['basics', '07-group-basics'], ['prep', '09-group-prep'], ['results', '10-group-results']]) {
+      const drawer = await openWorkbenchDrawer(page, id);
+      const layout = await drawer.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        const body = node.querySelector('.wb-drawer-body');
+        return { left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top), width: innerWidth, overflow: body.scrollWidth - body.clientWidth, text: body.innerText.slice(0, 80) };
+      });
+      assert.ok(layout.left >= 0 && layout.right <= layout.width + 1 && layout.overflow <= 1 && layout.text.length > 0, id + ' 抽屉内容可见且不溢出：' + JSON.stringify(layout));
+      tops.push(layout.top);
       if (id === 'prep') {
-        const layout = await page.evaluate(() => {
-          const scroll = document.querySelector('.main-scroll').getBoundingClientRect();
-          const card = document.querySelector('#formal-preparation-card').getBoundingClientRect();
-          return { cardW: Math.round(card.width), rightGap: Math.round(scroll.right - card.right) };
-        });
-        assert.ok(layout.cardW >= 860, '准备卡在宽屏有足够宽度：' + JSON.stringify(layout));
-        assert.ok(layout.rightGap >= 60, '准备页居中留出边距：' + JSON.stringify(layout));
-
+        const cardW = await page.locator('#formal-preparation-card').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+        assert.ok(cardW >= 520, '准备卡在抽屉内有足够宽度：' + cardW);
       }
       await page.screenshot({ path: join(shots, name + '.png') });
     }
-    // 切组时主区顶部基线不动；侧栏是骨架，贴左缘并通到窗口底部。
-    console.log('✓ 切组基线：' + JSON.stringify(tops));
-    assert.equal(new Set(tops).size, 1, '切组时主区顶部基线不动：' + JSON.stringify(tops));
+    console.log('✓ 次级抽屉基线：' + JSON.stringify(tops));
+    assert.equal(new Set(tops).size, 1, '切抽屉时顶部位置一致：' + JSON.stringify(tops));
+    // 故事资料在写作台里是独立资料页：从写作准备的资料入口进入并返回。
+    await closeWorkbenchDrawer(page);
+    await page.locator('[data-action="wb-group"][data-value="world"]').click();
+    await page.locator('.wb-prep [data-action="navigate"][data-value="library"]').click();
+    await page.locator('.tabs[aria-label="资料类别"]').waitFor();
+    assert.equal(await page.locator('.wb').count(), 0, '打开故事资料离开写作台进入资料页');
+    await page.screenshot({ path: join(shots, '08-group-library.png') });
     // 中窄窗（880 宽）：生成阶段仍按手风琴只展开一个阶段，不横向溢出。
-    await page.locator('.page-rail-item[data-value="prep"]').click();
+    await openWorkbenchDrawer(page, 'prep');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(880, 921));
     await page.waitForFunction(() => innerWidth === 880 && innerHeight === 921);
     const narrowPrep = await page.evaluate(() => {
-      const main = document.querySelector('.main-scroll');
-      const scroll = main.getBoundingClientRect();
+      const drawer = document.querySelector('.wb-secondary-drawer');
+      const rect = drawer.getBoundingClientRect();
+      const body = drawer.querySelector('.wb-drawer-body');
       const card = document.querySelector('#formal-preparation-card').getBoundingClientRect();
       const stages = [...document.querySelectorAll('#formal-preparation-card details.batch-group')];
-      return { overflow: main.scrollWidth - main.clientWidth, cardRight: Math.round(card.right), scrollRight: Math.round(scroll.right), stages: stages.length, open: stages.filter(d => d.open).length, openPanel: stages.filter(d => d.open && d.querySelector('.batch-panel')?.getBoundingClientRect().height > 0).length };
+      return { overflow: body.scrollWidth - body.clientWidth, cardRight: Math.round(card.right), drawerRight: Math.round(rect.right), left: Math.round(rect.left), width: innerWidth, stages: stages.length, open: stages.filter(d => d.open).length, openPanel: stages.filter(d => d.open && d.querySelector('.batch-panel')?.getBoundingClientRect().height > 0).length };
     });
     assert.equal(narrowPrep.stages, 6, '六个生成阶段都在：' + JSON.stringify(narrowPrep));
     assert.equal(narrowPrep.open, 1, '窄窗只展开一个阶段：' + JSON.stringify(narrowPrep));
     assert.equal(narrowPrep.openPanel, 1, '展开的阶段显示批次明细：' + JSON.stringify(narrowPrep));
-    assert.ok(narrowPrep.overflow <= 1 && narrowPrep.cardRight <= narrowPrep.scrollRight, '中窄窗没有横向溢出：' + JSON.stringify(narrowPrep));
+    assert.ok(narrowPrep.overflow <= 1 && narrowPrep.left >= 0 && narrowPrep.drawerRight <= narrowPrep.width && narrowPrep.cardRight <= narrowPrep.width, '中窄窗没有横向溢出：' + JSON.stringify(narrowPrep));
     await page.screenshot({ path: join(artifacts, 'formal-preparation-narrow-880.png') });
     await page.screenshot({ path: join(shots, '09b-group-prep-narrow.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
-    await page.locator('.page-rail-item[data-value="results"]').click();
-    const prepLayout = await page.evaluate(() => {
+    await closeWorkbenchDrawer(page);
+    const workbenchLayout = await page.evaluate(() => {
       const main = document.querySelector('.main-scroll');
-      const rail = document.querySelector('.page-rail').getBoundingClientRect();
-      const card = document.querySelector('.page-body > *').getBoundingClientRect();
-      return { railW: Math.round(rail.width), cardW: Math.round(card.width), overflow: main.scrollWidth - main.clientWidth, right: Math.round(card.right), width: innerWidth };
+      const prep = document.querySelector('.wb-prep').getBoundingClientRect();
+      const body = document.querySelector('.wb-body').getBoundingClientRect();
+      return { prepW: Math.round(prep.width), bodyRight: Math.round(body.right), bodyW: Math.round(body.width), overflow: main.scrollWidth - main.clientWidth, width: innerWidth };
     });
-    assert.equal(prepLayout.railW, 224, '准备页左栏 224px：' + JSON.stringify(prepLayout));
-    assert.ok(prepLayout.cardW >= 860 && prepLayout.right <= prepLayout.width + 1 && prepLayout.overflow <= 1, '准备页宽屏主区充足且不溢出：' + JSON.stringify(prepLayout));
-    await page.locator('.page-rail-item[data-value="basics"]').click();
+    assert.equal(workbenchLayout.prepW, 388, '宽屏写作台左准备 388px：' + JSON.stringify(workbenchLayout));
+    assert.ok(workbenchLayout.bodyW >= 800 && workbenchLayout.bodyRight <= workbenchLayout.width + 1 && workbenchLayout.overflow <= 1, '宽屏写作台正文区充足且不溢出：' + JSON.stringify(workbenchLayout));
+    await openWorkbenchDrawer(page, 'basics');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
     await page.waitForFunction(() => innerWidth <= 470);
-    assert.ok(await page.evaluate(() => document.querySelector('.main-scroll').scrollWidth - document.querySelector('.main-scroll').clientWidth <= 1), '准备页窄窗不横向溢出');
+    const narrowBasics = await page.evaluate(() => {
+      const drawer = document.querySelector('.wb-secondary-drawer');
+      const body = drawer.querySelector('.wb-drawer-body');
+      const rect = drawer.getBoundingClientRect();
+      return { overflow: body.scrollWidth - body.clientWidth, doc: document.documentElement.scrollWidth - innerWidth, right: Math.round(rect.right) };
+    });
+    assert.ok(narrowBasics.overflow <= 1 && narrowBasics.doc <= 1 && narrowBasics.right <= 461, '准备资料窄窗不横向溢出：' + JSON.stringify(narrowBasics));
     await page.screenshot({ path: join(shots, '11-narrow.png') });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424);
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     await page.getByRole('button', { name: '去写正文', exact: true }).click();
+    await page.locator('[data-action="wb-console-toggle"]').click();
+    await page.locator('.ai-control').waitFor();
     assert.equal(await page.locator('.writing-control [data-action=production-all]').isEnabled(), true);
     assert.equal(await page.locator('#formal-preparation-card').count(), 0);
     await page.screenshot({ path: join(shots, '4-released-writing.png') });
@@ -296,8 +315,8 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
     await page.waitForFunction(() => innerWidth <= 470);
     await page.screenshot({ path: join(shots, '14-models-narrow.png') });
-    await page.locator('.nav [data-value="project"]').click();
-    await page.locator('.page-rail[aria-label="写作准备分组"]').waitFor();
+    await page.locator('.nav [data-value="workbench"]').click();
+    await page.locator('.wb').waitFor();
     await page.screenshot({ path: join(shots, '15-prep-narrow.png') });
     console.log('✓ 60 章 19 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }

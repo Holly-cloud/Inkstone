@@ -6,7 +6,7 @@ import { seed } from '../src/project/example-project.js';
 import { outlinePage, directoryRows, chapterDirectory } from '../src/chapters/chapter-views.js';
 import { libraryPage } from '../src/story-library/library-view.js';
 import { threadsPage } from '../src/foreshadowing/thread-view.js';
-import { projectPage } from '../src/project/project-view.js';
+import { prepSecondary } from '../src/project/project-view.js';
 import { contextDock } from '../src/manuscript/chapter-context-view.js';
 import { editor } from '../src/manuscript/manuscript-view.js';
 import { formalProject } from '../src/project/formal-production.js';
@@ -41,7 +41,7 @@ test('桌面入口和静态资源表覆盖工作台完整导入链，不对外�
     }
   };
   inspect('/');
-  for (const path of ['/workspace/workbench.js', '/workspace/styles.css', '/workspace/ui/pages/manuscript.css', '/manuscript/manuscript-view.js', '/project-transfer/transfer-ui.js', '/writing-rules/rules-view.js', '/writing-rules/rules-editor.js']) assert.ok(visited.has(path), path);
+  for (const path of ['/workspace/workbench.js', '/workspace/styles.css', '/workspace/ui/pages/manuscript.css', '/workspace/ui/pages/workbench.css', '/project/writing-workbench.js', '/project/workbench-view.js', '/manuscript/manuscript-view.js', '/project-transfer/transfer-ui.js', '/writing-rules/rules-view.js', '/writing-rules/rules-editor.js']) assert.ok(visited.has(path), path);
   for (const path of ['/app.js', '/desktop/main.mjs', '/model-access/service.mjs', '/project-transfer/migrate.mjs', '/tools/preview/server.mjs', '/tools/preview/model-http.mjs', '/package.json']) assert.equal(assetFor(path), null, path);
 });
 
@@ -53,19 +53,19 @@ test('用示例作品渲染功能页面，原操作入口保留且既有隐藏�
   const peopleHtml = libraryPage(book, '人物', '', current.id, state);
   const ledgerHtml = libraryPage(book, '事实账本', '', current.id, state);
   const threadsHtml = threadsPage(book);
-  assert.match(projectPage(book), /编辑作品/);
-  assert.doesNotMatch(projectPage(book), /data-action="dock" data-value="assistant"/);
+  assert.match(prepSecondary(book), /编辑作品/);
+  assert.doesNotMatch(prepSecondary(book), /data-action="dock" data-value="assistant"/);
   assert.match(outlineHtml, /新建章节/);
   assert.match(directoryRows(book, current, '001'), /aria-current="page"/);
   assert.match(peopleHtml, /新建人物/);
-  assert.match(ledgerHtml, /从已通过章节添加事实/);
+  assert.match(ledgerHtml, /从已完成章节添加事实/);
   assert.match(threadsHtml, /新建伏笔/);
   assert.match(contextDock(book, current), /场景简报/);
-  for (const html of [projectPage(book), outlineHtml, peopleHtml, ledgerHtml, threadsHtml]) {
+  for (const html of [prepSecondary(book), outlineHtml, peopleHtml, ledgerHtml, threadsHtml]) {
     assert.doesNotMatch(html, /class="page-head"|class="page-title"|id="preparation-heading"|class="page-description"/);
   }
   const manuscript = editor(book, current, { directoryQuery: '', state, proposals: [] });
-  assert.match(projectPage(book), /写作规则/);
+  assert.match(prepSecondary(book), /写作规则/);
   assert.doesNotMatch(manuscript, /写作规则|作品信息/);
   assert.match(manuscript, /data-action="review-toggle"/);
   assert.ok(manuscript.includes('title="对正文提出修改意见或批注" aria-label="对正文提出修改意见或批注"'));
@@ -114,7 +114,7 @@ test('章节目录只在事实与角色状态未重新提取的正式档章节�
 
 test('空作品有且只有一个主操作，且读取不改作品', () => {
   const book = { title: '<新作>', chapters: [], entries: [], relations: [], threads: [] };
-  const html = projectPage(book);
+  const html = prepSecondary(book);
   assert.match(html, /作品信息还没填；可在「编辑作品」里补齐/u);
   assert.doesNotMatch(html, /class="page-head"|class="page-title"|id="preparation-heading"/);
   assert.doesNotMatch(html, /&lt;新作&gt;|暂无题材/);

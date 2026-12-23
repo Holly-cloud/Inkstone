@@ -1,0 +1,51 @@
+/* 共享像素小人加载动画（src/shared/ui/pixel-reader.js）：24×24 像素格，内联 SVG + CSS 分帧，离线可用。 */
+.pixel-reader { --pr-size: 48px; display: inline-flex; flex: 0 0 auto; width: var(--pr-size); height: var(--pr-size); line-height: 0; }
+.pixel-reader[data-size="24"] { --pr-size: 24px; }
+.pixel-reader svg { display: block; width: 100%; height: 100%; overflow: visible; shape-rendering: crispEdges; image-rendering: pixelated; }
+.pixel-reader .pr-ink { fill: var(--ink); }
+.pixel-reader .pr-hair { fill: #3f3158; }
+.pixel-reader .pr-skin { fill: #ffd7b8; }
+.pixel-reader .pr-cheek { fill: #ff9fb4; }
+.pixel-reader .pr-eye { fill: var(--ink); }
+.pixel-reader .pr-shine { fill: #ffffff; }
+.pixel-reader .pr-accent { fill: var(--accent); }
+/* 书与紫衣明确区分：暖橙封面、深棕书脊、米白书页；翻起的页片更亮一档。 */
+.pixel-reader .pr-book { fill: #d97838; }
+.pixel-reader .pr-spine { fill: #8a4427; }
+.pixel-reader .pr-page { fill: #fff6df; }
+.pixel-reader .pr-flip { fill: #ffffff; }
+.pixel-reader .pr-line { fill: #d9bf8f; }
+.pixel-reader .pr-mouth { fill: #b4595f; }
+.pixel-reader .pr-sparkle { fill: #f5b942; }
+
+/* 16 帧 × 150ms = 2.4s 一轮：每帧只在自己的 150ms 窗口显示；负延迟对齐当前时间，整页重绘后仍接续播放。 */
+/* 第 0 帧兜底可见：动画被暂停/截图禁用或减少动效时仍有静态阅读画面。 */
+.pixel-reader .pr-frame { opacity: 0; animation: pr-frame 2.4s steps(1, end) infinite; }
+.pixel-reader .pr-frame[data-i="0"] { animation-delay: calc(var(--pr-phase, 0ms) + 0ms); }
+.pixel-reader .pr-frame[data-i="1"] { animation-delay: calc(var(--pr-phase, 0ms) + 150ms); }
+.pixel-reader .pr-frame[data-i="2"] { animation-delay: calc(var(--pr-phase, 0ms) + 300ms); }
+.pixel-reader .pr-frame[data-i="3"] { animation-delay: calc(var(--pr-phase, 0ms) + 450ms); }
+.pixel-reader .pr-frame[data-i="4"] { animation-delay: calc(var(--pr-phase, 0ms) + 600ms); }
+.pixel-reader .pr-frame[data-i="5"] { animation-delay: calc(var(--pr-phase, 0ms) + 750ms); }
+.pixel-reader .pr-frame[data-i="6"] { animation-delay: calc(var(--pr-phase, 0ms) + 900ms); }
+.pixel-reader .pr-frame[data-i="7"] { animation-delay: calc(var(--pr-phase, 0ms) + 1050ms); }
+.pixel-reader .pr-frame[data-i="8"] { animation-delay: calc(var(--pr-phase, 0ms) + 1200ms); }
+.pixel-reader .pr-frame[data-i="9"] { animation-delay: calc(var(--pr-phase, 0ms) + 1350ms); }
+.pixel-reader .pr-frame[data-i="10"] { animation-delay: calc(var(--pr-phase, 0ms) + 1500ms); }
+.pixel-reader .pr-frame[data-i="11"] { animation-delay: calc(var(--pr-phase, 0ms) + 1650ms); }
+.pixel-reader .pr-frame[data-i="12"] { animation-delay: calc(var(--pr-phase, 0ms) + 1800ms); }
+.pixel-reader .pr-frame[data-i="13"] { animation-delay: calc(var(--pr-phase, 0ms) + 1950ms); }
+.pixel-reader .pr-frame[data-i="14"] { animation-delay: calc(var(--pr-phase, 0ms) + 2100ms); }
+.pixel-reader .pr-frame[data-i="15"] { animation-delay: calc(var(--pr-phase, 0ms) + 2250ms); }
+.pixel-reader .pr-frame[data-i="0"] { opacity: 1; }
+@keyframes pr-frame { 0% { opacity: 1; } 6.25% { opacity: 0; } 100% { opacity: 0; } }
+
+/* 每三轮（7.2s）冒一颗小星星，约 0.45s，不持续闪烁。 */
+.pixel-reader .pr-star { opacity: 0; animation: pr-star 7.2s steps(1, end) infinite; animation-delay: var(--pr-star-phase, 0ms); }
+@keyframes pr-star { 0%, 91% { opacity: 0; } 92%, 96% { opacity: 1; } 97%, 100% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-reader .pr-frame { animation: none; opacity: 0; }
+  .pixel-reader .pr-frame[data-i="0"] { opacity: 1; }
+  .pixel-reader .pr-star { animation: none; opacity: 0; }
+}

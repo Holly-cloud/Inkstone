@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPrepCard, openWorkbenchDrawer, closeWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { openStore } from '../../src/desktop/storage/store.mjs';
 import { launchDesktop, readProject, repoRoot, stopApp, until as waitUntil } from './helpers/desktop-session.mjs';
 
@@ -50,6 +50,10 @@ async function runTaskCenter() {
     seedDesktopFixture(profile);
     await launch();
     await openHomeProject(page, '雾港来信');
+    await openPanel();
+    assert.match(await page.locator('.task-panel .empty').innerText(), /发起 AI 生成/);
+    assert.doesNotMatch(await page.locator('.task-panel').innerText(), /发起正文生成、重新提取事实或审阅修订/u);
+    await closePanel();
     await page.getByRole('button', { name: '返回首页' }).click();
     await page.click('.home [data-action="new-project"]');
     await page.locator('[data-create-next]').click();
@@ -60,9 +64,11 @@ async function runTaskCenter() {
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
     await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
     await stub('slow');
+    await openPrepCard(page);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await toast().filter({ hasText: '已开始：准备第 1/19 批' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
+    await closeWorkbenchDrawer(page);
     await openPanel();
     const prepRun = page.locator('.task-panel .task-view[data-task-state="running"]');
     await prepRun.waitFor();
@@ -80,8 +86,10 @@ async function runTaskCenter() {
     await prepDone.waitFor();
     assert.match(await prepDone.innerText(), /全部 19\/19 批基础内容已生成并应用/);
     await closePanel();
-    await page.locator('.page-rail-item[data-value="results"]').click();
+    await openWorkbenchDrawer(page, 'results');
     await page.getByRole('button', { name: '去写正文', exact: true }).click();
+    await page.click('[data-action="wb-console-toggle"]');
+    await page.locator('.ai-control').waitFor();
     await page.locator('.task-trigger').waitFor();
     assert.equal(await page.locator('.task-trigger .task-count, .task-trigger .task-pip').count(), 0, '已读完成后顶栏入口保持静默');
     console.log('✓ 筹备任务：开始 toast / 顶栏数字 / 面板批次与计时 / 完成条目');
@@ -108,24 +116,16 @@ async function runTaskCenter() {
     assert.match(await pausedItem.innerText(), /已暂停/);
     assert.match(await pausedItem.innerText(), /已按你的操作停止/);
     await closePanel();
-    await action('production-close').click();
-    await submitWriting().click();
-    await until('批次已收口', (book) => book.production.writingBatch?.state === 'closed');
-    await openPanel();
-    const closedItem = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '已收口本批' });
-    await closedItem.waitFor();
-    await closePanel();
+    await action('production-resume').first().click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续正文生成不再弹确认框');
+    const generated = await until('第一章自动应用并完成提取', (book) => book.production.writingBatch?.state === 'done' && book.chapters[0].body && book.chapters[0].state === '已完成' && book.chapters[0].confirmedHandoff && !Object.hasOwn(book.chapters[0], 'pendingDraft'), { timeout: 60000 });
+    assert.ok(generated.chapters[0].confirmedHandoff, '自动应用后写入事实与交接');
+    assert.equal(await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).count(), 0, '不再提供通过审阅入口');
     await stub('');
-    await action('production-single').click();
-    assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
-    await until('第一章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[0].pendingDraft);
-    await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
-    const generated = await until('第一章通过审阅写入正本', (book) => book.production.writingBatch?.state === 'done' && book.chapters[0].body && book.chapters[0].confirmedHandoff);
-    assert.ok(generated.chapters[0].confirmedHandoff, '通过审阅后写入事实与交接');
     await openPanel();
-    await page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '生成本章' }).first().waitFor();
+    await page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '继续正文生成' }).first().waitFor();
     await closePanel();
-    console.log('✓ 正文批次：toast / 顶栏数字 / 面板进度 / 暂停与收口');
+    console.log('✓ 正文批次：toast / 顶栏数字 / 面板进度 / 暂停与继续至自动应用完成');
 
     // 手改正文制造过期，再验证重新提取的就地提示、取消与成功统计。
     const sentence = '潮水退去时，登记簿的最后一页留下一道浅蓝的水痕。';
@@ -133,6 +133,8 @@ async function runTaskCenter() {
     await dialog().locator('[name="text"]').fill(body + '\n\n' + sentence);
     await submitWriting().click();
     await until('正文已手改', (book) => book.chapters[0].body.includes(sentence));
+    await page.click('[data-action="wb-console-close"]');
+    await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
     const reextract = page.locator('.paper [data-action="review-reextract"]');
     await reextract.waitFor();
     await stub('slow');
@@ -141,10 +143,14 @@ async function runTaskCenter() {
     const runningNotice = page.locator('.review-notice.is-running');
     await runningNotice.waitFor();
     assert.match(await runningNotice.innerText(), /正在重新提取事实与角色状态/);
+    await page.click('[data-action="wb-console-toggle"]');
+    await page.locator('.ai-control').waitFor();
     await page.locator('.console-job').waitFor();
     await toast().filter({ hasText: '已开始：重新提取第 1 章事实与角色状态' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
     await until('尝试已落盘', (book) => Boolean(book.chapters[0].handoffAttempt));
+    await page.click('[data-action="wb-console-close"]');
+    await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
     await runningNotice.locator('[data-action="task-cancel"]').click();
     await until('取消后残留已清理', (book) => !book.chapters[0].handoffAttempt);
     await reextract.waitFor();
@@ -249,7 +255,7 @@ async function runAssistantTask() {
     const page = launched.page;
     const errors = launched.errors;
     await openHomeProject(page, '雾港来信');
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile, '数据库与用户数据都在隔离目录里');
     // 合成桩：每次请求延迟 4 秒，够看清「正在等模型返回」和走动的时钟。
     await app.evaluate(({ ipcMain }) => {
@@ -273,7 +279,7 @@ async function runAssistantTask() {
     });
     await page.reload();
     await openHomeProject(page, '雾港来信');
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.click('.assistant-ball');
     await page.getByText('已配置 · 四条任务线路').waitFor();
     const send = async (value) => {
@@ -359,6 +365,7 @@ async function runProjectTaskIsolation() {
     }, mode);
     const createProject = async (title) => {
       await page.waitForSelector('.home, .topbar');
+      if (await page.locator('.wb-overlay').count()) await closeWorkbenchDrawer(page);
       if (await page.locator('.home').count() === 0) {
         await page.getByRole('button', { name: '返回首页' }).click();
         await page.locator('.home').waitFor();
@@ -380,7 +387,9 @@ async function runProjectTaskIsolation() {
 
     await createProject('斗破');
     await stub('invalid-response');
+    await openPrepCard(page);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
+    await closeWorkbenchDrawer(page);
     await page.locator('.task-trigger .task-pip').waitFor({ timeout: 30000 });
     await ensurePanel();
     let text = await page.locator('.task-panel').innerText();
@@ -393,9 +402,11 @@ async function runProjectTaskIsolation() {
 
     await createProject('斗破天穹');
     await stub('slow');
+    await openPrepCard(page);
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await page.locator('#toast').filter({ hasText: '已开始：准备第 1/19 批' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
+    await closeWorkbenchDrawer(page);
     await ensurePanel();
     text = await page.locator('.task-panel').innerText();
     assert.match(text, /斗破天穹/);

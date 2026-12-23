@@ -4,10 +4,11 @@ import { recordBodyWrite } from './change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
-import { checkChapter, proseCheckBlocked } from './prose-check/index.mjs';
+import { checkChapter, unresolvedFindings } from './prose-check/index.mjs';
 import { normalizeTechniqueUsage, techniqueDigestOf, techniqueUsage } from '../techniques/model.mjs';
-import { chapterOriginalityReport, originalityBlocked } from '../techniques/originality.mjs';
+import { chapterOriginalityReport, originalityHardFindings } from '../techniques/originality.mjs';
 import { draftMaterialContext } from '../project/material-context.js';
+import { failureError } from '../model-access/failures.js';
 
 export function stageDraft(project, chapter, text, contextVersion = 2, options = {}) {
   const rewrite = options.rewrite === true;
@@ -56,38 +57,30 @@ export function draftIsCurrent(project, chapter, proposal) {
     !protectedSecrets(project, chapter).some((secret) => proposal.after.includes(secret)));
 }
 
-export function queueDraft(project, chapter, proposal) {
-  if (chapter.pendingDraft || !proposal?.after?.trim() || !draftIsCurrent(project, chapter, proposal)) return false;
-  // 形态预检落在「候选进待审区」这一步：只标注，不改正文、不生成提案，命中也不丢候选。
+// 生成完成后的自动校验：与原「通过审阅」时的硬项一致，不通过按本次生成失败处理，不改正文。
+export function draftProblem(project, chapter, proposal) {
+  if (!proposal || proposal.kind !== 'draft' || proposal.projectId !== project.id || proposal.chapterId !== chapter.id) return '稿件归属或类型无效。';
+  if (typeof proposal.after !== 'string' || !proposal.after.trim() || typeof proposal.body !== 'string' || !proposal.body.trim()) return '模型返回的稿件为空。';
+  if (!draftIsCurrent(project, chapter, proposal)) return '稿件依据已变化，或正文包含尚未允许揭示的伏笔，未写入正文。';
+  if (blockPlaceholder(placeholderBody(proposal.body))) return '正文仍含占位、拒绝语或缺少收尾，未写入正文。';
   const originality = chapterOriginalityReport(project, chapter, proposal.body);
-  chapter.pendingDraft = { ...proposal, proseCheck: checkChapter(proposal.after), ...(originality.findings.length ? { originality } : {}) };
-  return true;
+  const findings = [...unresolvedFindings(checkChapter(proposal.body)), ...originalityHardFindings(originality)];
+  if (findings.length) return '正文未通过自动校验：' + findings.map((item) => '第 ' + item.paragraph + ' 段「' + item.excerpt + '」' + item.message.replace(/。$/u, '')).join('；') + '。旧正文保持不变。';
+  return '';
 }
 
-export function approveChapter(project, chapter) {
-  if (chapter.pendingDraft) {
-    const pending = chapter.pendingDraft;
-    // 原创性检查在采纳前重跑；作者编辑过也不豁免，只有硬项阻断，较轻提示带保留理由照常通过。
-    const report = chapterOriginalityReport(project, chapter, pending.body);
-    const merged = { ...report, acks: { ...(pending.originality?.acks ?? {}) } };
-    if (originalityBlocked(report)) { chapter.pendingDraft = { ...pending, originality: merged }; return false; }
-    const checked = report.findings.length ? { ...pending, originality: merged } : pending;
-    // 只闸 AI 新生成候选：作者改过的候选（edited）不再判形态，硬项未处理则不能通过审阅。
-    if (!checked.edited && proseCheckBlocked(checked.proseCheck)) return false;
-    if (!applyDraft(project, checked)) return false;
-    delete chapter.pendingDraft;
+export function applyGeneratedDraft(project, chapter, proposal) {
+  const problem = draftProblem(project, chapter, proposal);
+  if (problem) { const error = failureError('semantic', problem); error.authorDetail = problem; throw error; }
+  const before = chapter.body;
+  if (before !== proposal.body) {
+    recordBodyWrite(project.id, chapter, proposal.body, { op: proposal.rewrite ? 'rewrite' : 'adopt', batchId: proposal.batchId ?? '',
+      label: proposal.rewrite ? 'AI 重写整章' : 'AI 生成正文',
+      ...(before.trim() ? { snapshot: proposal.rewrite ? 'AI 重写前' : 'AI 写入前' } : {}) });
   }
-  if (!chapter.body.trim()) return false;
-  chapter.state = '已完成';
-  return true;
-}
-
-export function applyDraft(project, proposal) {
-  if (proposal?.kind !== 'draft' || project.id !== proposal.projectId || blockPlaceholder(placeholderBody(proposal.body))) return false;
-  const chapter = project.chapters.find((item) => item.id === proposal.chapterId);
-  if (!chapter || !draftIsCurrent(project, chapter, proposal)) return false;
-  recordBodyWrite(project.id, chapter, proposal.body, { op: 'adopt', batchId: proposal.batchId ?? '', label: '采纳 AI 稿件', snapshot: '采纳 AI 稿件前' });
   const used = normalizeTechniqueUsage(proposal.techniquesUsed);
   if (used.length) chapter.techniquesUsed = used; else delete chapter.techniquesUsed;
+  delete chapter.aiReview;
+  if (chapter.body.trim()) chapter.state = '已完成';
   return true;
 }

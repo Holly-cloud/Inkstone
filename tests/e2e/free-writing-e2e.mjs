@@ -1,4 +1,4 @@
-// 自由写作全流程回归：开书选自由写作 → 写作准备 / 编辑作品补主线 → 正文初稿与形态提示 → 微调通过 → 续写 → 手动微调 → 切换作品 → 导出 → 重启。
+// 自由写作全流程回归：开书选自由写作 → 写作准备 / 编辑作品补主线 → 生成自动校验失败不写正文 → 生成自动应用 → 续写自动应用 → 手动微调 → 切换作品 → 导出 → 重启。
 // 隔离 profile + 主进程桩模型，不读 .env、真实密钥或默认数据目录，不调用真实模型。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,9 +27,12 @@ async function launch() {
       ipcMain.handle('model:generate', (_event, _id, task) => {
         if (task !== 'draft') return { ok: false, error: '自由写作 E2E 只接受草稿任务。' };
         globalThis.__draftCalls = (globalThis.__draftCalls ?? 0) + 1;
-        return { ok: true, value: globalThis.__draftCalls === 1
-          ? '她不是害怕，而是担心。\n\n林岚把信折好，塞进口袋'
-          : '雨停以后，她沿着栈桥往回走。' };
+        const drafts = [
+          '她不是害怕，而是担心。\n\n林岚把信折好，塞进口袋',
+          '林岚把信折好，塞进口袋。\n\n雨停以后，她沿着栈桥往回走。',
+          '夜深了，她把灯芯拨亮，屋里安静下来。',
+        ];
+        return { ok: true, value: drafts[Math.min(globalThis.__draftCalls - 1, drafts.length - 1)] };
       });
     }),
   });
@@ -65,10 +68,12 @@ try {
   await createFreeBook(page, '自由写作验收书', '悬疑');
   await page.locator('.assistant-floating').waitFor();
   const guideText = await page.locator('.assistant-floating').innerText();
-  assert.match(guideText, /点顶部「正文」/u, '自由写作向导应指向当前实际入口');
+  assert.match(guideText, /点顶部「写作台」/u, '自由写作向导应指向当前实际入口');
   assert.doesNotMatch(guideText, /「大纲」/u, '向导不再指向已移出顶部导航的旧入口');
   await closeAssistant(page);
-  assert.match(await page.locator('.page-rail').innerText(), /缺内容简介、主线、写作指导/u);
+  assert.ok(await page.locator('.wb-prep').isVisible() && await page.locator('.wb-body').isVisible(), '写作台同时显示写作准备与正文');
+  await page.locator('.wb-upstream > summary').first().click();
+  assert.match(await page.locator('.wb-upstream').innerText(), /内容简介[\s\S]*未填写/u);
   await page.getByRole('button', { name: '编辑作品', exact: true }).click();
   await page.getByRole('heading', { name: '编辑作品' }).waitFor();
   assert.equal(await page.locator('#dialog [name="premise"]').count(), 1, '自由作品也能补填主线与结局');
@@ -77,63 +82,58 @@ try {
   await page.locator('#dialog button[type="submit"]').click();
   await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
   await until('主线与结局已保存', (book) => book.premise === '她回到雾港查清旧案，最终与父亲和解。', { read: () => bookOf('自由写作验收书') });
-  assert.doesNotMatch(await page.locator('.page-rail').innerText(), /故事主线与结局/u, '补齐后不再永久标缺主线');
+  assert.match(await page.locator('.wb-upstream').textContent(), /她回到雾港查清旧案，最终与父亲和解/u, '补齐后的主线显示在写作准备的上游入口里');
 
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.locator('[data-action="add-chapter"]').first().click();
   await page.getByRole('heading', { name: '新建章节' }).waitFor();
   await page.fill('[name="title"]', '第一章 来信');
   await page.fill('[name="beat"]', '林岚收到父亲的信。');
   await page.locator('#dialog button[type="submit"]').click();
   await page.waitForFunction(() => document.querySelector('#chapter-heading')?.textContent.includes('来信'));
+  await page.locator('[data-action="wb-console-toggle"]').click();
+  await page.locator('.ai-control').waitFor();
   await page.fill('#draft-brief', '先铺悬念');
 
   await page.locator('[data-action="continue"]').click();
-  await page.waitForSelector('.candidate-preview');
-  const proseText = await page.locator('.prose-check').innerText();
-  assert.match(proseText, /必须改/u);
-  assert.match(proseText, /需说明/u);
-  const approve = page.locator('[data-action="approve-chapter"]');
-  assert.equal(await approve.isDisabled(), true, '形态硬项与需说明未处理时通过按钮禁用');
-  assert.match(await page.locator('.workflow-card').innerText(), /形态提示还有未处理项/u);
-
-  await page.locator('[data-action="tweak-draft"]').click();
-  await page.getByRole('heading', { name: '微调待审稿' }).waitFor();
-  await page.fill('[name="candidate"]', (await page.locator('[name="candidate"]').inputValue()) + '。');
-  await page.locator('#dialog button[type="submit"]').click();
-  await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
-  assert.match(await page.locator('.prose-check').innerText(), /已人工微调，仅作参考/u);
-  assert.equal(await approve.isDisabled(), false, '人工微调后可采纳');
-  await approve.click();
-  await page.waitForFunction(() => !document.querySelector('.candidate-preview'));
-  await page.waitForFunction(() => document.querySelector('.chapter-state')?.textContent.includes('已完成'));
-  await until('初稿已写入', (book) => book.chapters[0].body.includes('林岚把信折好，塞进口袋。'), { read: () => bookOf('自由写作验收书') });
+  await page.locator('.workflow-feedback').filter({ hasText: '旧正文保持不变' }).waitFor();
+  assert.equal(await page.locator('.candidate-preview').count(), 0, '不再显示待审稿候选预览');
+  for (const name of ['approve-chapter', 'tweak-draft', 'return-draft']) {
+    assert.equal(await page.locator('[data-action="' + name + '"]').count(), 0, name + ' 入口已移除');
+  }
+  assert.doesNotMatch(await page.locator('.workflow-card').innerText(), /待审稿|通过审阅|退回重写|微调待审稿/u);
+  assert.equal(bookOf('自由写作验收书').chapters[0].body, '', '自动校验不通过时不写正文');
+  assert.equal(Object.hasOwn(bookOf('自由写作验收书').chapters[0], 'pendingDraft'), false);
 
   await page.locator('[data-action="continue"]').click();
-  await page.waitForSelector('.candidate-preview');
-  await page.locator('[data-action="approve-chapter"]').click();
-  await page.waitForFunction(() => !document.querySelector('.candidate-preview'));
-  await until('续写追加而非替换', (book) => book.chapters[0].body.includes('林岚把信折好，塞进口袋。') && book.chapters[0].body.endsWith('雨停以后，她沿着栈桥往回走。'), { read: () => bookOf('自由写作验收书') });
+  await until('初稿自动应用', (book) => book.chapters[0].body.includes('林岚把信折好，塞进口袋。') && book.chapters[0].state === '已完成' && !Object.hasOwn(book.chapters[0], 'pendingDraft'), { read: () => bookOf('自由写作验收书') });
+  await page.waitForFunction(() => document.querySelector('#manuscript')?.value.includes('雨停以后，她沿着栈桥往回走。'));
+  await page.waitForFunction(() => document.querySelector('.chapter-state')?.textContent.includes('已完成'));
+  assert.equal(await page.locator('.candidate-preview').count(), 0);
+  await page.screenshot({ path: path.join(root, 'tests', 'artifacts', 'free-writing-auto-apply.png'), animations: 'disabled' });
+
+  await page.locator('[data-action="continue"]').click();
+  await until('续写自动应用而非替换', (book) => book.chapters[0].body.includes('林岚把信折好，塞进口袋。') && book.chapters[0].body.endsWith('夜深了，她把灯芯拨亮，屋里安静下来。') && book.chapters[0].state === '已完成', { read: () => bookOf('自由写作验收书') });
+  await page.waitForFunction(() => document.querySelector('#manuscript')?.value.endsWith('夜深了，她把灯芯拨亮，屋里安静下来。'));
 
   await page.locator('[data-action="manual-edit"]').click();
   assert.equal(await page.locator('#manuscript').evaluate((element) => element.readOnly), false);
   const body = await page.locator('#manuscript').inputValue();
   await page.locator('#manuscript').fill(body + '\n\n补一句。');
   await until('手动微调已保存', (book) => book.chapters[0].body.endsWith('补一句。'), { read: () => bookOf('自由写作验收书') });
-  await page.locator('[data-action="approve-chapter"]').click();
-  await page.waitForFunction(() => document.querySelector('.chapter-state')?.textContent.includes('已完成'));
+  assert.equal(await page.locator('[data-action="approve-chapter"]').count(), 0, '手改后无需再点通过审阅');
 
   await page.locator('.topbar .brand').click();
   await page.waitForSelector('.home');
   await createFreeBook(page, '第二部自由书', '都市');
   await closeAssistant(page);
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   assert.ok(await page.locator('[data-action="add-chapter"]').count() > 0);
   await page.locator('.project-switch').click();
   await page.locator('#dialog[open] .switch-list').waitFor();
   await page.locator('#dialog[open] .switch-list .button', { hasText: '自由写作验收书' }).click();
   await page.waitForFunction(() => document.querySelector('.project-switch')?.textContent.includes('自由写作验收书'));
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.waitForFunction(() => document.querySelector('#manuscript')?.value.endsWith('补一句。'));
 
   await app.evaluate(({ dialog }, paths) => {
@@ -163,12 +163,12 @@ try {
   page = launched.page;
   await page.locator('.home-card', { hasText: '自由写作验收书' }).click();
   await page.waitForSelector('.topbar');
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.waitForFunction(() => document.querySelector('#manuscript')?.value.endsWith('补一句。'));
   assert.deepEqual(consoleErrors, [], '运行期间不应有控制台报错');
   console.log('✓ 自由写作全流程回归通过');
 } catch (error) {
-  console.error('✗ 自由写作全流程回归失败：' + (error?.message ?? error));
+  console.error('✗ 自由写作全流程回归失败：' + (error?.stack ?? error));
   process.exitCode = 1;
 } finally {
   await stopApp(app, { force: true }).catch(() => {});

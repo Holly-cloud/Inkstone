@@ -1,6 +1,7 @@
 import { chapterLabel } from '../chapters/chapter-model.js';
 import { taskLimits } from '../assistant/task-model.js';
 import { batchLabels } from '../project/formal-production.js';
+import { migrationAnalysisStatus } from '../book-migration/migration-model.mjs';
 
 // 任务聚合条目只做投影与索引：真相仍在 writingBatch / handoffAttempt / 审阅记录里，这里不落盘、不存正文。
 export const taskStatusText = Object.freeze({
@@ -8,6 +9,8 @@ export const taskStatusText = Object.freeze({
   waiting: '待你处理', done: '已完成', failed: '未完成', cancelled: '已取消',
 });
 
+// 任务只投影通用描述：发起方给出标题、对象/范围、阶段、进度、可用操作与查看入口，
+// 查看器不按 kind 写分支，新任务类型只声明元数据即可显示。
 export function createTask(spec = {}) {
   const at = spec.at || new Date().toISOString();
   return {
@@ -16,11 +19,13 @@ export function createTask(spec = {}) {
     action: spec.action || '任务',
     projectId: spec.projectId || '',
     projectTitle: spec.projectTitle || '',
+    scope: spec.scope || '',
     chapterId: spec.chapterId || '',
     chapterLabel: spec.chapterLabel || '',
     status: spec.status || 'running',
     phase: spec.phase || '',
     progress: spec.progress || null,
+    capabilities: spec.capabilities && typeof spec.capabilities === 'object' ? { ...spec.capabilities } : {},
     startedAt: spec.startedAt || at,
     lastAt: spec.lastAt || spec.startedAt || at,
     endedAt: spec.endedAt || '',
@@ -83,11 +88,51 @@ export function findActiveTask(list, dedupeKey) {
   return dedupeKey ? list.find((task) => task.status === 'running' && task.dedupeKey === dedupeKey) || null : null;
 }
 
+// 同一键重复发起时复用进行中条目；允许时也复用未收口的终态条目，避免留下僵尸旧项。
+export function startTask(list, spec = {}, at = new Date().toISOString()) {
+  const { reuseTerminal = false, ...fields } = spec;
+  const key = fields.dedupeKey || '';
+  const active = findActiveTask(list, key);
+  if (active) {
+    const next = updateTask(list, active.id, fields, at);
+    return { list: next, task: next.find((task) => task.id === active.id) };
+  }
+  const reusable = key && reuseTerminal
+    ? list.find((task) => task.dedupeKey === key && ['failed', 'paused', 'cancelled', 'interrupted'].includes(task.status))
+    : null;
+  if (reusable) {
+    const next = resumeTask(list, reusable.id, fields, at);
+    return { list: next, task: next.find((task) => task.id === reusable.id) };
+  }
+  const task = createTask({ ...fields, at });
+  return { list: pruneTasks([task, ...list]), task };
+}
+
+// 按钮完全由任务声明的能力与当前状态决定：没有暂停能力的任务不会出现假暂停按钮。
+export function taskActions(task, state = task?.status) {
+  if (!task) return [];
+  const caps = task.capabilities || {};
+  const style = task.unread ? 'toolbar' : 'ghost subtle';
+  if (state === 'running' || state === 'stale') {
+    const actions = [];
+    if (caps.pause) actions.push({ action: 'task-pause', label: '暂停', style: 'toolbar' });
+    if (caps.cancel) actions.push({ action: 'task-cancel', label: '取消', style: 'ghost subtle' });
+    return actions;
+  }
+  if (['paused', 'failed', 'interrupted'].includes(task.status) && caps.resume) {
+    const resume = caps.resume === true ? { label: '继续' } : caps.resume;
+    return [{ action: resume.action || 'task-resume', label: resume.label || '继续', style }];
+  }
+  if (caps.jump === false) return [];
+  const jump = caps.jump && typeof caps.jump === 'object' ? caps.jump : {};
+  return [{ action: jump.action || 'task-jump', label: jump.label || '查看', style }];
+}
+
 export function displayState(task, now = Date.now()) {
   if (!task) return '';
   if (task.status !== 'running') return task.status;
-  // 筹备与追加单批模型调用通常 1–3 分钟，等待期间以已用时间与进度为准，不判成没有新动静。
-  if (['formal-prepare', 'formal-append'].includes(task.kind)) return 'running';
+  // 长调用任务由发起方声明 keepActive：等待期间以已用时间与进度为准，不判成没有新动静。
+  if (task.capabilities?.keepActive) return 'running';
   return now - Date.parse(task.lastAt) > taskLimits.staleMs ? 'stale' : 'running';
 }
 
@@ -100,7 +145,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
     const recovered = batch.state === 'running' || recoveredBatchIds.includes(batch.id);
     const chapterId = batch.chapterIds[batch.cursor] ?? batch.chapterIds[0] ?? '';
     const reason = recovered ? '上次运行中断，不会自动调用。可从已保存分段继续。'
-      : (batch.reason || '本批已暂停，可继续生成或收口本批。');
+      : (batch.reason || '本批已暂停，可继续生成。');
     const action = batch.rewrite ? '重写本章' : batch.chapterIds.length > 1 ? '生成正文批次' : '生成本章正文';
     tasks.push(createTask({
       kind: 'formal-writing', action: recovered ? '上次正文生成' : action,
@@ -115,6 +160,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
         ...(batch.transportHint && { transportHint: batch.transportHint }), ...(batch.diagnostic && { diagnostic: batch.diagnostic }) },
       source: { type: 'writingBatch', id: batch.id },
       target: { view: 'write', chapterId },
+      capabilities: { pause: true, keepActive: true },
       unread: recovered, at,
     }));
   }
@@ -132,6 +178,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       error: { code: 'interrupted', message: '上次追加每章写作安排没有完成；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' },
       source: { type: 'append', id: append.id || '' },
       target: { view: 'write', continuation: true },
+      capabilities: { cancel: true, keepActive: true, jump: { label: '查看续篇' } },
       unread: true, at,
     }));
     delete book.production.attempt;
@@ -149,6 +196,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       error: { code: prep.failureCode || 'operation', message: prep.reason || '这一批没有完成。',
         ...(prep.transportHint && { transportHint: prep.transportHint }), ...(prep.diagnostic && { diagnostic: prep.diagnostic }) },
       source: { type: 'preparation' }, target: { view: 'project', prep: true },
+      capabilities: { pause: true, keepActive: true, jump: { label: '查看准备进度' } },
       unread: status === 'failed', at,
     }));
   }
@@ -164,7 +212,22 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       error: { code: 'interrupted', message: '上次提取中断，原正文和资料未改动；可重新发起。' },
       source: { type: 'handoff', id: attemptId },
       target: { view: 'write', chapterId: chapter.id, dock: 'context' },
+      capabilities: { cancel: true, jump: { label: '查看角色状态' } },
       unread: true, at,
+    }));
+  }
+  const analysis = book?.migration?.analysis;
+  if (analysis && ['paused', 'failed'].includes(analysis.state)) {
+    const status = migrationAnalysisStatus(analysis);
+    const failed = analysis.state === 'failed';
+    tasks.push(createTask({
+      kind: 'migration-analysis', action: 'AI 读书', projectId: book.id, projectTitle: book.title,
+      status: failed ? 'failed' : 'paused', phase: status.phase,
+      progress: { percent: status.percent, done: status.done, total: status.total, callsUsed: analysis.usedCalls ?? 0 },
+      error: { code: failed ? 'operation' : 'paused', message: analysis.reason || (failed ? 'AI 读书没有完成，可点「继续读书」重试。' : 'AI 读书已暂停，已保存的批次保留，可点「继续读书」。') },
+      source: { type: 'migrationAnalysis' }, target: { view: 'project', migration: true },
+      capabilities: { pause: true, resume: { label: '继续读书', action: 'task-resume-migration' }, jump: { label: '查看' }, reader: true, phaseWhenSettled: true },
+      unread: failed, at,
     }));
   }
   return tasks;

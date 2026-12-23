@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { formalProject, formalProgress } from '../src/project/formal-production.js';
 import { formalView } from '../src/project/formal-view.js';
-import { projectPage } from '../src/project/project-view.js';
+import { prepSecondary } from '../src/project/project-view.js';
 import { prepDrawerContent } from '../src/project/prep-drawer.js';
 import { migrationRailGroup } from '../src/book-migration/migration-view.js';
 
@@ -54,7 +55,7 @@ test('参考旧书详情抽屉：旧书结构分区、段落和完整新书设�
   };
   const blueprint = prepDrawerContent(book, { type: 'blueprint', section: 'segments' }, { migrationVm: vm });
   assert.equal(blueprint.title, '旧书结构 · 按剧情分段');
-  assert.match(blueprint.eyebrow, /参考旧书写新书 · 分析旧书 · 已确认内容（只能查看）/u);
+  assert.match(blueprint.eyebrow, /参考旧书写新书 · AI 读书 · 已确认内容（只能查看）/u);
   assert.match(blueprint.html, /主角被低估/u);
   const seg = prepDrawerContent(book, { type: 'seg', index: 0 }, { migrationVm: vm });
   assert.match(seg.title, /seg-1 · 开端/u);
@@ -101,15 +102,27 @@ test('已应用计划的作品进度：准备页与左栏显示 9 / 9，状态�
   const stateHead = view.prep.html.match(/完成情况<\/h2>([\s\S]*?)<\/div>/u)?.[1] ?? '';
   assert.equal((stateHead.match(/class="prep-pill/g) ?? []).length, 1, '完成情况只显示一枚状态：' + stateHead);
   assert.equal((stateHead.match(/准备完成/g) ?? []).length, 1, '状态文字不重复：' + stateHead);
-  const page = projectPage(book, { formal: view, group: 'prep' });
+  const page = prepSecondary(book, { formal: view, group: 'prep' });
   assert.match(page, /9 \/ 9 批完成/u, '左栏进度与状态卡一致');
 });
 
 test('作品信息页统一字段称呼，已生成作品缺项使用不影响生成的提示', () => {
   const book = formalProject({ title: '缺项作品', genre: '', premise: '' }, 'formal60');
-  const page = projectPage(book, { formal: { prep: { note: '没开始', todo: true, html: '' }, results: { note: '还没有内容', todo: true, html: '' } }, group: 'basics' });
+  const page = prepSecondary(book, { formal: { prep: { note: '没开始', todo: true, html: '' }, results: { note: '还没有内容', todo: true, html: '' } }, group: 'basics' });
   assert.match(page, /作品信息还没填；可在「编辑作品」里补齐，不影响已经生成的内容。/u);
   assert.match(page, /缺内容简介、主线、写作指导/u, '左栏缺项用短称呼，保证一行显示');
   assert.match(page, /<strong>内容简介<\/strong>[\s\S]*<strong>故事主线与结局<\/strong>[\s\S]*<strong>全书写作指导<\/strong>/u, '页内字段用完整新称呼');
   assert.doesNotMatch(page, /缺简介|创作指导/u);
+});
+
+test('四步流程条样式：轻量横行、无旧外框与旧 2 列误配、≤560px 两列两行', () => {
+  const css = readFileSync(new URL('../src/workspace/ui/patterns/prep-page.css', import.meta.url), 'utf8');
+  const legacy = readFileSync(new URL('../src/workspace/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.prep-shell \.prep-stepper\.mig-steps \{[^}]*display: flex;[^}]*border: 0;[^}]*background: transparent;/u, '流程条为无外框轻量横行');
+  assert.match(css, /\.prep-shell \.prep-stepper \.mig-step \+ \.mig-step::before/u, '步骤间以细线连接');
+  assert.match(css, /\.prep-shell \.prep-stepper \.mig-step-button[^}]*min-height: 36px;/u, '步骤按钮 36px 点击高度');
+  assert.match(css, /@media \(max-width: 560px\) \{\s*\.prep-shell \.prep-stepper\.mig-steps \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: 2px 0; \}/u, '窄屏改两列两行');
+  assert.doesNotMatch(css, /^[ \t]*\.prep-stepper\.mig-steps \{ grid-template-columns: repeat\(2/mu, '旧 720 断点误配规则已删除');
+  assert.match(css, /\.prep-live-steps \.prep-step \{/u, 'AI 执行阶段胶囊样式保留在 prep-page.css');
+  assert.doesNotMatch(legacy, /\.mig-steps \{|\.mig-step-button\[aria-current|\.prep-live-steps/u, '旧步骤条与重复胶囊规则已从 styles.css 移除');
 });

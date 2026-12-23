@@ -85,7 +85,7 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     };
 
     await openHomeProject(page, '雾港来信');
-    await page.locator('.nav [data-value="write"]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.waitForSelector('#manuscript');
     const original = await value();
     assert.equal(await area.getAttribute('readonly'), '', '初次进入正文为只读，需要手动微调');
@@ -186,7 +186,7 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     await page.reload();
     await page.waitForSelector('.home', { timeout: 30000 });
     await openHomeProject(page, '雾港来信');
-    await page.locator('.nav [data-value="write"]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.waitForSelector('#manuscript');
     assert.equal(await value(), viaMenu, '重载后粘贴内容仍在');
 
@@ -217,7 +217,7 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     await page.locator('.brand').click();
     await page.waitForSelector('.home');
     await openHomeProject(page, '粘贴验收 · 正式档');
-    await page.locator('.nav [data-value="write"]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.waitForSelector('#manuscript');
     assert.equal(await area.getAttribute('readonly'), '');
     await writeClipboard('正式只读粘贴');
@@ -225,6 +225,8 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     await pressPaste();
     assert.equal(await page.locator('#toast').textContent(), '正式档正文只读：请在写作控制台点「编辑正文」后粘贴。');
     assert.equal(await value(), '正式原有正文。\n\n第二段。', '正式档只读正文不被粘贴改动');
+    await page.click('[data-action="wb-console-toggle"]');
+    await page.locator('.ai-control').waitFor();
     await page.locator('[data-action="production-body"]').click();
     await page.waitForSelector('#dialog[open] textarea[name="text"]');
     const modalArea = page.locator('#dialog[open] textarea[name="text"]');

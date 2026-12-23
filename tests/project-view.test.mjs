@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editProject, genreOptions, premiseOptions, projectPage } from '../src/project/project-view.js';
+import { editProject, genreOptions, premiseOptions, prepSecondary } from '../src/project/project-view.js';
 import { formalProject } from '../src/project/formal-production.js';
 
 test('新建作品：方案 A 分步结构、写法卡片、固定规格/辅助行与校验', () => {
@@ -112,7 +112,7 @@ test('写作准备左栏按分组与状态命名，正式档准备完成前不�
   const formal = formalProject({ title: '潮门', intro: '简介', premise: '主线', guide: '指导', genre: '悬疑' }, 'formal60');
   formal.entries.push({ id: 'e1', group: '人物', name: '许灯', description: '抄写员' });
   const formalUi = { prep: { note: '没开始', todo: true, html: '<p>进度</p>' }, results: { note: '还没有内容', todo: true, html: '<p>产出</p>' } };
-  const rail = projectPage(formal, { formal: formalUi, group: 'library' });
+  const rail = prepSecondary(formal, { formal: formalUi, group: 'library' });
   assert.match(rail, /rail-group-label">作品资料<\/p>.*data-value="basics".*作品信息.*data-value="library".*故事资料.*rail-group-label">生成与结果<\/p>.*data-value="prep".*准备进度.*data-value="results".*生成结果/su);
   assert.match(rail, /1 条设定 · 0 条人物关系。伏笔与每章写作安排在准备完成后生成。/u);
   assert.match(rail, /prep-resource-title">伏笔<\/h2><p class="prep-resource-sub">准备完成后生成/u);
@@ -120,11 +120,11 @@ test('写作准备左栏按分组与状态命名，正式档准备完成前不�
   assert.doesNotMatch(rail, /还缺/u);
   assert.match(rail, /data-value="library"[^>]*aria-current="true">.*故事资料.*rail-badge" data-tone="ok">已齐全.*rail-detail" title="1 条设定 · 0 条人物关系">1 条设定 · 0 条人物关系/us);
   const emptyFormal = formalProject({ title: '空档', intro: '简介', premise: '主线', guide: '指导', genre: '悬疑' }, 'formal60');
-  const emptyRail = projectPage(emptyFormal, { formal: formalUi, group: 'library' });
+  const emptyRail = prepSecondary(emptyFormal, { formal: formalUi, group: 'library' });
   assert.match(emptyRail, /还缺故事设定。/u);
   assert.doesNotMatch(emptyRail, /还缺[^<]*(伏笔|每章写作安排)/u);
   const free = { id: 'f1', title: '自由', intro: '简介', premise: '主线', guide: '指导', chapters: [], entries: [], relations: [], threads: [], production: null };
-  assert.match(projectPage(free, { formal: null, group: 'library' }), /还缺故事设定、伏笔、每章写作安排/u);
+  assert.match(prepSecondary(free, { formal: null, group: 'library' }), /还缺故事设定、伏笔、每章写作安排/u);
 });
 
 test('编辑作品保持旧布局与简介/主线/指导编辑', () => {

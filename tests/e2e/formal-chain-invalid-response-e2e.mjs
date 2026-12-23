@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, seedDesktopFixture, openPrepCard } from '../fixtures/desktop-work.mjs';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalRequest, validateReleasedPlan } from '../../src/project/formal-production.js';
 import { formalTransport } from '../../src/model-access/formal-stub.mjs';
 import { runModel } from '../../src/model-access/service.mjs';
@@ -20,6 +20,7 @@ test('筹备 invalid-response 同线路自动重试两次，三次失败保留�
     ({ app } = view);
     const { page, load, until } = view;
     await openHomeProject(page, seed.title);
+    await openPrepCard(page);
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-response'; });
     await page.locator('#formal-preparation-card .prep-footer [data-action="production-run"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
@@ -82,6 +83,7 @@ test('筹备 invalid-response 自动重试后仍格式失败：共享两次重�
     const { page, load, until } = view;
     await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'invalid-then-bad'; });
     await openHomeProject(page, seeded.title);
+    await openPrepCard(page);
     await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => { const s = load().production; return s.preparation && s.preparation.state !== 'running'; }, '未到达停止现场');

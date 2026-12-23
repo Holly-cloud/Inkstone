@@ -6,10 +6,15 @@
 @import url("./ui/patterns/page-shell.css");
 @import url("./ui/patterns/page-rail.css");
 @import url("./ui/patterns/prep-page.css");
+@import url("./ui/patterns/form-controls.css");
+@import url("./ui/patterns/reading-cards.css");
+@import url("./ui/patterns/info-rail.css");
 @import url("./ui/patterns/card-section.css");
 @import url("./ui/patterns/feedback.css");
+@import url("./ui/patterns/pixel-reader.css");
 @import url("./ui/patterns/empty-state.css");
 @import url("./ui/pages/manuscript.css");
+@import url("./ui/pages/workbench.css");
 
 .eyebrow { display: flex; align-items: center; gap: 7px; font-size: var(--size-small); font-weight: 700; letter-spacing: .09em; color: var(--accent); margin-bottom: 5px; }
 .route-settings { display: grid; gap: 7px; }
@@ -18,6 +23,9 @@
 
 /* 线路分组内容长短不同，左栏高度按可视区固定，切组和滚动都不跳动。 */
 .model-page .page-rail { height: calc(100dvh - 181px); }
+.model-rail-reset { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.model-rail-reset .model-reset-button { justify-content: flex-start; width: 100%; min-height: 32px; padding-inline: 10px; white-space: normal; text-align: left; color: var(--color-danger-ink); }
+.model-rail-reset .model-reset-button:hover { background: var(--color-danger-soft); }
 .model-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .model-key-head-side { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .model-key-head-side p { margin: 0; }
@@ -66,6 +74,7 @@
 .role-info:hover .role-info-pop, .role-info:focus-visible .role-info-pop { display: block; }
 @media (max-width: 620px) {
   .model-page .page-rail { height: auto; }
+  .model-rail-reset { flex-basis: 100%; width: 100%; margin-top: 4px; }
   /* 窄窗：岗位名与「i」占第一行，下拉框单独一行铺满。 */
   .role-row { grid-template-columns: minmax(0, 1fr) auto; }
   .role-about { grid-area: 1 / 1; }
@@ -132,6 +141,8 @@ summary small { color: var(--quiet); margin-left: 5px; font-size: inherit; }
 .task-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .task-head strong { font-size: var(--size-small); color: var(--ink); overflow-wrap: anywhere; }
 .task-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--quiet); }
+/* 进行中的 AI 读书任务用 24px 像素小人替换状态点。 */
+.task-reader { display: inline-flex; flex: 0 0 auto; margin: -4px 0; }
 .task-view[data-task-state="running"] .task-dot { background: var(--accent); animation: task-pulse 1.6s ease-in-out infinite; }
 .task-view[data-task-state="stale"] .task-dot { background: var(--color-warning); }
 .task-view[data-task-state="done"] .task-dot { background: var(--color-success); }
@@ -491,7 +502,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
     margin-top: 12px;
   }
 }
-/* 审阅时（面板打开或收起）以及待审区里有修订提案时，提示条落到状态栏右侧的空位，不盖正文、面板和提案里的按钮。 */
+/* 审阅时（面板打开或收起）以及修订提案区有内容时，提示条落到状态栏右侧的空位，不盖正文、面板和提案里的按钮。 */
 body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 14px; }
 :root {
   /*
@@ -902,11 +913,6 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .prep-result-stop p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .prep-stop-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .prep-live-reader { margin: 0; }
-.prep-live-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; padding: 0; list-style: none; color: var(--muted); font-size: var(--font-micro); }
-.prep-step { padding: 3px 8px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; }
-.prep-step.is-current { border-color: #b9a6e6; background: #f1e9ff; color: var(--accent-strong); font-weight: 650; }
-.prep-step.is-done { color: var(--color-success); border-color: #bfd9cb; }
-.prep-step-arrow { color: #a8a3b5; font-size: 10px; }
 .prep-live-wait { margin: 2px 0; color: var(--muted); font-size: var(--font-micro); }
 .prep-card-reader > .prep-footer { margin-top: 0; }
 .result-item { margin-top: 8px; }
@@ -981,11 +987,7 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
   .task-panel { width: min(392px, calc(100% - 30px)); right: 15px; top: 86px; bottom: 65px; }
 }
 
-/* 迁书：写作准备里的四步卡片与表格 */
-.mig-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 10px; padding: 0; }
-.mig-step { display: flex; }
-.mig-step-button[aria-current="step"] { border-color: var(--accent); color: var(--accent-strong); font-weight: 600; background: var(--accent-fill); }
-.mig-step-no { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; background: #e8e4ef; color: #413663; font-size: 11px; }
+/* 迁书：写作准备里的表格与块（步骤条样式在 prep-page.css） */
 .mig-block { margin-top: 12px; }
 .mig-block h3 { margin: 0 0 6px; font-size: 13px; color: #413663; }
 .mig-block h4 { margin: 10px 0 4px; font-size: 12px; color: #56506a; }
@@ -1000,12 +1002,8 @@ body:has(.paper.is-review) .toast, body:has(.review-proposals) .toast { bottom: 
 .mig-split { display: inline-flex; gap: 4px; align-items: center; }
 .mig-split input { width: 72px; }
 .mig-warnings { margin: 6px 0; padding-left: 18px; color: #7a4a00; font-size: 12px; line-height: 1.6; }
-.mig-form { display: grid; gap: 8px; }
 .mig-edit-mapping { margin-top: 8px; }
 .mig-edit-mapping summary { cursor: pointer; font-size: 12px; color: #413663; font-weight: 600; }
-.mig-edit-mapping label { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; }
-.mig-edit-mapping textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 6px; border: 1px solid #d9d3e3; border-radius: 6px; }
-.mig-cost { color: #8a4b00; font-weight: 600; }
 .mig-chapter-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
 .mig-review-text { white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.7; background: #f8f6fb; padding: 8px; border-radius: 6px; }
 .mig-panel .prep-footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }

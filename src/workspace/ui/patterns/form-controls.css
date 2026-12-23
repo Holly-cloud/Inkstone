@@ -1,0 +1,104 @@
+/* 共享表单块：字段、标签/必填标记、计数、辅助说明、缺项提示与控件本体。
+   页面只写业务布局；新界面统一复用这些类，不再临时拼裸 input/textarea/select。 */
+
+.ui-form { display: grid; gap: var(--space-4); margin-top: var(--space-3); min-width: 0; }
+.ui-form-group { display: grid; gap: var(--space-3); min-width: 0; }
+.ui-form-group + .ui-form-group { padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+.ui-form-group-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-2); }
+.ui-form-group-title { margin: 0; color: var(--ink); font-size: 13.5px; font-weight: 700; line-height: 1.45; }
+.ui-form-group-note { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+
+.ui-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); align-items: start; min-width: 0; }
+.ui-field { display: grid; gap: 6px; min-width: 0; }
+.ui-field[data-span="full"] { grid-column: 1 / -1; }
+.ui-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.ui-field-label { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 5px; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; cursor: pointer; }
+.ui-field-req, .ui-field-opt { padding: 1px 6px; border-radius: var(--radius-pill); font-size: 10.5px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.ui-field-req { background: var(--accent-fill); color: var(--accent-strong); }
+.ui-field-opt { background: #f1ede6; color: var(--quiet); }
+.ui-field-counter { flex: none; color: var(--quiet); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-field-hint { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.ui-field-error { margin: 0; color: var(--color-danger-ink); font-size: 11.5px; line-height: 1.55; }
+
+.ui-input, .ui-textarea, .ui-select {
+  width: 100%; min-width: 0; border: 1px solid #dcd6e6; border-radius: var(--control-radius); background: #fff; color: var(--ink);
+  font: inherit; font-size: 13px; line-height: 1.6;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+.ui-input, .ui-select { height: 38px; padding: 0 11px; }
+.ui-select { padding-right: 32px; appearance: none; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23565e70' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; background-size: 11px 7px; }
+.ui-textarea { display: block; padding: 9px 11px; resize: vertical; }
+.ui-input::placeholder, .ui-textarea::placeholder { color: var(--quiet); opacity: .8; }
+.ui-input:hover:not(:disabled):not([readonly]), .ui-textarea:hover:not(:disabled):not([readonly]), .ui-select:hover:not(:disabled) { border-color: #c5b9da; }
+.ui-input:focus-visible, .ui-textarea:focus-visible, .ui-select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(80, 66, 139, .14); }
+.ui-input[readonly], .ui-textarea[readonly], .ui-input:disabled, .ui-textarea:disabled, .ui-select:disabled { border-color: var(--rule); background: #f6f3ef; color: var(--muted); cursor: default; }
+.ui-input[aria-invalid="true"], .ui-textarea[aria-invalid="true"], .ui-select[aria-invalid="true"] { border-color: #c9736a; background: #fffafa; }
+.ui-input[aria-invalid="true"]:focus-visible, .ui-textarea[aria-invalid="true"]:focus-visible, .ui-select[aria-invalid="true"]:focus-visible { box-shadow: 0 0 0 3px rgba(165, 68, 58, .16); }
+
+/* 共享药丸单选：与建项弹窗同一套胶囊视觉，供少量互斥模式切换使用。 */
+.ui-pill-field { display: grid; gap: 6px; min-width: 0; }
+.ui-pill-radios { display: flex; flex-wrap: wrap; gap: 7px; }
+.ui-pill-radio { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 4px 14px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: #fff; color: var(--ink); font-size: 13px; line-height: 1.4; cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
+.ui-pill-radio:hover { border-color: #c9bdd8; }
+.ui-pill-radio input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ui-pill-radio:has(:checked) { border-color: var(--ink); background: #f7f3fc; font-weight: 600; box-shadow: 0 0 0 1px var(--ink) inset; }
+.ui-pill-radio:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-pill-radio:has(:disabled) { opacity: .6; cursor: default; }
+
+/* 共享卡片单选：每项带图标、标题与说明，选中态沿用胶囊单选的描边与勾选标记。 */
+.ui-card-field { display: grid; gap: 8px; min-width: 0; }
+.ui-card-radios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ui-card-radio { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 13px 11px; border: 1px solid #dcd6e6; border-radius: 13px; background: #fff; cursor: pointer; transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease; }
+.ui-card-radio input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ui-card-radio-icon { display: grid; place-items: center; width: 26px; height: 26px; margin-bottom: 3px; border-radius: 8px; background: #f4f0ea; color: #665f70; font-size: 13px; line-height: 1; }
+.ui-card-radio-body { display: grid; gap: 3px; min-width: 0; padding-right: 18px; }
+.ui-card-radio-title { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.4; }
+.ui-card-radio-desc { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.ui-card-radio-mark { position: absolute; right: 10px; top: 10px; width: 16px; height: 16px; border: 1.5px solid #c8c1d0; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 10px; line-height: 1; }
+.ui-card-radio:hover { border-color: #c9bdd8; }
+.ui-card-radio:has(input:checked) { border-color: var(--accent); background: #fcfaff; box-shadow: 0 0 0 2px rgba(80, 66, 139, .1); }
+.ui-card-radio:has(input:checked) .ui-card-radio-icon { background: var(--accent-fill); color: var(--accent-strong); }
+.ui-card-radio:has(input:checked) .ui-card-radio-mark { border-color: var(--accent); background: var(--accent); }
+.ui-card-radio:has(input:checked) .ui-card-radio-mark::after { content: "✓"; }
+.ui-card-radio:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-card-radio:has(input:disabled) { opacity: .72; cursor: default; }
+.ui-card-radio:has(input:disabled) input { cursor: default; }
+
+/* 表单里的落点预览块：与字段分组同层级，行按钮继续复用 prep-row-btn。 */
+.ui-form-preview { display: grid; gap: var(--space-2); min-width: 0; }
+.ui-form-preview-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-2); }
+.ui-form-preview-empty { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+
+/* 问答式字段：编号、问题、字段名与计数在一行，字段区仍走统一 .ui-field 结构。 */
+.ui-question-field { gap: 7px; padding-top: 16px; }
+.ui-question-field + .ui-question-field { margin-top: 12px; border-top: 1px solid #f0ece6; }
+.ui-q-label { flex: 1; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; font-size: 13px; font-weight: 650; }
+.ui-q-no { flex: none; width: 18px; color: #a39cab; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.ui-q-title { color: #2f3140; font-size: 14px; font-weight: 700; }
+.ui-q-name { display: inline-flex; align-items: baseline; gap: 5px; margin-left: auto; color: var(--quiet); font-size: 11px; font-weight: 500; }
+.ui-hidden-label-field .ui-field-head { justify-content: flex-end; }
+
+/* 选填折叠块：复用 details 的原生键盘与展开语义。 */
+.ui-opt-fold { min-width: 0; padding: 0 14px; border: 1px dashed #ddd6cc; border-radius: 13px; background: #fdfbf8; }
+.ui-opt-wide { grid-column: 1 / -1; }
+.ui-opt-fold[open] { padding-bottom: 14px; }
+.ui-opt-fold > summary { display: flex; align-items: center; gap: 8px; padding: 11px 0; list-style: none; color: #4a4558; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+.ui-opt-fold > summary::-webkit-details-marker { display: none; }
+.ui-opt-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.ui-opt-plus { color: var(--accent-strong); font-size: 15px; font-weight: 700; line-height: 1; }
+.ui-opt-hint { margin-left: auto; color: var(--quiet); font-size: 10.5px; font-weight: 500; }
+.ui-opt-body { display: grid; gap: 10px; padding-top: 4px; }
+
+@media (max-width: 1040px) {
+  .ui-field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .ui-card-radios { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ui-card-radio { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 9px; padding: 9px 11px; }
+  .ui-card-radio-icon { grid-row: 1 / span 2; margin: 0; }
+  .ui-card-radio-mark { top: 50%; transform: translateY(-50%); }
+}
+@media (max-width: 720px) {
+  .ui-field-label { font-size: 12.5px; }
+  .ui-input, .ui-select { height: 40px; }
+}

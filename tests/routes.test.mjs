@@ -14,8 +14,8 @@ test('任务路由：十个原有任务加定点修订与写作规则，默认�
   assert.equal(lines.revise, undefined, '定点修订复用 DeepSeek 线路，不新增线路');
 });
 
-test('线路配置：Gemini 走原生接口，Pa、GC 与 BL 线路的 Responses 各走自己的网关', () => {
-  assert.deepEqual(Object.entries(gateways).map(([id, { baseUrl }]) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
+test('线路配置：Gemini 走原生接口，Pa 与 BL 线路的 Responses 各走自己的网关', () => {
+  assert.deepEqual(Object.entries(gateways).map(([id, { baseUrl }]) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['bl', 'https://buliangrenai.com']]);
   const gemini = lineConfig('gemini', 'test-key');
   assert.equal(gemini.protocol, 'gemini');
   assert.equal(gemini.endpoint, gateways.pa.baseUrl + '/v1beta/models/' + encodeURIComponent(lines.gemini.model) + ':generateContent');
@@ -23,9 +23,9 @@ test('线路配置：Gemini 走原生接口，Pa、GC 与 BL 线路的 Responses
   assert.equal(lineConfig('bl', 'test-key').endpoint, 'https://buliangrenai.com/responses');
   assert.equal(lineConfig('bl', 'test-key').model, 'gpt-6.3-astra');
   assert.equal(lineConfig('bl', 'test-key').stream, true, 'BL 线路的 Responses 请求使用流式');
-  assert.equal(lineConfig('gc', 'test-key').stream, undefined, '其它线路保持非流式');
-  assert.equal(lineConfig('gc', 'test-key').model, 'gpt-6.2-sol', '只改 BL 线路，GC 线路模型不变');
-  for (const line of ['gc', 'deepseek', 'bl']) {
+  assert.equal(lineConfig('deepseek', 'test-key').stream, undefined, '其它线路保持非流式');
+  assert.equal(lineConfig('deepseek', 'test-key').model, 'deepseek-flash', '只改 BL 线路，DeepSeek 线路模型不变');
+  for (const line of ['deepseek', 'bl']) {
     const config = lineConfig(line, 'test-key');
     assert.equal(config.protocol, 'responses');
     assert.equal(config.endpoint, lines[line].baseUrl + '/responses');
@@ -38,27 +38,24 @@ test('线路配置：Gemini 走原生接口，Pa、GC 与 BL 线路的 Responses
   }
 });
 
-test('线路模型切换：BL 两个模型都走 Responses 流式，其它线路回退默认不受影响', async () => {
+test('线路模型：单模型线路拒绝未提供的模型并回退默认，岗位仍可改指向 BL', async () => {
   try {
     setLineModels({});
     setRoleLines({});
     assert.equal(isLineModel('bl', 'gpt-6.3-astra'), true);
-    assert.equal(isLineModel('bl', 'gpt-6.2-sol'), true);
-    assert.equal(isLineModel('gc', 'gpt-6.3-astra'), false, '模型只属于提供它的线路');
+    assert.equal(isLineModel('bl', 'gpt-6.2-sol'), false, '模型只属于提供它的线路');
     assert.equal(lineConfig('bl', 'test-key').model, 'gpt-6.3-astra', '默认模型为 gpt-6.3-astra');
-    assert.deepEqual(setLineModels({ bl: 'gpt-6.2-sol', gc: 'gpt-6.3-astra', deepseek: 'deepseek-flash', bogus: 'x' }), { bl: 'gpt-6.2-sol', deepseek: 'deepseek-flash' });
+    assert.deepEqual(setLineModels({ bl: 'gpt-6.2-sol', deepseek: 'deepseek-flash', bogus: 'x' }), { deepseek: 'deepseek-flash' }, '未提供的模型被丢弃，有效默认模型保留');
     const bl = lineConfig('bl', 'test-key');
-    assert.equal(bl.model, 'gpt-6.2-sol', '仍可手动选回 gpt-6.2-sol');
+    assert.equal(bl.model, 'gpt-6.3-astra', '未知模型回退默认');
     assert.equal(bl.stream, true);
     assert.equal(bl.endpoint, 'https://buliangrenai.com/responses');
-    assert.equal(lineLabel('bl'), 'BL 线路 · GPT · gpt-6.2-sol');
-    assert.equal(lineConfig('gc', 'test-key').model, 'gpt-6.2-sol', 'GC 线路不受 BL 切换影响');
-    assert.equal(lineConfig('gc', 'test-key').stream, undefined);
+    assert.equal(lineLabel('bl'), 'BL 线路 · GPT · gpt-6.3-astra');
     assert.equal(lineConfig('deepseek', 'test-key').model, 'deepseek-flash');
     assert.equal(lineConfig('gemini', 'test-key').endpoint, 'https://cf.api.fan/v1beta/models/gemini-4-neon:generateContent');
     setLineModels({});
     const catalog = roleCatalog();
-    assert.deepEqual(catalog.lines.find((line) => line.lineId === 'bl'), { lineId: 'bl', name: 'GPT', model: 'gpt-6.3-astra', models: ['gpt-6.2-sol', 'gpt-6.3-astra'], protocol: 'responses', gateway: 'bl', label: 'BL 线路 · GPT · gpt-6.3-astra' });
+    assert.deepEqual(catalog.lines.find((line) => line.lineId === 'bl'), { lineId: 'bl', name: 'GPT', model: 'gpt-6.3-astra', models: ['gpt-6.3-astra'], protocol: 'responses', gateway: 'bl', label: 'BL 线路 · GPT · gpt-6.3-astra' });
     setRoleLines({ draft: 'bl' });
     assert.equal(lineFor('draft'), 'bl', '手动改岗位仍可指向 BL 线路');
     assert.equal(lineConfig(lineFor('draft'), 'test-key').model, 'gpt-6.3-astra', 'BL 岗位使用其默认模型 gpt-6.3-astra');
@@ -70,10 +67,10 @@ test('线路模型切换：BL 两个模型都走 Responses 流式，其它线路
   }
 });
 
-test('线路模型切换：BL 两个模型的实际请求体都带所选 model 与 stream:true', async () => {
+test('线路默认模型的实际请求体带 model 与 stream:true', async () => {
   const { sseResponse, responsesStreamEvents } = await import('./fixtures/responses-fixture.mjs');
   try {
-    for (const model of ['gpt-6.3-astra', 'gpt-6.2-sol']) {
+    for (const model of ['gpt-6.3-astra']) {
       setLineModels({ bl: model });
       const config = lineConfig('bl', 'test-key');
       const seen = [];

@@ -53,7 +53,7 @@ test('分类与可见范围常量', () => {
   assert.deepEqual(factScopes, ['仅作者可见', '不限视角', '指定视角']);
 });
 
-test('factStatus：来源通过审阅、版本一致、引文仍在，才算已确认', () => {
+test('factStatus：来源已完成、版本一致、引文仍在，才算已确认', () => {
   const book = fixture();
   assert.equal(factStatus(book, fact()), '已确认');
   assert.equal(factStatus(book, fact({ revision: 2 })), '待复核', '来源改版');
@@ -71,8 +71,8 @@ test('confirmFact：必须贴连续原文，来源必须通过审阅且版本一
   assert.equal(confirmed.revision, 1);
   assert.deepEqual(confirmed.subjectIds, ['xu']);
   assert.throws(() => confirmFact(book, { ...draft, quote: '不是原文' }), /完全匹配的连续引文/);
-  assert.throws(() => confirmFact(book, { ...draft, revision: 2 }), /来源尚未通过审阅或已改版/);
-  assert.throws(() => confirmFact(book, { ...draft, chapterId: 'c3' }), /来源尚未通过审阅或已改版/);
+  assert.throws(() => confirmFact(book, { ...draft, revision: 2 }), /来源尚未完成或已改版/);
+  assert.throws(() => confirmFact(book, { ...draft, chapterId: 'c3' }), /来源尚未完成或已改版/);
   assert.throws(() => confirmFact(book, { ...draft, kind: '未知' }), /分类或视角范围无效/);
   assert.throws(() => confirmFact(book, { ...draft, scope: '指定视角' }), /知道这件事的角色/);
   assert.throws(() => confirmFact(book, { ...draft, scope: '指定视角', knownBy: ['harbor'] }), /知道这件事的角色/);

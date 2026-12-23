@@ -14,13 +14,6 @@ const why = {
 const number = (book, chapter) => book.chapters.indexOf(chapter) + 1;
 const unwritten = (book) => book.chapters.every((chapter) => !chapter.body.trim());
 
-function reviewStep(book) {
-  const chapter = book.chapters.find((item) => item.pendingDraft);
-  if (!chapter) return null;
-  return { key: 'review:' + chapter.id,
-    text: '现在审第 ' + number(book, chapter) + ' 章的待审稿：核对后通过审阅或退回重写。\n为什么现在审：每章通过审阅后才会成为下一章的事实依据；攒着不审，后面的章就没有可靠的前提。' };
-}
-
 function formalStep(book) {
   const p = book.production;
   if (!formalCanDraft(book)) {
@@ -35,8 +28,8 @@ function formalStep(book) {
     }
     const errors = validateFormalPlan(book);
     if (errors.length) return { key: 'plan:fix',
-      text: '筹备内容还不能应用：「写作准备」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或用当前资料重新生成；六类齐备并通过校验后会自动应用。' };
-    return { key: 'plan:apply', text: '准备内容已保存；请到「写作准备」查看并继续，六类齐备并通过校验后会自动应用，正文才能按章生成。' };
+      text: '筹备内容还不能应用：「上游筹备与生成过程」列了 ' + errors.length + ' 处缺项。\n先按提示补齐或用当前资料重新生成；六类齐备并通过校验后会自动应用。' };
+    return { key: 'plan:apply', text: '准备内容已保存；请到「写作台」的「上游筹备与生成过程」查看并继续，六类齐备并通过校验后会自动应用，正文才能按章生成。' };
   }
   const rechecks = book.chapters.filter((chapter) => chapter.recheck?.some((item) => item.hard));
   if (rechecks.length) {
@@ -44,22 +37,18 @@ function formalStep(book) {
     return { key: 'recheck:' + chapter.id,
       text: '先处理需重核的第 ' + number(book, chapter) + ' 章（阻塞）：' + row.reason + '\n为什么先说它：后面的章会引用这一章，带着冲突往下写会把问题传下去。' };
   }
-  const review = reviewStep(book);
-  if (review) return review;
   if (book.chapters.every((chapter) => chapter.state === '已完成')) return { key: 'done',
-    text: '主干已经走完：全书章节都已通过审阅。\n接下来只剩续篇（追加章节并生成续篇每章写作安排）或收尾整理。' };
+    text: '主干已经走完：全书章节都已完成。\n接下来只剩续篇（追加章节并生成续篇每章写作安排）或收尾整理。' };
   const next = book.chapters.find((chapter) => chapter.state !== '已完成'), n = number(book, next);
   return { key: 'write:' + next.id,
-    text: '可以开写第 ' + n + ' 章：每章写作安排都在这一章里。\n为什么现在写：' + (n === 1 ? '写作计划刚应用，依据最齐' : '前 ' + (n - 1) + ' 章已通过审阅，事实依据齐了') + '；生成后先进入待审稿，通过审阅由你决定。' };
+    text: '可以开写第 ' + n + ' 章：每章写作安排都在这一章里。\n为什么现在写：' + (n === 1 ? '写作计划刚应用，依据最齐' : '前 ' + (n - 1) + ' 章已完成，事实依据齐了') + '；生成后会自动校验并应用为最新正文，旧稿保存在版本历史。' };
 }
 
 function manualStep(book) {
-  const review = reviewStep(book);
-  if (review) return review;
   if (!book.chapters.length) return { key: 'manual:chapter',
-    text: '先建第一章：点顶部「正文」，新建第一章并写清这一章要发生什么。\n为什么先建壳子：正文按每章写作安排写，先有壳子才好往里填，后面补资料也不乱。' };
+    text: '先建第一章：点顶部「写作台」，新建第一章并写清这一章要发生什么。\n为什么先建壳子：正文按每章写作安排写，先有壳子才好往里填，后面补资料也不乱。' };
   if (unwritten(book) && !book.entries?.length) return { key: 'manual:prepare',
-    text: '先把基本内容补齐：在「写作准备」的「故事资料」里写清主要人物、关系和世界设定。\n为什么先做它：人物和规则是每章的依据；基本内容立住了，正文随时可以基于它重写。' };
+    text: '先把基本内容补齐：在「写作台」的「写作准备」里写清主要人物、关系和世界设定，完整列表在「写作准备 → 故事资料」。\n为什么先做它：人物和规则是每章的依据；基本内容立住了，正文随时可以基于它重写。' };
   return null;
 }
 

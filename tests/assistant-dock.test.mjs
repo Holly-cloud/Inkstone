@@ -11,15 +11,15 @@ test('无模型线路时助手只保留本地资料入口，不展示续写和�
   assert.match(offline, /data-action="model-settings"/u);
   assert.match(offline, /data-action="chapter-context"/u);
   assert.match(offline, /发送指令时会返回《旧作品》/u);
-  assert.doesNotMatch(offline, /data-action="preview-continuation"|三号栈桥|演示|示例续写/u);
+  assert.doesNotMatch(offline, /data-action="continue"|三号栈桥|演示|示例续写/u);
   const live = assistantDock(book, session, true, { mode: 'live' });
-  assert.match(live, /data-action="preview-continuation"/u);
+  assert.match(live, /data-action="continue"/u);
   assert.doesNotMatch(live, /三号栈桥/u);
 
   const suggestionText = (html) => html.match(/<div class="suggestions">(.*?)<\/div>/su)[1]
     .replace(/<[^>]+>/gu, '').trim();
   assert.equal(suggestionText(offline), '查看章节资料');
-  assert.equal(suggestionText(live), '查看章节资料预览本章续写');
+  assert.equal(suggestionText(live), '查看章节资料AI 生成续写');
 });
 
 test('总状态点名缺密钥的线路，不笼统说已配置', () => {

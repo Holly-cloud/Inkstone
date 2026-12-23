@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPrepCard, openWorkbenchDrawer } from '../fixtures/desktop-work.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts', 'formal-append-e2e');
@@ -74,18 +74,19 @@ try {
   await page.getByRole('button', { name: '新建作品', exact: true }).click();
   await saved();
 
+  await openPrepCard(page);
   await page.getByRole('button', { name: '开始准备', exact: true }).click();
   const released = await until('连续筹备跑到自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
-  await page.locator('.page-rail-item[data-value="results"]').click();
+  await openWorkbenchDrawer(page, 'results');
   await page.getByRole('button', { name: '去写正文', exact: true }).click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
   const originalIds = released.chapters.map((chapter) => chapter.id);
 
-  // 尾章通过审阅：续写基线只读取最后通过审阅的章及版本。
+  // 尾章生成后自动应用：续写基线只读取已完成尾章及版本。
   await openChapter(79);
   await confirmAction('production-single');
-  await until('第 80 章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[79].pendingDraft);
-  await consolePanel().getByRole('button', { name: '通过审阅' }).click();
-  const tail = await until('第 80 章已通过审阅', (book) => book.chapters[79].state === '已完成' && book.chapters[79].body && !book.chapters[79].pendingDraft);
+  const tail = await until('第 80 章自动应用并完成', (book) => book.production.writingBatch?.state === 'done' && book.chapters[79].state === '已完成' && book.chapters[79].body && !Object.hasOwn(book.chapters[79], 'pendingDraft'));
   const tailBody = tail.chapters[79].body;
   const tailVersion = tail.chapters[79].version;
 
@@ -129,7 +130,7 @@ try {
 
   // 追加 20 章：先确认基线，再生成续篇段与章纲；全部生成后自动应用新计划版。
   await action('production-append').click();
-  assert.match(await dialog().innerText(), /第 80 章 · 潮门重开已通过审阅/u);
+  assert.match(await dialog().innerText(), /第 80 章 · 潮门重开已完成/u);
   assert.doesNotMatch(await dialog().innerText(), /正文 v\d+/u);
   assert.match(await dialog().locator('.dialog-details').textContent(), /正文 v\d+/u);
   assert.match(await dialog().locator('.dialog-details').textContent(), /开放伏笔 1 条/u);
@@ -151,12 +152,10 @@ try {
   await saved();
   await page.screenshot({ path: join(artifacts, 'append-20-release.png') });
 
-  // 续篇段末章通过审阅后，再追加 1 章：不新建续篇段。
+  // 续篇段末章自动应用后，再追加 1 章：不新建续篇段。
   await openChapter(99);
   await confirmAction('production-single');
-  await until('第 100 章候选进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && book.chapters[99].pendingDraft);
-  await consolePanel().getByRole('button', { name: '通过审阅' }).click();
-  await until('第 100 章已通过审阅', (book) => book.chapters[99].state === '已完成' && book.chapters[99].body && !book.chapters[99].pendingDraft);
+  await until('第 100 章自动应用并完成', (book) => book.production.writingBatch?.state === 'done' && book.chapters[99].state === '已完成' && book.chapters[99].body && !Object.hasOwn(book.chapters[99], 'pendingDraft'));
 
   await consolePanel().locator('#writing-continuation > summary').click();
   await action('production-append').click();

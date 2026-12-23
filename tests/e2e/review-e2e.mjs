@@ -64,7 +64,7 @@ async function launch(title) {
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.home', { timeout: 30000 });
   await openHomeProject(page, title);
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   check('隔离生效：数据库与标记在隔离目录里，兜底目录里没有数据库', fs.existsSync(path.join(PROFILE, 'writing.sqlite')) && fs.existsSync(path.join(PROFILE, MARKER_FILE)) && !fs.existsSync(path.join(FALLBACK, 'writing.sqlite')));
   // 按 E2E_WIDTH × E2E_HEIGHT 设定窗口内容尺寸，并确认渲染层真的按这个尺寸布局。
   await app.evaluate(({ BrowserWindow }, size) => { BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height); }, { width: WIDTH, height: HEIGHT });
@@ -85,7 +85,6 @@ async function frame() {
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
     };
     const q = (sel) => document.querySelector(sel);
-    const ai = q('.ai-control');
     const dock = q('#tool-dock[data-dock="review"]');
     return {
       vw: window.innerWidth,
@@ -95,12 +94,10 @@ async function frame() {
       paper: rect(q('.paper')),
       stage: rect(q('.writing-stage')),
       main: rect(q('.main-scroll')),
-      ai: rect(ai),
-      aiHidden: !ai || ai.getClientRects().length === 0 || getComputedStyle(ai).display === 'none',
       dock: rect(dock),
+      dockPosition: dock ? getComputedStyle(dock).position : '',
       close: rect(dock?.querySelector('[data-action="close-dock"]') ?? null),
-      aiScroll: q('.ai-control-scroll')?.scrollTop ?? 0,
-      aiExpanded: q('.ai-control-head [aria-expanded]')?.getAttribute('aria-expanded') ?? null,
+      consoleOpen: Boolean(q('.wb-console-open')),
       paneScroll: q('.paper-content')?.scrollTop ?? 0,
       mainScroll: q('.main-scroll')?.scrollTop ?? 0,
       dockOverflowX: dock ? dock.scrollWidth - dock.clientWidth : 0
@@ -118,19 +115,18 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
     const main = q('.main-scroll');
     const pane = q('.editor-pane');
     const toast = q('#toast');
-    const ai = q('.ai-control');
     const card = dockEl ? dockEl.querySelector('.review-card') : null;
     return {
       vw: window.innerWidth,
       vh: window.innerHeight,
       dock: dockEl ? rect(dockEl) : null,
+      dockPosition: dockEl ? getComputedStyle(dockEl).position : '',
       dockAlpha: dockEl ? alpha(getComputedStyle(dockEl).backgroundColor) : null,
       cardAlpha: card ? alpha(getComputedStyle(card).backgroundColor) : null,
       main: main ? rect(main) : null,
       pane: pane ? rect(pane) : null,
       stage: q('.writing-stage') ? rect(q('.writing-stage')) : null,
       paper: q('.paper') ? rect(q('.paper')) : null,
-      aiDisplay: ai ? getComputedStyle(ai).display : 'none',
       close: dockEl?.querySelector('[data-action="close-dock"]') ? rect(dockEl.querySelector('[data-action="close-dock"]')) : null,
       mainOverflow: main ? main.scrollWidth - main.clientWidth : 0,
       paneOverflow: pane ? pane.scrollWidth - pane.clientWidth : 0,
@@ -163,7 +159,8 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
     // 旧断言「面板不压正文区」已被推翻：面板接管 AI 控制区那一列，不再挤压正文。
     check(tag + '面板背景不透明', base.dockAlpha === 1 && (base.cardAlpha === null || base.cardAlpha === 1), `面板 ${base.dockAlpha} / 卡片 ${base.cardAlpha}`);
     check(tag + '面板里的按钮没有被横向裁切', base.dockButtons.length > 0 && base.dockButtons.every((b) => withinX(b, base.dock) && b.right <= base.vw + 0.5), `${base.dockButtons.filter((b) => !withinX(b, base.dock)).length} 个越界`);
-    check(tag + '面板打开时 AI 控制区不参与布局', base.aiDisplay === 'none', base.aiDisplay);
+    const inStage = Boolean(base.dock && base.stage) && base.dock.left >= base.stage.left - 0.5 && base.dock.right <= base.stage.right + 0.5;
+    check(tag + '批注面板作为浮层盖在正文区右侧，不改变正文列宽', base.dockPosition === 'absolute' && inStage && base.dock.right <= base.vw + 0.5, `面板 ${span(base.dock)} / 舞台 ${span(base.stage)}`);
     if (!NARROW) {
       const toggle = await measure('[data-action="review-toggle"]');
       check(tag + '「我要修改」开关完整可见、不被面板盖住', Boolean(toggle) && toggle.items.every((it) => withinX(it, { left: 0, right: base.vw }) && !hit(it, base.dock)), toggle ? toggle.items.map(span).join(' | ') : '没有入口');
@@ -171,10 +168,8 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
     const aiEntry = await measure('[data-action="review-ai"]');
     check(tag + '「AI 辅助审阅」在面板头部可见', Boolean(aiEntry) && aiEntry.items.every((it) => hit(it, base.dock) && withinX(it, { left: 0, right: base.vw })), aiEntry ? aiEntry.items.map(span).join(' | ') : '没有入口');
     if (NARROW) {
-      const stageVisible = clip(base.stage, base.main);
-      const paperVisible = clip(base.paper, base.pane);
-      const covers = Boolean(stageVisible) && base.dock.left <= stageVisible.left + 16 && base.dock.right >= stageVisible.right - 16 && Boolean(paperVisible) && base.dock.left <= paperVisible.left + 0.5 && base.dock.right >= paperVisible.right - 0.5;
-      check(tag + '窄窗口面板整幅覆盖主舞台', covers, `面板 ${span(base.dock)} / 舞台可见区 ${span(stageVisible)}`);
+      const covers = WIDTH <= 620 ? base.dock.left <= base.stage.left + 16 && base.dock.right >= base.stage.right - 16 : true;
+      check(tag + '窄窗口批注面板完整落在窗口内' + (WIDTH <= 620 ? '并覆盖正文区宽度' : ''), Boolean(base.dock) && base.dock.left >= -0.5 && base.dock.right <= base.vw + 0.5 && base.dock.top >= -0.5 && base.dock.bottom <= base.vh + 0.5 && covers, `面板 ${span(base.dock)} / 舞台 ${span(base.stage)} / 窗口 ${base.vw}×${base.vh}`);
       check(tag + '窄窗口关闭按钮完整可见', Boolean(base.close) && base.close.left >= base.dock.left - 0.5 && base.close.right <= Math.min(base.dock.right, base.vw) + 0.5 && base.close.top >= base.dock.top - 0.5 && base.close.bottom <= Math.min(base.dock.bottom, base.vh) + 0.5, `关闭按钮 ${span(base.close)}`);
     }
   }
@@ -335,7 +330,7 @@ let first = await launch('雾港来信');
 let page = first.page;
 let original = [];
 await importDesktopFixture(first.app, page, WORK);
-await page.locator('.nav [data-value=write]').click();
+await page.locator('.nav [data-value="workbench"]').click();
 
 async function exportBody() {
   const target = path.join(WORK, 'snapshot-' + results.length + '.json');
@@ -453,7 +448,7 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
   check('Esc 取消：小窗收起，没有留下批注', (await page.locator('.review-card').count()) === 0);
   check('Esc 后焦点回到正文原处', await page.evaluate(() => Boolean(document.activeElement?.closest?.('[data-review="text"]'))));
   const afterEsc = await frame();
-  check('收起小窗后 AI 控制区的滚动位置与展开状态不变', afterEsc.aiScroll === before.aiScroll && afterEsc.aiExpanded === before.aiExpanded, `滚动 ${before.aiScroll}→${afterEsc.aiScroll} / 展开 ${before.aiExpanded}→${afterEsc.aiExpanded}`);
+  check('收起小窗后正文尺寸、滚动位置与面板状态不变', same(afterEsc.dir, after.dir) && same(afterEsc.pane, after.pane) && same(afterEsc.paper, after.paper) && afterEsc.paneScroll === after.paneScroll && afterEsc.mainScroll === after.mainScroll && !afterEsc.dock, `滚动 ${after.paneScroll}→${afterEsc.paneScroll} / 主滚动 ${after.mainScroll}→${afterEsc.mainScroll}`);
 
   await selectReviewText(page, { index: 1, text: '汽笛响了两声' });
   await page.keyboard.type('收尾太像 AI 写的');
@@ -528,43 +523,35 @@ await run('跨段落划词落到首尾段落', async () => {
   check('跨段批注的锚点是首尾段落', meta.includes('¶' + ids[5]) && meta.includes('¶' + ids[6]) && meta.includes('2 段'), meta);
 });
 
-await run('面板接管 AI 控制区那一列', async () => {
+await run('批注面板浮在正文上：开关不改正文尺寸与滚动', async () => {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('tool-dock'));
-  // 先让 AI 控制区滚到非零位置：面板隐藏期间不能把它重置成 0。
-  await page.evaluate(() => { const el = document.querySelector('.ai-control-scroll'); if (el) el.scrollTop = 180; });
+  // 先把正文滚到非零位置：打开/关闭批注面板不能挤动正文或重置滚动。
+  await page.evaluate(() => { const el = document.querySelector('.paper-content'); if (el) el.scrollTop = Math.min(160, el.scrollHeight - el.clientHeight); });
   const before = await frame();
-  console.log('  AI 控制区状态 ' + JSON.stringify({ 滚动: before.aiScroll, 展开: before.aiExpanded }));
-  check('面板收起时 AI 控制区在第三栏', Boolean(before.ai) && !before.aiHidden, before.ai ? `AI ${Math.round(before.ai.left)}–${Math.round(before.ai.right)}` : '没有 AI 控制区');
+  console.log('  正文与面板状态 ' + JSON.stringify({ 滚动: before.paneScroll, 主滚动: before.mainScroll, 控制台: before.consoleOpen }));
+  check('面板收起时正文正常、章节操作抽屉未展开', Boolean(before.paper) && !before.dock && !before.consoleOpen, before.paper ? `正文 ${Math.round(before.paper.left)}–${Math.round(before.paper.right)}` : '没有正文');
   await openPanel(page);
   const after = await frame();
   const same = (a, b) => Boolean(a && b) && Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.right - b.right) <= 0.5 && Math.abs(a.top - b.top) <= 0.5 && Math.abs(a.bottom - b.bottom) <= 0.5;
-  check('打开面板后三栏宽度与正文尺寸不变',
-    same(before.dir, after.dir) && same(before.pane, after.pane) && same(before.paper, after.paper) && same(before.stage, after.stage),
-    `目录 ${Math.round(before.dir.width)}→${Math.round(after.dir.width)} / 正文 ${Math.round(before.paper.width)}×${Math.round(before.paper.height)}→${Math.round(after.paper.width)}×${Math.round(after.paper.height)}`);
+  check('打开面板后正文列宽与尺寸不变', same(before.pane, after.pane) && same(before.paper, after.paper) && same(before.stage, after.stage),
+    `正文 ${Math.round(before.paper.width)}×${Math.round(before.paper.height)}→${Math.round(after.paper.width)}×${Math.round(after.paper.height)} / 舞台 ${Math.round(before.stage.width)}×${Math.round(before.stage.height)}→${Math.round(after.stage.width)}×${Math.round(after.stage.height)}`);
   console.log('  面板实测 ' + JSON.stringify({
-    收起时: { 目录: Math.round(before.dir.width), 正文: [Math.round(before.paper.width), Math.round(before.paper.height)], 第三栏: [Math.round(before.ai.left), Math.round(before.ai.right)], 舞台: [Math.round(before.stage.width), Math.round(before.stage.height)] },
-    打开后: { 目录: Math.round(after.dir.width), 正文: [Math.round(after.paper.width), Math.round(after.paper.height)], 面板: [Math.round(after.dock.left), Math.round(after.dock.right)], 舞台: [Math.round(after.stage.width), Math.round(after.stage.height)] },
-    AI列: after.aiHidden ? 'display:none' : '可见',
+    收起时: { 正文: [Math.round(before.paper.width), Math.round(before.paper.height)], 舞台: [Math.round(before.stage.width), Math.round(before.stage.height)] },
+    打开后: { 正文: [Math.round(after.paper.width), Math.round(after.paper.height)], 面板: [Math.round(after.dock.left), Math.round(after.dock.right)], 舞台: [Math.round(after.stage.width), Math.round(after.stage.height)] },
     正文left: [Math.round(before.paper.left), Math.round(after.paper.left)],
     滚动: [[before.paneScroll, before.mainScroll], [after.paneScroll, after.mainScroll]]
   }));
-  check('开关面板：正文横向零位移、滚动不跳', before.paper.left === after.paper.left && before.mainScroll === after.mainScroll && Math.abs(after.paneScroll - before.paneScroll) <= 24, `正文 left ${Math.round(before.paper.left)}→${Math.round(after.paper.left)} / 滚动 ${before.paneScroll}→${after.paneScroll}`);
+  check('开关面板：正文横向零位移、滚动不跳', before.paper.left === after.paper.left && before.mainScroll === after.mainScroll && after.paneScroll === before.paneScroll, `正文 left ${Math.round(before.paper.left)}→${Math.round(after.paper.left)} / 滚动 ${before.paneScroll}→${after.paneScroll}`);
+  check('面板浮在正文区右侧且落在正文区内', after.dockPosition === 'absolute' && after.dock.left >= after.stage.left - 0.5 && after.dock.right <= after.stage.right + 0.5 && after.dock.right <= after.vw + 0.5, `面板 ${Math.round(after.dock.left)}–${Math.round(after.dock.right)} / 舞台 ${Math.round(after.stage.left)}–${Math.round(after.stage.right)}`);
+  check('面板宽度够读卡片（≥300px）', after.dock.width >= 299.5, String(Math.round(after.dock.width)));
   check('面板内容没有横向溢出', after.dockOverflowX <= 1, String(after.dockOverflowX));
-  check('面板打开时 AI 控制区不可聚焦', after.aiHidden);
-  if (NARROW) {
-    const covers = after.dock.left <= after.stage.left + 16 && after.dock.right >= after.stage.right - 16 && after.dock.top <= after.stage.top + 20 && after.paper.left >= after.dock.left - 0.5 && after.paper.right <= after.dock.right + 0.5;
-    check('窄窗口：面板整幅覆盖主舞台（正文被完全遮住）', covers, `面板 ${Math.round(after.dock.left)}–${Math.round(after.dock.right)} / 舞台 ${Math.round(after.stage.left)}–${Math.round(after.stage.right)} / 正文 ${Math.round(after.paper.left)}–${Math.round(after.paper.right)}`);
-    check('窄窗口：关闭按钮完整可见', Boolean(after.close) && after.close.right <= Math.min(after.dock.right, after.vw) + 0.5 && after.close.bottom <= Math.min(after.dock.bottom, after.vh) + 0.5, `关闭 ${after.close ? Math.round(after.close.right) + '×' + Math.round(after.close.bottom) : '无'}`);
-  } else {
-    check('面板与 AI 控制区同列', Math.abs(after.dock.left - before.ai.left) <= 0.5 && Math.abs(after.dock.right - before.ai.right) <= 0.5 && Math.abs(after.dock.top - before.ai.top) <= 0.5 && Math.abs(after.dock.bottom - before.ai.bottom) <= 0.5, `面板 ${Math.round(after.dock.left)}–${Math.round(after.dock.right)} / AI ${Math.round(before.ai.left)}–${Math.round(before.ai.right)}`);
-  }
+  check('面板打开时章节操作抽屉未展开', !after.consoleOpen, String(after.consoleOpen));
   await page.click('#tool-dock [data-action="close-dock"]');
   await page.waitForFunction(() => !document.getElementById('tool-dock'));
   const closed = await frame();
-  check('关闭后 AI 控制区恢复', !closed.aiHidden && same(closed.ai, before.ai), closed.ai ? `AI ${Math.round(closed.ai.left)}–${Math.round(closed.ai.right)}` : '没有恢复');
-  check('关闭面板：滚动位置不变、不跳回顶部', closed.paneScroll === after.paneScroll && closed.paper.left === after.paper.left, `滚动 ${after.paneScroll}→${closed.paneScroll}`);
-  check('关闭面板后 AI 控制区滚动位置与展开状态保留', closed.aiScroll === before.aiScroll && closed.aiExpanded === before.aiExpanded, `滚动 ${before.aiScroll}→${closed.aiScroll} / 展开 ${before.aiExpanded}→${closed.aiExpanded}`);
+  check('关闭面板：正文尺寸不变、滚动位置不重置', same(closed.paper, before.paper) && closed.paneScroll === after.paneScroll && closed.mainScroll === before.mainScroll && closed.paper.left === after.paper.left, `滚动 ${after.paneScroll}→${closed.paneScroll}`);
+  check('关闭面板后章节操作抽屉保持收起', !closed.consoleOpen, String(closed.consoleOpen));
 });
 
 await run('真实线路：没有密钥时跳到模型设置页，不生成提案', async () => {
@@ -573,7 +560,7 @@ await run('真实线路：没有密钥时跳到模型设置页，不生成提案
   await cardOf(page, styleAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.nav [data-value="models"][aria-current="page"]');
   check('没有密钥时跳到模型设置页而非打开弹窗', (await page.locator('dialog[open]').count()) === 0);
-  await page.locator('.nav [data-value="write"]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await waitFor(page, '.review-paragraphs .review-para');
   await openPanel(page);
   check('返回写作后保留原批注且没有产生提案', (await cardOf(page, styleAnn).count()) === 1 && (await page.locator('.review-proposal').count()) === 0);
@@ -749,10 +736,11 @@ await run('修订记录可查', async () => {
   await page.screenshot({ path: shotPath('09-revisions') });
 });
 
-await run('同一个待审区里同时看到待审稿与修订提案', async () => {
+await run('显式注入的续写直接自动应用为最新正文', async () => {
   await closePanel(page);
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '#manuscript');
+  const before = await page.inputValue('#manuscript');
   await first.app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('model:status');
     ipcMain.handle('model:status', () => ({ ok: true, value: { mode: 'live' } }));
@@ -763,17 +751,21 @@ await run('同一个待审区里同时看到待审稿与修订提案', async () 
   });
   await page.reload();
   await openHomeProject(page, '桌面验收 · 潮汐档案');
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await waitFor(page, '#manuscript');
+  await page.click('[data-action="wb-console-toggle"]');
+  await waitFor(page, '.ai-control');
+  const original = await page.inputValue('#manuscript');
   await page.click('[data-action="continue"]');
-  await waitFor(page, '.candidate-preview');
-  check('显式注入的续写进入待审稿', (await page.textContent('.workflow-card')).includes('请审阅本章稿件'));
-  check('同一张工作流卡片里有修订提案', (await page.locator('.workflow-card .review-proposals .review-proposal').count()) >= 1);
-  await layout('待审稿与提案同卡片（面板收起）', { dock: false });
-  await page.screenshot({ path: shotPath('10-both-pending') });
-  await page.click('[data-action="approve-chapter"]');
-  await waitToast(page, '本章已通过人工审阅');
-  check('通过审阅后章节标为已完成', (await page.textContent('.chapter-kicker')).includes('已完成'));
+  await page.waitForFunction((value) => document.querySelector('#manuscript')?.value === value, original + '\n\n她把来信折好，走到门边听了一会儿。街上的脚步声停了，楼上的灯还亮着。');
+  const applied = await page.inputValue('#manuscript');
+  check('显式注入的续写自动应用为最新正文', applied === original + '\n\n她把来信折好，走到门边听了一会儿。街上的脚步声停了，楼上的灯还亮着。');
+  check('不再有待审稿、通过审阅与退回重写入口', (await page.locator('.candidate-preview, [data-action="approve-chapter"], [data-action="tweak-draft"], [data-action="return-draft"]').count()) === 0);
+  check('工作流显示本章已完成', (await page.textContent('.workflow-card')).includes('本章已完成') && (await page.textContent('.chapter-kicker')).includes('已完成'));
+  await page.click('[data-action="wb-console-close"]');
+  await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
+  await layout('续写自动应用后的写作台', { dock: false });
+  await page.screenshot({ path: shotPath('10-auto-applied') });
 });
 
 await run('重启后数据仍在', async () => {

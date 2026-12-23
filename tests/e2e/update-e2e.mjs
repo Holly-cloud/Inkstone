@@ -8,6 +8,9 @@ import { test } from 'node:test';
 import { openStore } from '../../src/desktop/storage/store.mjs';
 import { seed } from '../../src/project/example-project.js';
 import { cleanEnv, launchDesktop, stopApp } from './helpers/desktop-session.mjs';
+import { skipUnless } from './helpers/platform.mjs';
+
+if (skipUnless('win32', '应用内更新仅在 Windows 提供；macOS 内部版禁用更新入口。')) process.exit(0);
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts');
@@ -27,7 +30,7 @@ const SHORT_NOTES = [
   '开书窗口新增素材区、素材识别、自由写作导入与首次筹备确认。',
   '新增迁书：导入旧书 TXT 分析重构，可手改方案字段、放行续写。',
   '新增范本、爽点面板，按章选卡、正文原创性检查与自由档整章重写。',
-  '修复正文粘贴与右键菜单，补填自由作品主线、结局；对齐待审稿限制与助手入口。',
+  '修复正文粘贴与右键菜单，补填自由作品主线、结局；对齐写作流程与助手入口。',
   '补齐备份兼容、数据隔离与更新发布细节。',
 ];
 const notesFor = (items) => '本次更新：\n' + items.map((item) => '• ' + item).join('\n');

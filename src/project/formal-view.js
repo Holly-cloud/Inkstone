@@ -246,7 +246,7 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const migrationLine = isMigrationProject(book)
     ? (migrationReadyFor(book)
       ? '<p class="prep-note" data-migration-applied>已按旧书结构设置 · 新书设定 第 ' + escape(String(book.migration.confirmedMapping.mappingVersion ?? 1)) + ' 版 · 共 ' + p.targetCount + ' 章；生成时只参考整理后的旧书结构要点，不带旧书原文或不想保留的旧书内容。</p>' + (planUsesOldSettings(book) ? '<p class="prep-note" data-migration-settings-stale role="status">新书设定已更新；当前写作计划与已生成内容仍基于旧设定，未自动改写；重新生成筹备后会使用新设定。</p>' : '')
-      : '<p class="prep-note" data-migration-pending>还没有确认新书设定：请先在「写作准备 → 参考旧书写新书」完成 ② 分析旧书和 ③ 新书设定，再开始准备。</p>')
+      : '<p class="prep-note" data-migration-pending>还没有确认新书设定：请先在「旧书参考 · 进行中」完成 ② AI 读书和 ③ 新书设定，再开始准备。</p>')
     : '';
   const planFacts = '<div class="prep-facts prep-facts-3">'
     + prepFact('写作计划', '<span class="formal-plan-summary">' + (p.plan ? '写作计划 第 ' + escape(p.planVersion) + ' 版' : '尚未应用') + '</span> · ' + escape(p.targetCount) + ' 章 · ' + escape(p.defaultGoal) + ' 字/章')

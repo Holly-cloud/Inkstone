@@ -7,15 +7,15 @@ const fakeGc = 'synthetic-import-gc-00000002';
 const fakeBl = 'synthetic-import-bl-00000003';
 
 test('密钥文件：apiKey 映射 Pa，gatewayKeys 按网关映射并可一次导入多条', () => {
-  const parsed = parseBuiltinKeys(JSON.stringify({ apiKey: fakePa, gatewayKeys: { gc: fakeGc, bl: fakeBl } }));
-  assert.deepEqual(parsed.keys, { pa: fakePa, gc: fakeGc, bl: fakeBl });
+  const parsed = parseBuiltinKeys(JSON.stringify({ apiKey: fakePa, gatewayKeys: { bl: fakeBl } }));
+  assert.deepEqual(parsed.keys, { pa: fakePa, bl: fakeBl });
   assert.deepEqual(parsed.skipped, []);
 });
 
 test('密钥文件：单条无效只跳过对应线路，其余仍可导入', () => {
-  const parsed = parseBuiltinKeys(JSON.stringify({ apiKey: fakePa, gatewayKeys: { gc: 'short', na: fakeGc } }));
+  const parsed = parseBuiltinKeys(JSON.stringify({ apiKey: fakePa, gatewayKeys: { bl: 'short', na: fakeGc } }));
   assert.deepEqual(parsed.keys, { pa: fakePa });
-  assert.deepEqual(parsed.skipped.map((item) => [item.id, item.reason]), [['gc', '密钥格式无效'], ['na', '不是已知线路']]);
+  assert.deepEqual(parsed.skipped.map((item) => [item.id, item.reason]), [['bl', '密钥格式无效'], ['na', '不是已知线路']]);
   assert.equal(JSON.stringify(parsed).includes('short'), false);
 });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -54,6 +54,7 @@ test('实际启动器在拉起 Electron 之前拒绝联接、数据库及旁路�
     for (const file of ['tools/trial.mjs', 'tools/trial-launch.mjs', 'src/desktop/trial/files.mjs', 'src/desktop/trial/paths.mjs']) {
       copyFileSync(join(ROOT, file), join(source, file));
     }
+    cpSync(join(ROOT, 'src/desktop/platform'), join(source, 'src/desktop/platform'), { recursive: true });
     const profile = join(source, '.trial-profile');
     const fallback = join(source, '.trial-fallback');
     scenario({ profile, fallback, target, input });

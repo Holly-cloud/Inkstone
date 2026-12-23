@@ -36,13 +36,13 @@ test('采纳与撤回落库；作者手改、回退正式正文不记账；旧�
   const path = database();
   const store = openStore(path);
   try {
-    const { approveFormalChapter, stageFormalDraft } = await import('../src/project/formal-writing.js');
+    const { applyFormalDraft, stageFormalDraft } = await import('../src/project/formal-writing.js');
     const formal = await formalBook(60);
     const projectId = formal.id;
     const snapshot = JSON.stringify({ projects: [{ id: projectId, title: '潮门' }], projectId });
     const chapter = formal.chapters[0];
-    chapter.pendingDraft = stageFormalDraft(formal, chapter, { id: 'batch-1', planVersion: 1, parts: [] }, '作者可核对的证据。'.repeat(60), []);
-    approveFormalChapter(formal, chapter, { handoffs: [], facts: [] }, { expectedDraftId: chapter.pendingDraft.id });
+    const draft = stageFormalDraft(formal, chapter, { id: 'batch-1', planVersion: 1, parts: [] }, '作者可核对的证据。'.repeat(60), []);
+    applyFormalDraft(formal, chapter, draft);
     const queued = takeChanges();
     assert.equal(queued.length, 1);
     assert.equal(queued[0].source, 'ai');
@@ -124,8 +124,8 @@ test('备份带改动记录：导出一致，导入改归属', () => {
   assert.equal(parseBackup(JSON.stringify({ projects: [minimalBook(makeChapter('无改动'))], projectId: 'change-book' })).changes, undefined);
 });
 
-test('重写通过审阅只保留目标章历史，移除旧候选；导出与保存冲突行为正确', async () => {
-  const { approveFormalChapter, stageFormalDraft } = await import('../src/project/formal-writing.js');
+test('重写自动应用只保留目标章历史，移除旧候选；导出与保存冲突行为正确', async () => {
+  const { applyFormalDraft, stageFormalDraft } = await import('../src/project/formal-writing.js');
   const formal = await formalBook(60);
   const [chapter, other] = formal.chapters;
   const old = '独有旧手稿';
@@ -135,9 +135,9 @@ test('重写通过审阅只保留目标章历史，移除旧候选；导出与�
   const otherBefore = structuredClone(other);
   chapter.priorDraftBodies = ['独有旧候选'];
   const body = '作者可核对的证据。'.repeat(60);
-  chapter.pendingDraft = stageFormalDraft(formal, chapter, { id: 'batch-rewrite', planVersion: 1, rewrite: true }, body, []);
-  assert.equal(chapter.pendingDraft.rewrite, true);
-  approveFormalChapter(formal, chapter, { handoffs: [], facts: [] }, { expectedDraftId: chapter.pendingDraft.id });
+  const draft = stageFormalDraft(formal, chapter, { id: 'batch-rewrite', planVersion: 1, rewrite: true }, body, []);
+  assert.equal(draft.rewrite, true);
+  applyFormalDraft(formal, chapter, draft);
   assert.equal(chapter.body, body);
   assert.equal(chapter.history[0].body, old);
   assert.equal(chapter.priorDraftBodies, undefined);

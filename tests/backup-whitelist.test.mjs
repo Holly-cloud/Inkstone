@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { seed } from '../src/project/example-project.js';
-import { stageDraft, queueDraft } from '../src/manuscript/draft-workflow.js';
+import { stageDraft, applyGeneratedDraft } from '../src/manuscript/draft-workflow.js';
 import { confirmFact } from '../src/story-library/continuity.js';
 import { formalProject, formalBasis, formalInput, formalTask, nextFormalBatch, releaseFormalPlan } from '../src/project/formal-production.js';
 import { buildPlannedHandoffs } from '../src/project/formal-writing.js';
@@ -46,12 +46,11 @@ async function manualBook() {
   book.premise = '被抹掉的街道，最后还是要画回地图上。';
   const [first, second] = book.chapters;
   first.state = '已完成';
-  queueDraft(book, first, stageDraft(book, first, '石阶上有一道还没干的水痕。', 3));
-  first.pendingDraft.edited = true;
+  applyGeneratedDraft(book, first, stageDraft(book, first, '石阶上有一道还没干的水痕。', 3));
   second.state = '写作中';
   second.writingBrief = '保持林岚的视角';
   second.povId = 'lin';
-  queueDraft(book, second, stageDraft(book, second, '她沿着那道水痕走到栈桥尽头。'));
+  applyGeneratedDraft(book, second, stageDraft(book, second, '她沿着那道水痕走到栈桥尽头。'));
   book.facts = [
     confirmFact(book, { chapterId: first.id, revision: first.version, kind: '事件因果', claim: '林岚回到雾港', quote: '林岚站在轮渡的甲板上', scope: '指定视角', knownBy: ['lin'], subjectIds: ['lin'], threadId: 'bridge' }),
     confirmFact(book, { chapterId: first.id, revision: first.version, kind: '物品', claim: '旧船票还在她口袋里', quote: '林岚把口袋里的旧船票往里按了按', scope: '不限视角', subjectIds: ['harbor'], threadId: '' }),
@@ -114,17 +113,14 @@ async function formalBook() {
     rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'same' }],
     facts: [{ kind: '物品', claim: '她把两处记号分别抄下来。', quote: '她把两处记号分别抄下来。' }] };
   first.adoption = { revision: 3, snapshotId: 'snap-1', batchId: 'batch-1' };
-  first.reviewFeedback = '请换成更克制的写法';
   first.confirmedHandoff.definition = 'handoff-definition-1';
-  first.approvalAttempt = { id: 'attempt-1', draftId: 'draft-1', revision: 3, inputFingerprint: 'fp-in', fingerprint: 'fp-out', batchId: 'batch-1', used: 2 };
   first.handoffDecisions = [{ decision: 'adopt-actual', key: first.id + ':章尾预定结果', chapterId: first.id, revision: 3, handoffRevision: 3,
     value: '实际结果', quote: '她把两处记号分别抄下来。', decidedAt: '2026-12-10T10:15:00.000Z' }];
-  second.handoffReview = { revision: 0, rows: [{ key: '章尾预定结果', value: '找到证据', quote: '她把两处记号分别抄下来。', status: 'unknown' }] };
-  second.pendingDraft = { kind: 'draft', id: 'draft-1', projectId: book.id, chapterId: second.id, revision: 0, contextVersion: 4,
-    context: '{"书":"完整备份"}', inputFingerprint: 'draft-input-fingerprint', after: '第二段的候选正文。', body: '第二段的候选正文。', batchId: 'batch-1', planVersion: 2,
-    inputs: [{ key: '章尾预定结果', chapterId: first.id, source: 'confirmed', value: '找到证据', hard: true }] };
+  second.body = '第二段的候选正文。';
+  second.state = '已完成';
+  second.version = 1;
   p.writingBatch = { id: 'batch-1', planVersion: 2, chapterIds: [first.id, second.id], cursor: 1, state: 'paused',
-    usedCalls: 2, callLimit: 4, chapterUsed: 1, perChapterLimit: 4, parts: ['她先把记号抄了下来。'], reason: '等待作者确认',
+    usedCalls: 2, callLimit: 4, chapterUsed: 1, perChapterLimit: 4, parts: ['她先把记号抄了下来。'], reason: '等待继续生成',
     rewrite: false, chapterFingerprint: 'fingerprint-1' };
   return book;
 }

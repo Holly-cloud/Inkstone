@@ -5,7 +5,6 @@ import { beginAppend, nextAppendBatch, appendInput, stageAppendBatch, validateAp
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 import { writeBody } from '../src/chapters/chapter-model.js';
-import { finalizeFormal } from '../src/project/formal-writing.js';
 import { parseBackup } from '../src/project-transfer/backup.js';
 
 async function prepared(count) {
@@ -22,7 +21,7 @@ async function prepared(count) {
   releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
   const tail = book.chapters.at(-1);
   writeBody(tail, '尾章正文：潮门重开，失联船返港。');
-  finalizeFormal(book, tail);
+  tail.state = '已完成';
   return book;
 }
 
@@ -127,8 +126,8 @@ test('尚未应用的续篇候选可随作品备份往返，不丢章纲与基�
   assert.equal(restored.production.plan.outlines.length, 80);
 });
 
-test('尾章未通过审阅时不能开始追加', async () => {
+test('尾章未完成时不能开始追加', async () => {
   const book = await prepared(60);
   book.chapters[59].state = '写作中';
-  assert.throws(() => beginAppend(book, 1), /尾章尚未通过审阅/);
+  assert.throws(() => beginAppend(book, 1), /尾章尚未完成/);
 });

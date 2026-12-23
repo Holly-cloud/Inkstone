@@ -20,16 +20,16 @@ attach({
 
 const unknownLine = (error) => error.publicMessage === '找不到这个账号的模型设置。';
 
-test('没有保存密钥时不能生成；目录给出网关与四条线路', () => {
+test('没有保存密钥时不能生成；目录给出网关与三条线路', () => {
   stored = null;
   const status = credentials.status();
   assert.equal(status.mode, 'unavailable');
   assert.equal(status.source, 'local');
   const catalog = credentials.catalog();
-  assert.deepEqual(catalog.gateways.map(({ id, baseUrl }) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['gc', 'https://gptcodex.top/v1'], ['bl', 'https://buliangrenai.com']]);
-  assert.deepEqual(catalog.gateways.map(({ id, builtin }) => [id, builtin]), [['pa', true], ['gc', false], ['bl', true]], 'Pa 与 BL 线路有安装包自带密钥');
+  assert.deepEqual(catalog.gateways.map(({ id, baseUrl }) => [id, baseUrl]), [['pa', 'https://cf.api.fan'], ['bl', 'https://buliangrenai.com']]);
+  assert.deepEqual(catalog.gateways.map(({ id, builtin }) => [id, builtin]), [['pa', true], ['bl', true]], 'Pa 与 BL 线路有安装包自带密钥');
   assert.deepEqual(catalog.lines.map(({ lineId, model, gateway }) => [lineId, model, gateway]), [
-    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['gc', 'gpt-6.2-sol', 'gc'], ['bl', 'gpt-6.3-astra', 'bl'],
+    ['gemini', 'gemini-4-neon', 'pa'], ['deepseek', 'deepseek-flash', 'pa'], ['bl', 'gpt-6.3-astra', 'bl'],
   ]);
   assert.ok(catalog.lines.every(({ available }) => available === true));
   assert.deepEqual(Object.keys(catalog.lines[0]).sort(), ['available', 'gateway', 'lineId', 'model', 'name', 'purpose']);
@@ -109,28 +109,20 @@ test('自定义状态仅暴露已存标记，无效条目不回显底层内容',
   } finally { stored = Buffer.from(secret, 'utf8'); }
 });
 
-test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 Pa 线路', async () => {
+test('每条线路各存各的密钥：BL 线路没存密钥时不影响 Pa 线路', async () => {
   stored = Buffer.from(secret, 'utf8');
   gatewayStored.clear();
   setRoleLines({ plan: 'bl' });
   assert.equal((await credentials.resolve('draft')).headers.Authorization, 'Bearer ' + secret);
   await assert.rejects(credentials.resolve('outline'), (error) => error.failureCode === 'no-route');
   await assert.rejects(credentials.resolve('outline'), (error) => error.publicMessage === 'BL 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ BL 线路填写。');
-  assert.throws(() => credentials.resolveLocalLine('gc'), (error) => error.publicMessage === 'GC 线路还没有可用的 API 密钥，无法生成。请到「模型设置」→ GC 线路填写。');
   assert.deepEqual(credentials.localMissingLines(), [
-    { id: 'gc', name: 'GC 线路', mode: 'unavailable' },
     { id: 'bl', name: 'BL 线路', mode: 'unavailable' },
   ], '总状态点名缺密钥的线路');
   assert.deepEqual(credentials.localKeyStatuses(), {
     pa: { mode: 'live', credential: 'user', selected: 'user', saved: true },
-    gc: { mode: 'unavailable', selected: 'auto', saved: false },
     bl: { mode: 'unavailable', selected: 'builtin', saved: false },
   });
-  gatewayStored.set('gc', Buffer.from('synthetic-gc-key', 'utf8'));
-  const gc = credentials.resolveLocalLine('gc');
-  assert.equal(gc.endpoint, gateways.gc.baseUrl + '/responses');
-  assert.equal(credentials.localKeyStatuses().gc.mode, 'live');
-  assert.deepEqual(credentials.localMissingLines(), [{ id: 'bl', name: 'BL 线路', mode: 'unavailable' }]);
   gatewayStored.set('bl', Buffer.from('synthetic-bl-key', 'utf8'));
   const bl = await credentials.resolve('outline');
   assert.equal(bl.line, 'bl');
@@ -138,9 +130,8 @@ test('每条线路各存各的密钥：GC 与 BL 线路没存密钥时不影响 
   assert.equal(bl.headers.Authorization, 'Bearer synthetic-bl-key');
   assert.equal(credentials.localKeyStatuses().bl.mode, 'live');
   assert.deepEqual(credentials.localMissingLines(), []);
-  await credentials.clear('local', 'gc');
-  assert.equal(gatewayStored.has('gc'), false, '清除只删这一条线路的密钥');
-  assert.equal(gatewayStored.get('bl').toString(), 'synthetic-bl-key', 'BL 线路的密钥不动');
+  await credentials.clear('local', 'bl');
+  assert.equal(gatewayStored.has('bl'), false, '清除只删这一条线路的密钥');
   assert.equal(stored.toString(), secret, 'Pa 线路的密钥不动');
   setRoleLines({});
 });

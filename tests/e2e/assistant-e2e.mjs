@@ -32,7 +32,7 @@ try {
   const page = launched.page;
   const errors = launched.errors;
   await openHomeProject(page, '雾港来信');
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.waitForSelector('.assistant-ball');
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
   // 合成夹具：桩模型与下面断言用的正文都是测试假数据，只在隔离试用容器里跑，不代表真实模型行为。
@@ -92,7 +92,7 @@ try {
   await page.reload();
   // 重载回首页：view 是模块级状态，刷新后不会自动回到刚才的作品，要重新打开。
   await openHomeProject(page, '雾港来信');
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await page.click('.assistant-ball');
   await page.getByText('已配置 · 四条任务线路').waitFor();
   const send = async (value) => {
@@ -190,7 +190,7 @@ try {
   assert.deepEqual(await floating.boundingBox(), keys);
   assert.equal(await input.inputValue(), draft);
   await openHomeProject(page, '雾港来信');
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   await navigate('write');
   await floating.waitFor();
   assert.equal(await input.inputValue(), draft);
@@ -236,7 +236,7 @@ try {
   await floating.getByRole('button', { name: '发送指令' }).click();
   await floating.locator('.messages').getByText('首页发送成功，已恢复原章节。', { exact: true }).waitFor();
   assert.equal((await calls()).filter(({ request }) => request === '首页发信').length, 1);
-  assert.equal(await page.locator('.page-rail[aria-label="写作准备分组"]').isVisible(), true);
+  assert.equal(await page.locator('.wb').isVisible(), true);
   await navigate('write');
   console.log('✓ 首页：发送返回原作品的写作准备，指令仅送出一次');
 
@@ -299,12 +299,19 @@ try {
   console.log('✓ 待用方案：点「用」直接确认并落库，不弹预览框');
 
   await send('续写');
-  const continuation = page.getByRole('dialog', { name: '续写草稿 · 雾抵达之前' });
-  await chat.locator('.assistant-artifact').filter({ hasText: '续写草稿' }).locator('[data-action="view-artifact"]').click();
-  await continuation.getByText('合成夹具：预览续写，未写入。', { exact: false }).waitFor();
-  await continuation.getByRole('button', { name: '取消' }).click();
-  assert.equal(await body.inputValue(), original);
-  console.log('✓ 助手续写：产物可预览，关闭不进入待审稿区');
+  await chat.getByText('续写已生成并自动写入正文。', { exact: true }).waitFor();
+  const continued = original + '\n\n合成夹具：预览续写，未写入。';
+  await page.waitForFunction((value) => document.querySelector('#manuscript')?.value === value, continued);
+  assert.equal(await body.inputValue(), continued);
+  assert.equal(await page.locator('.assistant-artifact').filter({ hasText: '续写草稿' }).count(), 0, '续写直接自动应用，不再出预览产物卡');
+  assert.equal(await page.locator('#dialog[open]').count(), 0, '续写不再弹确认框');
+  await page.waitForFunction(() => !document.querySelector('[data-saved]')?.textContent.includes('正在保存'));
+  const afterContinue = JSON.parse(await snapshot());
+  const continuedChapter = afterContinue.projects.find(({ id }) => id === afterContinue.projectId).chapters.find(({ id }) => id === afterContinue.chapterId);
+  assert.equal(continuedChapter.state, '已完成');
+  assert.equal(continuedChapter.pendingDraft, undefined);
+  assert.equal(continuedChapter.history[0].body, original, '自动应用前保存旧正文');
+  console.log('✓ 助手续写：直接生成并自动写入正文，保留旧稿，无待审稿');
 
   const written = '合成夹具：确认后写入的新稿。';
   const writeView = page.getByRole('dialog', { name: '改写草稿 · 雾抵达之前' });
@@ -314,10 +321,10 @@ try {
   await writeCard.locator('[data-action="view-artifact"]').click();
   await writeView.getByText('影响范围：', { exact: false }).waitFor();
   assert.doesNotMatch(await chat.innerText(), /确认后写入的新稿/);
-  assert.equal(await body.inputValue(), original);
-  assert.match(await page.locator('.workflow-card').innerText(), /^(?![\s\S]*请审阅本章稿件)/u);
+  assert.equal(await body.inputValue(), continued);
+  assert.doesNotMatch(await page.locator('.workflow-card').innerText(), /待审稿|通过审阅|请审阅本章稿件/u);
   await writeView.getByRole('button', { name: '关闭', exact: true }).click();
-  assert.equal(await body.inputValue(), original);
+  assert.equal(await body.inputValue(), continued);
   await writeCard.locator('[data-action="view-artifact"]').click();
   await writeView.getByText(written, { exact: true }).waitFor();
   assert.equal((await calls()).length, beforeWrite + 1, '写操作不自动连跑第二步');
@@ -332,8 +339,9 @@ try {
   const chapter = projectData.chapters.find(({ id }) => id === data.chapterId);
   assert.equal(await body.inputValue(), written);
   assert.equal(chapter.body, written);
-  assert.equal(chapter.history[0].body, original, '替换正文前保存旧正文到版本历史');
+  assert.equal(chapter.history[0].body, continued, '替换正文前保存旧正文到版本历史');
   assert.equal(chapter.history[0].label, '替换正文前');
+  assert.equal(chapter.history[1].body, original);
   assert.equal(chapter.beat, '合成章纲新内容。');
   assert.equal(chapter.pendingDraft, undefined);
   console.log('✓ 写：确认前不写入，确认后落库并立即结束本轮，保留现有替换语义');
@@ -413,7 +421,7 @@ async function runAssistantPaused() {
     const page = launched.page;
     const errors = launched.errors;
     await openHomeProject(page, '合成正式档暂停');
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.waitForSelector('.assistant-ball');
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('model:status');
@@ -426,7 +434,7 @@ async function runAssistantPaused() {
     });
     await page.reload();
     await openHomeProject(page, '合成正式档暂停');
-    await page.locator('.nav [data-value=write]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     if (!(await page.locator('#assistant-input').isVisible())) await page.click('.assistant-ball');
     await page.locator('#assistant-input').waitFor();
     const before = await page.evaluate(async () => (await window.zhijianDesktop.load()).value);
@@ -483,14 +491,11 @@ async function runAssistantResponses() {
     await page.locator('#model-key-input-pa').fill('synthetic-responses-key');
     await page.locator('#model-key-form-pa').getByRole('button', { name: '保存密钥', exact: true }).click();
     await page.getByText('密钥已保存。', { exact: true }).waitFor();
-    await page.locator('#model-key-input-gc').fill('synthetic-responses-gc-key');
-    await page.locator('#model-key-form-gc').getByRole('button', { name: '保存密钥', exact: true }).click();
-    await page.locator('[data-gateway="gc"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
     await page.locator('[data-gateway="bl"]').getByRole('radio', { name: '自定义密钥', exact: true }).check();
     await page.locator('#model-key-input-bl').fill('synthetic-responses-bl-key');
     await page.locator('#model-key-form-bl').getByRole('button', { name: '保存密钥', exact: true }).click();
     await page.locator('[data-gateway="bl"] .model-key-status').filter({ hasText: '已配置' }).waitFor();
-    await page.locator('.nav [data-value="write"]').click();
+    await page.locator('.nav [data-value="workbench"]').click();
     await page.click('.assistant-ball');
     await page.getByText('已配置 · 四条任务线路').waitFor();
     await page.fill('#assistant-input', prompt);

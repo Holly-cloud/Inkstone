@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
-import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
+import { openHomeProject, openPrepCard, openWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
 // 正式正文形态修复：命中 prose-check 后自动定向改写、整章复验，达到轮次上限才暂停。
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -66,10 +66,13 @@ try {
   await page.fill('[name="premise"]', '选择的代价');
   await page.getByRole('button', { name: '新建作品', exact: true }).click();
   await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
+  await openPrepCard(page);
   await page.getByRole('button', { name: '开始准备', exact: true }).click();
   await until('准备自动应用', (book) => book.production.phase === 'ready' && book.production.planVersion === 1);
-  await page.locator('.page-rail-item[data-value="results"]').click();
+  await openWorkbenchDrawer(page, 'results');
   await page.getByRole('button', { name: '去写正文', exact: true }).click();
+  await page.click('[data-action="wb-console-toggle"]');
+  await page.locator('.ai-control').waitFor();
 
   // 1) 命中两条形态规则 → 一次定向修复 → 整章复验通过 → 写入正本。
   await stub('prose-repair-slow');
@@ -80,13 +83,13 @@ try {
   await page.locator('.task-panel').waitFor();
   await page.locator('.task-panel .task-phase').filter({ hasText: '正在改写命中句段' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-repair-after-1424x921.png'), animations: 'disabled' });
-  const staged = await until('修复后进入待审稿', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.chapters[0].pendingDraft?.body));
-  const pending = staged.chapters[0];
-  assert.equal(pending.body, '', '通过审阅前不写正本');
-  assert.match(pending.pendingDraft.body, /他收起账本，转身往外走。/u);
-  assert.match(pending.pendingDraft.body, /他压低声音，把账本合上，屋里静了下来。/u);
-  assert.doesNotMatch(pending.pendingDraft.body, /不是来道歉的，是来收账的。/u);
-  assert.doesNotMatch(pending.pendingDraft.body, /声音不大却/u);
+  const repaired = await until('修复后自动应用正文', (book) => book.production.writingBatch?.state === 'done' && book.chapters[0].state === '已完成' && Boolean(book.chapters[0].body));
+  const pending = repaired.chapters[0];
+  assert.match(pending.body, /他收起账本，转身往外走。/u);
+  assert.match(pending.body, /他压低声音，把账本合上，屋里静了下来。/u);
+  assert.doesNotMatch(pending.body, /不是来道歉的，是来收账的。/u);
+  assert.doesNotMatch(pending.body, /声音不大却/u);
+  assert.equal(Object.hasOwn(pending, 'pendingDraft'), false);
   const repairRows = traces().filter((row) => row.task === 'formal-prose-repair');
   assert.equal(repairRows.length, 1);
   const repairInput = JSON.parse(repairRows[0].user);
@@ -98,18 +101,14 @@ try {
   assert.ok(repairRows[0].system.includes('只改写 targets 里命中规则的问题句段'));
   if (await page.locator('.task-panel').count()) await page.locator('.task-panel [data-action="close-task-panel"]').click();
   await page.locator('.task-panel').waitFor({ state: 'detached' });
-  await page.getByRole('complementary', { name: '写作控制台' }).getByRole('button', { name: '通过审阅' }).click();
-  const repaired = await until('通过审阅后写入正本', (book) => book.production.writingBatch?.state === 'done' && Boolean(book.chapters[0].body));
   const first = repaired.chapters[0];
   assert.equal(first.state, '已完成');
-  assert.match(first.body, /他收起账本，转身往外走。/u);
-  assert.match(first.body, /他压低声音，把账本合上，屋里静了下来。/u);
-  assert.doesNotMatch(first.body, /不是来道歉的，是来收账的。/u);
-  assert.doesNotMatch(first.body, /声音不大却/u);
   assert.equal(first.previousBody, undefined);
-  assert.equal(repaired.production.writingBatch.usedCalls, 4, '2 段正文 + 1 次修复 + 1 次审批提取');
+  assert.equal(repaired.production.writingBatch.usedCalls, 4, '2 段正文 + 1 次修复 + 1 次自动提取');
   assert.equal(repaired.production.writingBatch.chapterUsed, 0);
-  console.log('PASS 修复成功：命中→定向改写→复验进入待审稿→通过审阅写入正本，调用 4 次');
+  assert.equal(repaired.production.writingBatch.cursor, 1);
+  assert.ok(first.confirmedHandoff, '正文自动应用后自动提取交接');
+  console.log('PASS 修复成功：命中→定向改写→复验自动应用→自动提取写入资料，调用 4 次');
 
   // 2) 四轮修复仍不通过 → 暂停，且任务面板与批次原因完整列出全部未处理项。
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();

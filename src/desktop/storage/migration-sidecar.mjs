@@ -78,7 +78,7 @@ export function commitStagedSource(root, { projectId, sourceId, token, chapters,
   const dir = stagingDir(root);
   const meta = readJson(join(dir, token + '.json'));
   if (!meta) throw new Error('待保存的导入文件已失效，请重新选择 TXT。');
-  if (expectedSha && meta.sha256 !== expectedSha) throw new Error('所选旧书的 SHA-256 与旧书记录不一致；如需换书，请先删除旧书副本和分析结果。');
+  if (expectedSha && meta.sha256 !== expectedSha) throw new Error('所选旧书的 SHA-256 与旧书记录不一致；如需换书，请先删除旧书副本和 AI 读书结果。');
   const raw = readFileSync(join(dir, token + '.bin'));
   const { text } = decodeSourceBytes(new Uint8Array(raw));
   const normalized = text.replace(/^\ufeff/u, '');
@@ -88,8 +88,8 @@ export function commitStagedSource(root, { projectId, sourceId, token, chapters,
   const problem = validateChapterIndex(normalized, finalChapters);
   if (problem) throw new Error(problem);
   const effective = finalChapters.filter(item => !item.ignored);
-  if (!effective.length) throw new Error('至少保留一章参与分析。');
-  if (effective.length > 1000) throw new Error('参与分析的章节超过 1000 章上限，未保存。');
+  if (!effective.length) throw new Error('至少保留一章参与 AI 读书。');
+  if (effective.length > 1000) throw new Error('参与 AI 读书的章节超过 1000 章上限，未保存。');
   const target = sourceDir(root, projectId, sourceId);
   ensureDir(target);
   atomicWrite(join(target, 'source.txt'), normalized);
@@ -119,8 +119,8 @@ export function updateSourceIndex(root, projectId, sourceId, chapters) {
   const problem = validateChapterIndex(text, finalChapters);
   if (problem) throw new Error(problem);
   const effective = finalChapters.filter(item => !item.ignored);
-  if (!effective.length) throw new Error('至少保留一章参与分析。');
-  if (effective.length > 1000) throw new Error('参与分析的章节超过 1000 章上限，未保存。');
+  if (!effective.length) throw new Error('至少保留一章参与 AI 读书。');
+  if (effective.length > 1000) throw new Error('参与 AI 读书的章节超过 1000 章上限，未保存。');
   const stored = readJson(join(dir, 'chapters.json')) ?? {};
   writeJson(join(dir, 'chapters.json'), { ...stored, parserVersion: PARSER_VERSION, textSha256: sha256(Buffer.from(text, 'utf8')), chapters: finalChapters, updatedAt: new Date().toISOString() });
   const ref = readJson(join(dir, 'source-ref.json'));
@@ -194,7 +194,7 @@ export function removeSourceData(root, projectId, sourceId) {
 }
 
 function cachePath(root, projectId, sourceId, key) {
-  if (typeof key !== 'string' || !cacheKeyPattern.test(key)) throw new Error('旧书分析缓存标识无效。');
+  if (typeof key !== 'string' || !cacheKeyPattern.test(key)) throw new Error('AI 读书缓存标识无效。');
   return join(sourceDir(root, projectId, sourceId), 'analysis', key + '.json');
 }
 
@@ -205,7 +205,7 @@ export function cacheGet(root, projectId, sourceId, key) {
 
 export function cacheSet(root, projectId, sourceId, key, value) {
   const text = JSON.stringify(value);
-  if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new Error('旧书分析中间结果超过本机缓存上限。');
+  if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new Error('AI 读书中间结果超过本机缓存上限。');
   writeJson(cachePath(root, projectId, sourceId, key), value);
   return true;
 }

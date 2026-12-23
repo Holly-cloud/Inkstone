@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
 import { stages, workflowStages, chapterNumber, chapterLabel, chapterStatus, chapterMatches, makeChapter, writeBody, saveVersion } from '../src/chapters/chapter-model.js';
 import { threadStages, entryGroups, stageMove, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap, applyPlanProposal, payoffConflict, assistantSnapshot } from '../src/project/project-model.js';
-import { stageDraft, draftIsCurrent, queueDraft, approveChapter, draftContext, applyDraft } from '../src/manuscript/draft-workflow.js';
+import { stageDraft, draftIsCurrent, draftProblem, draftContext, applyGeneratedDraft } from '../src/manuscript/draft-workflow.js';
 import { protectedSecrets, activePosition } from '../src/foreshadowing/thread-context.js';
 
 function book() {
@@ -16,7 +16,7 @@ function chapterOf(project, id) {
 
 test('阶段常量与章节编号、标签、状态', () => {
   assert.deepEqual(stages, ['已规划', '写作中', '已完成']);
-  assert.deepEqual(workflowStages, ['已规划', '写作中', '待审阅', '已完成']);
+  assert.deepEqual(workflowStages, ['已规划', '写作中', '已完成']);
   assert.deepEqual(threadStages, ['待埋设', '已埋设', '已回收']);
   assert.deepEqual(entryGroups, ['人物', '世界观', '组织', '关系']);
   const project = book();
@@ -28,7 +28,7 @@ test('阶段常量与章节编号、标签、状态', () => {
   assert.equal(chapterStatus(chapterOf(project, 'deadletter')), '已规划');
   const pending = chapterOf(project, 'arrive');
   pending.pendingDraft = { kind: 'draft' };
-  assert.equal(chapterStatus(pending), '待审阅');
+  assert.equal(chapterStatus(pending), '写作中', '不再出现待审阅状态');
 });
 
 test('章节目录搜索：章号或章名', () => {
@@ -64,35 +64,39 @@ test('saveVersion 最多保留 30 条', () => {
   assert.equal(chapter.history[0].label, '快照 34');
 });
 
-test('待审稿：依据未变且没有泄漏真相时才有效', () => {
+test('生成稿件：依据未变且没有泄漏真相时才有效', () => {
   const project = book();
   const chapter = chapterOf(project, 'arrive');
   const proposal = stageDraft(project, chapter, '石阶上有一道还没干的水痕。');
   assert.equal(proposal.kind, 'draft');
   assert.equal(proposal.body, chapter.body + '\n\n' + proposal.after);
   assert.equal(draftIsCurrent(project, chapter, proposal), true);
-  assert.equal(queueDraft(project, chapter, proposal), true);
-  assert.equal(queueDraft(project, chapter, stageDraft(project, chapter, '第二份。')), false, '已有待审稿时不再排队');
+  assert.equal(draftProblem(project, chapter, proposal), '');
+  assert.equal(applyGeneratedDraft(project, chapter, proposal), true);
+  assert.equal(chapter.state, '已完成');
+  assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
 
   const leaked = stageDraft(project, chapter, protectedSecrets(project, chapter)[0]);
   assert.equal(draftIsCurrent(project, chapter, leaked), false, '含未揭晓真相的稿件无效');
 
+  const stale = stageDraft(project, chapter, '第二份。');
   writeBody(chapter, chapter.body + '她又看了一眼。');
-  assert.equal(draftIsCurrent(project, chapter, proposal), false, '正文变了之后旧稿失效');
-  assert.equal(applyDraft(project, proposal), false, '失效的稿件不会被应用');
+  assert.equal(draftIsCurrent(project, chapter, stale), false, '正文变了之后旧稿失效');
+  assert.throws(() => applyGeneratedDraft(project, chapter, stale), /依据已变化|未写入正文/u);
 });
 
-test('通过审阅：写入待审稿并把章节标为已完成', () => {
+test('自动应用：生成完成直接写入正文并把章节标为已完成，旧稿进版本历史', () => {
   const project = book();
   const chapter = chapterOf(project, 'arrive');
-  queueDraft(project, chapter, stageDraft(project, chapter, '石阶上有一道还没干的水痕。'));
-  assert.equal(approveChapter(project, chapter), true);
-  assert.equal(chapter.pendingDraft, undefined);
+  const before = chapter.body;
+  applyGeneratedDraft(project, chapter, stageDraft(project, chapter, '石阶上有一道还没干的水痕。'));
+  assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
   assert.equal(chapter.state, '已完成');
   assert.ok(chapter.body.endsWith('石阶上有一道还没干的水痕。'));
-  assert.equal(chapter.history[0].label, '采纳 AI 稿件前');
+  assert.equal(chapter.history[0].body, before);
+  assert.equal(chapter.history[0].label, 'AI 写入前');
   const empty = chapterOf(project, 'deadletter');
-  assert.equal(approveChapter(project, empty), false);
+  assert.throws(() => applyGeneratedDraft(project, empty, stageDraft(project, empty, '')), /为空|未写入正文/u);
 });
 
 test('protectedSecrets 与 activePosition：回收之前不揭晓', () => {

@@ -144,7 +144,7 @@ function contentFor(book, drawer, ctx) {
     const profile = vm?.profile ?? {};
     const chips = BP_SECTIONS.map(([key, name]) => '<button type="button" class="prep-chip" data-action="prep-drawer" data-drawer="blueprint" data-section="' + key + '" aria-pressed="' + (key === section) + '">' + escape(name) + ' · ' + bpSummary(vm, key) + '</button>').join('');
     return {
-      eyebrow: '参考旧书写新书 · 分析旧书 · 已确认内容（只能查看）',
+      eyebrow: '参考旧书写新书 · AI 读书 · 已确认内容（只能查看）',
       title: '旧书结构 · ' + label,
       html: '<p class="prep-drawer-lead">旧书结构共 ' + (profile.structure?.segments?.length ?? 0) + ' 个剧情段落、' + (profile.rhythm?.chapters?.length ?? 0) + ' 章起伏与悬念、' + (profile.payoffChains?.length ?? 0) + ' 条读者期待与回报、' + (profile.roleSlots?.length ?? 0) + ' 个角色作用、' + (profile.knowledge?.gaps?.length ?? 0) + ' 条读者多知道的事。旧书原文与分章索引保持只读。</p>'
         + '<div class="prep-chip-row">' + chips + '</div>' + blueprintBody(vm, section)

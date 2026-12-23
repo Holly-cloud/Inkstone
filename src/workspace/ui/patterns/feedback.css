@@ -1,2 +1,13 @@
 .workflow-feedback { font-size: var(--size-small); overflow-wrap: anywhere; color: var(--color-warning-ink); background: var(--color-warning-soft); padding: 6px 8px; border-radius: 7px; margin-top: 7px; }
+.ui-notice { display: grid; gap: 4px; margin: 0; padding: 9px 12px; border: 1px solid var(--rule); border-radius: 12px; background: #faf8f5; color: var(--muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.ui-notice strong { color: var(--ink); font-weight: 650; }
+.ui-notice ul { display: grid; gap: 3px; margin: 0; padding-left: 18px; }
+.ui-notice[data-tone="info"] { border-color: #e3d9f0; background: #faf8fd; color: var(--muted); }
+.ui-notice[data-tone="warn"] { border-color: #f0dfc4; background: #fffaf2; color: var(--color-warning-ink); }
+.ui-notice[data-tone="warn"] strong { color: var(--color-warning-ink); }
+.ui-notice[data-tone="danger"] { border-color: #ebcfc9; background: #fff7f5; color: var(--color-danger-ink); }
+.ui-notice[data-tone="danger"] strong { color: var(--color-danger-ink); }
+.ui-notice[data-tone="success"] { border-color: #c9dfd2; background: #f4faf6; color: var(--color-success-ink); }
+.ui-notice[data-tone="success"] strong { color: var(--color-success-ink); }
+
 .toast { position: fixed; right: max(30px, calc((100% - 1328px) / 2)); bottom: 71px; z-index: 6; max-width: calc(100% - 36px); border: 1px solid #fff; background: #f8f3fe; color: var(--accent-strong); border-radius: var(--control-radius); padding: 8px 12px; font-size: var(--size-small); box-shadow: 0 6px 22px #30274125; }

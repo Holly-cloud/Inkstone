@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { seed } from '../src/project/example-project.js';
 import { parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
 import { openStore } from '../src/desktop/storage/store.mjs';
-import { stageDraft, queueDraft, draftIsCurrent, approveChapter, applyDraft } from '../src/manuscript/draft-workflow.js';
+import { stageDraft, applyGeneratedDraft } from '../src/manuscript/draft-workflow.js';
 import { techniquesOf } from '../src/techniques/model.mjs';
 import { readData, validateTool, responsesTools, nativeReadPlan } from '../src/assistant/tools.js';
 import { assistantSnapshot } from '../src/project/project-model.js';
@@ -42,27 +42,41 @@ test('备份导入：旧作品无 techniques 默认关闭；新字段只留抽�
   assert.equal(exported.includes('原文短引'), false, '导出备份只含抽象卡');
 });
 
-test('备份导入保留待审稿的技法摘要、使用记录与原创性提示；自由档重写候选允许整章替换正文', () => {
+test('备份导入保留自动应用后的正文与技法使用记录；旧待审稿备份迁移后保留使用记录与原创性提示', () => {
   const book = structuredClone(seed.projects[0]);
   book.techniques = { version: 1, enabled: true, cards: [card('tech-1', '公开验伪反打')], chapterOverrides: {} };
-  const chapter = book.chapters.find((item) => !item.pendingDraft);
+  const chapter = book.chapters[0];
   const originalBody = chapter.body;
   const rewrite = stageDraft(book, chapter, '整章重写后的干净正文。', 2, { rewrite: true });
   assert.equal(rewrite.rewrite, true);
   assert.equal(rewrite.body, '整章重写后的干净正文。');
-  assert.equal(queueDraft(book, chapter, rewrite), true);
-  assert.equal(chapter.pendingDraft.techniquesUsed[0].title, '公开验伪反打');
-  assert.ok(chapter.pendingDraft.techniqueDigest);
-  chapter.pendingDraft.originality = { findings: [{ level: 'ack', rule: 'originality-avoid', paragraph: 1, excerpt: '范本禁词', matched: 4, message: '提示' }], acks: { key: '理由' } };
+  assert.equal(applyGeneratedDraft(book, chapter, rewrite), true);
+  assert.equal(chapter.techniquesUsed[0].title, '公开验伪反打');
+  assert.equal(chapter.body, '整章重写后的干净正文。');
+  assert.equal(chapter.history[0].body, originalBody);
   const restored = roundTrip(book);
   const restoredChapter = restored.chapters.find((item) => item.id === chapter.id);
-  assert.equal(restoredChapter.pendingDraft.rewrite, true);
-  assert.equal(restoredChapter.pendingDraft.body, '整章重写后的干净正文。');
-  assert.equal(restoredChapter.pendingDraft.techniquesUsed[0].id, 'tech-1');
-  assert.equal(restoredChapter.pendingDraft.techniqueDigest, chapter.pendingDraft.techniqueDigest);
-  assert.equal(restoredChapter.pendingDraft.originality.acks.key, '理由');
-  assert.equal(restoredChapter.body, originalBody);
+  assert.equal(restoredChapter.body, '整章重写后的干净正文。');
+  assert.equal(restoredChapter.state, '已完成');
+  assert.equal(restoredChapter.techniquesUsed[0].id, 'tech-1');
+  assert.equal(restoredChapter.history[0].body, originalBody);
+  assert.equal(Object.hasOwn(restoredChapter, 'pendingDraft'), false);
   assert.deepEqual(restored.techniques.cards[0].avoid, ['范本禁词']);
+
+  const legacy = structuredClone(seed.projects[0]);
+  legacy.techniques = { version: 1, enabled: true, cards: [card('tech-1', '公开验伪反打')], chapterOverrides: {} };
+  const oldChapter = legacy.chapters[0];
+  const oldBody = oldChapter.body;
+  oldChapter.pendingDraft = { kind: 'draft', projectId: legacy.id, chapterId: oldChapter.id, revision: oldChapter.version, context: '{}', contextVersion: 2,
+    rewrite: true, after: '旧待审稿正文。', body: '旧待审稿正文。', techniquesUsed: rewrite.techniquesUsed,
+    originality: { findings: [{ level: 'ack', rule: 'originality-avoid', paragraph: 1, excerpt: '范本禁词', matched: 4, message: '提示' }], acks: { key: '理由' } } };
+  const migrated = roundTrip(legacy).chapters[0];
+  assert.equal(migrated.body, '旧待审稿正文。');
+  assert.equal(migrated.state, '已完成');
+  assert.equal(migrated.history[0].body, oldBody);
+  assert.equal(migrated.techniquesUsed[0].id, 'tech-1');
+  assert.equal(migrated.originality.acks.key, '理由');
+  assert.equal(Object.hasOwn(migrated, 'pendingDraft'), false);
 });
 
 test('独立表：范本原文与证据短引存 SQLite 独立表，删除范本连带清证据但库版本不变', () => {

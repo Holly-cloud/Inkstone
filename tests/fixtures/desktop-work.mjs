@@ -17,17 +17,55 @@ export async function openHomeProject(page, title) {
   await page.waitForSelector('.topbar');
 }
 
-// 顶部只剩写作准备、正文、模型线路；大纲、资料、伏笔从写作准备的「故事资料」卡进入。
-export async function openPage(page, key) {
-  const nav = page.locator('.nav [data-value="' + key + '"]');
-  if (await nav.count()) { await nav.click(); return; }
-  if (!(await page.locator('.page-rail-item[data-action="prep-group"]').count())) await page.locator('.nav [data-value="project"]').click();
-  const entry = page.locator('[data-action="navigate"][data-value="' + key + '"]');
-  if (!(await entry.count())) await page.locator('.page-rail-item[data-value="library"]').click();
-  await entry.first().click();
+// 写作台次级抽屉：从「上游筹备与生成过程」入口打开准备进度 / 生成结果 / 作品资料 / 旧书参考。
+export async function ensureWorkbench(page) {
+  if (!(await page.locator('.wb').count())) {
+    const nav = page.locator('.nav [data-value="workbench"]');
+    if (await nav.count()) await nav.click();
+    else await page.getByRole('button', { name: '写作台', exact: true }).click();
+  }
+  await page.locator('.wb').waitFor();
 }
 
-// 导入全新作品；使用熟悉的合成段落保留焦点句、伏笔等现有断言。
+export async function closeWorkbenchDrawer(page) {
+  if (!(await page.locator('.wb-overlay').count())) return;
+  await page.keyboard.press('Escape');
+  await page.locator('.wb-overlay').first().waitFor({ state: 'detached' });
+}
+
+export async function openWorkbenchDrawer(page, key) {
+  await ensureWorkbench(page);
+  await closeWorkbenchDrawer(page);
+  const fold = page.locator('.wb-upstream');
+  if (await fold.count() && !(await page.locator('.wb-upstream[open]').count())) await page.locator('.wb-upstream > summary').first().click();
+  const button = page.locator('[data-action="wb-secondary"][data-value="' + key + '"]').first();
+  await button.click();
+  const drawer = page.locator('.wb-secondary-drawer');
+  await drawer.waitFor();
+  await page.waitForTimeout(30);
+  return drawer;
+}
+
+// 从旧「写作准备」页迁移的测试常用入口：打开准备进度并等进度卡出现。
+export async function openPrepCard(page) {
+  await openWorkbenchDrawer(page, 'prep');
+  const card = page.locator('#formal-preparation-card');
+  await card.waitFor();
+  return card;
+}
+
+// 导航到基础页面（大纲/资料/伏笔从次级抽屉里的入口进入）。
+export async function openPage(page, key) {
+  if (key === 'project' || key === 'write') key = 'workbench';
+  const nav = page.locator('.nav [data-value="' + key + '"]');
+  if (await nav.count()) { await nav.click(); return; }
+  if (!(await page.locator('.wb').count())) await page.locator('.nav [data-value="workbench"]').click();
+  let entry = page.locator('.wb-drawer [data-action="navigate"][data-value="' + key + '"]');
+  if (!(await entry.count())) { await openWorkbenchDrawer(page, 'library'); entry = page.locator('.wb-drawer [data-action="navigate"][data-value="' + key + '"]'); }
+  if (await entry.count()) { await entry.first().click(); return; }
+  await page.keyboard.press('Escape');
+}
+
 export async function importDesktopFixture(app, page, work, prepare = () => {}) {
   const book = structuredClone(seed.projects[0]);
   book.id = desktopFixtureId;

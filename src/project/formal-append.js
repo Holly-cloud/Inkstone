@@ -1,7 +1,7 @@
 import { failureError } from '../model-access/failures.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { id, makeChapter } from '../chapters/chapter-model.js';
-import { buildPlannedHandoffs, formalApprovalFingerprint, refreshWritingChecks } from './formal-writing.js';
+import { buildPlannedHandoffs, refreshWritingChecks } from './formal-writing.js';
 import { formalCopyErrors } from './formal-copy.js';
 import { formalBasis, mergePlanThreads, validatePlanStructure } from './formal-production.js';
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
@@ -14,11 +14,11 @@ const canonical = value => String(value ?? '').normalize('NFKC').trim().replace(
 export const appendOpenThreads = book => book.threads.filter(thread => thread.status !== '已回收');
 
 const tailOf = book => book.chapters.at(-1);
-const tailReady = tail => Boolean(tail) && tail.state === '已完成' && !tail.pendingDraft && !tail.recheck?.some(row => row.hard);
+const tailReady = tail => Boolean(tail) && tail.state === '已完成' && !tail.recheck?.some(row => row.hard);
 
 export function appendBaseline(book, purpose = '') {
   const tail = tailOf(book);
-  if (!tailReady(tail)) throw new Error('尾章尚未通过审阅或存在硬冲突，请先处理后再追加。');
+  if (!tailReady(tail)) throw new Error('尾章尚未完成或存在硬冲突，请先处理后再追加。');
   const open = appendOpenThreads(book);
   return {
     summary: tail.body.slice(-600),
@@ -122,11 +122,11 @@ export function validateAppendPlan(book) {
   const fail = (ok, message) => { if (!ok) errors.add(message); };
   const tail = book.chapters.find(chapter => chapter.id === append.baseTailId);
   fail(append.basePlanVersion === p.planVersion, '追加基线计划版本已变化，请重新计算基线。');
-  fail(Boolean(tail) && tail.state === '已完成' && tail.version === append.baseTailVersion && !tail.recheck?.some(row => row.hard), '尾章版本已变化或未通过审阅，基线失效，请重新计算。');
+  fail(Boolean(tail) && tail.state === '已完成' && tail.version === append.baseTailVersion && !tail.recheck?.some(row => row.hard), '尾章版本已变化或尚未完成，基线失效，请重新计算。');
   fail(append.outlines.length === append.requestedCount && append.chapterIds.length === append.requestedCount && append.outlines.every((outline, index) => outline?.id === append.chapterIds[index]), '追加章数与每章写作安排不匹配。');
   fail(append.chapterIds.every(chapterId => {
     const chapter = book.chapters.find(item => item.id === chapterId);
-    return chapter && chapter.state === '已规划' && !chapter.body.trim() && !chapter.pendingDraft && !chapter.history.length && !chapter.adoption;
+    return chapter && chapter.state === '已规划' && !chapter.body.trim() && !chapter.history.length && !chapter.adoption;
   }), '追加章节已被改动，请取消后重新开始。');
   const merged = { ...p.plan, kind: 'append', outlines: [...p.plan.outlines, ...append.outlines], segments: [...p.plan.segments, ...append.segments], volumes: [...(p.plan.volumes ?? []), ...(append.volumes ?? [])] };
   validatePlanStructure(book, merged, book.chapters.map(chapter => chapter.id), errors);
@@ -177,14 +177,6 @@ export function releaseAppendPlan(book, fingerprint) {
   for (const chapter of book.chapters) chapter.planVersion = planVersion;
   p.plan = plan;
   p.append = null;
-  // 无关章节的待审稿只跟随计划版本；受影响章节的指纹变化后仍按过期处理。
-  for (const chapter of book.chapters) {
-    const draft = chapter.pendingDraft;
-    if (!draft) continue;
-    let fp = '';
-    try { fp = formalApprovalFingerprint(book, chapter); } catch { fp = ''; }
-    if (fp && fp === draft.inputFingerprint) draft.planVersion = planVersion;
-  }
   if (p.writingBatch?.state === 'paused' && p.writingBatch.planVersion !== planVersion) {
     p.writingBatch.state = 'closed';
     p.writingBatch.parts = [];
@@ -199,7 +191,7 @@ export function cancelAppend(book) {
   const p = book.production, append = p?.append;
   if (!append) return false;
   const removable = new Set(append.chapterIds);
-  if (book.chapters.some(chapter => removable.has(chapter.id) && (chapter.body.trim() || chapter.pendingDraft || chapter.history.length || chapter.adoption))) throw new Error('追加章节已有正文或候选，不能直接取消。');
+  if (book.chapters.some(chapter => removable.has(chapter.id) && (chapter.body.trim() || chapter.history.length || chapter.adoption))) throw new Error('追加章节已有正文，不能直接取消。');
   book.chapters = book.chapters.filter(chapter => !removable.has(chapter.id));
   p.targetCount = book.chapters.length;
   p.append = null;

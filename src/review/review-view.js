@@ -164,7 +164,7 @@ function proposalCard(entry, ui) {
   return html + '</article>';
 }
 
-/** 待审区里的「修订提案」：与原有的「待审稿」共用同一个入口。 */
+/** 审阅区里的「修订提案」：与批注共用同一个入口。 */
 export function reviewProposals(pending, ui) {
   if (!pending?.proposals?.length) return '';
   let html = `<section class="review-proposals" aria-label="修订提案"><h3>修订提案 <small>${pending.proposals.length}</small></h3>`;

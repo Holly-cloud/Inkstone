@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runTrial, trialProject, trialTask } from '../src/project/trial-production.js';
-import { approveChapter } from '../src/manuscript/draft-workflow.js';
 import { lineFor } from '../src/model-access/routes.js';
 
 const fresh = () => trialProject({ title: '合成', genre: '', intro: '', guide: '' }, 3);
@@ -19,7 +18,7 @@ const body = [
 ].join('');
 const signal = () => new AbortController().signal;
 
-test('试用按配置逐章备简纲，不读未审正文，重启不再请求已落盘章节', async () => {
+test('试用按配置逐章备简纲，完成后自动写入正文，重启不再请求已落盘章节', async () => {
   let book = fresh();
   let snapshot;
   const seen = [];
@@ -33,8 +32,10 @@ test('试用按配置逐章备简纲，不读未审正文，重启不再请求�
   } };
   await assert.rejects(runTrial(book, options), /模拟失败/);
   assert.equal(snapshot.production.next, 1);
-  assert.equal(snapshot.chapters[0].pendingDraft.after, body);
-  assert.equal(snapshot.chapters[1].pendingDraft, undefined);
+  assert.equal(snapshot.chapters[0].body, body);
+  assert.equal(snapshot.chapters[0].state, '已完成');
+  assert.equal(Object.hasOwn(snapshot.chapters[0], 'pendingDraft'), false);
+  assert.equal(snapshot.chapters[1].body, '');
   assert.equal(snapshot.chapters[2].beat, '');
   assert.equal(snapshot.entries.length, 1);
   book = structuredClone(snapshot);
@@ -42,18 +43,18 @@ test('试用按配置逐章备简纲，不读未审正文，重启不再请求�
   await runTrial(book, options);
   assert.deepEqual(seen, [1, '重启', 2, 3]);
   for (const chapter of book.chapters) {
-    assert.equal(chapter.body, '');
-    assert.ok(approveChapter(book, chapter));
+    assert.equal(chapter.body, body);
+    assert.equal(chapter.state, '已完成');
     assert.equal(chapter.version, 1);
-    assert.equal(chapter.history[0].body, '');
+    assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
   }
 });
 
-test('取消后的迟到回包和存储失败都不提交候选稿', async () => {
+test('取消后的迟到回包和存储失败都不写入正文', async () => {
   const book = fresh();
   const controller = new AbortController();
   await assert.rejects(runTrial(book, { signal: controller.signal, save: async () => {}, generate: async () => { controller.abort(); return body; } }), { name: 'AbortError' });
   await assert.rejects(runTrial(book, { signal: signal(), generate: async () => body, save: async (rollback) => { if (rollback) { rollback(); throw new Error('写入失败'); } } }), /写入失败/);
   assert.equal(book.production.next, 0);
-  assert.ok(book.chapters.every((chapter) => !chapter.body && !chapter.pendingDraft));
+  assert.ok(book.chapters.every((chapter) => !chapter.body && !Object.hasOwn(chapter, 'pendingDraft')));
 });

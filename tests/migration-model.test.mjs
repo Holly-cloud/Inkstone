@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { migrationProject, isMigrationProject, migrationStage, migrationStepOf, estimateMigrationCalls, buildExtractBatches, normalizeProfile, confirmProfile, profileHash, profileBytes, filterProfileByDropped, checkProfileLeak, checkCandidateBody, checkPlanLeak, computeChapterTargets, bindChapterTargets, normalizeSettings, normalizeMappingDraft, mappingFingerprint, migrationReadyFor, buildMigrationBrief, formalBasisSuffix, rhythmComparison, forbiddenTerms, stableHash, currentMigrationCheck, migrationCallLimitFor, migrationSourceCostNote, PROFILE_LIMITS } from '../src/book-migration/migration-model.mjs';
+import { migrationProject, isMigrationProject, migrationStage, migrationStepOf, migrationStepDone, MIGRATION_STEP_LABELS, estimateMigrationCalls, buildExtractBatches, migrationAnalysisStatus, normalizeProfile, confirmProfile, profileHash, profileBytes, filterProfileByDropped, checkProfileLeak, checkCandidateBody, checkPlanLeak, computeChapterTargets, bindChapterTargets, normalizeSettings, normalizeMappingDraft, mappingFingerprint, migrationReadyFor, buildMigrationBrief, formalBasisSuffix, rhythmComparison, forbiddenTerms, stableHash, currentMigrationCheck, migrationCallLimitFor, migrationSourceCostNote, PROFILE_LIMITS, SETTINGS_AI_FIELDS, SETTINGS_LIMITS, SETTINGS_IDEA_LIMIT, settingsMissingAiFields, validateAiSettingsReply } from '../src/book-migration/migration-model.mjs';
 import { formalBasis, formalProject, validateFormalPlan, inspectFormalReply, nextFormalRequest, formalInput, formalPreparationCallsForCount, formalCount } from '../src/project/formal-production.js';
 
 const chaptersOf = (counts, { ignored = [] } = {}) => {
@@ -76,6 +76,13 @@ test('迁书阶段派生与目标同步（遵循原书规模按有效章数）',
   assert.equal(migrationStepOf('confirmed'), 4);
   book.migration.source.copyState = 'cleared';
   assert.equal(migrationStage(book), 'confirmed');
+  // 步骤条完成态只看真实阶段，与当前浏览步无关
+  assert.deepEqual([...MIGRATION_STEP_LABELS], ['导入旧书', 'AI 读书', '新书设定', '准备与写作']);
+  assert.deepEqual([1, 2, 3, 4].map(n => migrationStepDone('import', n)), [false, false, false, false]);
+  assert.deepEqual([1, 2, 3, 4].map(n => migrationStepDone('parsed', n)), [true, false, false, false]);
+  assert.deepEqual([1, 2, 3, 4].map(n => migrationStepDone('analyzed', n)), [true, true, false, false]);
+  assert.deepEqual([1, 2, 3, 4].map(n => migrationStepDone('confirmed', n)), [true, true, true, false]);
+  assert.deepEqual([1, 2, 3, 4].map(n => migrationStepDone('cleared', n)), [false, false, false, false], '只删旧书副本而未确认结构时不算已完成导入');
 });
 
 test('抽取分片：超长章切片并带重叠，预算随分片增加，单独预算公式稳定', () => {
@@ -92,7 +99,7 @@ test('抽取分片：超长章切片并带重叠，预算随分片增加，单�
   for (const batch of longPieces) assert.ok(batch.pieces[0].end - batch.pieces[0].start <= 30000);
   const estimate = estimateMigrationCalls(chapters);
   assert.equal(estimate.extract, 5);
-  assert.ok(estimate.callLimit > estimate.estimated);
+  assert.equal('callLimit' in estimate, false, '不再按章节估算本地次数上限');
   assert.equal(estimate.effectiveChapters, 4);
   const ignored = chaptersOf([20000, 20000, 20000], { ignored: [0] });
   assert.equal(estimateMigrationCalls(ignored).extract, 2);
@@ -239,4 +246,158 @@ test('兑现间隔对照按区间覆盖章数或单值解析，不把章号区�
   const value = Number(line.match(/每隔 (\d+) 章/u)[1]);
   assert.ok(value >= 2 && value <= 8, line);
 });
+test('分析阶段与进度：准备、抽取、合并、抽象与完成', () => {
+  assert.deepEqual(migrationAnalysisStatus(null), { stage: 'prepare', phase: '准备 AI 读书', percent: 0, done: 0, total: 0 });
+  const running = { state: 'running', progress: { stage: 'extract', extract: { done: 0, total: 3 } } };
+  let status = migrationAnalysisStatus(running);
+  assert.equal(status.phase, '抽取第 1/3 批');
+  assert.equal(status.percent, 0);
+  running.progress.extract.done = 2;
+  status = migrationAnalysisStatus(running);
+  assert.equal(status.phase, '抽取第 3/3 批');
+  assert.equal(status.percent, 40);
+  running.progress.stage = 'merge'; running.progress.extract.done = 3; running.progress.merge = { done: 0, total: 2 };
+  status = migrationAnalysisStatus(running);
+  assert.equal(status.phase, '合并笔记（第 1/2 批）');
+  assert.equal(status.percent, 60);
+  running.progress.merge.done = 1;
+  status = migrationAnalysisStatus(running);
+  assert.equal(status.phase, '合并笔记（第 2/2 批）');
+  assert.equal(status.percent, 73);
+  running.progress.stage = 'abstract';
+  status = migrationAnalysisStatus(running);
+  assert.equal(status.phase, '抽象旧书结构');
+  assert.equal(status.percent, 85);
+  running.progress.abstract = { done: 1, total: 1 }; running.state = 'done';
+  status = migrationAnalysisStatus(running);
+  assert.equal(status.phase, 'AI 读书完成');
+  assert.equal(status.percent, 100);
+});
 function booksAreNoop() { return true; }
+
+const AI_SETTINGS_GOOD = {
+  newGenre: '契约奇幻悬疑',
+  premise: '记忆会流失的修复师沈砚在契约城靠公开校验复原被篡改的旧约：总署以封档权压住师父留下的残缺契约，他每复原一条就要失去一段私人记忆；中段他借行会听证会逼出篡改者亲手验印，代价是失去关于师妹的最后记忆；结局旧案翻案、行会独立，但更高层追查他，他带着空白记忆继续查新案。',
+  worldDirection: '契约城的力量来自可验证的契约记录：每次动用契约都要支付一段可追溯的记忆，记录被篡改则力量反噬；校验仪式必须在公开场合由双方亲手验印，因此权力斗争围绕档案与见证人展开。',
+  protagonist: '开局是修复行会的年轻抄录员沈砚，因师父失踪被当成不合格的抄录员，最想查清师父留下的残缺契约；他记性极好却因每次校验失去记忆，最初被总署限时审查。',
+  characters: '沈砚（主角功能位）：抄录员，想查清师父旧案，阻碍是记忆流失与总署封档，从谨慎抄录到主动公开对抗。陆衡（对手功能位）：总署审查官，想保住秩序与职位，阻碍是记录被当众复原，从强硬审查到被迫承认。',
+};
+
+test('AI 填写新书设定：只补空白字段并严格校验必填、长度、空泛、规避词与旧书重合', () => {
+  assert.deepEqual(SETTINGS_AI_FIELDS, ['newGenre', 'premise', 'worldDirection', 'protagonist', 'characters']);
+  // 核心创意是作者短输入，纳入设定规范化但不属于 AI 补全字段，只写创意时五个详细字段仍视为空白
+  const withIdea = normalizeSettings({ idea: '  失忆修复师在公开校验中复原被篡改的契约  ', newGenre: '奇幻' });
+  assert.equal(withIdea.idea, '失忆修复师在公开校验中复原被篡改的契约');
+  assert.equal(withIdea.premise, '');
+  assert.equal(normalizeSettings({ idea: '长'.repeat(SETTINGS_IDEA_LIMIT + 20) }).idea.length, SETTINGS_IDEA_LIMIT);
+  assert.equal(SETTINGS_AI_FIELDS.includes('idea'), false);
+  assert.deepEqual(settingsMissingAiFields(withIdea), ['premise', 'worldDirection', 'protagonist', 'characters']);
+  assert.deepEqual(settingsMissingAiFields({ newGenre: '奇幻', protagonist: '作者已写' }), ['premise', 'worldDirection', 'characters']);
+  const ok = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, strategy: '忽略额外字段' } });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(Object.keys(ok.settings).sort(), [...SETTINGS_AI_FIELDS].sort());
+  assert.equal(ok.settings.newGenre, AI_SETTINGS_GOOD.newGenre);
+  assert.equal('strategy' in ok.settings, false);
+  // 只请求空白字段时只返回这些字段，模型多给的字段不会混进来
+  const partial = validateAiSettingsReply({ result: { settings: { ...AI_SETTINGS_GOOD } } }, { requested: ['premise', 'worldDirection'] });
+  assert.equal(partial.ok, true);
+  assert.deepEqual(Object.keys(partial.settings).sort(), ['premise', 'worldDirection']);
+  const missing = validateAiSettingsReply({ settings: { newGenre: '奇幻' } }, { requested: ['newGenre', 'premise'] });
+  assert.equal(missing.ok, false);
+  assert.match(missing.reason, /缺少「新书的主线与结局」/);
+  assert.equal(missing.settings, null);
+  const empty = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, protagonist: '   ' } }, { requested: ['protagonist'] });
+  assert.equal(empty.ok, false);
+  assert.match(empty.reason, /为空或不是文字/);
+  const nonText = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, characters: ['角色'] } }, { requested: ['characters'] });
+  assert.equal(nonText.ok, false);
+  const overlong = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, premise: '长'.repeat(SETTINGS_LIMITS.premise + 1) } }, { requested: ['premise'] });
+  assert.equal(overlong.ok, false);
+  assert.match(overlong.reason, /超过 2400 字上限/);
+  const generic = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, premise: '热血励志' } }, { requested: ['premise'] });
+  assert.equal(generic.ok, false);
+  assert.match(generic.reason, /过于空泛/);
+  const repeated = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, worldDirection: '规则重复。'.repeat(40) } }, { requested: ['worldDirection'] });
+  assert.equal(repeated.ok, false);
+  assert.match(repeated.reason, /重复空泛/);
+  const forbidden = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, premise: AI_SETTINGS_GOOD.premise + '旧书里的青岚宗再次登场。' } }, { requested: ['premise'], forbidden: ['青岚宗'] });
+  assert.equal(forbidden.ok, false);
+  assert.match(forbidden.reason, /包含不想保留的内容「青岚宗」/);
+  const source = '古老宗门青岚宗里，少年林阿九握紧木剑，在演武场上迎战强敌。';
+  const overlap = validateAiSettingsReply({ settings: { ...AI_SETTINGS_GOOD, premise: AI_SETTINGS_GOOD.premise + '少年林阿九握紧木剑，在演武场上迎战强敌。' } }, { requested: ['premise'], sourceText: source });
+  assert.equal(overlap.ok, false);
+  assert.match(overlap.reason, /与旧书原文重合/);
+  const badShape = validateAiSettingsReply(['不是对象']);
+  assert.equal(badShape.ok, false);
+  assert.match(badShape.reason, /格式无效/);
+  assert.equal(validateAiSettingsReply({ settings: {} }, { requested: [] }).ok, false);
+});
+
+test('新书设定归一化稳健：数组、对象、单数键与别名都保留有效内容且不静默清空', () => {
+  const draft = normalizeMappingDraft({
+    result: {
+      conflict: ['家族被诬陷', '旧案重启'],
+      solution: '当众校验契约',
+      cost: { text: '每复原一条失去一段记忆' },
+      consequence: [{ text: '旧案翻案' }, { text: '总署追查主角' }],
+      worldRule: ['契约力量以记忆为燃料', '公开场合双方亲手验印才生效'],
+      character: [{ name: '沈砚', goal: '查清旧案', block: '记忆流失', growth: '主动对抗' }, '陆衡|保住职位|记录被复原|被迫承认'],
+      payoff_design: [{ chain_id: 'payoff-1', hook: '被当众质疑', tension: '限时校验', reward: '复原契约链', escalation: '获得禁档资格' }],
+      note: ['重设冲突成因', '保留代价'],
+    },
+  });
+  assert.equal(draft.conflict, '家族被诬陷\n旧案重启');
+  assert.equal(draft.solutions, '当众校验契约');
+  assert.equal(draft.costs, '每复原一条失去一段记忆');
+  assert.equal(draft.consequences, '旧案翻案\n总署追查主角');
+  assert.deepEqual(draft.worldRules, ['契约力量以记忆为燃料', '公开场合双方亲手验印才生效']);
+  assert.equal(draft.characters.length, 2);
+  assert.equal(draft.characters[0].name, '沈砚');
+  assert.equal(draft.characters[0].motivation, '查清旧案');
+  assert.equal(draft.characters[0].obstacle, '记忆流失');
+  assert.equal(draft.characters[0].arc, '主动对抗');
+  assert.equal(draft.characters[1].slotId, '陆衡');
+  assert.equal(draft.characters[1].name, '保住职位');
+  assert.equal(draft.payoffDesign[0].chainId, 'payoff-1');
+  assert.equal(draft.payoffDesign[0].setup, '被当众质疑');
+  assert.equal(draft.payoffDesign[0].pressure, '限时校验');
+  assert.equal(draft.payoffDesign[0].payoff, '复原契约链');
+  assert.equal(draft.payoffDesign[0].upgrade, '获得禁档资格');
+  assert.equal(draft.notes, '重设冲突成因\n保留代价');
+
+  // 单值字符串列表、数字、对象值别名与嵌套 reconstruction/result 包装
+  const simple = normalizeMappingDraft({
+    reconstruction: { conflict: '冲突一', costs: 12, consequences: ['影响甲', '影响乙'], characters: '主角甲|动机|阻碍|成长', worldRules: '规则一\n规则二', payoffDesign: 'p1|铺垫|压抑|回报|升级', notes: { text: '说明文字' } },
+  });
+  assert.equal(simple.conflict, '冲突一');
+  assert.equal(simple.costs, '12');
+  assert.equal(simple.consequences, '影响甲\n影响乙');
+  assert.deepEqual(simple.worldRules, ['规则一', '规则二']);
+  assert.equal(simple.characters[0].slotId, '主角甲');
+  assert.equal(simple.characters[0].name, '动机');
+  assert.equal(simple.payoffDesign[0].chainId, 'p1');
+  assert.equal(simple.payoffDesign[0].upgrade, '升级');
+  assert.equal(simple.notes, '说明文字');
+
+  // 限制仍然生效：超长截断、数组条数封顶；空输入不抛异常也不留垃圾
+  const huge = normalizeMappingDraft({
+    conflict: '冲'.repeat(800), solutions: ['解'.repeat(700)], worldRules: Array.from({ length: 40 }, (_, i) => '规则' + i + '长'.repeat(400)),
+    characters: Array.from({ length: 30 }, (_, i) => ({ slotId: 's' + i, name: '角' + i })), payoffDesign: Array.from({ length: 70 }, (_, i) => ({ chainId: 'p' + i, payoff: '报'.repeat(300) })),
+  });
+  assert.equal(huge.conflict.length, 600);
+  assert.equal(huge.solutions.length, 600);
+  assert.equal(huge.worldRules.length, 30);
+  assert.equal(huge.worldRules[0].length, 300);
+  assert.equal(huge.characters.length, 24);
+  assert.equal(huge.payoffDesign.length, 60);
+  assert.equal(huge.payoffDesign[0].payoff.length, 240);
+  assert.deepEqual(normalizeMappingDraft({}), normalizeMappingDraft(null));
+
+  // 新书设定文本字段同样接受数组/数字，不再只认字符串
+  const settings = normalizeSettings({ newGenre: ['现代科幻', '末世'], premise: { text: '主线文本' }, worldDirection: ['规则甲', '规则乙'], protagonist: 123, idea: ['创意一', '创意二'] });
+  assert.equal(settings.newGenre, '现代科幻\n末世');
+  assert.equal(settings.premise, '主线文本');
+  assert.equal(settings.worldDirection, '规则甲\n规则乙');
+  assert.equal(settings.protagonist, '123');
+  assert.equal(settings.idea, '创意一\n创意二');
+});

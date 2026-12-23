@@ -7,7 +7,7 @@ import { diagnosisBody, modelPage } from '../src/model-access/model-view.js';
 
 const secret = 'synthetic-diagnostic-secret';
 
-for (const line of ['gc', 'deepseek', 'bl', 'gemini']) test(line + '：检查使用该线路的真实请求格式，仅请求一次', async () => {
+for (const line of ['deepseek', 'bl', 'gemini']) test(line + '：检查使用该线路的真实请求格式，仅请求一次', async () => {
   const config = lineConfig(line, secret);
   let calls = 0;
   const result = await checkModelLine(config, async (url, request) => {
@@ -36,7 +36,7 @@ for (const line of ['gc', 'deepseek', 'bl', 'gemini']) test(line + '：检查使
 });
 
 test('检查失败只发布状态码和固定原因，不携带回包或异常原文', async () => {
-  const config = lineConfig('gc', secret);
+  const config = lineConfig('deepseek', secret);
   for (const [status, type, code, reason] of [
     [401, 'invalid_request_error', 'invalid_api_key', '密钥未获授权。'],
     [429, 'rate_limit_error', 'rate_limit_exceeded', '服务限流或额度不足。'],
@@ -111,7 +111,7 @@ test('线路页固定展示诊断入口，每条线路带自己的检查按钮�
 });
 
 test('正常调用不开 trace 仍提供安全诊断，HTTP 码不被应用错误码覆盖', async () => {
-  const config = lineConfig('gc', secret);
+  const config = lineConfig('deepseek', secret);
   const results = [];
   await assert.rejects(runModel(config, 'intro', {}, null, null, async () => Response.json({ error: secret }, { status: 403 }), r => results.push(r)));
   assert.equal(results.length, 1);

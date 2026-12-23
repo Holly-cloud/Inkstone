@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
-import { acknowledgeRecheck, applyFormalHandoff, confirmHandoff, finalizeFormal, formalWritingInput, refreshWritingChecks, stageHandoff } from '../src/project/formal-writing.js';
+import { acknowledgeRecheck, applyFormalHandoff, formalWritingInput, refreshWritingChecks, stageHandoff } from '../src/project/formal-writing.js';
 import { formalProject } from '../src/project/formal-production.js';
 import { directoryRows } from '../src/chapters/chapter-views.js';
 import { parseBackup } from '../src/project-transfer/backup.js';
@@ -33,7 +33,7 @@ const section = (input) => input['本章在场角色当前状态'];
 test('未确认的角色状态不生效：起稿输入里只能标成本章首次登场', () => {
   const { book, chapters: [a, b] } = fixture();
   a.body = '这一章没有点名任何人。';
-  finalizeFormal(book, a);
+  a.state = '已完成';
   const input = formalWritingInput(book, b, { planVersion: 1, parts: [] });
   const [row] = section(input);
   assert.equal(row.name, '许灯');
@@ -47,10 +47,10 @@ test('未确认的角色状态不生效：起稿输入里只能标成本章首�
 test('确认后才进下一章输入：标成上一章确认值，状态放在「当时」而不是现状', () => {
   const { book, chapters: [a, b] } = fixture();
   a.body = quote;
-  finalizeFormal(book, a);
-  a.handoffReview = stageHandoff(book, a, { handoffs: [], facts: [], characters: [candidate(), candidate({ name: '宁舟', quote: '正文里没有这句。' })] });
-  assert.deepEqual(a.handoffReview.characters.map((row) => row.name), ['许灯'], '没有原句的候选不进列表');
-  confirmHandoff(book, a, [], [], [0], []);
+  a.state = '已完成';
+  const extracted = stageHandoff(book, a, { handoffs: [], facts: [], characters: [candidate(), candidate({ name: '宁舟', quote: '正文里没有这句。' })] });
+  assert.deepEqual(extracted.characters.map((row) => row.name), ['许灯'], '没有原句的候选不进列表');
+  applyFormalHandoff(book, a, extracted);
   assert.deepEqual(a.characterStates, { revision: a.version, entries: [candidate()] });
 
   const input = formalWritingInput(book, b, { planVersion: 1, parts: [] });
@@ -139,8 +139,8 @@ test('同章既有本人在场又有他人转述时，以本人在场为准', ()
 
   // 提取时把在场角色的转述过滤掉，避免同一人两条账。
   const c = a;
-  c.handoffReview = stageHandoff(book, c, { handoffs: [], facts: [], mentions: [relay({ name: '许灯' }), relay()] });
-  assert.deepEqual(c.handoffReview.mentions.map((item) => item.name), ['南星'], '许灯在场，转述不重复入账');
+  const mentionReview = stageHandoff(book, c, { handoffs: [], facts: [], mentions: [relay({ name: '许灯' }), relay()] });
+  assert.deepEqual(mentionReview.mentions.map((item) => item.name), ['南星'], '许灯在场，转述不重复入账');
 });
 
 test('全书未出现的角色标成首次登场，不给状态也不编', () => {
@@ -163,7 +163,7 @@ test('回溯来源章改版或重新确认后，下游按角色级引用标重�
   b.state = '已完成';
   c.body = '本节正文。';
   c.state = '写作中';
-  c.pendingDraft = { contextVersion: 4, inputs: formalWritingInput(book, c, { planVersion: 1, parts: [] }).inputs };
+  c.writingInputs = formalWritingInput(book, c, { planVersion: 1, parts: [] }).inputs;
   refreshWritingChecks(book);
   assert.equal(c.recheck, undefined);
 
@@ -197,30 +197,29 @@ test('推测值不进账本：起稿输入里的回溯与转述不改任何已�
   assert.equal(c.characterMentions, undefined);
 });
 
-test('他人转述同样要作者勾选才入账；没候选时不动已确认的', () => {
+test('他人转述自动入账；没有候选时清空转述，不留下过期状态', () => {
   const { book, chapters: [a] } = fixture();
   a.body = '她把两处记号抄下来。' + relayQuote;
-  finalizeFormal(book, a);
-  a.handoffReview = stageHandoff(book, a, { handoffs: [], facts: [], characters: [], mentions: [relay()] });
-  assert.deepEqual(a.handoffReview.mentions.map((row) => row.name), ['南星']);
-  confirmHandoff(book, a, [], [], [], []);
-  assert.equal(a.characterMentions, undefined, '未勾选不入账');
-
-  a.handoffReview = stageHandoff(book, a, { handoffs: [], facts: [], characters: [], mentions: [relay()] });
-  confirmHandoff(book, a, [], [], [], [0]);
+  a.state = '已完成';
+  let extracted = stageHandoff(book, a, { handoffs: [], facts: [], characters: [], mentions: [relay()] });
+  assert.deepEqual(extracted.mentions.map((row) => row.name), ['南星']);
+  applyFormalHandoff(book, a, extracted);
   assert.deepEqual(a.characterMentions, { revision: a.version, entries: [relay()] });
 
-  a.handoffReview = stageHandoff(book, a, { handoffs: [], facts: [], characters: [], mentions: [] });
-  confirmHandoff(book, a, [], [], [], []);
-  assert.deepEqual(a.characterMentions, { revision: a.version, entries: [relay()] }, '这次没给候选就不动已确认的');
+  extracted = stageHandoff(book, a, { handoffs: [], facts: [], characters: [], mentions: [relay()] });
+  applyFormalHandoff(book, a, extracted);
+  assert.deepEqual(a.characterMentions, { revision: a.version, entries: [relay()] });
+
+  extracted = stageHandoff(book, a, { handoffs: [], facts: [], characters: [], mentions: [] });
+  applyFormalHandoff(book, a, extracted);
+  assert.deepEqual(a.characterMentions, { revision: a.version, entries: [] }, '本次没有转述候选时按本次提取结果更新');
 });
 
 test('本章已确认状态与正文、计划对不上时标重核，只提醒不阻塞', () => {
   const { book, chapters: [a] } = fixture();
   a.body = quote;
-  finalizeFormal(book, a);
-  a.handoffReview = stageHandoff(book, a, { handoffs: [], facts: [], characters: [candidate()] });
-  confirmHandoff(book, a, [], [], [0], []);
+  a.state = '已完成';
+  applyFormalHandoff(book, a, stageHandoff(book, a, { handoffs: [], facts: [], characters: [candidate()] }));
   refreshWritingChecks(book);
   assert.equal(a.recheck, undefined, '一致时不加标记');
 
@@ -274,7 +273,7 @@ test('导出再导入：角色状态与转述逐字段保留，坏字段被拒',
 test('角色状态原句：引号样式不同仍按正文实际片段收录，超长原句截到上限，不入正文的不收', () => {
   const { book, chapters: [a] } = fixture();
   a.body = '「往下之前。」他抬起头，「第二条完了。名册呢。」' + '长句。'.repeat(200);
-  finalizeFormal(book, a);
+  a.state = '已完成';
   const longQuote = a.body.slice(0, 470);
   const review = stageHandoff(book, a, { handoffs: [], facts: [], characters: [
     candidate({ name: '许灯', quote: '“往下之前。”他抬起头，“第二条完了。名册呢。”' }),
@@ -356,9 +355,9 @@ test('已通过章节的目录状态不显示软提醒，硬项仍标阻塞', ()
   chapter.version = 1;
   chapter.recheck = [{ key: '角色状态', chapterId: chapter.id, hard: false, reason: '需补全角色' }];
   let html = directoryRows(formal, chapter, '');
-  assert.match(html, /已通过/);
+  assert.match(html, /已完成/);
   assert.doesNotMatch(html, /需重核/);
   chapter.recheck = [{ key: '硬项', chapterId: chapter.id, hard: true, reason: '硬阻塞' }];
   html = directoryRows(formal, chapter, '');
-  assert.match(html, /已通过 · 需重核（阻塞）/);
+  assert.match(html, /已完成 · 需重核（阻塞）/);
 });

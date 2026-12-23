@@ -52,7 +52,7 @@ const paraTexts = (target) => target.$$eval('.review-text', (els) => els.map((el
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const cardOf = (target, annotationId) => target.locator('.review-card[data-annotation-id="' + annotationId + '"]');
 const shot = (name) => path.join(ARTIFACTS, 'rules-' + name + '.png');
-const rulesButton = (target) => target.locator('.page-shell [data-action="dock"][data-value="rules"]');
+const rulesButton = (target) => target.locator('[data-action="rules-open"]');
 
 async function launch(title) {
   const app = await electron.launch({ executablePath: ELECTRON, args: [...trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), '--inkstone-test-transports'], cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
@@ -137,9 +137,9 @@ const asideRule = '每一小段只推进一个动作';
 const exactRule = '字'.repeat(599) + '尾';
 const exactSuggestion = '字'.repeat(598) + '建议';
 const reopen = async () => {
-  // 写作规则按钮在「作品与规则」卡里；正式档默认停在筹备组，先切过去。
-  if (!(await rulesButton(page).count())) await page.locator('.page-rail-item[data-value="basics"]').click();
-  await rulesButton(page).evaluate((node) => node.click());
+  // 写作规则按钮在写作准备的「写作规则」组里；先切到该组。
+  if (!(await rulesButton(page).count())) await page.locator('[data-action="wb-group"][data-value="rules"]').click();
+  await rulesButton(page).click();
   await rules().waitFor();
 };
 const close = async () => { await action('rules-close').click(); await rules().waitFor({ state: 'hidden' }); };
@@ -154,7 +154,7 @@ const send = async (text) => {
   check('既有纸间线路收到这版草稿', same((await sent()).at(-1)?.input, { text }));
 };
 const bypassClick = () => page.evaluate(() => document.querySelector('[data-action="rule-save"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const dimensions = () => page.evaluate(() => ['.page-rail', '.prep-card', '.main-scroll'].map((selector) => {
+const dimensions = () => page.evaluate(() => ['.wb-prep', '.wb-body-stage', '.main-scroll'].map((selector) => {
   const element = document.querySelector(selector);
   const rect = element.getBoundingClientRect();
   return [rect.x, rect.y, rect.width, rect.height, element.scrollTop];
@@ -163,7 +163,7 @@ const dimensions = () => page.evaluate(() => ['.page-rail', '.prep-card', '.main
 await run('规则册布局与新建保存门槛', async () => {
   await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
   await page.waitForFunction(() => window.innerWidth === 1440);
-  check('导入后先显示写作准备', await page.locator('.page-rail[aria-label="写作准备分组"]').isVisible());
+  check('导入后先显示写作准备', await page.locator('.wb-prep').isVisible());
   check('规则册默认关闭', await rules().isHidden());
   const before = await dimensions();
   await reopen();
@@ -288,14 +288,17 @@ await run('窄窗口、已保存规则接线与重启持久化', async () => {
   check('窄窗口规则册完整处于窗口内，无横向滚动', await rules().evaluate((el) => { const rect = el.getBoundingClientRect(); const scroll = el.querySelector('.rules-scroll'); return rect.left >= 0 && rect.right <= innerWidth && scroll.scrollWidth === scroll.clientWidth; }));
   await close();
   check('窄窗口关闭不改变正文与目录布局', same(before, await dimensions()));
-  await page.locator('.nav [data-value=write]').click();
+  await page.locator('.nav [data-value="workbench"]').click();
   const body = await page.locator('#manuscript').inputValue();
+  await action('wb-console-toggle').click();
+  await page.locator('.ai-control').waitFor();
   await action('continue').click();
-  await waitFor(page, '.candidate-preview');
+  await page.waitForFunction((previous) => document.querySelector('#manuscript')?.value === previous + '\n\n本地桩返回的续写段落。', body);
   const draft = (await requests(first.app)).find((entry) => entry.task === 'draft');
   check('续写只收到已保存且启用的规则', same(draft?.input?.writingRules, [exactRule]));
+  check('续写自动写入正文且无待审稿入口', (await page.locator('.candidate-preview, [data-action="approve-chapter"], [data-action="tweak-draft"], [data-action="return-draft"]').count()) === 0);
   const snapshot = await exportBody();
-  check('模型产出进暂存，正文不变；作品导出含已保存规则', snapshot.chapters[0].body === body && same(snapshot.rules.items.map(({ text, enabled }) => [text, enabled]), [[exactRule, true], [exactSuggestion, false]]));
+  check('自动应用的续写进正文；作品导出含已保存规则', snapshot.chapters[0].body === body + '\n\n本地桩返回的续写段落。' && snapshot.chapters[0].state === '已完成' && same(snapshot.rules.items.map(({ text, enabled }) => [text, enabled]), [[exactRule, true], [exactSuggestion, false]]));
   await first.app.close();
   first = await launch('桌面验收 · 潮汐档案');
   page = first.page;

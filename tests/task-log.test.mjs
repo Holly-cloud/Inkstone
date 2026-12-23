@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTask, addTask, updateTask, resumeTask, finishTask, markRead, pruneTasks, findActiveTask, displayState, deriveStartupTasks, tasksForProject } from '../src/tasks/task-log.js';
+import { createTask, addTask, updateTask, resumeTask, finishTask, markRead, pruneTasks, findActiveTask, startTask, displayState, deriveStartupTasks, tasksForProject } from '../src/tasks/task-log.js';
 import { taskTrigger, taskPanel } from '../src/tasks/task-view.js';
 
 const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
@@ -102,7 +102,7 @@ test('已收口或没有未完成章节的批次不派生任务；普通暂停�
 
 test('顶栏按钮区分进行中数字、未读圆点与默认静默；面板列出分组与失败原因', () => {
   const tasks = [
-    createTask({ id: 'run', kind: 'formal-writing', action: '生成本章正文', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', progress: { done: 1, total: 2, unit: '章', callsUsed: 5, callLimit: 10 }, at: at(0) }),
+    createTask({ id: 'run', kind: 'formal-writing', action: '生成本章正文', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', progress: { done: 1, total: 2, unit: '章', callsUsed: 5, callLimit: 10 }, capabilities: { pause: true }, at: at(0) }),
     createTask({ id: 'bad', action: '审阅生成修订', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'failed', error: { message: '当前没有可用的模型线路。' }, startedAt: at(0), endedAt: at(2), lastAt: at(2), unread: true }),
     createTask({ id: 'done', action: '重新提取事实与角色状态', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'done', result: { summary: '已更新 2 条事实、1 条角色状态。' }, startedAt: at(0), endedAt: at(3), lastAt: at(3), unread: true }),
   ];
@@ -130,7 +130,8 @@ test('顶栏按钮区分进行中数字、未读圆点与默认静默；面板�
 test('筹备任务在面板显示当前批次、已完成数、计时与诊断，且不被判成没有新动静', () => {
   const prep = createTask({ id: 'prep', kind: 'formal-prepare', action: '筹备基础资料', projectId: 'p', projectTitle: '潮门',
     phase: '第 3/19 批 · 时间线与伏笔 · 正在调用模型',
-    progress: { batchIndex: 3, batchTotal: 19, done: 2, total: 19, callsUsed: 6, callLimit: 90, batchStartedAt: at(0) }, at: at(0) });
+    progress: { batchIndex: 3, batchTotal: 19, done: 2, total: 19, callsUsed: 6, callLimit: 90, batchStartedAt: at(0) },
+    capabilities: { pause: true, keepActive: true, jump: { label: '查看准备进度' } }, at: at(0) });
   const trigger = taskTrigger([prep]);
   assert.match(trigger, /task-count">1</);
   const html = taskPanel([prep], Date.parse(at(65)));
@@ -140,6 +141,7 @@ test('筹备任务在面板显示当前批次、已完成数、计时与诊断�
   assert.match(html, /data-action="task-pause"/);
   assert.equal(displayState(prep, Date.parse(at(120))), 'running');
   const failed = createTask({ id: 'bad', kind: 'formal-prepare', action: '筹备基础资料', projectId: 'p', projectTitle: '潮门', status: 'failed',
+    capabilities: { jump: { label: '查看准备进度' } },
     error: { code: 'structure', message: '第 3/19 批「时间线与伏笔」：模型返回的格式不符合本批要求（不是你的操作问题）。',
       diagnostic: { code: 'structure', parseError: { reason: '请将 result 改为本批契约要求的非空对象。' } } }, at: at(0), endedAt: at(2) });
   const failedHtml = taskPanel([failed], Date.parse(at(3)));
@@ -186,7 +188,7 @@ test('重启派生筹备失败或暂停任务，保留批次与诊断', () => {
 test('追加章节任务：显示章纲进度、取消操作与查看续篇，长调用不判成没有新动静', () => {
   const running = createTask({ id: 'append', kind: 'formal-append', action: '追加章节', projectId: 'p', projectTitle: '潮门续篇验收', status: 'running',
     phase: '正在生成章纲 · 第 6–10/20 章', progress: { done: 5, total: 20, unit: '章', callsUsed: 6, callLimit: 800 },
-    target: { view: 'write', continuation: true }, at: at(0) });
+    target: { view: 'write', continuation: true }, capabilities: { cancel: true, keepActive: true, jump: { label: '查看续篇' } }, at: at(0) });
   assert.equal(displayState(running, Date.parse(at(120))), 'running');
   assert.match(taskTrigger([running]), /task-count">1</);
   const runningHtml = taskPanel([running], Date.parse(at(65)));
@@ -240,4 +242,97 @@ test('任务列表按作品过滤：只显示当前作品，未关联作品的�
   const p2Panel = taskPanel(tasksForProject(all, 'p2'), Date.parse(at(1)));
   assert.match(p2Panel, /斗破天穹/);
   assert.doesNotMatch(p2Panel, /斗破(?!天穹)|旧任务/u);
+});
+
+test('AI 读书任务：面板显示阶段进度、暂停/继续操作与重启派生', () => {
+  const list = addTask([], { id: 'm1', kind: 'migration-analysis', action: 'AI 读书', projectId: 'p', projectTitle: '迁书试作',
+    phase: '抽取第 2/3 批', progress: { percent: 40, done: 1, total: 3, callsUsed: 4 },
+    capabilities: { pause: true, resume: { label: '继续读书', action: 'task-resume-migration' }, jump: { label: '查看' }, reader: true, phaseWhenSettled: true }, at: at(0) });
+  const runningHtml = taskPanel(list, Date.parse(at(0)) + 1000);
+  assert.match(runningHtml, /AI 读书/);
+  assert.match(runningHtml, /pixel-reader/);
+  assert.match(runningHtml, /task-reader/);
+  assert.doesNotMatch(runningHtml, /class="task-dot"/, '进行中的 AI 读书任务用像素小人替换状态点');
+  assert.match(runningHtml, /抽取第 2\/3 批/);
+  assert.match(runningHtml, /进度 40% · 调用 4 次/u);
+  assert.match(runningHtml, /data-action="task-pause" data-value="m1"/);
+  assert.match(runningHtml, /data-task-state="running"/);
+  const paused = finishTask(list, 'm1', { status: 'paused', error: { code: 'paused', message: '已暂停；已保存的批次保留。' }, at: at(5), unread: false });
+  const pausedHtml = taskPanel(paused, Date.parse(at(5)) + 1000);
+  assert.match(pausedHtml, /data-task-state="paused"/);
+  assert.match(pausedHtml, /已暂停；已保存的批次保留。/);
+  assert.match(pausedHtml, /进度 40% · 调用 4 次/u);
+  assert.match(pausedHtml, /data-action="task-resume-migration" data-value="m1"/);
+  assert.match(pausedHtml, /继续读书/);
+  assert.doesNotMatch(pausedHtml, /task-reader/, '暂停后不再显示像素小人');
+  const failedHtml = taskPanel(finishTask(list, 'm1', { status: 'failed', error: { code: 'operation', message: 'Pa 线路保存的密钥无效。' }, at: at(6) }), Date.parse(at(6)) + 1000);
+  assert.match(failedHtml, /data-task-state="failed"/);
+  assert.match(failedHtml, /Pa 线路保存的密钥无效。/);
+  assert.match(failedHtml, /data-action="task-resume-migration" data-value="m1"/);
+  const book = { id: 'p1', title: '迁书试作', migration: { analysis: { state: 'paused', usedCalls: 2, reason: '已暂停；已保存的批次保留。',
+    progress: { stage: 'extract', extract: { done: 1, total: 3 } } } } };
+  const [derived] = deriveStartupTasks(book, { at: at(0) });
+  assert.equal(derived.kind, 'migration-analysis');
+  assert.equal(derived.action, 'AI 读书');
+  assert.equal(derived.status, 'paused');
+  assert.equal(derived.phase, '抽取第 2/3 批');
+  assert.deepEqual([derived.progress.percent, derived.progress.callsUsed], [20, 2]);
+  assert.equal('callLimit' in derived.progress, false, '迁书任务不再带上限元数据');
+  assert.deepEqual(derived.target, { view: 'project', migration: true });
+  assert.equal(derived.unread, false);
+  const failedBook = structuredClone(book);
+  failedBook.migration.analysis.state = 'failed';
+  failedBook.migration.analysis.reason = '模型回包不是合法 JSON。';
+  const [failedTask] = deriveStartupTasks(failedBook, { at: at(0) });
+  assert.equal(failedTask.status, 'failed');
+  assert.equal(failedTask.unread, true);
+  assert.equal(failedTask.error.message, '模型回包不是合法 JSON。');
+  assert.equal(failedTask.phase, '抽取第 2/3 批');
+});
+
+
+test('同一键重复发起复用未收口条目，不留下僵尸旧项', () => {
+  let list = addTask([], { id: 'a', kind: 'future-task', action: '生成草案', dedupeKey: 'k', status: 'failed', error: { message: '第一次失败' }, at: at(0) });
+  const retry = startTask(list, { kind: 'future-task', action: '生成草案', dedupeKey: 'k', reuseTerminal: true, phase: '正在重试', capabilities: { cancel: true } }, at(1));
+  assert.equal(retry.list.length, 1);
+  assert.equal(retry.task.id, 'a');
+  assert.equal(retry.task.status, 'running');
+  assert.equal(retry.task.error, null);
+  assert.equal(retry.task.phase, '正在重试');
+  assert.deepEqual(retry.task.capabilities, { cancel: true });
+  const again = startTask(retry.list, { kind: 'future-task', action: '生成草案', dedupeKey: 'k', reuseTerminal: true, phase: '再次触发' }, at(2));
+  assert.equal(again.list.length, 1);
+  assert.equal(again.task.id, 'a');
+  assert.equal(again.task.phase, '再次触发');
+  const finished = finishTask(again.list, 'a', { status: 'done', result: { summary: '完成' }, at: at(3) });
+  const next = startTask(finished, { kind: 'future-task', action: '生成草案', dedupeKey: 'k', reuseTerminal: true, phase: '新一次' }, at(4));
+  assert.equal(next.list.length, 2, '已完成条目保留为历史，新一次另起条目');
+  assert.notEqual(next.task.id, 'a');
+});
+
+test('新增任务类型只需提供通用元数据即可出现在面板并显示运行、完成、失败与操作', () => {
+  const spec = { id: 'synth', kind: 'future-ai-generation', action: '生成世界观草案', scope: '雾港 · 设定卷',
+    phase: '正在生成 3 个候选', progress: { label: '候选', done: 1, total: 3, unit: '项' },
+    capabilities: { pause: true, keepActive: true, jump: { label: '查看草案' } }, target: { view: 'project' }, at: at(0) };
+  const list = addTask([], spec);
+  const runningHtml = taskPanel(list, Date.parse(at(30)));
+  assert.match(runningHtml, /生成世界观草案/);
+  assert.match(runningHtml, /雾港 · 设定卷/);
+  assert.match(runningHtml, /正在生成 3 个候选/);
+  assert.match(runningHtml, /候选 · 本批 1\/3 项/);
+  assert.match(runningHtml, /data-action="task-pause" data-value="synth"/);
+  assert.equal(displayState(list[0], Date.parse(at(120))), 'running', 'keepActive 由元数据声明');
+  const doneHtml = taskPanel(finishTask(list, 'synth', { status: 'done', result: { summary: '已生成 3 个候选。' }, at: at(40), unread: true }), Date.parse(at(45)));
+  assert.match(doneHtml, /data-task-state="done"/);
+  assert.match(doneHtml, /已生成 3 个候选。/);
+  assert.match(doneHtml, /data-action="task-jump" data-value="synth"[^>]*><span>查看草案<\/span>/);
+  const failedHtml = taskPanel(finishTask(addTask([], { ...spec, id: 'synth2' }), 'synth2', { status: 'failed', error: { code: 'operation', message: '模型没有返回。' }, at: at(40) }), Date.parse(at(45)));
+  assert.match(failedHtml, /data-task-state="failed"/);
+  assert.match(failedHtml, /模型没有返回。/);
+  assert.match(failedHtml, /查看草案/);
+  const noPauseHtml = taskPanel(addTask([], { id: 'plain', kind: 'future-no-pause', action: '静默生成', capabilities: {}, at: at(0) }), Date.parse(at(1)));
+  assert.doesNotMatch(noPauseHtml, /task-pause/, '没有暂停能力时不显示假暂停按钮');
+  const empty = taskPanel([], Date.parse(at(0)));
+  assert.match(empty, /AI 生成/);
+  assert.doesNotMatch(empty, /发起正文生成、重新提取事实或审阅修订/u);
 });
