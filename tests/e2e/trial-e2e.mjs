@@ -5,6 +5,7 @@
 //   启动器：自己先校验，不合格不启动；合格则真的把应用跑起来。
 // 所有目录都建在工作区里；每个进程都带 --user-data-dir=<工作区兜底目录>，默认落点永远是工作区内的假 profile。
 // 正式数据目录只作为「无效路径」参数出现一次（保护在碰文件系统之前就拒绝），本文件从不读、写或检查它。
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -142,7 +143,7 @@ async function normalTrial() {
     await openHomeProject(page, '雾港来信');
     await page.locator('.nav [data-value="workbench"]').click();
     check('试用启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
-    check('载入的是合成工作区', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+    check('载入的是合成工作区', (await readBody(page)).includes('雾是从海上来的'));
     const marker = JSON.parse(fs.readFileSync(path.join(profile, MARKER_FILE), 'utf8'));
     check('标记记录了兜底目录与隔离目录', samePath(marker.fallback, fallback) && samePath(marker.profile, profile) && samePath(marker.userDataAfter, profile), JSON.stringify(marker));
     check('数据库在隔离目录里', fs.existsSync(path.join(profile, 'writing.sqlite')));
@@ -331,7 +332,7 @@ async function runTrialProduction() {
   for (let i = 0; i < trialCount; i++) {
     const row = page.locator('.chapter-nav .chapter-tab').nth(i);
     await row.click();
-    await page.waitForFunction(() => document.querySelector('#manuscript')?.value.includes('许灯'));
+    await bodyIncludes(page, '许灯');
     assert.match(await row.innerText(), /已完成/);
     assert.equal(await action('approve-chapter').count(), 0, '不再提供逐章审批入口');
   }

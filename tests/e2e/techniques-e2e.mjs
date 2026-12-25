@@ -1,5 +1,6 @@
 // 范本与爽点 E2E：面板粘贴/TXT 导入预览与删除确认、发送确认与提取重试、草稿卡启用/总开关/单卡启停、
 // 按章选卡、自由档整章重写候选与替换确认、版本历史、助手只读列出技法卡与隔离断言（桩模型，不联网/不读真实密钥）。
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,9 +57,9 @@ try {
 
   // 作品页入口与摘要
   await openWorkbenchDrawer(page, 'basics');
-  assert.equal(await page.locator('[data-action="techniques-open"]').count(), 1, '作品与规则卡片提供范本与爽点入口');
+  assert.equal(await page.locator('.wb-secondary-drawer [data-action="techniques-open"]').count(), 1, '作品与规则卡片提供范本与爽点入口');
   assert.match(await page.locator('.prep-card[aria-label="写作规则与技巧"]').innerText(), /吸引读者的写法\s*未开启 · 0 条/u);
-  await page.locator('[data-action="techniques-open"]').click();
+  await page.locator('.wb-secondary-drawer [data-action="techniques-open"]').click();
   await page.locator('#techniques-dialog[open]').waitFor();
   assert.match(await page.locator('#techniques-dialog').innerText(), /外部范本原文与原文短引只保存在本机范本区，不进作品快照、导出或备份/u);
   assert.doesNotMatch(await page.locator('#techniques-dialog').innerText(), /授权确认|版权声明|法务提示/u, '不设权利声明或法务提示');
@@ -172,7 +173,7 @@ try {
   await page.locator('[data-action="rewrite-chapter"]').click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '整章重写不再弹确认框');
   await until('整章重写自动应用并留历史并记录已用技法', (saved) => saved.chapters[0].state === '已完成' && saved.chapters[0].body === rewriteText && saved.chapters[0].history?.[0]?.body === originalBody && saved.chapters[0].techniquesUsed?.[0]?.title === '公开验伪反打', { read: () => readProject(profile) });
-  await page.waitForFunction((value) => document.querySelector('#manuscript')?.value === value, rewriteText);
+  await bodyMatches(page, rewriteText);
   assert.equal(await page.locator('.candidate-preview').count(), 0, '不再显示待审稿候选预览');
   for (const name of ['tweak-draft', 'approve-chapter', 'return-draft']) assert.equal(await page.locator('[data-action="' + name + '"]').count(), 0, name + ' 入口已移除');
   assert.doesNotMatch(await page.locator('.workflow-card').innerText(), /待审稿|通过审阅|整章重写稿尚未写入/u);

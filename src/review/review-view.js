@@ -36,29 +36,36 @@ function changeDiff(change, mode) {
 
 // ───────── 正文：段落视图 ─────────
 
-function paragraphRow(para, annotations, ui, view) {
-  const anns = para.annotationIds.map((id) => annotations.get(id)).filter(Boolean);
+export function reviewAnnotationsMap(view) {
+  return new Map((view?.annotations ?? []).map((ann) => [ann.id, ann]));
+}
+
+/**
+ * 改稿模式下仍是同一个可编辑纸面段落：正文文本节点保持 clean（批注标记用空元素 + CSS 伪内容），
+ * 确保点击、删改、划词与正文读取不会把标记文字带进正文。
+ */
+export function reviewParagraphHtml(view, ui, annotations, para, text, index) {
+  const anns = (para.annotationIds ?? []).map((id) => annotations.get(id)).filter(Boolean);
   const bars = anns
-    .map((ann) => `<span class="review-mark tone-${toneOf(ann.id)}${ann.status === 'stale' ? ' is-stale' : ''}" title="${escape(`${ann.id} · ${typeLabel(ann.type)} · ${statusLabel(ann.status)}`)}"></span>`)
+    .map((ann) => `<i class="review-mark tone-${toneOf(ann.id)}${ann.status === 'stale' ? ' is-stale' : ''}" aria-hidden="true" title="${escape(`${ann.id} · ${typeLabel(ann.type)} · ${statusLabel(ann.status)}`)}"></i>`)
     .join('');
   const count = anns.length
-    ? button(String(anns.length), 'review-open-annotations', { style: 'review-count', value: para.id, title: `这一段有 ${anns.length} 条批注`, data: { review: 'count' } })
+    ? `<button type="button" class="button review-count" contenteditable="false" data-action="review-open-annotations" data-value="${escape(para.id)}" data-review-count="${anns.length}" title="${escape(`这一段有 ${anns.length} 条批注`)}" aria-label="${escape(`这一段有 ${anns.length} 条批注`)}"></button>`
     : '';
+  const mark = bars || count ? `<span class="review-para-mark" contenteditable="false">${bars}${count}</span>` : '';
   const tags = [];
   if (para.lastChange) {
-    tags.push(`<span class="review-tag tone-${toneOf(para.lastChange.annotationId)}" title="来自批注 ${escape(para.lastChange.annotationId)}">改因 ${escape(para.lastChange.annotationId)} · ${escape(para.lastChange.typeLabel)}</span>`);
+    const label = `改因 ${para.lastChange.annotationId} · ${para.lastChange.typeLabel}`;
+    tags.push(`<span class="review-tag tone-${toneOf(para.lastChange.annotationId)}" contenteditable="false" data-label="${escape(label)}" title="${escape(label)}"></span>`);
   }
-  for (const proposalId of para.pendingProposalIds) {
-    tags.push(button('提案待审', 'review-jump-proposal', { style: 'review-chip', value: proposalId, data: { review: 'pending' } }));
+  for (const proposalId of para.pendingProposalIds ?? []) {
+    tags.push(`<button type="button" class="review-chip" contenteditable="false" data-action="review-jump-proposal" data-value="${escape(proposalId)}" data-label="提案待审" title="查看提案" aria-label="查看提案"></button>`);
   }
   const selected = selectedRange(view.chapter.paragraphs, ui.selection).some((item) => item.id === para.id);
-  return `<div class="review-para${selected ? ' is-selected' : ''}" data-para-id="${escape(para.id)}" data-review="para">
-    <div class="review-gutter">${bars}${count}</div>
-    <div class="review-body">
-      <p class="review-text" data-review="text" tabindex="-1">${escape(para.text)}</p>
-      ${tags.length ? `<div class="review-tags">${tags.join('')}</div>` : ''}
-    </div>
-  </div>`;
+  const classes = ['review-para', 'review-text'];
+  if (selected) classes.push('is-selected');
+  if (tags.length) classes.push('has-review-tags');
+  return `<p class="${classes.join(' ')}" data-para-id="${escape(para.id)}" data-review="text" data-para-index="${index}">${escape(text)}${mark}${tags.length ? `<span class="review-tags" contenteditable="false">${tags.join('')}</span>` : ''}</p>`;
 }
 
 /** 点选段落后的操作条：只用于重新定位；新建批注走正文里的划词小窗。 */
@@ -80,16 +87,12 @@ function relocateBar(view, ui) {
   </div>`;
 }
 
-/** 正文区：段落视图 + 段落左侧色条与计数 + 选中后的操作条（固定在正文上方，不遮挡正文）。 */
-export function reviewPaper(view, ui) {
-  if (!view?.chapter) return '<p class="empty">这一章还没有正文。</p>';
-  const annotations = new Map(view.annotations.map((ann) => [ann.id, ann]));
+/** 改稿纸面上方的临时操作条（重新定位 / 已选段落）；旧长说明已移除，常驻提示在纸外工具行。 */
+export function reviewPaperBars(view, ui) {
+  if (!view?.chapter) return '';
   let html = '';
   if (ui.relocating) html += relocateBar(view, ui);
   if (ui.selection) html += selectionBar(view, ui);
-  else html += `<p class="review-hint">在正文里划出一段文字，松手后写一句批注，回车保存；${ui.formal ? '点选整段也可批注；按住 Shift 点选可扩展到连续段落。' : '点段落可选中整段，用于重新定位。'}</p>`;
-  if (!view.chapter.paragraphs.length) html += '<p class="empty">这一章还没有正文。</p>';
-  html += `<div class="review-paragraphs" data-review="paragraphs">${view.chapter.paragraphs.map((para) => paragraphRow(para, annotations, ui, view)).join('')}</div>`;
   return html;
 }
 
@@ -273,7 +276,7 @@ export function reviewDock(view, ui, book, pending = null) {
   let html = '<div class="dock-scroll review-dock">';
   html += `<label class="review-provider" for="review-provider">修订模型<select id="review-provider" name="review-provider">${providers.map((item) => `<option value="${escape(item.id)}"${item.id === current ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>`;
   if (provider) html += `<p class="review-hint">${escape(provider.note)}</p>`;
-  html += '<p class="review-hint">在正文里划出一段文字，写一句批注，回车保存；点段落左侧的色条或计数在这里查看。</p>';
+  html += '<p class="review-hint">在正文里划出一段文字，写一句批注，回车保存；按住 Shift 点击段落可整段添加批注，点段落左侧的色条或计数在这里查看。</p>';
   if (!view.annotations.length) html += '<p class="empty">这一章还没有批注。</p>';
   html += view.annotations.map((ann) => annotationCard(ann, view, ui, book)).join('');
   // 面板接管 AI 控制区那一列后，接受/拒绝提案也得在面板里够得着。

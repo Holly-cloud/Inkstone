@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-PROSE-001",
+  "title": "文笔质控 hard/ack 自动返工一次，返工后无论结果都应用",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-PROSE-001"
+  },
+  "sources": [
+    "src/manuscript/prose-check/index.mjs",
+    "src/project/formal-writing.js",
+    "src/manuscript/draft-workflow.js",
+    "src/manuscript/manuscript-view.js"
+  ],
+  "tests": [
+    "tests/prose-check.test.mjs",
+    "tests/formal-writing-queue.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/formal-repair-e2e.mjs",
+    "tests/e2e/free-writing-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/文笔质控对接方案.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-25-prose-check-one-rework.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-25-prose-check-one-rework.md": "c33ec9326fbf0d47e3cf1d8f84be37a253c255b8f3ac784511fe38769655655a",
+    "docs/文笔质控对接方案.md": "d1f01782e92042e15dffbe9b6a1c917f0c5e2a7d2a0adf26e7b10b8525a17b48",
+    "src/manuscript/draft-workflow.js": "56dfb1cd04b0ba26ddd0cade42acfe7186f11982572e85a14da0907b9ccbaa3e",
+    "src/manuscript/manuscript-view.js": "d1f0e7866a733333be74a22a7fcc8f03139f97ee4f9a227fee44c2143aa276ba",
+    "src/manuscript/prose-check/index.mjs": "f48d5f39fb58b20d26f5e54e5c6c51d3e125acd0d90c150e54277e406f15a596",
+    "src/project/formal-writing.js": "d6d7ae23c971ffe302450c716113a9dd9c2dfb4e2fb812dea8eb1364887047e1",
+    "tests/e2e/formal-repair-e2e.mjs": "305b1dc90227ab9803f372da39b69ce03c4aa14d7fff1f8e5f5528b3eb10ded5",
+    "tests/e2e/free-writing-e2e.mjs": "9c8a81afcee3ffb22d755230c378f166b19589bd17854c7cb9ef3ea5bb94077f",
+    "tests/formal-writing-queue.test.mjs": "53de3a8c6175cbf17565298f334d5ae446bc152bb06d4c6af20f1068696ba593",
+    "tests/prose-check.test.mjs": "febb0bc25d2f83e1fdf04a49572ad101115a4f387327c317d21ee991bd0afa16"
+  },
+  "reviewNote": "2026-12-25 按 DEC-2026-12-25-prose-check-one-rework 改为 hard/ack 自动返工一次、返工后无论结果应用，density 仅提示；正式档与自由写作一致，单测与 E2E 已同步。"
+}

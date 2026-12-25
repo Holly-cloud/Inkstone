@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { manifestForFile } from './make-latest.mjs';
+import { macFileName, manifestForFile, manifestForMacFile } from './make-latest.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const repo = 'Holly-Cloud/Inkstone';
@@ -39,6 +39,8 @@ function parseOptions(argv) {
     else if (item === '--file') options.file = argv[++index];
     else if (item === '--version') options.version = argv[++index];
     else if (item === '--repo-dir') options.repoDir = argv[++index];
+    else if (item === '--mac') options.mac = true;
+    else if (item === '--arch') options.arch = argv[++index];
     else if (item === '--dry-run') options.dryRun = true;
     else throw new Error('不认识的参数：' + item);
   }
@@ -129,7 +131,7 @@ async function uploadAsset(token, releaseId, file, manifest) {
   if (!verify.ok) throw new Error('确认 CNB 附件上传失败（HTTP ' + verify.status + '）。');
 }
 
-async function publishManifest(token, repoDir, manifest) {
+async function publishManifest(token, repoDir, manifest, manifestRel = 'update/latest.json') {
   if (!existsSync(path.join(repoDir, '.git'))) {
     await mkdir(path.dirname(repoDir), { recursive: true });
     const clone = spawnSync('git', ['clone', gitUrl, repoDir], { env: gitEnv(token), encoding: 'utf8', windowsHide: true });
@@ -145,13 +147,13 @@ async function publishManifest(token, repoDir, manifest) {
     const head = runGit(['checkout', '-B', 'main'], { cwd: repoDir, token, allowFail: true });
     if (head.status !== 0) runGit(['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: repoDir, token });
   }
-  const manifestFile = path.join(repoDir, 'update', 'latest.json');
+  const manifestFile = path.join(repoDir, ...manifestRel.split('/'));
   await mkdir(path.dirname(manifestFile), { recursive: true });
   await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-  runGit(['add', 'update/latest.json'], { cwd: repoDir, token });
+  runGit(['add', manifestRel], { cwd: repoDir, token });
   const staged = runGit(['diff', '--cached', '--quiet'], { cwd: repoDir, token, allowFail: true });
   if (staged.status !== 0) {
-    runGit(['-c', 'user.name=Holly-cloud', '-c', 'user.email=379305497@qq.com', 'commit', '-m', 'chore(release): 发布 ' + manifest.version + ' 更新清单'], { cwd: repoDir, token });
+    runGit(['-c', 'user.name=Holly-cloud', '-c', 'user.email=379305497@qq.com', 'commit', '-m', 'chore(release): 发布 ' + manifest.version + (manifestRel === 'update/latest-mac.json' ? ' Mac ' : ' ') + '更新清单'], { cwd: repoDir, token });
   }
   runGit(['push', 'origin', 'main'], { cwd: repoDir, token });
 }
@@ -160,15 +162,25 @@ async function main() {
   const options = parseOptions(process.argv.slice(2));
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   const version = String(options.version ?? pkg.version);
-  const file = options.file ? path.resolve(options.file) : path.join(root, 'dist', 'Inkstone-Setup-' + version + '-x64.exe');
-  if (!existsSync(file)) throw new Error('没有找到安装包：' + file + '。先运行 npm run dist:win。');
+  const mac = options.mac === true;
+  const arch = options.arch ?? 'arm64';
+  if (!mac && options.arch) throw new Error('--arch 只用于 --mac 发布。');
+  const defaultName = mac ? macFileName({ version, arch }) : 'Inkstone-Setup-' + version + '-x64.exe';
+  const file = options.file ? path.resolve(options.file) : path.join(root, 'dist', defaultName);
+  if (!existsSync(file)) throw new Error('没有找到安装包：' + file + '。先运行 ' + (mac ? 'npm run dist:mac' : 'npm run dist:win') + '。');
   const notes = options.notesFile ? await readFile(path.resolve(options.notesFile), 'utf8') : (options.notes ?? '');
-  const manifest = await manifestForFile({ file, version, notes, publishedAt: options.publishedAt ?? new Date().toISOString() });
+  const publishedAt = options.publishedAt ?? new Date().toISOString();
+  const manifest = mac
+    ? await manifestForMacFile({ file, version, arch, notes, publishedAt })
+    : await manifestForFile({ file, version, notes, publishedAt });
+  const manifestRel = mac ? 'update/latest-mac.json' : 'update/latest.json';
   console.log('版本：' + manifest.version);
+  console.log('平台：' + (mac ? 'darwin-' + manifest.arch : 'win32-x64'));
   console.log('安装包：' + file);
   console.log('大小：' + manifest.size + ' 字节');
   console.log('SHA-256：' + manifest.sha256);
   console.log('清单地址：' + manifest.url);
+  console.log('清单文件：' + manifestRel + '（上传与推送会写入 CNB 仓库）');
   if (options.dryRun) {
     console.log('试运行：只生成并核对清单字段，未上传、未提交、未推送。');
     return;
@@ -179,8 +191,8 @@ async function main() {
   const releaseId = await ensureRelease(token, tag, version, manifest.notes);
   await uploadAsset(token, releaseId, file, manifest);
   const repoDir = path.resolve(options.repoDir ?? path.join(root, '.tmp', 'cnb-release', 'repo'));
-  await publishManifest(token, repoDir, manifest);
-  console.log('已上传为 CNB Release 附件（' + tag + '），并提交推送 update/latest.json（版本 ' + manifest.version + '）。');
+  await publishManifest(token, repoDir, manifest, manifestRel);
+  console.log('已上传为 CNB Release 附件（' + tag + '），并提交推送 ' + manifestRel + '（版本 ' + manifest.version + '）。');
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';

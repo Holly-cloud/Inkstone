@@ -71,12 +71,13 @@ test('整章重写自动应用替换正文并把旧正文存入历史与旧稿',
   assert.equal(chapter.history[0].label, 'AI 重写前');
 });
 
-test('生成后的自动校验不通过按本次失败处理，保留旧正文且不产生待审稿', () => {
+test('生成后的基础校验不通过按本次失败处理，保留旧正文且不产生待审稿', () => {
   const { project, chapter } = fixture();
   const before = structuredClone(chapter);
-  const bad = stageDraft(project, chapter, '他不是来道歉的，是来收账的。');
-  assert.match(draftProblem(project, chapter, bad), /自动校验|形态/u);
-  assert.throws(() => applyGeneratedDraft(project, chapter, bad), /自动校验|形态/u);
-  assert.deepEqual(chapter, before);
+  const bad = stageDraft(project, chapter, '');
+  assert.match(draftProblem(project, chapter, bad), /为空|自动校验/u);
+  assert.throws(() => applyGeneratedDraft(project, chapter, bad), /为空|自动校验/u);
+  assert.equal(chapter.body, before.body);
+  assert.equal(chapter.state, before.state);
   assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
 });

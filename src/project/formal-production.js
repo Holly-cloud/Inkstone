@@ -12,8 +12,6 @@ import { factStatus } from '../story-library/continuity.js';
 export { hasImportedChapters };
 
 export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80, migrationSource: 0 });
-// 20 章沿用 60 章的每章 1.5 次筹备额度（90 / 60 × 20 = 30）；60/80 保持已翻倍值。
-export const formalCallLimits = Object.freeze({ formal20: 30, formal60: 90, formal80: 84 });
 export const formalPreparationKinds = Object.freeze(['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']);
 // 卷级词汇与段级情绪弧线共用：校验与桩都从这里取，不各写一份。
 export const volumeFunctions = Object.freeze(['开篇', '发展', '高潮', '收尾']);
@@ -37,7 +35,7 @@ export function formalProject(details, mode = 'formal60') {
   const targetCount = formalModes[mode];
   if (!Object.hasOwn(formalModes, mode) || mode === 'migrationSource') throw new Error('正式档必须选择 20、60 或 80 章。');
   const chapters = Array.from({ length: targetCount }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), goal: details.defaultGoal ?? 2500 }));
-  return { ...details, id: id(), chapters, entries: [], relations: [], threads: [], production: { mode, targetCount, defaultGoal: details.defaultGoal ?? 2500, phase: 'setup', planVersion: 0, sessionState: 'idle', callLimit: details.callLimit ?? formalCallLimits[mode], usedCalls: 0, pendingPlan: null, plan: null } };
+  return { ...details, id: id(), chapters, entries: [], relations: [], threads: [], production: { mode, targetCount, defaultGoal: details.defaultGoal ?? 2500, phase: 'setup', planVersion: 0, sessionState: 'idle', usedCalls: 0, pendingPlan: null, plan: null } };
 }
 
 export const formalTask = 'formal-prepare';
@@ -63,7 +61,7 @@ export function sendingScope(book, context = 'prepare') {
 }
 const outlineBatchSize = 5;
 const segmentSize = 20;
-// 批次序列只在这里定义：nextFormalBatch 与调用上限旁的参照数字同源，提示不会与实际批次脱节。
+// 批次序列只在这里定义：nextFormalBatch 与准备批次估算同源，提示不会与实际批次脱节。
 function batchAfter(count, p) {
   if (!count || count <= 0) return null;
   for (const kind of formalPreparationKinds.slice(0, 5)) {
@@ -188,7 +186,7 @@ export function formalInput(book, batch) {
     errors: book.production.attempt?.errors };
   return withFormalMaterial(base, book, batch);
 }
-// 含素材的正式筹备在扣额度前预检请求大小；无素材作品保持原路径。
+// 含素材的正式筹备在计入调用次数前预检请求大小；无素材作品保持原路径。
 export function formalInputProblem(book, batch) {
   if (!book?.material) return '';
   let input;
@@ -198,9 +196,9 @@ export function formalInputProblem(book, batch) {
   if (bytes > limit) {
     if (resolveMaterialUsage(book.material, true) === 'continuation' && hasImportedChapters(book)) {
       const summary = formalContinuationSummary(book);
-      return '已导入前 ' + summary.count + ' 章完整正文与本批基础资料合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），不会截断历史；请先缩减已导入正文或故事资料；未扣调用额度。';
+      return '已导入前 ' + summary.count + ' 章完整正文与本批基础资料合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），不会截断历史；请先缩减已导入正文或故事资料；未计入调用次数。';
     }
-    return '本批基础内容与作品素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未扣调用额度。';
+    return '本批基础内容与作品素材合计超过发送上限（' + Math.ceil(bytes / 1024) + ' KiB / 可用 ' + Math.floor(limit / 1024) + ' KiB），请先缩减故事资料或改用更短素材；未计入调用次数。';
   }
   return '';
 }
@@ -1023,7 +1021,7 @@ export function updatePreparation(book, patch) {
       }
     }
   }
-  // 成功：把完整结果写回原对象，保留 book/production/章节等引用与模型调用额度记录。
+  // 成功：把完整结果写回原对象，保留 book/production/章节等引用与模型调用统计记录。
   syncBookState(book, target);
   return summary;
 }

@@ -120,7 +120,7 @@ async function formalBook() {
   second.state = '已完成';
   second.version = 1;
   p.writingBatch = { id: 'batch-1', planVersion: 2, chapterIds: [first.id, second.id], cursor: 1, state: 'paused',
-    usedCalls: 2, callLimit: 4, chapterUsed: 1, perChapterLimit: 4, parts: ['她先把记号抄了下来。'], reason: '等待继续生成',
+    usedCalls: 2, chapterUsed: 1, parts: ['她先把记号抄了下来。'], reason: '等待继续生成',
     rewrite: false, chapterFingerprint: 'fingerprint-1' };
   return book;
 }

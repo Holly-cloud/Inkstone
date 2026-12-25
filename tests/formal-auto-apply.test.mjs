@@ -47,12 +47,12 @@ test('正式档重写自动替换正文并保留旧正文到版本历史与查�
   assert.equal(chapter.version, 4);
 });
 
-test('自动校验不通过按本次生成失败处理：不改旧正文、不产生待审稿、不带替选状态', () => {
+test('基础校验不通过按本次生成失败处理：不改旧正文、不产生待审稿、不带替选状态', () => {
   const { book, chapters: [chapter] } = fixture();
   const before = structuredClone(chapter);
-  const draft = draftOf(book, chapter, '他不是来道歉的，是来收账的。');
-  assert.match(formalDraftProblem(book, chapter, draft), /正文第 1 段|形态/u);
-  assert.throws(() => applyFormalDraft(book, chapter, draft), /正文第 1 段|形态/u);
+  const draft = { ...draftOf(book, chapter, '雨停了，她把登记簿放回柜中。'), body: '' };
+  assert.match(formalDraftProblem(book, chapter, draft), /正文为空/u);
+  assert.throws(() => applyFormalDraft(book, chapter, draft), /正文为空/u);
   assert.deepEqual(chapter, before);
   assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
 });

@@ -1,4 +1,4 @@
-import { chapterLabel } from '../chapters/chapter-model.js';
+import { chapterLabel, isLegacyReviewReason } from '../chapters/chapter-model.js';
 import { taskLimits } from '../assistant/task-model.js';
 import { batchLabels } from '../project/formal-production.js';
 import { migrationAnalysisStatus } from '../book-migration/migration-model.mjs';
@@ -145,7 +145,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
     const recovered = batch.state === 'running' || recoveredBatchIds.includes(batch.id);
     const chapterId = batch.chapterIds[batch.cursor] ?? batch.chapterIds[0] ?? '';
     const reason = recovered ? '上次运行中断，不会自动调用。可从已保存分段继续。'
-      : (batch.reason || '本批已暂停，可继续生成。');
+      : (batch.reason && !isLegacyReviewReason(batch.reason) ? batch.reason : '本批已暂停，可继续生成。');
     const action = batch.rewrite ? '重写本章' : batch.chapterIds.length > 1 ? '生成正文批次' : '生成本章正文';
     tasks.push(createTask({
       kind: 'formal-writing', action: recovered ? '上次正文生成' : action,
@@ -154,7 +154,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       status: recovered ? 'interrupted' : 'paused',
       phase: recovered ? '不会自动调用，等待你决定' : '已暂停',
       progress: { done: batch.cursor || 0, total: batch.chapterIds.length, unit: '章',
-        callsUsed: batch.usedCalls ?? 0, callLimit: batch.callLimit ?? 0 },
+        callsUsed: batch.usedCalls ?? 0 },
       error: { code: batch.failureCode || (recovered ? 'interrupted' : 'paused'), message: reason,
         ...(batch.authorDetail && { authorDetail: batch.authorDetail }), ...(batch.conflict && { conflict: batch.conflict }),
         ...(batch.transportHint && { transportHint: batch.transportHint }), ...(batch.diagnostic && { diagnostic: batch.diagnostic }) },
@@ -174,7 +174,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       chapterLabel: chapterId ? chapterLabel(book, chapterId) : '',
       status: 'interrupted', phase: '上次追加每章写作安排生成中断',
       progress: { done, total: append.requestedCount, unit: '章',
-        callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0 },
+        callsUsed: book.production.usedCalls ?? 0 },
       error: { code: 'interrupted', message: '上次追加每章写作安排没有完成；已生成的候选仍保留，可在「续篇」取消追加后重新发起。' },
       source: { type: 'append', id: append.id || '' },
       target: { view: 'write', continuation: true },
@@ -192,7 +192,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
       projectId: book.id, projectTitle: book.title, status,
       phase: '第 ' + prep.index + '/' + prep.total + ' 批' + (prep.kind && batchLabels[prep.kind] ? ' · ' + batchLabels[prep.kind] : '') + ' · ' + stage,
       progress: { batchIndex: prep.index, batchTotal: prep.total, done: Math.max(0, prep.index - 1), total: prep.total,
-        callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0, batchStartedAt: prep.at },
+        callsUsed: book.production.usedCalls ?? 0, batchStartedAt: prep.at },
       error: { code: prep.failureCode || 'operation', message: prep.reason || '这一批没有完成。',
         ...(prep.transportHint && { transportHint: prep.transportHint }), ...(prep.diagnostic && { diagnostic: prep.diagnostic }) },
       source: { type: 'preparation' }, target: { view: 'project', prep: true },
@@ -205,11 +205,11 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
     const attemptId = chapter.handoffAttempt.id || chapter.id;
     delete chapter.handoffAttempt;
     tasks.push(createTask({
-      kind: 'handoff', action: '重新提取事实与角色状态',
+      kind: 'handoff', action: '安排AI重读',
       projectId: book.id, projectTitle: book.title, chapterId: chapter.id,
       chapterLabel: chapterLabel(book, chapter.id),
-      status: 'interrupted', phase: '上次提取中断',
-      error: { code: 'interrupted', message: '上次提取中断，原正文和资料未改动；可重新发起。' },
+      status: 'interrupted', phase: '上次重读中断',
+      error: { code: 'interrupted', message: '上次 AI 重读中断，原正文和资料未改动；可重新发起。' },
       source: { type: 'handoff', id: attemptId },
       target: { view: 'write', chapterId: chapter.id, dock: 'context' },
       capabilities: { cancel: true, jump: { label: '查看角色状态' } },

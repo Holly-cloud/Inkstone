@@ -4,12 +4,55 @@ import { failTransport, transportFailureCases } from './transport-failures.mjs';
 import { trialTransport } from '../../src/model-access/trial-stub.mjs';
 import { migrationTransport as migrationStubTransport } from './migration-stub.mjs';
 
+
+const materialCn = (raw) => {
+  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const text = raw.replace(/[０-９]/gu, (d) => String(d.charCodeAt(0) - 0xfee0));
+  if (/^\d+$/u.test(text)) return Number(text);
+  if (text === '十') return 10;
+  if (text.length === 2 && text[0] === '十') return 10 + (digits[text[1]] || 0);
+  if (text.length === 2 && text[1] === '十') return (digits[text[0]] || 0) * 10;
+  if (text.length === 3 && text[1] === '十') return (digits[text[0]] || 0) * 10 + (digits[text[2]] || 0);
+  return digits[text] ?? null;
+};
+function materialSplitReply(input) {
+  const lines = String(input?.text || '').split('\n').map((row) => { const at = row.indexOf('|'); return at >= 0 ? row.slice(at + 1) : row; });
+  const instruction = String(input?.instruction || '');
+  const headingRe = /^第\s*([0-9０-９]+|[零〇一二两三四五六七八九十百]+)\s*[章回]/u;
+  const specialRe = /^(?:Chapter\s+\d+|序章|楔子|引子|尾声|后记|番外)/iu;
+  const found = [];
+  lines.forEach((line, index) => {
+    const text = line.trim();
+    if (!text || text.length > 60 || /[。！？!?；;]$/u.test(text)) return;
+    const match = text.match(headingRe);
+    if (match) found.push({ line: index + 1, text, owner: materialCn(match[1]) });
+    else if (specialRe.test(text)) found.push({ line: index + 1, text, owner: null });
+  });
+  const notes = '未发现明确章标题，AI 已按内容与你的排版特征切分，请核对';
+  if (found.length) {
+    const segments = found.map((item, index) => ({ title: instruction.includes('改标题') && index === 0 ? '按说明改名' : item.text, titleLine: item.line, startLine: item.line, suggestedOwner: item.owner ?? index + 1, confidence: 0.92, basis: '独立成行，行首为章节编号，前后有分段' }));
+    return { splitSource: 'headings', layoutFeature: null, segments, preface: segments[0].startLine > 1 ? { startLine: 1, endLine: segments[0].startLine - 1 } : null, notes: '' };
+  }
+  const nonEmpty = [];
+  lines.forEach((line, index) => { if (line.trim()) nonEmpty.push(index + 1); });
+  if (nonEmpty.length <= 1) return { splitSource: 'semantic', layoutFeature: null, segments: [{ title: (lines[nonEmpty[0] - 1] || '').trim().slice(0, 12) || '第 1 章', titleLine: null, startLine: nonEmpty[0] || 1, suggestedOwner: 1, confidence: 0.4, basis: '内容仅 1 行，整段作为一章' }], preface: null, notes };
+  const mid = Math.ceil(nonEmpty.length / 2);
+  return { splitSource: 'semantic', layoutFeature: null, segments: [nonEmpty[0], nonEmpty[mid]].map((line, index) => ({ title: (lines[line - 1] || '').trim().slice(0, 12), titleLine: null, startLine: line, suggestedOwner: index + 1, confidence: 0.5, basis: '未发现明确章标题；按内容转折与篇幅理解切分' })), preface: null, notes };
+}
+async function materialTransport(_endpoint, options) {
+  const body = JSON.parse(options.body);
+  const input = JSON.parse(body.messages.at(-1).content);
+  if (globalThis.__materialSplitDelay) await new Promise((resolve) => setTimeout(resolve, globalThis.__materialSplitDelay));
+  if (String(input?.text || '').includes('FAIL_SPLIT')) return Response.json({ choices: [{ message: { content: '不是 JSON 的回包' }, finish_reason: 'stop' }] });
+  return Response.json({ choices: [{ message: { content: JSON.stringify(materialSplitReply(input)) }, finish_reason: 'stop' }] });
+}
+
 let invalidThenBadUsed = false;
 let handoffFailedOnce = false;
 let complianceFallbackUsed = false;
 let complianceMixedMode = '', complianceMixedCalls = 0;
 let techniqueCalls = 0, assistantCalls = 0;
-globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, migrationTransport: migrationStubTransport,
+globalThis[Symbol.for('inkstone.testTransports')] = { ...formal, materialTransport, migrationTransport: migrationStubTransport,
 async techniqueTransport(_endpoint, options) {
   const input = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
   techniqueCalls += 1;

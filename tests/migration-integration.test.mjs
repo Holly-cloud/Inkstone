@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { migrationProject, migrationReadyFor, migrationCallLimitFor, normalizeProfile, confirmProfile, normalizeSettings, normalizeMappingDraft, computeChapterTargets, bindChapterTargets, buildMigrationBrief, stableHash, PROFILE_LIMITS, currentMigrationCheck } from '../src/book-migration/migration-model.mjs';
+import { migrationProject, migrationReadyFor, normalizeProfile, confirmProfile, normalizeSettings, normalizeMappingDraft, computeChapterTargets, bindChapterTargets, buildMigrationBrief, stableHash, PROFILE_LIMITS, currentMigrationCheck } from '../src/book-migration/migration-model.mjs';
 import { formalBasis, formalInput, formalTask, nextFormalRequest, validateSegmentRequest, validateBatch, validateFormalPlan, validateReleasedPlan, releaseFormalPlan, formalPreparationCallsForCount, formalCanDraft } from '../src/project/formal-production.js';
 import { runModel } from '../src/model-access/service.mjs';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
@@ -35,7 +35,6 @@ function makeMigrationBook({ choice = 'migrationSource', chapters = 23, sourceCo
   if (choice === 'migrationSource') {
     book.chapters = Array.from({ length: chapters }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), id: 'chapter-' + index, goal: 2500 }));
     book.production.targetCount = chapters;
-    book.production.callLimit = migrationCallLimitFor('migrationSource', chapters);
   }
   book.premise = '记忆会流失的修复师在公开校验仪式上复原被篡改的契约。';
   book.migration.source = { sourceId: 'src-1', fileName: '原书.txt', originPath: 'C:/作者/私密目录/原书.txt', sha256: 'b'.repeat(64), encoding: 'utf-8', bytes: 2048, chapterCount: sourceCount, indexCount: sourceCount, charCount: 2300, totalChars: 2400, parserVersion: 1, importedAt: '2026-12-17T00:00:00.000Z', copyState: 'stored' };
@@ -92,7 +91,7 @@ test('遵循原书规模（23 章尾段）：完整筹备、整包校验、应�
   assert.equal(formalPreparationCallsForCount(23), 11);
   assert.deepEqual(c.segments.map(s => s.lastChapterId), [book.chapters[19].id, book.chapters[22].id]);
   assert.equal(c.segments[1].id, 'segment-1');
-  assert.equal(p.callLimit > p.usedCalls, true);
+  assert.equal('callLimit' in p, false, '不再设置本地调用上限');
   assert.deepEqual(validateFormalPlan(book), []);
   assert.equal(formalCanDraft(book), false);
   releaseFormalPlan(book, JSON.stringify(p.pendingPlan));
@@ -190,8 +189,8 @@ test('正文：迁书落点进入写作输入；禁用词/重合硬项拦下写�
   book.production.plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [outline] };
   book.production.planVersion = 1; book.production.phase = 'ready';
   book.chapters[0].planVersion = 1;
-  const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, 'c-1', 'single');
-  const batch = { id: 'b1', planVersion: 1, chapterIds, callLimit, perChapterLimit, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
+  const { chapterIds } = rangeBudget(book, 'c-1', 'single');
+  const batch = { id: 'b1', planVersion: 1, chapterIds, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
   book.production.writingBatch = batch;
   const input = formalWritingInput(book, book.chapters[0], batch);
   assert.ok(input.migrationSlot, '写作输入应带迁书落点');
@@ -235,12 +234,12 @@ test('正文：迁书落点进入写作输入；禁用词/重合硬项拦下写�
   assert.equal(currentMigrationCheck(book.chapters[0]).hard, false);
 });
 
-test('迁书 60/80 章：完整筹备链与上限回归', async () => {
-  for (const [choice, chapters, expectedCalls, expectedLimit] of [['migration60', 60, 19, 90], ['migration80', 80, 24, 84]]) {
+test('迁书 60/80 章：完整筹备链与调用次数统计', async () => {
+  for (const [choice, chapters, expectedCalls] of [['migration60', 60, 19], ['migration80', 80, 24]]) {
     const book = makeMigrationBook({ choice, chapters, sourceCount: 23 });
     await prepareMigration(book, { inspectInput(batch, input) { assert.ok(input.migrationBrief); } });
     assert.equal(book.production.usedCalls, expectedCalls, choice + ' 批次数');
-    assert.equal(book.production.callLimit, expectedLimit, choice + ' 上限不变');
+    assert.equal(Object.hasOwn(book.production, 'callLimit'), false);
     assert.deepEqual(validateFormalPlan(book), []);
     releaseFormalPlan(book, JSON.stringify(book.production.pendingPlan));
     assert.equal(book.production.plan.outlines.length, chapters);
@@ -256,8 +255,8 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
     book.migration.confirmedMapping.chapterTargets = bindChapterTargets(computeChapterTargets(book.migration.profile, 1, { sourceChapters: 20 }).targets, book.chapters);
     book.production.plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [{ id: 'c-1', day: 1, placeId: 'port', povId: 'lead', mustDeliver: '找到证据', hold: '暂时保密', actions: [] }] };
     book.production.planVersion = 1; book.production.phase = 'ready'; book.production.writingBatch = undefined;
-    const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, 'c-1', 'single');
-    const batch = book.production.writingBatch = { id: 'b1', planVersion: 1, chapterIds, callLimit, perChapterLimit, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
+    const { chapterIds } = rangeBudget(book, 'c-1', 'single');
+    const batch = book.production.writingBatch = { id: 'b1', planVersion: 1, chapterIds, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
     return { book, batch };
   };
   const clean = '雨停了，沈砚把契约摊在灯下，逐条核对旧印章。\n\n他记下最后一处改动，又把纸页轻轻合上。';
@@ -291,8 +290,8 @@ test('正文队列：正常写入保存迁书检查；硬项暂停且正文不�
     // 两段生成：第一段带禁用专名，最后一段干净；整章检查硬拦时把已存的半章候选一并清掉，快照不留候选原文。
     const { book, batch } = makeQueueBook();
     book.chapters[0].goal = 2500;
-    const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, 'c-1', 'single');
-    batch.chapterIds = chapterIds; batch.callLimit = callLimit; batch.perChapterLimit = perChapterLimit;
+    const { chapterIds } = rangeBudget(book, 'c-1', 'single');
+    batch.chapterIds = chapterIds;
     let calls = 0;
     await runFormalWriting(book, batch, { save: async () => {}, extract: async () => ({ handoffs: [], facts: [] }), migrationGuard: guard,
       generate: async () => ({ text: ++calls === 1 ? '林阿九推门进来，把伞靠在墙边。' : '屋里的人抬起头，谁也没有说话。' }) });

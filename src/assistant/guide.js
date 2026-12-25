@@ -18,8 +18,6 @@ function formalStep(book) {
   const p = book.production;
   if (!formalCanDraft(book)) {
     const batch = nextFormalBatch(book);
-    if (batch && p.usedCalls >= p.callLimit) return { key: 'plan:limit',
-      text: '准备的 AI 使用次数已经用完（' + p.usedCalls + '/' + p.callLimit + '），还能接着做的批次已经点不动了。\n为什么先说这个：这是计划好的次数上限，用完就停；已经保存的候选不会丢。' };
     if (batch) {
       const label = batch.kind === 'outlines'
         ? '「' + batchLabels.outlines + '」第 ' + (batch.start + 1) + '–' + batch.end + ' 章'

@@ -4,7 +4,6 @@ import { recordBodyWrite } from './change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { sceneBrief } from '../story-library/continuity.js';
 import { chapterContext } from './chapter-context.js';
-import { checkChapter, unresolvedFindings } from './prose-check/index.mjs';
 import { normalizeTechniqueUsage, techniqueDigestOf, techniqueUsage } from '../techniques/model.mjs';
 import { chapterOriginalityReport, originalityHardFindings } from '../techniques/originality.mjs';
 import { draftMaterialContext } from '../project/material-context.js';
@@ -64,7 +63,7 @@ export function draftProblem(project, chapter, proposal) {
   if (!draftIsCurrent(project, chapter, proposal)) return '稿件依据已变化，或正文包含尚未允许揭示的伏笔，未写入正文。';
   if (blockPlaceholder(placeholderBody(proposal.body))) return '正文仍含占位、拒绝语或缺少收尾，未写入正文。';
   const originality = chapterOriginalityReport(project, chapter, proposal.body);
-  const findings = [...unresolvedFindings(checkChapter(proposal.body)), ...originalityHardFindings(originality)];
+  const findings = originalityHardFindings(originality);
   if (findings.length) return '正文未通过自动校验：' + findings.map((item) => '第 ' + item.paragraph + ' 段「' + item.excerpt + '」' + item.message.replace(/。$/u, '')).join('；') + '。旧正文保持不变。';
   return '';
 }
@@ -80,6 +79,7 @@ export function applyGeneratedDraft(project, chapter, proposal) {
   }
   const used = normalizeTechniqueUsage(proposal.techniquesUsed);
   if (used.length) chapter.techniquesUsed = used; else delete chapter.techniquesUsed;
+  if (proposal.proseCheck) chapter.proseCheck = { ...proposal.proseCheck, revision: chapter.version, ...(proposal.proseReworked ? { reworked: true } : {}) }; else delete chapter.proseCheck;
   delete chapter.aiReview;
   if (chapter.body.trim()) chapter.state = '已完成';
   return true;

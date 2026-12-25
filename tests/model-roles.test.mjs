@@ -17,7 +17,7 @@ const defaultLines = {
   brainstorm: 'deepseek', dialogue: 'deepseek',
   draft: 'deepseek', 'formal-chapter': 'deepseek', 'formal-prose-repair': 'deepseek', 'trial-chapter': 'deepseek', intro: 'deepseek', review: 'deepseek',
   revise: 'deepseek', assistant: 'deepseek', 'rule-complete': 'deepseek', 'rule-polish': 'deepseek',
-  'technique-extract': 'deepseek',
+  'technique-extract': 'deepseek', 'material-chapter-split': 'deepseek',
   'migration-extract': 'deepseek', 'migration-merge': 'deepseek', 'migration-abstract': 'deepseek', 'migration-map': 'deepseek', 'migration-settings': 'deepseek', 'migration-review': 'deepseek',
 };
 

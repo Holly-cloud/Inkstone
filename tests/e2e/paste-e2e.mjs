@@ -10,6 +10,7 @@ import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { trialArgs, trialEnv } from '../../src/desktop/trial/paths.mjs';
 import { openHomeProject, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 import { formalProject } from '../../src/project/formal-production.js';
+import { readBody } from './helpers/body-view.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const ELECTRON = (await import('electron')).default;
@@ -77,33 +78,98 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     }, data);
     const pressPaste = async () => { await page.keyboard.press('Control+V'); await page.waitForTimeout(150); };
     const area = page.locator('#manuscript');
-    const value = () => area.inputValue();
-    const selection = () => area.evaluate((el) => [el.selectionStart, el.selectionEnd]);
-    const placeCaret = (start, end = start) => area.evaluate((el, range) => { el.focus(); el.setSelectionRange(range[0], range[1]); }, [start, end]);
+    const reading = page.locator('.paper-prose');
+    const value = () => readBody(page);
+    const collect = (root) => {
+      const entries = [];
+      const walk = (node) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3) entries.push({ node: child, len: child.nodeValue.length, text: true });
+          else if (child.nodeType === 1 && child.tagName === 'BR') entries.push({ node: child, len: 1, text: false });
+          else if (child.nodeType === 1) walk(child);
+        }
+      };
+      walk(root);
+      return entries;
+    };
+    const selection = () => area.evaluate((root) => {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return null;
+      const entries = [];
+      const walk = (node) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3) entries.push({ node: child, len: child.nodeValue.length, text: true });
+          else if (child.nodeType === 1 && child.tagName === 'BR') entries.push({ node: child, len: 1, text: false });
+          else if (child.nodeType === 1) walk(child);
+        }
+      };
+      walk(root);
+      const measure = (node, offset) => {
+        const probe = document.createRange();
+        probe.selectNodeContents(root);
+        probe.setEnd(node, offset);
+        let count = 0;
+        const countNode = (current) => {
+          for (const child of current.childNodes ?? []) {
+            if (child.nodeType === 3) count += child.nodeValue.length;
+            else if (child.nodeType === 1 && child.tagName === 'BR') count += 1;
+            else if (child.nodeType === 1) countNode(child);
+          }
+        };
+        countNode(probe.cloneContents());
+        return count;
+      };
+      const range = sel.getRangeAt(0);
+      return [measure(range.startContainer, range.startOffset), measure(range.endContainer, range.endOffset)];
+    });
+    const placeCaret = (start, end = start) => area.evaluate((root, [s, e]) => {
+      root.focus();
+      const entries = [];
+      const walk = (node) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3) entries.push({ node: child, len: child.nodeValue.length, text: true });
+          else if (child.nodeType === 1 && child.tagName === 'BR') entries.push({ node: child, len: 1, text: false });
+          else if (child.nodeType === 1) walk(child);
+        }
+      };
+      walk(root);
+      const locate = (offset) => {
+        let passed = 0;
+        for (const entry of entries) {
+          if (offset <= passed + entry.len) {
+            if (entry.text) return [entry.node, Math.max(0, offset - passed)];
+            const parent = entry.node.parentNode;
+            return [parent, [...parent.childNodes].indexOf(entry.node) + (offset > passed ? 1 : 0)];
+          }
+          passed += entry.len;
+        }
+        const last = entries.at(-1);
+        if (last) {
+          if (last.text) return [last.node, last.node.nodeValue.length];
+          const parent = last.node.parentNode;
+          return [parent, [...parent.childNodes].indexOf(last.node) + 1];
+        }
+        return [root, 0];
+      };
+      const head = locate(s), tail = locate(e);
+      const range = document.createRange();
+      range.setStart(head[0], head[1]);
+      range.setEnd(tail[0], tail[1]);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }, [start, end]);
     const waitSaved = async (body, label) => {
       await until(() => readBook('雾港来信').chapters[0]?.body === body, label);
     };
 
     await openHomeProject(page, '雾港来信');
     await page.locator('.nav [data-value="workbench"]').click();
-    await page.waitForSelector('#manuscript');
+    await reading.waitFor();
     const original = await value();
-    assert.equal(await area.getAttribute('readonly'), '', '初次进入正文为只读，需要手动微调');
+    assert.equal(await page.locator('#manuscript').getAttribute('contenteditable'), 'true', '默认打开正文即可直接编辑');
 
-    // 只读正文：粘贴不再静默失败；右键菜单没有粘贴，但提示去哪里编辑。
-    await writeClipboard('只读粘贴文本');
-    await area.click({ position: { x: 30, y: 30 } });
-    await pressPaste();
-    assert.equal(await page.locator('#toast').textContent(), '正文当前只读：请先点「手动微调」，再粘贴到正文。');
-    assert.equal(await value(), original, '只读正文不被粘贴改动');
-    await area.click({ button: 'right', position: { x: 30, y: 30 } });
-    assert.deepEqual((await takeMenus()).at(-1).map((item) => item.role ?? '-'), ['selectAll']);
-    mkdirSync(ARTIFACTS, { recursive: true });
-    await page.screenshot({ path: join(ARTIFACTS, 'after-readonly-hint-1424x921.png') });
-
-    // 进入手动微调后：普通多行粘贴、选区替换、撤销与保存同步。
-    await page.click('[data-action="manual-edit"]');
-    await page.waitForFunction(() => !document.getElementById('manuscript')?.readOnly);
+    // 默认直接可编辑：普通多行粘贴、选区替换、撤销与保存同步，不需要先进入编辑模式。
     await placeCaret(0);
     await writeClipboard('第一笔\r\n第二笔\r\n第三笔');
     await pressPaste();
@@ -187,7 +253,7 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     await page.waitForSelector('.home', { timeout: 30000 });
     await openHomeProject(page, '雾港来信');
     await page.locator('.nav [data-value="workbench"]').click();
-    await page.waitForSelector('#manuscript');
+    await page.locator('.paper-prose').waitFor();
     assert.equal(await value(), viaMenu, '重载后粘贴内容仍在');
 
     // 助手输入框可以粘贴多行并在重绘前保持焦点。
@@ -203,7 +269,7 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     await page.waitForSelector('#tool-dock', { state: 'detached' });
 
     // 单行输入框：粘贴换行按 Chromium 规则折成空格。
-    await page.locator('.editor-pane [data-action="edit-chapter"]').click();
+    await page.locator('.wb-body-tools [data-action="edit-chapter"]').click();
     await page.waitForSelector('#dialog[open] [name="title"]');
     const title = page.locator('#dialog[open] [name="title"]');
     await title.evaluate((el) => { el.focus(); el.select(); });
@@ -213,32 +279,19 @@ test('正文与输入框粘贴', { timeout: 180000 }, async () => {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
 
-    // 正式档正文只读：提示从写作控制台进入；编辑正文对话框内可正常粘贴并保存。
+    // 正式档正文同样默认可直接编辑和粘贴，不需要先点编辑按钮。
     await page.locator('.brand').click();
     await page.waitForSelector('.home');
     await openHomeProject(page, '粘贴验收 · 正式档');
     await page.locator('.nav [data-value="workbench"]').click();
-    await page.waitForSelector('#manuscript');
-    assert.equal(await area.getAttribute('readonly'), '');
-    await writeClipboard('正式只读粘贴');
-    await area.click({ position: { x: 30, y: 30 } });
+    await reading.waitFor();
+    assert.equal(await page.locator('#manuscript').getAttribute('contenteditable'), 'true', '正式档正文默认可直接编辑');
+    await placeCaret(0);
+    await writeClipboard('正式直接粘贴甲\r\n正式直接粘贴乙');
     await pressPaste();
-    assert.equal(await page.locator('#toast').textContent(), '正式档正文只读：请在写作控制台点「编辑正文」后粘贴。');
-    assert.equal(await value(), '正式原有正文。\n\n第二段。', '正式档只读正文不被粘贴改动');
-    await page.click('[data-action="wb-console-toggle"]');
-    await page.locator('.ai-control').waitFor();
-    await page.locator('[data-action="production-body"]').click();
-    await page.waitForSelector('#dialog[open] textarea[name="text"]');
-    const modalArea = page.locator('#dialog[open] textarea[name="text"]');
-    await writeClipboard('正式粘贴甲\r\n正式粘贴乙');
-    await modalArea.evaluate((el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
-    await pressPaste();
-    assert.equal(await modalArea.inputValue(), '正式原有正文。\n\n第二段。正式粘贴甲\n正式粘贴乙');
-    await page.locator('#dialog[open] .dialog-actions button[type="submit"]').click();
-    await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
-    const formalBody = '正式原有正文。\n\n第二段。正式粘贴甲\n正式粘贴乙';
-    await until(() => readBook('粘贴验收 · 正式档').chapters[0].body === formalBody, '正式档编辑正文未保存');
-    assert.equal(await readBook('粘贴验收 · 正式档').chapters[0].previousBody, '正式原有正文。\n\n第二段。');
+    const formalBody = '正式直接粘贴甲\n正式直接粘贴乙正式原有正文。\n\n第二段。';
+    assert.equal(await value(), formalBody, '正式档正文直接粘贴成功');
+    await until(() => readBook('粘贴验收 · 正式档').chapters[0].body === formalBody, '正式档正文直接粘贴未保存');
     assert.equal(await value(), formalBody);
 
     assert.deepEqual(consoleErrors, [], '页面无控制台错误');

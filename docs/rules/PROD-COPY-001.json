@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-COPY-001",
+  "title": "文案与交互克制",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-COPY-001"
+  },
+  "sources": [
+    "src/project/material.js"
+  ],
+  "tests": [
+    "tests/material.test.mjs",
+    "tests/writing-workbench.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/manuscript-intake-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-23-copy-minimal.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-23-copy-minimal.md": "3d29f754fb759f64b38ad1f21b9913605286f26abefed46b428a4e8b65e6aa6a",
+    "docs/design-system.md": "e27ce18dec45fa7c24dec6bd9630862c50a1a228f4c59352132606470e84c14c",
+    "src/project/material.js": "6a1eabf34b74c56bc0ad1e7f18a4aa3be28dfeff699f4490608de3afaa624d7b",
+    "tests/e2e/manuscript-intake-e2e.mjs": "4ea014dc38a43348dfdf9773249bd02087d6d70f2cae29af8a2dd4644ce1e7d3",
+    "tests/material.test.mjs": "edc5a2e15bfc4f30b0d379b337780cf606f16f7d37c03176df58e847576bbe82",
+    "tests/writing-workbench.test.mjs": "6816a3a1ed4831c272ab07940ff296f8a32c4a897c76fc771e1b87b42ce2ae90"
+  },
+  "reviewNote": "设计规范仅补充更新面板平台文案说明；界面文案仍保持简洁克制，无免责式重复"
+}

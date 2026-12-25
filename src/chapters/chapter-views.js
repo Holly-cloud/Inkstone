@@ -1,5 +1,4 @@
 import { capabilityPolicy, capabilityState, handoffStale } from '../workspace/capability-policy.js';
-import { icon } from '../shared/ui/icons.js';
 import { escape, pad, badge, button } from '../shared/ui/dom.js';
 import { field, memo, select, requireText } from '../shared/ui/fields.js';
 import { page } from '../shared/ui/pages.js';
@@ -37,17 +36,13 @@ export function directoryRows(book, current, directoryQuery) {
   return rows.map(({ item, index }) => {
     const status = formal ? formalStatusText(book, item) : book.production?.mode === 'trial20' ? item.body ? chapterStatus(item) : item.beat ? '已准备' : '待准备' : chapterStatus(item);
     const stale = formal && handoffStale(capabilityState(book, item));
-    const hint = '事实与角色状态未更新，需重新提取事实与角色状态';
+    const hint = '这章的正文被修改了，建议让AI重读这一章以了解新设定。';
     const title = [item.title, ...(formal && item.recheck?.length ? item.recheck.map(check => `${check.key}：${check.reason}`) : []), ...(stale ? [hint] : [])].join('\n');
-    return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current?.id ? 'aria-current="page"' : ''} title="${escape(title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}${stale ? `<span class="chapter-row-flag" title="${escape(hint)}"> · 需重新提取</span>` : ''}</span></span></button>`;
+    return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current?.id ? 'aria-current="page"' : ''} title="${escape(title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}${stale ? `<span class="chapter-row-flag" title="${escape(hint)}"> · 需 AI 重读</span>` : ''}</span></span></button>`;
   }).join('') || '<p class="directory-empty">未找到匹配章节</p>';
 }
 
-export function chapterDirectory(book, current, directoryQuery) {
-  return `<aside class="chapter-directory" aria-label="章节目录"><div class="strip-heading"><p>共 ${book.chapters.length} 章</p>${capabilityPolicy('add-chapter', capabilityState(book), 'directory').visible ? button('', 'add-chapter', { graphic: 'plus', style: 'icon-button add-chapter', title: '新建章节' }) : ''}</div>
-    <label class="directory-search">${icon('search')}<span class="sr-only">搜索章节</span><input id="directory-search" type="search" value="${escape(directoryQuery)}" placeholder="搜索章名或章号"></label>
-    <nav class="chapter-nav" aria-label="切换章节">${directoryRows(book, current, directoryQuery)}</nav></aside>`;
-}
+
 
 export function editChapter(book, current, { showDialog, openChapter }) {
   const picked = current?.referenceIds ?? [];

@@ -1,3 +1,4 @@
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import { formalWritingInput } from '../../src/project/formal-writing.js';
 import { join, resolve } from 'node:path';
@@ -107,7 +108,7 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('.nav [data-value="workbench"]').click();
   assert.equal(await page.getByText('这是正式档：请用下面的「采纳本章」「定稿本章」或「重写本章」按钮。', { exact: true }).count(), 0);
-  await page.getByRole('button', { name: '章节资料', exact: true }).click();
+  await page.locator('.wb-body-tools [data-action="dock"][data-value="context"]').click();
   const context = page.getByRole('complementary', { name: '章节资料', exact: true });
   await context.getByRole('heading', { name: '雾抵达之前' }).waitFor();
   assert.doesNotMatch(await context.innerText(), /正文档|右侧「正式正文」/u);
@@ -236,9 +237,8 @@ try {
   assert.doesNotMatch(rejected.production.writingBatch.reason, /没有提供有效响应/u);
   await panel.getByText(/请求被拒绝/u).waitFor();
   await app.evaluate(() => { process.env.ZHIJIAN_FORMAL_STUB = 'bad-json'; });
-  // 上一批调用已触顶，主按钮回到生成本章，可新起一批。
-  await action('production-single').waitFor();
-  await confirmAction('production-single');
+  // 不再有本地调用上限：失败批次保持可继续，直接重试同一批。
+  await confirmAction('production-resume');
   const syntaxFailed = await until('语法解析失败', book => book.production.writingBatch?.state === 'paused');
   assert.equal(syntaxFailed.production.writingBatch.failureCode, 'syntax');
   assert.match(syntaxFailed.production.writingBatch.reason, /回包 JSON 语法错误：JSON 不完整/u);
@@ -269,9 +269,20 @@ try {
   const count = await paragraph.count();
   assert.ok(count >= 2);
   const addAnnotation = async (note, multiple = false) => {
-    await paragraph.first().click();
-    if (multiple) await paragraph.nth(1).click({ modifiers: ['Shift'] });
-    await action('review-compose').click();
+    await page.evaluate((across) => {
+      const els = [...document.querySelectorAll('[data-review="text"]')];
+      els[0].scrollIntoView({ block: 'center' });
+      const start = els[0].firstChild;
+      const end = (across ? els[1] : els[0]).firstChild;
+      const range = document.createRange();
+      range.setStart(start, 0);
+      range.setEnd(end, Math.min(across ? 8 : 12, end.textContent.length));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      els[0].closest('[data-para-id]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    }, multiple);
+    await page.waitForSelector('#review-composer');
     await page.locator('#review-composer-note').fill(note);
     await page.locator('#review-composer-note').press('Enter');
     return page.locator('.review-card').filter({ hasText: note });
@@ -309,11 +320,11 @@ try {
   await stale.getByText('已失效', { exact: true }).waitFor();
   const changedText = await paragraph.first().innerText();
   assert.equal(reviewed.chapters[0].body, first.body.replace(changedText.replace('［已采纳拒绝反馈］', ''), () => changedText));
-  await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
+  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).waitFor();
   await staleFlag(0).waitFor();
-  assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需重新提取/u);
+  assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需 AI 重读/u);
   assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
-  assert.match(await staleFlag(0).getAttribute('title'), /需重新提取事实与角色状态/u);
+  assert.match(await staleFlag(0).getAttribute('title'), /这章的正文被修改了，建议让AI重读这一章以了解新设定/u);
   assert.equal(await staleFlag(1).count(), 0, '普通章节不显示重新提取标记');
   await changes.nth(1).locator('[data-action="review-accept"]').waitFor();
   for (const width of [1280, 850]) {
@@ -358,9 +369,9 @@ try {
     const saved = await until('手改已保存', book => book.chapters[0].body.endsWith(suffix));
     assert.equal(saved.chapters[0].previousBody, previous);
     assert.deepEqual(saved.chapters[1], other);
-    await panel.getByText('事实与角色状态未更新；过期结果不会用于后续起稿。').waitFor();
+    await panel.getByText('这章的正文被修改了，建议让AI重读这一章以了解新设定。').waitFor();
     await staleFlag(0).waitFor();
-    assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需重新提取/u);
+    assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需 AI 重读/u);
     assert.equal(await staleFlag(1).count(), 0);
     await page.click('[data-action="wb-console-close"]');
     await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
@@ -370,7 +381,7 @@ try {
     assert.equal(await old.getAttribute('readonly'), '');
     assert.equal(await submit().count(), 0);
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#manuscript').inputValue(), saved.chapters[0].body);
+    assert.equal(await readBody(page), saved.chapters[0].body);
   }
   await confirmAction('review-reextract');
   await until('手改后重新提取', book => book.chapters[0].characterStates.revision === book.chapters[0].version);

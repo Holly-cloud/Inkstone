@@ -4,6 +4,7 @@
 // → 保存并启用的规则进入续写与段落修订请求 → 作品隔离 → 重启持久化。
 // 模型边界：界面上的补全与润色用离线假实现；要看「请求里带了什么」时，
 // 在主进程里把 model:status / model:generate 换成只记录、不联网的本地桩（不读凭据、不发网络、不碰真实数据目录）。
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
@@ -136,9 +137,15 @@ const originalRule = '对白不解释情绪，并通过动作、停顿和没有�
 const asideRule = '每一小段只推进一个动作';
 const exactRule = '字'.repeat(599) + '尾';
 const exactSuggestion = '字'.repeat(598) + '建议';
+const openRulesGroup = async () => {
+  if ((await page.locator('.wb').getAttribute('data-wb-mode')) !== 'prep') {
+    await page.locator('[data-action="wb-prep-open"]').click();
+    await page.waitForFunction(() => document.querySelector('.wb')?.dataset.wbMode === 'prep');
+  }
+  if (!(await page.locator('.wb-group[data-wb-group="rules"]').evaluate((node) => node.classList.contains('is-open')))) await page.locator('.wb-group-head[data-value="rules"]').click();
+};
 const reopen = async () => {
-  // 写作规则按钮在写作准备的「写作规则」组里；先切到该组。
-  if (!(await rulesButton(page).count())) await page.locator('[data-action="wb-group"][data-value="rules"]').click();
+  await openRulesGroup();
   await rulesButton(page).click();
   await rules().waitFor();
 };
@@ -165,6 +172,7 @@ await run('规则册布局与新建保存门槛', async () => {
   await page.waitForFunction(() => window.innerWidth === 1440);
   check('导入后先显示写作准备', await page.locator('.wb-prep').isVisible());
   check('规则册默认关闭', await rules().isHidden());
+  await openRulesGroup();
   const before = await dimensions();
   await reopen();
   check('宽屏打开不挤压正文、目录或滚动位置', same(before, await dimensions()));
@@ -280,7 +288,7 @@ await run('长度边界：补全 599 + 9、超长编辑与建议、原文与建�
 await run('窄窗口、已保存规则接线与重启持久化', async () => {
   await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1040, 720));
   await page.waitForFunction(() => window.innerWidth === 1040 && window.innerHeight === 720);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForTimeout(420);
   const before = await dimensions();
   await reopen();
   const opened = await dimensions();
@@ -289,11 +297,11 @@ await run('窄窗口、已保存规则接线与重启持久化', async () => {
   await close();
   check('窄窗口关闭不改变正文与目录布局', same(before, await dimensions()));
   await page.locator('.nav [data-value="workbench"]').click();
-  const body = await page.locator('#manuscript').inputValue();
+  const body = await readBody(page);
   await action('wb-console-toggle').click();
   await page.locator('.ai-control').waitFor();
   await action('continue').click();
-  await page.waitForFunction((previous) => document.querySelector('#manuscript')?.value === previous + '\n\n本地桩返回的续写段落。', body);
+  await bodyMatches(page, body + '\n\n本地桩返回的续写段落。');
   const draft = (await requests(first.app)).find((entry) => entry.task === 'draft');
   check('续写只收到已保存且启用的规则', same(draft?.input?.writingRules, [exactRule]));
   check('续写自动写入正文且无待审稿入口', (await page.locator('.candidate-preview, [data-action="approve-chapter"], [data-action="tweak-draft"], [data-action="return-draft"]').count()) === 0);

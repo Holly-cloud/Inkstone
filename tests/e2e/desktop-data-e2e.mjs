@@ -1,3 +1,4 @@
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -47,7 +48,7 @@ try {
   await openHomeProject(page, original.projects[0].title);
   await page.locator('.nav [data-value="workbench"]').click();
   assert.match(await page.locator('.project-switch').innerText(), /旧库夹具/);
-  assert.match(await page.locator('#manuscript').inputValue(), /雾是从海上来的/);
+  assert.match(await readBody(page), /雾是从海上来的/);
   assert.equal(await page.evaluate(async () => (await globalThis.zhijianDesktop.modelStatus()).value.mode), 'unavailable');
   const backups = readdirSync(profile).filter((name) => name.startsWith('writing.sqlite.pre-v'));
   assert.equal(backups.length, 1);
@@ -82,7 +83,7 @@ for (const [point, status] of [['allocated', 71], ['published', 72]]) {
     const page = await app.firstWindow();
     await page.waitForSelector('.home');
     assert.equal(await page.locator('.home').getByText('首次使用').count(), 1);
-    assert.deepEqual(await page.locator('.home [data-action]').evaluateAll((actions) => actions.map((button) => button.dataset.action)), ['new-project']);
+    assert.deepEqual(await page.locator('.home [data-action]').evaluateAll((actions) => actions.map((button) => button.dataset.action)), ['model-settings', 'new-project']);
     assert.deepEqual(await page.evaluate(() => globalThis.zhijianDesktop.load()), { ok: true, value: null });
     assert.deepEqual(await page.evaluate((snapshot) => globalThis.zhijianDesktop.save(snapshot), JSON.stringify(updated)), { ok: true, value: true });
   } finally { await app.close(); }
@@ -126,7 +127,6 @@ test('连续编辑后立即关闭，最后一次正文落盘', { timeout: 60000 
         return save(event, snapshot, revision);
       });
     }, last);
-    await page.getByRole('button', { name: '手动微调' }).click();
     await page.locator('#manuscript').fill('第一笔');
     await page.locator('#manuscript').fill('第二笔');
     await Promise.all([
@@ -139,7 +139,7 @@ test('连续编辑后立即关闭，最后一次正文落盘', { timeout: 60000 
     const page = await reopened.firstWindow();
     await openHomeProject(page, original.projects[0].title);
     await page.locator('.nav [data-value="workbench"]').click();
-    assert.equal(await page.locator('#manuscript').inputValue(), last);
+    assert.equal(await readBody(page), last);
   } finally { await reopened.close(); }
 });
 
@@ -154,7 +154,6 @@ test('SQLite 写失败时提示作者，且仍可导出未保存正文', { timeo
   try {
     await openHomeProject(page, original.projects[0].title);
     await page.locator('.nav [data-value="workbench"]').click();
-    await page.getByRole('button', { name: '手动微调' }).click();
     await page.locator('#manuscript').fill('已落盘的正文');
     await page.locator('[data-saved]', { hasText: '已保存到本地' }).waitFor();
     lock.exec('BEGIN IMMEDIATE');
@@ -322,16 +321,20 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     assert.equal(saved.snapshot.projects[0].rules.items.length, 1);
     assert.deepEqual(saved.snapshot.projects[0].rules.settings, { autoSuggest: false, provider: 'fake' });
     await page.click('[data-action="model-settings"]');
-    await page.getByRole('button', { name: '清除整个数据', exact: true }).click();
+    await page.locator('[data-action="toggle-data-manage"]').click();
+    await page.getByRole('button', { name: '清除全部数据', exact: true }).click();
     const token = page.locator('[name="clear-confirmation"]');
-    const submit = page.locator('#dialog').getByRole('button', { name: '清除整个数据', exact: true });
+    const submit = page.locator('[role="alertdialog"]').getByRole('button', { name: '清除并重启', exact: true });
     assert.equal(await submit.isDisabled(), true);
     await token.fill('不删');
     assert.equal(await submit.isDisabled(), true);
     assert.equal((await page.evaluate(() => window.zhijianDesktop.clearData('all', '不删'))).ok, false);
     await token.fill('清除');
     assert.equal(await submit.isEnabled(), true);
-    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.locator('[role="alertdialog"]').getByRole('button', { name: '取消', exact: true }).click();
+    assert.equal(await page.getByRole('alertdialog').count(), 0);
+    await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
+    await page.locator('#dialog[open]').waitFor({ state: 'detached' });
     assert.equal(existsSync(marker), false);
     assert.equal(existsSync(dbPath), true);
     assert.equal(existsSync(scratchEnv), true);
@@ -353,9 +356,10 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
       mkdirSync(join(trialRoot, 'developer'), { recursive: true });
       writeFileSync(join(trialRoot, 'developer', 'model-traces.json'), '[]');
       await target.click('[data-action="model-settings"]');
+      await target.locator('[data-action="toggle-data-manage"]').click();
       await target.getByRole('button', { name, exact: true }).click();
       const token = target.locator('[name="clear-confirmation"]');
-      const submit = target.locator('#dialog').getByRole('button', { name, exact: true });
+      const submit = target.locator('[role="alertdialog"]').getByRole('button', { name: '清除并重启', exact: true });
       await token.fill('不删');
       assert.equal(await submit.isDisabled(), true);
       assert.equal((await target.evaluate((scope) => window.zhijianDesktop.clearData(scope, '不删'), scope)).ok, false);
@@ -401,7 +405,8 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     assert.deepEqual(await afterDeveloper.evaluate(async () => [await window.zhijianDesktop.load(), (await window.zhijianDesktop.modelStatus()).value.localKey.saved, localStorage.getItem('old-setting')]), [restored, true, 'persisted']);
     await openHomeProject(afterDeveloper, updated.projects[0].title);
     await afterDeveloper.click('[data-action="model-settings"]');
-    // 开发者数据清空后回到默认（开启），所以清除入口仍在，不需要再手动打开。
+    // 开发者数据清空后回到默认（开启），所以清除入口仍在；数据管理默认折叠，展开后可见。
+    await afterDeveloper.locator('[data-action="toggle-data-manage"]').click();
     assert.equal(await afterDeveloper.getByRole('button', { name: '清除开发者模式数据', exact: true }).count(), 1);
     assert.equal(await afterDeveloper.locator('#developer-mode').isChecked(), true);
     await afterDeveloper.locator('[data-action="model-traces"]').waitFor();
@@ -418,7 +423,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     mkdirSync(join(isolated, 'Cache'), { recursive: true });
     const cached = join(isolated, 'Cache', 'old-cache');
     writeFileSync(cached, 'old cache');
-    const fresh = await reset(afterDeveloper, '清除整个数据', 'all');
+    const fresh = await reset(afterDeveloper, '清除全部数据', 'all');
     for (const path of [traceFile, setting, extra]) assert.equal(existsSync(path), false);
     await fresh.locator('.home').getByText('首次使用').waitFor();
     assert.equal(await fresh.locator('.home button.home-card').count(), 0);
@@ -428,7 +433,7 @@ if (!packaged) test('三级清除：取消与错误确认无副作用，重启�
     await openHomeProject(fresh, '雾港来信');
     assert.equal(await fresh.locator('.project-switch span').innerText(), '雾港来信');
     await fresh.locator('.nav [data-value="workbench"]').click();
-    assert.match(await fresh.locator('#manuscript').inputValue(), /雾是从海上来的/);
+    assert.match(await readBody(fresh), /雾是从海上来的/);
     await fresh.locator('.nav [data-value="workbench"]').click();
     await fresh.locator('.wb-prep [data-action="wb-group"][data-value="rules"]').click();
     await fresh.locator('.wb-prep [data-action="rules-open"]').click();

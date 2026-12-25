@@ -99,12 +99,14 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
       await openPrepCard(page);
       await page.locator('#formal-preparation-card [data-action="production-run"]').click();
       assert.equal(await page.locator('#dialog[open]').count(), 0, '准备下一批不再弹确认框');
-      await page.locator('.preparation-progress').filter({ hasText: 'AI 已用 84 / 84 次' }).waitFor();
+      await page.locator('.preparation-progress').filter({ hasText: 'AI 已用 84 次' }).waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       assert.equal(load().production.usedCalls, 84);
       assert.ok(load().production.pendingPlan.story);
-      assert.equal(await page.locator('[data-action="production-run"]').count(), 0);
-      await page.locator('.preparation-blocker').filter({ hasText: 'AI 生成次数已用完' }).waitFor();
+      assert.equal(await page.locator('[data-action="production-run"]').count(), 1, '超过旧上限仍可继续生成下一批');
+      assert.equal(await page.locator('[data-action="production-run"]').isEnabled(), true);
+      assert.equal(await page.locator('.preparation-blocker').filter({ hasText: 'AI 生成次数已用完' }).count(), 0);
+      assert.doesNotMatch(await page.locator('#formal-preparation-card').innerText(), /上限|已用完/u);
       await closeWorkbenchDrawer(page);
       await page.locator('[data-action="home"]').first().click();
     }
@@ -163,7 +165,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
       await run.click();
       assert.equal(await page.locator('#dialog[open]').count(), 0, '准备批次不再弹确认框');
       const calls = i + 1 + offset + (i >= 4 ? count / 20 - 1 : 0);
-      const progress = page.locator('.preparation-progress').filter({hasText: new RegExp('^AI 已用 ' + calls + ' \\/ ')});
+      const progress = page.locator('.preparation-progress').filter({hasText: new RegExp('^AI 已用 ' + calls + ' 次')});
       await progress.waitFor();
       await page.locator('[data-action="production-pause"]').waitFor({state:'hidden'});
       await page.locator('[data-saved]',{hasText:'已保存到本地'}).waitFor();
@@ -208,7 +210,7 @@ for (const count of [20,60,80]) test('桌面正式档 '+count+' 章准备到自�
       const card = page.locator('#formal-preparation-card');
       assert.match(await card.innerText(), /AI 将使用哪些内容/u, '发送范围收在折叠块里');
       assert.equal(await card.locator('.preparation-state').innerText(), '准备完成');
-      assert.equal(await card.locator('.preparation-progress').innerText(), 'AI 已用 20 / 90 次');
+      assert.equal(await card.locator('.preparation-progress').innerText(), 'AI 已用 20 次');
       assert.equal(await card.locator('.preparation-blocker').count(), 0);
       assert.equal(await card.locator('.button.primary').count(), 0, '已应用后准备卡不再重复主操作');
       await openWorkbenchDrawer(page, 'results');
@@ -290,7 +292,7 @@ test('正常桌面正式正文解析凭据且不回退桩，拒绝试用生产',
   const [chapter] = book.chapters;
   Object.assign(chapter, { planVersion: 1, writingBrief: '找到证据', beat: '找到证据' });
   const plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [{ id: chapter.id, mustDeliver: chapter.beat, hold: '等待核对', actions: [] }] };
-  const batch = { id: 'normal-batch', planVersion: 1, chapterIds: [chapter.id], callLimit: 2, perChapterLimit: 2, cursor: 0, state: 'running', usedCalls: 1, chapterUsed: 1, parts: [] };
+  const batch = { id: 'normal-batch', planVersion: 1, chapterIds: [chapter.id], cursor: 0, state: 'running', usedCalls: 1, chapterUsed: 1, parts: [] };
   Object.assign(book.production, { phase: 'ready', planVersion: 1, plan, writingBatch: batch });
   batch.attempt = { id: 'first', used: 1, revision: chapter.version, fingerprint: writingFingerprint(formalWritingInput(book, chapter, batch)) };
   seedDesktopFixture(profile, [book]);

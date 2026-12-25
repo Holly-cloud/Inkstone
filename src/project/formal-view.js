@@ -1,6 +1,7 @@
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
 import { blockPlaceholder, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
 import { escape, button, badge } from '../shared/ui/dom.js';
+import { isLegacyReviewReason } from '../chapters/chapter-model.js';
 import { batchLabels, nextFormalBatch, nextFormalRequest, validateFormalPlan, formalRhythmWarnings, sendingScope, formalProgress, formalChainLabel, formalBatchView, formalPreparationKinds, formalPreparationCallsForCount, formalInput, hasImportedChapters, importedHandoffPending, importedHandoffIssues, formalCanDraft, preparationEditLocked, preparationLockMessage, planUsesOldSettings } from './formal-production.js';
 import { materialBrief, resolveMaterialUsage } from './material.js';
 import { formalContinuationSummary, formalMaterialBlock, formalWrittenScopeNote } from './material-context.js';
@@ -58,12 +59,12 @@ function liveProcessHtml(book, ui, kind) {
     + '<span class="prep-live-elapsed">本批已用 <time data-prep-elapsed="' + escape(startedAt) + '">' + escape(elapsedText(startedAt)) + '</time></span></div>'
     + (waiting ? '<p class="prep-live-wait">' + escape(waiting) + '</p>' : '')
     + '<ol class="prep-live-steps" aria-label="执行步骤">' + steps + '</ol>'
-    + '<span class="prep-live-done">已完成 ' + done + '/' + total + ' 批 · AI 已用 ' + book.production.usedCalls + '/' + book.production.callLimit + ' 次</span>'
+    + '<span class="prep-live-done">已完成 ' + done + '/' + total + ' 批 · AI 已用 ' + book.production.usedCalls + ' 次</span>'
     + '<p class="prep-live-hint" data-prep-live-hint' + (elapsed >= 60000 ? '' : ' hidden') + '>通常每批需要 1–3 分钟，模型正在生成这一批，请稍等；也可以先暂停。</p>'
     + '</div>';
 }
 
-function contentReader(book, ui, { display, action, view, released, batch, stop, spent, locked }) {
+function contentReader(book, ui, { display, action, view, released, batch, stop, locked }) {
   const p = book.production;
   const liveKind = ui.running ? (ui.batch?.kind && contentTabs.includes(ui.batch.kind) ? ui.batch.kind : nextFormalBatch(book)?.kind ?? null) : null;
   const liveStartedAt = ui.batchStartedAt || ui.task?.lastAt || new Date().toISOString();
@@ -141,13 +142,11 @@ function importedHandoffPanel(book, action, released) {
   const record = book.production.importedHandoff;
   const doneCount = imported.filter((chapter) => chapter.confirmedHandoff?.revision === chapter.version).length;
   const total = imported.length;
-  const callLimit = record?.callLimit ?? pending.length * 2;
-  const perChapterLimit = record?.perChapterLimit ?? 2;
   const usedCalls = record?.usedCalls ?? 0;
   const status = record ? ({ running: '正在提取', paused: '已暂停', failed: '提取未完成', done: '提取完成', closed: '已结束' }[record.state] ?? record.state) : '';
   const progress = pending.length
-    ? '已提取 ' + doneCount + '/' + total + ' 章 · 待提取 ' + pending.length + ' 章 · 本次最多 ' + callLimit + ' 次（每章最多 ' + perChapterLimit + ' 次' + (record ? '，已用 ' + usedCalls + ' 次' : '') + '）'
-    : '已提取 ' + doneCount + '/' + total + ' 章' + (record ? ' · 已用 ' + usedCalls + '/' + callLimit + ' 次' : '');
+    ? '已提取 ' + doneCount + '/' + total + ' 章 · 待提取 ' + pending.length + ' 章' + (record ? ' · 已调用 ' + usedCalls + ' 次' : '')
+    : '已提取 ' + doneCount + '/' + total + ' 章' + (record ? ' · 已调用 ' + usedCalls + ' 次' : '');
   const issueText = issues.length
     ? '有 ' + issues.length + ' 项必需交接待作者核对：' + issues.slice(0, 3).map((issue) => issue.category + (issue.status === 'unknown' ? '（证据不足）' : issue.status === 'missing' ? '（缺失）' : '（与计划不同）')).join('、') + (issues.length > 3 ? ' 等' : '')
     : pending.length === 0 && total > 0 ? '已导入前 ' + total + ' 章的事实与交接提取完成，可从第 ' + (total + 1) + ' 章续写。' : '';
@@ -185,15 +184,14 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     .map((step) => Date.parse(step.at) - Date.parse(step.startedAt)).filter((ms) => Number.isFinite(ms) && ms >= 0);
   const eta = released || !batch || stop?.state === 'failed' ? '' : !ui.running ? ' · 预计剩余：跑完两批再估算' : samples.length < 2 ? ' · 预计剩余：估算中'
     : ' · 预计剩余：约 ' + durationText(new Date(0).toISOString(), new Date(samples.reduce((a, b) => a + b, 0) / samples.length * remaining).toISOString());
-  const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const restart = action('production-restart', '用当前资料重新生成');
   const primary = ui.running ? action('production-pause', '暂停生成', 'primary')
-    : released || !batch || spent ? ''
+    : released || !batch ? ''
       : action(...(isFirstPreparation(p) ? ['production-chain', startPreparationLabel] : resumeAction(stop)), 'primary');
-  const rebuild = restart && !spent;
-  const blockers = ui.running || released ? [] : errors.filter((e) => !batch || spent || e.includes('依据已变化') || e.startsWith(internalIdNotice));
-  const reason = !ui.running && !released && (spent ? 'AI 生成次数已用完，不能继续生成。' : stop?.state === 'failed' ? stop.reason : '');
-  const next = spent ? '请先核对已生成的内容；当前次数用完，无法补齐后续批次。' : rebuild ? '在「生成选项」里选择「用当前资料重新生成」。'
+  const rebuild = Boolean(restart);
+  const blockers = ui.running || released ? [] : errors.filter((e) => !batch || e.includes('依据已变化') || e.startsWith(internalIdNotice));
+  const reason = !ui.running && !released && stop?.state === 'failed' ? stop.reason : '';
+  const next = rebuild ? '在「生成选项」里选择「用当前资料重新生成」。'
     : blockers.length ? '补齐下面的内容后再继续。' : '';
   const block = [...new Set([reason, ...blockers].filter(Boolean))];
   const errorCode = stop ? (stop.diagnostic?.code || stop.transportHint || stop.failureCode || '') : '';
@@ -229,15 +227,14 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
   const routeHint = routeLabel && (batch || ui.running)
     ? '<p class="prep-route" data-prep-route="prepare">本批模型：<strong>' + escape(routeLabel) + '</strong>（大纲规划岗位，可在「模型设置」按岗位切换）</p>'
     : '';
-  const secondary = ui.running ? '' : released ? restart : (stop?.state === 'failed' && !spent ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
+  const secondary = ui.running ? '' : released ? restart : (stop?.state === 'failed' ? action('production-chain', continueLabel) : action('production-run', nextPreparationLabel)) + restart;
   const imported = hasImportedChapters(book);
   const manualRelease = imported || Boolean(book.material && resolveMaterialUsage(book.material, true) === 'continuation');
   const importedPending = imported ? importedHandoffPending(book).length : 0;
   const tail = released
     ? (imported && importedPending ? '写作计划已生成并应用；请先提取已导入正文的事实与交接，再从后续章节续写。' : '准备完成，可以开始写正文。')
     : ui.running ? '正在逐批生成，每批完成即保存；全部齐备并通过校验后自动应用。'
-      : spent ? 'AI 生成次数已用完，不能再补后续批次。'
-        : stop?.state === 'failed' ? '这一批没有保存，重试就能接着跑。'
+      : stop?.state === 'failed' ? '这一批没有保存，重试就能接着跑。'
           : stop?.state === 'paused' ? '已停在这一批，继续就接着跑。'
             : stop?.state === 'blocked' ? '整套内容未通过最终检查，可以修改或重新生成。'
               : !batch ? '六类内容已齐备，但还没有通过校验；请先处理下面的提示。'
@@ -259,8 +256,8 @@ function preparationCard(book, ui, batch, errors, action, warnings, released) {
     + '<div class="prep-card-head"><h2 class="prep-card-title">完成情况</h2><span class="prep-pill preparation-state prep-status-state" role="status" data-tone="' + (released ? 'ok' : ui.running ? 'accent' : 'warn') + '">' + escape(status) + '</span></div>'
     + '<p class="prep-lede prep-tail">' + escape(tail) + '</p>'
     + migrationLine
-    + (isMigrationSourceMode(book) && !released ? '<p class="prep-note mig-cost">' + escape(migrationSourceCostNote(p.targetCount)) + ' 共 ' + formalPreparationCallsForCount(p.targetCount) + ' 批，AI 生成次数上限 ' + p.callLimit + ' 次。</p>' : '')
-    + '<div class="prep-progress-meta"><strong>' + escape(done) + ' / ' + escape(total) + ' 批已完成</strong><span class="preparation-progress">' + 'AI 已用 ' + p.usedCalls + ' / ' + p.callLimit + ' 次' + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</span></div>'
+    + (isMigrationSourceMode(book) && !released ? '<p class="prep-note mig-cost">' + escape(migrationSourceCostNote(p.targetCount)) + ' 共 ' + formalPreparationCallsForCount(p.targetCount) + ' 批。</p>' : '')
+    + '<div class="prep-progress-meta"><strong>' + escape(done) + ' / ' + escape(total) + ' 批已完成</strong><span class="preparation-progress">' + 'AI 已用 ' + p.usedCalls + ' 次' + eta + (stop?.state === 'failed' ? ' · ' + badge('本批未保存') : '') + '</span></div>'
     + '<progress class="prep-progress-bar" aria-hidden="true" max="100" value="' + pct + '"></progress>'
     + routeHint
     + live
@@ -294,7 +291,7 @@ function stageDuration(task, kind) {
   return ms.length ? durationText(new Date(0).toISOString(), new Date(ms.reduce((sum, value) => sum + value, 0)).toISOString()) : '';
 }
 function failureAction(book, stop, batch) {
-  if (batch?.state !== 'failed' || !stop || stop.state !== 'failed' || book.production.usedCalls >= book.production.callLimit) return '';
+  if (batch?.state !== 'failed' || !stop || stop.state !== 'failed') return '';
   return button('重试本批', resumeAction(stop)[0], { style: 'toolbar' });
 }
 function defaultStage(stages) {
@@ -304,9 +301,10 @@ function defaultStage(stages) {
 function overviewStages(book, view, task, stop) {
   const copy = formalDisplayText(book);
   const selected = defaultStage(view.stages);
-  const reasonOf = (batch) => batch.reason ? '<span class="batch-reason">' + escape(copy(batch.reason)) + '</span>' : '';
+  const reasonText = (batch) => batch.reason && !isLegacyReviewReason(batch.reason) ? copy(batch.reason) : '';
+  const reasonOf = (batch) => reasonText(batch) ? '<span class="batch-reason">' + escape(reasonText(batch)) + '</span>' : '';
   const item = (batch) => {
-    const detail = Boolean(batch.reason) || batch.state === 'failed';
+    const detail = Boolean(reasonText(batch)) || batch.state === 'failed';
     return '<li class="batch-item' + (batch.state === 'running' ? ' is-current' : '') + (detail ? ' has-detail' : '') + '" data-kind="' + escape(batch.kind) + '" data-state="' + escape(batch.state) + '"'
       + (batch.start === undefined ? '' : ' data-start="' + batch.start + '" data-end="' + batch.end + '"') + '>'
       + '<span class="batch-mark" aria-hidden="true">' + (batchMarks[batch.state] ?? '○') + '</span>'
@@ -356,7 +354,7 @@ export function preparationOverview(book, ui, embedded = false) {
     + ({ failed: '本批未完成', paused: '已暂停', blocked: '有阻塞' }[stop.state] ?? '已停止')
     : (complete ? total + ' / ' + total + ' 批全部完成' : '已完成 ' + done + ' / ' + total + ' 批');
   const stopReason = stop && !view.batches.some((batch) => batch.reason) && stop.reason ? '<p class="batch-stop-reason">' + escape(copy(stop.reason)) + '</p>' : '';
-  const shortcut = stop?.kind && ['paused', 'failed'].includes(stop.state) && p.usedCalls < p.callLimit ? resumeAction(stop) : null;
+  const shortcut = stop?.kind && ['paused', 'failed'].includes(stop.state) ? resumeAction(stop) : null;
   const duration = complete && task ? '总耗时 ' + (durationText(task.startedAt, task.endedAt) || '未记录') : '';
   const stageLead = [position, duration, lastAt ? '最近活动：<time datetime="' + escape(lastAt) + '" data-task-clock="' + escape(lastAt) + '">' + escape(relativeTime(lastAt, Date.now())) + '</time>' : ''].filter(Boolean).join(' · ');
   return '<section class="formal-overview prep-stages" aria-label="生成阶段" data-state="' + escape(state) + '">'
@@ -377,7 +375,7 @@ export function formalView(book, ui) {
   const batch = settled ? null : nextFormalRequest(book), errors = settled ? [] : validateFormalPlan(book);
   const locked = Boolean(ui.editLocked || ui.running || preparationEditLocked(book));
   const wrapBlocked = !ui.running && p.preparation?.state === 'blocked' && !p.preparation.kind;
-  const state = capabilityState(book, null, { activeTask: ui.running, otherTaskRunning: Boolean(ui.otherTaskRunning), desktop: Boolean(ui.desktop), hasBatch: Boolean(batch), budgetSpent: p.usedCalls >= p.callLimit, errors, showRestart: Boolean(candidate) && (errors.some((e) => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked), editLocked: locked });
+  const state = capabilityState(book, null, { activeTask: ui.running, otherTaskRunning: Boolean(ui.otherTaskRunning), desktop: Boolean(ui.desktop), hasBatch: Boolean(batch), errors, showRestart: Boolean(candidate) && (errors.some((e) => e.includes('依据已变化') || e.startsWith(internalIdNotice)) || wrapBlocked), editLocked: locked });
   const action = (name, label, style = 'toolbar') => {
     const decision = capabilityPolicy(name, state, 'formal');
     return decision.visible ? button(label, name, { style, disabled: !decision.clickable }) : '';
@@ -386,7 +384,6 @@ export function formalView(book, ui) {
   const warnings = [...formalRhythmWarnings(candidate ?? plan), ...(isMigrationProject(book) ? rhythmComparison(book, candidate ?? plan) : [])];
   const { done, total } = formalProgress(book);
   const stop = ui.running ? null : p.preparation;
-  const spent = Boolean(batch && p.usedCalls >= p.callLimit && !ui.running);
   const batchView = formalBatchView(book, { running: Boolean(ui.running), batch: ui.batch });
   const prepNote = released ? '准备完成'
     : ui.running ? '正在生成 · 已跑 ' + done + '/' + total + ' 批'
@@ -396,12 +393,11 @@ export function formalView(book, ui) {
             : !batch ? (candidate || plan ? '已保存工作内容' : '尚未开始') : isFirstPreparation(p) ? '尚未开始' : '已跑 ' + done + '/' + total + ' 批';
   // 导航状态：用通俗徽标 + 单行详情。
   let prepBadge = '尚未开始', prepTone = 'neutral', prepDetail = '还没有开始生成';
-  if (released) { prepBadge = '准备完成'; prepTone = 'ok'; prepDetail = done + ' / ' + total + ' 批完成 · AI 已用 ' + p.usedCalls + '/' + p.callLimit + ' 次'; }
+  if (released) { prepBadge = '准备完成'; prepTone = 'ok'; prepDetail = done + ' / ' + total + ' 批完成 · AI 已用 ' + p.usedCalls + ' 次'; }
   else if (ui.running) { prepBadge = '正在生成'; prepTone = 'accent'; prepDetail = '第 ' + (done + 1) + ' / ' + total + ' 批 · ' + (batchLabels[ui.batch?.kind ?? batch?.kind] ?? ''); }
   else if (stop?.state === 'paused') { prepBadge = '已暂停'; prepTone = 'warn'; prepDetail = '停在第 ' + (stop.index ?? done) + ' / ' + total + ' 批'; }
   else if (stop?.state === 'failed') { prepBadge = '等待重试'; prepTone = 'warn'; prepDetail = '第 ' + stop.index + ' 批未完成'; }
   else if (stop?.state === 'blocked') { prepBadge = '校验未通过'; prepTone = 'warn'; prepDetail = '最终检查未通过'; }
-  else if (spent) { prepBadge = '次数已用完'; prepTone = 'warn'; prepDetail = 'AI 生成次数已用完'; }
   else if (!batch) { prepBadge = candidate || plan ? '已保存工作内容' : '尚未开始'; prepTone = 'warn'; prepDetail = '内容已保存，等待继续'; }
   else if (isFirstPreparation(p)) { prepBadge = '尚未开始'; prepTone = 'neutral'; prepDetail = '还没有开始生成'; }
   else if (batch) { prepBadge = '等待生成'; prepTone = 'warn'; prepDetail = '第 ' + (done + 1) + ' / ' + total + ' 批 · ' + (batchLabels[batch.kind] ?? ''); }
@@ -421,7 +417,7 @@ export function formalView(book, ui) {
     + prepHead({ eyebrow: '写作准备 · 生成与结果', title: '生成结果', badge: resultsBadge + (plan && released ? ' · 第 ' + p.planVersion + ' 版' : ''), tone: resultsTone, lede: resultsLede, actions: resultsHeadActions })
     + (placeholder ? '<p class="prep-note" role="status">' + placeholderNotice + ' · 本作品含旧准备桩内容</p>' : '')
     + (locked ? '<p class="prep-note" data-prep-lock-hint role="status">' + escape(preparationLockMessage) + '</p>' : '')
-    + '<div class="prep-tabs-card prep-card">' + contentReader(book, ui, { display, action, view: batchView, released, batch, stop, spent, locked }) + '</div>'
+    + '<div class="prep-tabs-card prep-card">' + contentReader(book, ui, { display, action, view: batchView, released, batch, stop, locked }) + '</div>'
     + '</div>';
   return {
     prep: { note: prepDetail, badge: prepBadge, tone: prepTone, detail: prepDetail, todo: !released, html: '<article class="prep-card prep-view prep-preparation" id="formal-preparation-card" aria-label="准备进度" tabindex="-1">' + prepHtml + '</article>' },

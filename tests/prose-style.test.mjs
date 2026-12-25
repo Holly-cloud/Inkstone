@@ -38,7 +38,7 @@ test('正文写法模块保留上游 MIT 出处与许可声明，许可不进提
 test('正式档注入正文写法并补写作规则提示，顺序在文风与续写约束之后', async () => {
   const system = await systemOf('formal-chapter', { part: 1, parts: 1, writingRules: ['只用短句'] });
   const styleAt = system.indexOf(proseStyleGuide);
-  assert.ok(styleAt > system.indexOf('正文会经过自动形态检查'), '正文写法应在文风与续写约束之后');
+  assert.ok(styleAt > system.indexOf('正文会经过自动文笔质控检查'), '正文写法应在文风与续写约束之后');
   assert.ok(system.includes('输入里的 writingRules 是作者为本部作品设定的写作规则'));
   const withoutRules = await systemOf('formal-chapter', { part: 1, parts: 1 });
   assert.ok(withoutRules.includes(proseStyleGuide));

@@ -70,3 +70,18 @@ test('试用生产仍按旧备份行为忽略', () => {
   book.production = { mode: 'trial20', targetCount: 20 };
   assert.equal('production' in restore(book).projects[0], false);
 });
+
+test('旧备份里的待作者审阅批次原因在导入时清掉并推进游标', async () => {
+  const book = await prepared();
+  release(book);
+  const chapter = book.chapters[0];
+  Object.assign(chapter, { body: '已完成正文。', state: '已完成', version: 1 });
+  book.production.writingBatch = { id: 'legacy-review-batch', planVersion: book.production.planVersion, chapterIds: [chapter.id, book.chapters[1].id],
+    cursor: 0, state: 'paused', usedCalls: 5, callLimit: 90, chapterUsed: 0, perChapterLimit: 6, parts: [], rewrite: false,
+    reason: '待作者审阅：「第一章」的正文候选已生成，请通过审阅、微调或退回后再继续。' };
+  const restored = restore(book).projects[0];
+  assert.equal(restored.production.writingBatch.cursor, 1);
+  assert.equal(restored.production.writingBatch.state, 'paused');
+  assert.equal(restored.production.writingBatch.reason, undefined);
+  assert.equal(restored.production.writingBatch.failureCode, undefined);
+});

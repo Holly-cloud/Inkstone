@@ -6,6 +6,8 @@
 .button.toolbar { border-color: var(--edge); background: #ffffff8c; }
 .button.toolbar:hover { background: #ffffffda; }
 .button[aria-pressed="true"] { background: #ece6f6; color: var(--accent-strong); border-color: #ddd3ef; }
+.button.toolbar[aria-pressed="true"] { background: #ece6f6; color: var(--accent-strong); border-color: #ddd3ef; }
+.button.toolbar[aria-pressed="true"]:hover { background: #e4dcf4; color: var(--accent-strong); border-color: #cfc2e8; }
 .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .button.primary:hover { background: var(--accent-strong); }
 .button.subtle { color: var(--muted); }

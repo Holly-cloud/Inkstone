@@ -14,7 +14,7 @@ const fail = (message) => Object.assign(new Error(message), { publicMessage: mes
 
 // 只提示，不自动下载、不自动安装：启动静默直连一次；手动检查失败/超时才进入有限备用连接。
 export function createUpdateManager({
-  version, manifestUrl, channel = 'stable', allowLoopback = false, directory,
+  version, manifestUrl, channel = 'stable', allowLoopback = false, directory, platform = 'win32', arch = 'x64',
   fetchImpl = globalThis.fetch, openPath, log = (line) => console.error(line), notify = () => {},
   httpsImpl, resolveSystem, resolveDoh, dohFetchImpl, dohEndpoints, timeouts,
 }) {
@@ -23,7 +23,7 @@ export function createUpdateManager({
   let knownCloudVersion = null;
   let state = { state: 'idle' };
   let inflight = null;
-  const status = () => ({ ...state, currentVersion: version, ...(knownCloudVersion == null ? {} : { cloudVersion: knownCloudVersion }) });
+  const status = () => ({ ...state, platform, currentVersion: version, ...(knownCloudVersion == null ? {} : { cloudVersion: knownCloudVersion }) });
   const publish = (next) => { state = next; const snapshot = status(); try { notify(snapshot); } catch {} return snapshot; };
 
   function failStatus(error) {
@@ -42,7 +42,8 @@ export function createUpdateManager({
   function publishEmpty({ viaFallback = false } = {}) {
     available = null;
     knownCloudVersion = null;
-    return publish({ state: 'none', empty: true, connected: true, reason: '云端暂无更新信息。', ...(viaFallback ? { viaFallback: true } : {}) });
+    const reason = platform === 'darwin' ? '云端暂无 Mac 更新信息。' : '云端暂无更新信息。';
+    return publish({ state: 'none', empty: true, connected: true, reason, ...(viaFallback ? { viaFallback: true } : {}) });
   }
 
   function settleFailure(error) {
@@ -64,7 +65,7 @@ export function createUpdateManager({
       log('[update] 清单不可用：不是有效的 JSON');
       return { state: 'error', code: 'E_MANIFEST_INVALID', connected: true, reason: updateErrorReason('E_MANIFEST_INVALID'), ...(viaFallback ? { viaFallback: true } : {}) };
     }
-    const manifest = readManifest(payload, { channel, currentVersion: version, allowLoopback });
+    const manifest = readManifest(payload, { channel, currentVersion: version, allowLoopback, platform, arch });
     if (manifest.state === 'available') {
       available = manifest;
       knownCloudVersion = manifest.version;
@@ -79,6 +80,7 @@ export function createUpdateManager({
       knownCloudVersion = manifest.version;
       return {
         state: 'none', connected: true, version: manifest.version, cloudVersion: manifest.version,
+        ...(manifest.noAsset ? { noAsset: true } : {}),
         ...(compareVersions(manifest.version, version) < 0 ? { older: true } : {}),
         ...(viaFallback ? { viaFallback: true } : {}),
       };

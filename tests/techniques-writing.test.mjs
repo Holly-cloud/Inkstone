@@ -22,8 +22,8 @@ function formalFixture(goal = 1000) {
   const book = { id: 'book-t', title: '潮门', genre: '悬疑', intro: '', guide: '', chapters: [chapter], entries: [], threads: [], relations: [],
     production: { phase: 'ready', planVersion: 1, plan },
     techniques: { version: 1, enabled: true, cards: [card()], chapterOverrides: {} } };
-  const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, null, 'all');
-  const batch = book.production.writingBatch = { id: 'batch-t', planVersion: 1, chapterIds, callLimit, perChapterLimit, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
+  const { chapterIds } = rangeBudget(book, null, 'all');
+  const batch = book.production.writingBatch = { id: 'batch-t', planVersion: 1, chapterIds, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false };
   return { book, batch, chapter };
 }
 

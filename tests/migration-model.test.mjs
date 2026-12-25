@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { migrationProject, isMigrationProject, migrationStage, migrationStepOf, migrationStepDone, MIGRATION_STEP_LABELS, estimateMigrationCalls, buildExtractBatches, migrationAnalysisStatus, normalizeProfile, confirmProfile, profileHash, profileBytes, filterProfileByDropped, checkProfileLeak, checkCandidateBody, checkPlanLeak, computeChapterTargets, bindChapterTargets, normalizeSettings, normalizeMappingDraft, mappingFingerprint, migrationReadyFor, buildMigrationBrief, formalBasisSuffix, rhythmComparison, forbiddenTerms, stableHash, currentMigrationCheck, migrationCallLimitFor, migrationSourceCostNote, PROFILE_LIMITS, SETTINGS_AI_FIELDS, SETTINGS_LIMITS, SETTINGS_IDEA_LIMIT, settingsMissingAiFields, validateAiSettingsReply } from '../src/book-migration/migration-model.mjs';
+import { migrationProject, isMigrationProject, migrationStage, migrationStepOf, migrationStepDone, MIGRATION_STEP_LABELS, estimateMigrationCalls, buildExtractBatches, migrationAnalysisStatus, normalizeProfile, confirmProfile, profileHash, profileBytes, filterProfileByDropped, checkProfileLeak, checkCandidateBody, checkPlanLeak, computeChapterTargets, bindChapterTargets, normalizeSettings, normalizeMappingDraft, mappingFingerprint, migrationReadyFor, buildMigrationBrief, formalBasisSuffix, rhythmComparison, forbiddenTerms, stableHash, currentMigrationCheck, migrationSourceCostNote, PROFILE_LIMITS, SETTINGS_AI_FIELDS, SETTINGS_LIMITS, SETTINGS_IDEA_LIMIT, settingsMissingAiFields, validateAiSettingsReply } from '../src/book-migration/migration-model.mjs';
 import { formalBasis, formalProject, validateFormalPlan, inspectFormalReply, nextFormalRequest, formalInput, formalPreparationCallsForCount, formalCount } from '../src/project/formal-production.js';
 
 const chaptersOf = (counts, { ignored = [] } = {}) => {
@@ -43,13 +43,13 @@ function migratedBook({ choice = 'migration20', count = 20, sourceCount = 20, pr
   return { book, source };
 }
 
-test('迁书建项：20/60/80 与遵循原书规模，正式档上限不变', () => {
-  for (const [choice, mode, count, limit] of [['migration20', 'formal20', 20, 30], ['migration60', 'formal60', 60, 90], ['migration80', 'formal80', 80, 84]]) {
+test('迁书建项：20/60/80 与遵循原书规模，不再设置本地调用上限', () => {
+  for (const [choice, mode, count] of [['migration20', 'formal20', 20], ['migration60', 'formal60', 60], ['migration80', 'formal80', 80]]) {
     const book = migrationProject({ title: '书', genre: '' }, choice);
     assert.equal(book.production.mode, mode);
     assert.equal(book.production.targetCount, count);
     assert.equal(book.chapters.length, count);
-    assert.equal(book.production.callLimit, limit);
+    assert.equal(Object.hasOwn(book.production, 'callLimit'), false);
     assert.equal(isMigrationProject(book), true);
     assert.equal(migrationStage(book), 'import');
     assert.equal(book.production.plan, null);
@@ -58,8 +58,7 @@ test('迁书建项：20/60/80 与遵循原书规模，正式档上限不变', ()
   assert.equal(source.production.mode, 'migrationSource');
   assert.equal(source.production.targetCount, 0);
   assert.equal(source.chapters.length, 0);
-  assert.equal(source.production.callLimit, 0);
-  assert.equal(migrationCallLimitFor('migrationSource', 23) > formalPreparationCallsForCount(23) * 2, true);
+  assert.equal(Object.hasOwn(source.production, 'callLimit'), false);
   assert.match(migrationSourceCostNote(23), /更高|明显增加/);
   assert.match(migrationSourceCostNote(0), /更高|明显增加/);
 });

@@ -41,12 +41,12 @@ test('准备批次推进后建议随之变化', async () => {
   assert.notEqual(next.text, '现在先做：准备「故事主线」。');
 });
 
-test('准备调用用完时不再催下一批', () => {
+test('旧调用次数统计不再阻止继续准备下一批', () => {
   const book = formalProject({ title: '潮门', genre: '悬疑', premise: '选择与代价' }, 'formal60');
-  book.production.usedCalls = book.production.callLimit = 3;
+  book.production.usedCalls = 3;
   const now = step(book);
-  assert.equal(now.key, 'plan:limit');
-  assert.match(now.text, /已经用完（3\/3）/);
+  assert.match(now.key, /^batch:story/u);
+  assert.match(now.text, /现在先做：准备「故事主线」/);
 });
 
 test('准备内容齐备后提示自动应用，应用后转起稿第一章', async () => {

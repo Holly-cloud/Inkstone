@@ -1,0 +1,207 @@
+/* 正文区「和 AI 改稿」：主入口按钮、纸外常驻提示、改稿纸面与海浪反光动效。 */
+
+/* ---------- 右上角操作层级 ---------- */
+.wb .wb-body-actions .button.toolbar.wb-review {
+  justify-content: center; gap: 7px;
+  height: 44px; min-height: 44px; min-width: 140px; padding: 0 18px 0 15px;
+  border: 1px solid #46377e; border-radius: 12px;
+  background: linear-gradient(135deg, #7460c6 0%, #5848a2 46%, #7b55ae 100%);
+  color: #fff; font-size: 15px; font-weight: 700; line-height: 22px; letter-spacing: .015em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(38, 28, 78, .22), 0 5px 14px rgba(80, 66, 139, .30), 0 0 0 4px rgba(128, 104, 214, .10);
+  transition: transform 140ms ease, box-shadow 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+.wb .wb-body-actions .button.toolbar.wb-review svg { width: 18px; height: 18px; flex: none; }
+.wb .wb-body-actions .button.toolbar.wb-review:hover {
+  border-color: #3d2e74;
+  background: linear-gradient(135deg, #7962c8 0%, #6251b0 46%, #8a62bd 100%);
+  color: #fff; transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .32), 0 2px 4px rgba(38, 28, 78, .22), 0 8px 18px rgba(80, 66, 139, .34), 0 0 0 5px rgba(128, 104, 214, .13);
+}
+.wb .wb-body-actions .button.toolbar.wb-review:active {
+  transform: translateY(0);
+  box-shadow: inset 0 2px 5px rgba(28, 18, 66, .36), 0 2px 6px rgba(80, 66, 139, .24);
+}
+.wb .wb-body-actions .button.toolbar.wb-review:focus-visible {
+  outline: 2px solid var(--wb-accent-hover, #412f7e); outline-offset: 3px;
+  box-shadow: 0 0 0 2px #fff, 0 5px 14px rgba(80, 66, 139, .30);
+}
+.wb .wb-body-actions .button.toolbar.wb-review[aria-pressed="true"] {
+  border-color: #30255f;
+  background: linear-gradient(135deg, #4b3d8a 0%, #372c6d 56%, #4f387c 100%);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 2px 5px rgba(22, 14, 58, .30), 0 4px 12px rgba(45, 34, 96, .32), 0 0 0 4px rgba(80, 66, 139, .14);
+}
+.wb .wb-body-actions .button.toolbar.wb-review[aria-pressed="true"]::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin-left: 2px; border-radius: 50%;
+  background: #e3d6ff; box-shadow: 0 0 0 3px rgba(227, 214, 255, .16);
+}
+.wb .wb-body-actions .button.toolbar.wb-review[aria-pressed="true"]:hover,
+.wb .wb-body-actions .button.toolbar.wb-review[aria-pressed="true"]:focus-visible {
+  border-color: #2a2054;
+  background: linear-gradient(135deg, #3f3278 0%, #2f2561 56%, #3d2c66 100%);
+  color: #fff;
+}
+.wb .wb-body-actions .button.toolbar.wb-review[aria-pressed="true"]:focus-visible {
+  outline: 2px solid var(--wb-accent-hover, #412f7e); outline-offset: 3px;
+  box-shadow: 0 0 0 2px #fff, 0 4px 12px rgba(45, 34, 96, .32);
+}
+
+/* 「章节操作」保持轻量 ghost，不抢主入口。 */
+.wb .wb-body-actions .button.wb-console-toggle { border-color: transparent; background: transparent; color: var(--wb-muted, #565e70); }
+.wb .wb-body-actions .button.wb-console-toggle:hover { border-color: transparent; background: #f1eee8; color: var(--wb-ink, #262a3b); }
+.wb .wb-body-actions .button.wb-console-toggle[aria-pressed="true"] { border-color: var(--wb-accent-line, #d5c4f1); background: var(--wb-accent-soft, #f0ebfa); color: var(--wb-accent-hover, #412f7e); }
+
+/* 正文已存在时，继续生成/下一章/生成本章降为 tonal 次级按钮；章节操作保持 ghost。 */
+.wb .wb-body-actions .button.wb-continue {
+  height: 38px; min-height: 38px; padding: 0 14px;
+  border: 1px solid #d3cce4; border-radius: 10px;
+  background: #f5f2fb; color: #4a3f78;
+  font-size: 14px; font-weight: 600; box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.wb .wb-body-actions .button.wb-continue:hover:not(:disabled) { border-color: #b9add8; background: #ebe5f8; color: #3d326b; }
+.wb .wb-body-actions .button.wb-continue:disabled { opacity: .58; }
+
+/* ---------- 纸外常驻提示（次级工具行右侧） ---------- */
+.wb-review-hint {
+  margin: 0 4px 0 8px; flex: 1 1 200px; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px;
+  color: #4d4566; font-size: 13px; font-weight: 500; line-height: 20px;
+  opacity: 0; visibility: hidden; transform: translateX(6px);
+  transition: opacity 200ms ease, transform 200ms ease, visibility 0s linear 200ms;
+}
+.wb-review-hint > svg { width: 15px; height: 15px; flex: none; color: #6a55b3; }
+.wb-review-hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-review-hint[data-active="true"] {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity 240ms ease-out 620ms, transform 240ms ease-out 620ms, visibility 0s linear 620ms;
+}
+@media (max-width: 1179px) {
+  .wb-review-hint { flex: 1 1 160px; justify-content: flex-start; margin-left: 0; }
+}
+@media (max-width: 999px) {
+  .wb-review-hint { flex: 1 1 100%; order: 3; margin: 0; min-height: 20px; align-items: flex-start; }
+  .wb-review-hint > svg { margin-top: 2px; }
+  .wb-review-hint > span { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+}
+
+/* ---------- 改稿纸面：仍可直接编辑 + 批注标记 ---------- */
+.wb .paper { transition: box-shadow 280ms ease-out, background-color 280ms ease-out; }
+.wb .paper.is-review {
+  background-color: #fdfbff;
+  box-shadow: inset 0 0 0 1px rgba(150, 120, 223, .42), 0 1px 2px rgba(38, 32, 60, .05), 0 14px 34px rgba(80, 66, 139, .13);
+  transition: box-shadow 340ms ease-out 700ms, background-color 340ms ease-out 700ms;
+}
+.wb .paper-review-bars { width: min(100%, var(--measure)); margin: 0 auto 10px; }
+.wb .paper-prose.review-paragraphs { display: block; }
+.wb .paper-prose .review-para { position: relative; display: block; padding: 0; border-radius: 0; gap: 0; }
+.wb .paper-prose .review-text { font: inherit; line-height: inherit; letter-spacing: inherit; line-break: auto; }
+.wb .paper-prose .review-para.is-selected { background: #ece6f6; border-radius: 6px; }
+.wb .paper-prose .review-para-mark {
+  position: absolute; left: 2px; top: 7px;
+  display: flex; align-items: flex-start; gap: 2px; padding-right: 2px;
+  user-select: none; -webkit-user-select: none; pointer-events: auto;
+}
+.wb .paper-prose .review-para-mark .review-mark { width: 4px; min-height: 22px; flex: none; border-radius: 2px; background: var(--tone); }
+.wb .paper-prose .review-para-mark .review-mark.is-stale { opacity: .5; background: repeating-linear-gradient(180deg, var(--tone) 0 4px, transparent 4px 8px); }
+.wb .paper-prose .button.review-count {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-width: 22px; min-height: 22px; height: 22px; padding: 0 6px;
+  border: 1px solid var(--wb-rule, #dedad4); border-radius: 999px;
+  background: var(--wb-card, #fff); color: var(--wb-muted, #565e70);
+  font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.wb .paper-prose .button.review-count::after { content: attr(data-review-count); }
+.wb .paper-prose .button.review-count:hover { border-color: var(--wb-accent-line, #d5c4f1); background: var(--wb-accent-soft, #f0ebfa); color: var(--wb-accent, #50428b); }
+.wb .paper-prose .review-tags {
+  position: absolute; left: 0; bottom: calc(-1 * var(--para-gap) - 2px);
+  display: flex; flex-wrap: wrap; gap: 4px; margin: 0; pointer-events: auto;
+  user-select: none; -webkit-user-select: none;
+}
+.wb .paper-prose .review-para.has-review-tags { margin-bottom: calc(var(--para-gap) + 24px); }
+.wb .paper-prose .review-tag, .wb .paper-prose .review-chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+  border: 0; border-radius: 999px; font: 500 13px/20px var(--sans, "Microsoft YaHei UI", sans-serif);
+  white-space: nowrap; text-decoration: none;
+}
+.wb .paper-prose .review-tag { background: color-mix(in srgb, var(--tone) 18%, #fff); color: #4d4663; }
+.wb .paper-prose .review-tag::before, .wb .paper-prose .review-chip::before { content: attr(data-label); }
+.wb .paper-prose .review-chip { background: var(--wb-accent-soft, #f0ebfa); color: var(--wb-accent-hover, #412f7e); cursor: pointer; }
+
+/* 划词小窗打开时（焦点在输入框）仍保留选区高亮，不抢正文焦点。 */
+.review-selection-highlight { position: fixed; z-index: 6; pointer-events: none; }
+.review-selection-rect { position: absolute; border-radius: 3px; background: rgba(80, 66, 139, .16); box-shadow: inset 0 0 0 1px rgba(80, 66, 139, .14); }
+
+/* ---------- 海浪反光覆盖层（仅 transform / opacity） ---------- */
+.wb-review-wave {
+  --ox: 88%; --oy: 74px; --travel: 1100px; --wave-scale: 1;
+  position: absolute; inset: 0; z-index: 40; overflow: hidden; pointer-events: none;
+  contain: layout paint style;
+}
+.wb[data-wb-mode="prep"] .wb-review-wave { display: none; }
+.wb-wave-origin-ring, .wb-wave-origin-glint, .wb-wave-exit-glow {
+  position: absolute; left: var(--ox); top: var(--oy); pointer-events: none; opacity: 0;
+}
+.wb-wave-origin-ring {
+  width: 104px; height: 104px; margin: -52px 0 0 -52px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 252, 245, 0) 46%, rgba(255, 252, 245, .48) 59%, rgba(205, 187, 255, .36) 69%, rgba(182, 232, 242, .16) 78%, transparent 84%);
+}
+.wb-wave-origin-glint {
+  width: 190px; height: 60px; margin: -22px 0 0 -109px; border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 253, 247, .52) 0%, rgba(255, 248, 234, .26) 42%, rgba(205, 187, 255, .15) 66%, transparent 78%);
+  transform: rotate(-45deg) scale(.25);
+}
+.wb-wave-exit-glow {
+  width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(214, 198, 255, .36) 0%, rgba(255, 250, 237, .22) 45%, transparent 72%);
+}
+.wb-wave-rig { position: absolute; left: 50%; top: 50%; width: 280%; height: 280%; transform: translate(-50%, -50%) rotate(45deg); pointer-events: none; }
+.wb-wave-band { position: absolute; left: 0; width: 100%; top: 50%; opacity: 0; pointer-events: none; }
+.wb-wave-sheer {
+  height: 520px; margin-top: -343px;
+  background: radial-gradient(ellipse 150% 400% at 50% -334%, transparent 87%, rgba(182, 232, 242, .16) 93%, rgba(205, 187, 255, .18) 97%, rgba(255, 250, 237, .22) 100.2%, rgba(255, 252, 245, .09) 104%, transparent 108%);
+}
+.wb-wave-crest {
+  height: 360px; margin-top: -238px;
+  background: radial-gradient(ellipse 160% 400% at 50% -334%, transparent 92%, rgba(182, 232, 242, .12) 95.5%, rgba(255, 252, 245, .32) 98%, rgba(150, 120, 223, .26) 100%, rgba(255, 253, 246, .30) 101.4%, transparent 105.5%);
+}
+.wb-wave-echo {
+  height: 300px; margin-top: -198px;
+  background: radial-gradient(ellipse 140% 400% at 50% -334%, transparent 90%, rgba(182, 232, 242, .12) 94%, rgba(255, 250, 237, .19) 97.5%, rgba(150, 120, 223, .14) 100%, transparent 106%);
+}
+.wb-wave-exit {
+  height: 360px; margin-top: -238px;
+  background: radial-gradient(ellipse 150% 400% at 50% -334%, transparent 88%, rgba(205, 187, 255, .14) 94%, rgba(255, 250, 237, .26) 98%, rgba(150, 120, 223, .16) 100%, transparent 106%);
+}
+@keyframes wbWaveSweep {
+  0% { transform: translate3d(0, calc(var(--travel) * -1), 0); opacity: 0; }
+  9% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate3d(0, var(--travel), 0); opacity: 0; }
+}
+@keyframes wbWaveOriginRing { 0% { transform: scale(.35); opacity: .78; } 55% { opacity: .46; } 100% { transform: scale(2.3); opacity: 0; } }
+@keyframes wbWaveOriginGlint { 0% { transform: rotate(-45deg) scale(.25); opacity: 0; } 28% { opacity: .82; } 100% { transform: rotate(-45deg) scale(1.45); opacity: 0; } }
+@keyframes wbWaveExitSweep {
+  0% { transform: translate3d(0, calc(var(--travel) * .95), 0); opacity: 0; }
+  18% { opacity: .85; }
+  78% { opacity: .6; }
+  100% { transform: translate3d(0, calc(var(--travel) * -.95), 0); opacity: 0; }
+}
+@keyframes wbWaveExitGlow { 0% { transform: scale(1.2); opacity: .8; } 100% { transform: scale(.55); opacity: 0; } }
+.wb-review-wave.is-enter .wb-wave-origin-ring { animation: wbWaveOriginRing calc(430ms * var(--wave-scale)) ease-out both; }
+.wb-review-wave.is-enter .wb-wave-origin-glint { animation: wbWaveOriginGlint calc(300ms * var(--wave-scale)) ease-out both; }
+.wb-review-wave.is-enter .wb-wave-sheer { animation: wbWaveSweep calc(1080ms * var(--wave-scale)) linear calc(60ms * var(--wave-scale)) both; }
+.wb-review-wave.is-enter .wb-wave-crest { animation: wbWaveSweep calc(980ms * var(--wave-scale)) linear calc(120ms * var(--wave-scale)) both; }
+.wb-review-wave.is-enter .wb-wave-echo { animation: wbWaveSweep calc(900ms * var(--wave-scale)) linear calc(240ms * var(--wave-scale)) both; }
+.wb-review-wave.is-exit .wb-wave-exit { animation: wbWaveExitSweep calc(480ms * var(--wave-scale)) cubic-bezier(.2, .6, .3, 1) both; }
+.wb-review-wave.is-exit .wb-wave-exit-glow { animation: wbWaveExitGlow calc(420ms * var(--wave-scale)) ease-out both; }
+.wb-review-wave.is-enter .wb-wave-band,
+.wb-review-wave.is-enter .wb-wave-origin-ring,
+.wb-review-wave.is-enter .wb-wave-origin-glint,
+.wb-review-wave.is-exit .wb-wave-exit,
+.wb-review-wave.is-exit .wb-wave-exit-glow { will-change: transform, opacity; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-review-wave { display: none !important; }
+  .wb .paper, .wb-review-hint, .wb .wb-body-actions .button.toolbar.wb-review { transition-duration: 1ms !important; transition-delay: 0ms !important; animation: none !important; }
+}

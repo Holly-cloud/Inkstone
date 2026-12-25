@@ -19,6 +19,8 @@ const executablePath = (await import('electron')).default;
 const env = cleanEnv();
 mkdirSync(artifacts, { recursive: true });
 const run = mkdtempSync(join(artifacts, 'home-e2e-'));
+const settingsShots = join(artifacts, 'settings-global');
+mkdirSync(settingsShots, { recursive: true });
 const empty = { projects: [], projectId: '', chapterId: '' };
 const stamp = '2024-01-02T03:04:05.000Z';
 const cards = '.home button.home-card[data-action="open-project"][data-value]';
@@ -66,7 +68,7 @@ for (const [name, data, caption] of [['first-use', null, '首次使用'], ['stor
       const home = page.locator('.home');
       await home.getByText(caption, { exact: true }).waitFor();
       assert.equal(await page.locator(cards).count(), 0);
-      assert.deepEqual(await home.locator('[data-action]').evaluateAll((nodes) => nodes.map((node) => node.dataset.action)), ['new-project']);
+      assert.deepEqual(await home.locator('[data-action]').evaluateAll((nodes) => nodes.map((node) => node.dataset.action)), ['model-settings', 'new-project']);
       const loaded = snapshot(dir);
       if (data) {
         const { projects, projectId, chapterId } = loaded;
@@ -186,6 +188,66 @@ test('默认首页、卡片信息、失效续写位置与空章节大纲', timeo
     await page.locator('.nav [data-value="workbench"][aria-current="page"]').waitFor();
     assert.equal(await page.locator('#manuscript').count(), 0);
     assert.equal((snapshot(dir)).chapterId, '');
+  });
+});
+
+test('全局设置：首页常驻入口、空库打开不报错、同一弹窗与模型设置入口', timeout, async () => {
+  await desktop('settings-empty', null, async (page, _app, dir) => {
+    await page.setViewportSize({ width: 1424, height: 900 });
+    const entry = page.locator('.home-topbar [data-action="model-settings"]');
+    assert.equal(await entry.count(), 1, '空库首页只渲染一份设置入口');
+    assert.equal(await entry.isVisible(), true);
+    assert.equal(await entry.getAttribute('aria-label'), '设置');
+    assert.equal(await entry.getAttribute('title'), '设置');
+    await page.screenshot({ path: join(settingsShots, 'home-empty-settings-1424.png'), animations: 'disabled' });
+    await entry.click();
+    const settings = page.locator('#dialog[open]');
+    await settings.getByRole('heading', { name: '高级设置', exact: true }).waitFor();
+    assert.equal(await settings.locator('[data-action="open-model-page"]').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
+    assert.equal(await page.locator('.home').count(), 1, '关闭后回到首页');
+    assert.equal(snapshot(dir), null, '空库打开设置不写入数据');
+    await entry.click();
+    await settings.locator('[data-action="open-model-page"]').click();
+    await page.locator('#toast', { hasText: '先新建或打开作品' }).waitFor();
+    assert.equal(await page.locator('.home').count(), 1);
+    assert.equal(await page.locator('#dialog[open]').count(), 1, '无作品时保留设置弹窗并给出提示');
+    await page.keyboard.press('Escape');
+    for (const width of [1100, 960, 760]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(80);
+      const fit = await page.locator('.home-topbar').evaluate((bar) => {
+        const btn = bar.querySelector('[data-action="model-settings"]');
+        const b = btn.getBoundingClientRect();
+        return { visible: b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth + 0.5, overflow: bar.scrollWidth > bar.clientWidth + 1, label: getComputedStyle(btn.querySelector('span')).display !== 'none' };
+      });
+      assert.ok(fit.visible && !fit.overflow, width + 'px 首页设置入口可见且不溢出：' + JSON.stringify(fit));
+      assert.equal(fit.label, width === 1100, width + 'px 设置文字显隐');
+    }
+  });
+  await desktop('settings-home', small, async (page, _app, _dir) => {
+    await page.setViewportSize({ width: 1424, height: 900 });
+    const entry = page.locator('.home-topbar [data-action="model-settings"]');
+    assert.equal(await entry.count(), 1);
+    assert.equal(await page.locator('[data-action="model-settings"]').count(), 1, '首页全页只有一份设置入口');
+    assert.equal((await entry.innerText()).trim(), '设置');
+    await page.screenshot({ path: join(settingsShots, 'home-settings-1424.png'), animations: 'disabled' });
+    await entry.click();
+    const settings = page.locator('#dialog[open]');
+    await settings.getByRole('heading', { name: '高级设置', exact: true }).waitFor();
+    assert.equal(await settings.locator('[data-action="open-model-page"]').count(), 1);
+    await settings.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('#dialog[open]'));
+    assert.equal(await page.locator('.home').count(), 1);
+    await entry.click();
+    await settings.locator('[data-action="open-model-page"]').click();
+    await page.locator('.model-page').waitFor();
+    assert.equal(await page.locator('.nav [data-value="models"]').getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('[data-action="model-settings"]').count(), 1, '模型设置页只有一份设置入口');
+    await page.locator('.topbar .brand').click();
+    await page.locator('.home').waitFor();
+    assert.equal(await page.locator('[data-action="model-settings"]').count(), 1);
   });
 });
 
@@ -324,7 +386,6 @@ test('保存失败阻止回首页，持久化正文和作品时间都不变', ti
   await desktop('save-failure', small, async (page, app, dir) => {
     await pick(page, book.id).click();
     await page.locator('.nav [data-value="workbench"]').click();
-    await page.getByRole('button', { name: '手动微调' }).click();
     const text = '未保存的隔离正文';
     await app.evaluate(({ dialog, ipcMain }, unsaved) => {
       dialog.showMessageBoxSync = () => 1;
@@ -337,7 +398,7 @@ test('保存失败阻止回首页，持久化正文和作品时间都不变', ti
     await action(page, 'home').click();
     await page.locator('#toast', { hasText: '未能保存，请留在工作台' }).waitFor();
     assert.equal(await page.locator('.home').count(), 0);
-    assert.equal(await page.locator('#manuscript').inputValue(), text);
+    assert.equal(await page.locator('#manuscript').evaluate((el) => el.innerText.trim()), text);
     const saved = (snapshot(dir)).projects[0];
     assert.equal(saved.chapters[0].body, book.chapters[0].body);
     assert.equal(saved.updatedAt, stamp);
@@ -517,7 +578,7 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     assert.deepEqual(firstPage.slice(0, 2), ['bulk-000', 'bulk-001']);
     assert.equal(firstPage[23], 'bulk-023');
     const targets = await page.locator('.home [data-action]').evaluateAll((nodes) => [...new Set(nodes.map((node) => node.dataset.action))]);
-    assert.deepEqual([...targets].sort(), ['home-more', 'new-project', 'open-project']);
+    assert.deepEqual([...targets].sort(), ['home-more', 'model-settings', 'new-project', 'open-project']);
     assert.equal(await page.locator('.home input, .home select').count(), 0);
     assert.equal(await page.locator('.home').getByText(/\d+\s*本作品/u).count(), 0);
     assert.equal(await page.locator('.home [aria-haspopup="menu"], .home [role="menu"], .home details').count(), 0);
@@ -536,9 +597,13 @@ test('300 本作品：首页分页、最近编辑顺序与往返保留位置；�
     await page.keyboard.press('Enter');
     await page.locator('.nav [data-value="workbench"]').click();
     await page.locator('#chapter-heading').waitFor();
-    const widths = await page.locator('.writing-stage').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').map(parseFloat));
-    assert.equal(widths.length, 2, String(widths));
-    assert.ok(Math.abs(widths[0] - 176) <= 6 && widths[1] > 700, String(widths));
+    const layout = await page.evaluate(() => {
+      const box = (selector) => { const b = document.querySelector(selector).getBoundingClientRect(); return { x: b.x, width: b.width, right: b.right }; };
+      return { prep: box('.wb-prep'), axis: box('.wb-axis'), body: box('.wb-body'), stageCols: getComputedStyle(document.querySelector('.writing-stage')).gridTemplateColumns.split(' ').length };
+    });
+    assert.equal(layout.stageCols, 1, '正文舞台只剩正文列：' + JSON.stringify(layout));
+    assert.ok(layout.prep.width >= 140 && layout.prep.width <= 200 && layout.axis.width >= 150 && layout.axis.width <= 220 && layout.body.width > 600, String(JSON.stringify(layout)));
+    assert.ok(layout.body.x > layout.axis.right && layout.axis.x > layout.prep.right, '三栏有序排列：' + JSON.stringify(layout));
     await action(page, 'home').click();
     await chosen.waitFor();
     assert.deepEqual(await ids(), before);
@@ -602,6 +667,9 @@ test('新建作品：方案 A 固定 760×768、分步向导、第 1 步稳定�
     assert.match(step1Text, /不用先做全书计划，自己添加章节，随时开始写。/u);
     assert.match(step1Text, /从旧书 TXT 整理出故事结构/u);
     assert.deepEqual(await visibleFields(), ['materialEnabled']);
+    assert.match(step1Text, /我有自备内容[\s\S]*我有现成的大纲、正文或剧本，下一步可以直接带进来。/u);
+    assert.doesNotMatch(step1Text, /使用已有内容|勾选后，下一步可粘贴/u);
+    await page.screenshot({ path: join(settingsShots, 'create-step1-new-copy-1424.png'), animations: 'disabled' });
     const assertStable = (g, label) => {
       assert.deepEqual({ cards: g.cards, spec: g.spec, aux: g.aux }, { cards: base.cards, spec: base.spec, aux: base.aux }, label + ' 块位置变化: ' + JSON.stringify({ base, g }));
       assert.equal(g.rect.w, base.rect.w, label);
@@ -649,8 +717,21 @@ test('新建作品：方案 A 固定 760×768、分步向导、第 1 步稳定�
     await dialog.locator('[name="materialEnabled"]').check();
     let g = await geometry();
     assert.equal(g.counter, '第 1 步，共 3 步');
-    assert.equal(g.next, '下一步：填写已有内容');
+    assert.equal(g.next, '下一步：带入已有内容');
     assertStable(g, '计划勾选已有内容');
+    await page.screenshot({ path: join(settingsShots, 'create-step1-checked-1424.png'), animations: 'disabled' });
+    await dialog.locator('[data-create-next]').click();
+    await dialog.locator('.step[data-step="material"]').waitFor();
+    const materialStep = await geometry();
+    assert.equal(materialStep.step, 'material');
+    assert.equal(materialStep.counter, '第 2 步，共 3 步');
+    assert.equal(materialStep.next, '下一步');
+    assert.match(await dialog.locator('[data-step="material"] .step-head').innerText(), /带入已有内容[\s\S]*不带入已有内容/u);
+    assert.doesNotMatch(await dialog.locator('[data-step="material"]').innerText(), /带入后会识别类型和章节|粘贴|我知道|我已核对/u);
+    assert.equal(await dialog.locator('[name="materialText"]').isVisible(), true);
+    await dialog.locator('[data-create-back]').click();
+    await dialog.locator('.step[data-step="mode"]').waitFor();
+    assert.equal(await dialog.locator('[name="materialEnabled"]').isChecked(), true, '返回第 1 步保留勾选');
     await dialog.locator('[name="modeFamily"][value="migration"]').check();
     g = await geometry();
     assert.equal(await dialog.locator('[name="materialEnabled"]').isChecked(), false);
@@ -660,7 +741,7 @@ test('新建作品：方案 A 固定 760×768、分步向导、第 1 步稳定�
     await dialog.locator('[name="modeFamily"][value="plan"]').check();
     assert.equal(await dialog.locator('[name="materialEnabled"]').isChecked(), false);
     await dialog.locator('[data-plan-counts] input[value="formal60"]').check();
-    assert.match(await dialog.locator('[data-aux-slot]').innerText(), /使用已有内容[\s\S]*勾选后，下一步可粘贴已有大纲、正文或剧本。/u);
+    assert.match(await dialog.locator('[data-aux-slot]').innerText(), /我有自备内容[\s\S]*我有现成的大纲、正文或剧本，下一步可以直接带进来。/u);
 
     // 未勾选已有内容：2 步进入作品信息
     await dialog.locator('[data-create-next]').click();
@@ -737,7 +818,7 @@ test('新建作品：方案 A 固定 760×768、分步向导、第 1 步稳定�
     assert.equal(saved.guide, '第三人称限知，克制留白。');
     assert.equal(saved.production.mode, 'formal60');
     assert.equal(saved.production.defaultGoal, 2500);
-    assert.equal(saved.production.callLimit, 90);
+    assert.equal(Object.hasOwn(saved.production, 'callLimit'), false, '新计划不再设置本地调用上限');
 
     // 编辑作品窗口未被带偏：宽度仍 544、无固定页脚占位，校验错误仍在 .dialog-body 内
     await openWorkbenchDrawer(page, 'basics');

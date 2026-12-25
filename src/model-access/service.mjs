@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { proseStyleGuide } from '../manuscript/prose-style-guide.mjs';
 
 const instructions = {
+  'material-chapter-split': '你负责识别作者已有正文的章节切分，只返回一个 JSON 对象，无 Markdown、无解释，不要复述原文。输入 text 是带行号的原文（每行格式「行号|原文」，空行也占行号），targetCount/free 是第 1 步计划信息，instruction 是作者的重新判断说明（可能为空）。输出结构：{"splitSource":"headings|layout|semantic","layoutFeature":null|"separator"|"blank-gap"|"short-line"|"fixed-wrap","segments":[{"title":"建议标题","titleLine":标题所在原文行号或null,"startLine":该章切分起点行号,"suggestedOwner":建议归属的计划章号,"confidence":0到1之间的小数,"basis":"一句话判断依据"}],"preface":null|{"startLine":1,"endLine":前言结束行},"notes":"提示或空串"}。规则：1) 不同用户的章节标题格式可能不同（第X章/回、Chapter N、序章/楔子/引子/尾声/后记/番外、数字序号、中文序号、短行独立成段等），按整行形态、标点与上下文判断哪一行是标题行，不要把正文句子里的「第一章」当成标题；titleLine 必须等于该章 startLine；2) 第一段标题之前的文字判为前言，返回 preface 起止行（第 1 行到第一章 startLine-1），没有前言返回 null；3) 终点由程序按下一章起点-1推导，你只需给出每章 startLine，startLine 必须从 1 到总行数、严格递增；suggestedOwner 按解析出的章号或原文顺序给出，不要跳过或重复（除非原文本身重复/缺号，这时如实给出并降低置信度）；4) confidence 表示你对这一章判断的把握，格式不明确或没有标题时给低置信度（<0.6），并在 basis 写明依据；5) 没有明确章标题时不能只输出整段一章：先检查用户排版特征（分隔线 ——/***、两个以上连续空行、短行独立成段、固定换行等），若按特征切出的块数≥2、每块正文≥20字且最长块≤最短块×5，则采用该特征切分，splitSource 填 layout、layoutFeature 填所用特征、titleLine 填 null，否则按内容转折与篇幅理解切分为多章，splitSource 填 semantic、layoutFeature 填 null、titleLine 填 null；这两种情况每章置信度给低（<0.6），notes 写「未发现明确章标题，AI 已按内容与你的排版特征切分，请核对」，title 取该段开头文字概括；仅当内容只有 1 行、没有任何可按行切分的位置时才整段作为一章（splitSource 填 semantic，单章）；6) 有明确章标题时 splitSource 填 headings、layoutFeature 填 null、notes 填空串，每章 titleLine 必须为整数；7) 只依据原文行号，不得编造不存在的行号；8) 若 instruction 有要求（例如合并、指定某行是前言），在原文合理范围内按说明调整；9) 输出必须严格符合上述 JSON 字段与类型。',
   'formal-prepare': '只为指定批次生成计划候选，不写正文，也不直接改写作品内容。返回 JSON 对象 result。',
   'formal-chapter': '「本章在场角色当前状态」里标为回溯值或听来的说法的条目，是来源章的当时记载，不是本章的现状：按本章场景、章纲与前情推断他现在可能如何，可能延续也可能已经改变，不要当成已确认的事实陈述。仅根据当前已应用的写作简报写本章第 part 段（共 parts 段），目标约 goal 字。没有可靠依据时不要补写已发生的事实或揭示未到期的伏笔；返回 JSON 对象 {"text":"正文"}；遇到必须由作者裁决的冲突时仅返回 {"report":"需立即汇报的原因"}。',
   'formal-prose-repair': '你是中文小说正文的定向修复助手。只根据 targets 里每个命中段落的 findings 规则说明，改写该段落中触发规则的问题句段；保留段落其余内容，不改未命中的句子和其他段落，不重写整章，不改变剧情、事实、设定、人物关系或叙述视角，不编造新事实，不揭示未到期伏笔；遵守输入里的写作规则，作者写作规则优先于默认写法。每个段落的 text 返回改写后的完整单段，不要换行；paragraph 只能取 targets 里出现的段号。只返回 JSON 对象 {"paragraphs":[{"paragraph":命中段落的段号,"text":"改写后的完整段落"}]}。',
@@ -76,7 +77,7 @@ export const maxOutput = 1024 * 1024;
 export const maxStreamOutput = 8 * 1024 * 1024;
 const modelTimeoutMs = { interactive: 90000, formal: 300000 };
 // 60 章时间线实测在 90 秒被本机中止，完成时间未知；先把正式长任务的等待上限放宽到 5 分钟。
-const longTasks = new Set(['formal-prepare', 'formal-chapter', 'formal-prose-repair', 'formal-handoff', 'technique-extract', 'migration-extract', 'migration-merge', 'migration-abstract', 'migration-map', 'migration-settings', 'migration-review']);
+const longTasks = new Set(['material-chapter-split', 'formal-prepare', 'formal-chapter', 'formal-prose-repair', 'formal-handoff', 'technique-extract', 'migration-extract', 'migration-merge', 'migration-abstract', 'migration-map', 'migration-settings', 'migration-review']);
 
 const transportCodes = {
   dns: ['ENOTFOUND', 'EAI_AGAIN'],
@@ -433,7 +434,7 @@ function createResponsesStreamAccumulator(redact) {
     const migrationAuthor = migrationAuthorBlock(task, input);
     if (migrationAuthor) systemBlocks.push({ label: '作者创作依据（最高优先）', text: migrationAuthor });
     if (task === 'revise' && input.targetOnly === true) systemBlocks.push({ label: '所选段落边界', text: '只改 target 里的段落，每条只替换一段，不得换行或改动相邻段落。需要扩大范围时返回 needsWiderScope，不要提供连带改动。' });
-    if (task === 'formal-chapter') systemBlocks.push({ label: '文风与续写约束', text: '正文会经过自动形态检查，以下会被拦下：细纲、章纲、简报、情节点、交接等写作术语；占位符、AI 自指或拒绝语；相邻段或同句复读；结尾没有收尾标点；「不是A，是B」「是A，不是B」否定对比句；「声音不大…却…」音量反差腔；章尾总结或预告体。输入带 continuation 时紧接着它继续写，不要重述已经发生的情节，也不要重复已写过的结尾。' });
+    if (task === 'formal-chapter') systemBlocks.push({ label: '文风与续写约束', text: '正文会经过自动文笔质控检查，以下问题会触发一次自动返工（返工后仍命中的不会阻止正文应用，请尽量一次写对）：细纲、章纲、简报、情节点、交接等写作术语；占位符、AI 自指或拒绝语；相邻段或同句复读；结尾没有收尾标点；「不是A，是B」「是A，不是B」否定对比句；「声音不大…却…」音量反差腔；章尾总结或预告体。输入带 continuation 时紧接着它继续写，不要重述已经发生的情节，也不要重复已写过的结尾。' });
     if (task === 'formal-chapter') systemBlocks.push({ label: '正文写法', text: proseStyleGuide });
     if (task === 'formal-chapter' && input.migrationSlot) systemBlocks.push({ label: '迁书落点约束', text: 'input.migrationSlot 是本章的功能位、预期爽点/兑现类型、节奏强度与章尾钩子期望（强度与情绪是估计值）；这是功能与节奏约束，不是剧情原文；不得复用原书专名，不得复述原事件；作者的新题材、核心创意、主线与结局及写作指导优先，不得另起与原设定无关的人物、世界或主线。' });
     if (task === 'formal-prose-repair') systemBlocks.push({ label: '修复边界', text: '只改写 targets 里命中规则的问题句段，不改未命中的句子和其他段落，不重写整章；不改动剧情、事实、设定、人物关系和叙述视角，不补写没有依据的信息；修复只处理命中句段，不借修复新增或扩写爽点、不改剧情；输入不含范本原文或证据，不要索要或编造。作者写作规则优先于默认写法。' });

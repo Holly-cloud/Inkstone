@@ -76,7 +76,7 @@ test('正文修复回包按段落改写标出去向', () => {
   assert.deepEqual(repair.blocks.map((block) => block.title), ['段落改写', '线路回包信封']);
   assert.match(repair.blocks[0].destination, /只替换命中段落/);
   const send = traceSend({ task: 'formal-prose-repair', systemParts: [{ label: '任务契约', text: '修复' }], user: JSON.stringify({ targets: [{ paragraph: 2, text: '原文' }], round: 1 }) });
-  assert.deepEqual(send.blocks.map((block) => block.title), ['任务契约', '命中段落与规则', '修复轮次']);
+  assert.deepEqual(send.blocks.map((block) => block.title), ['任务契约', '文笔质控命中段落与规则', '修复轮次']);
 });
 
 test('纯文本任务保留换行并给出单一去向；损坏或失败的回包标为丢弃', () => {

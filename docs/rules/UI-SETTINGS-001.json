@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "UI-SETTINGS-001",
+  "title": "高级设置宽面板与危险操作确认",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "UI-SETTINGS-001"
+  },
+  "sources": [
+    "src/workspace/advanced-settings-view.js",
+    "src/workspace/ui/patterns/settings-panel.css",
+    "src/workspace/workbench.js",
+    "src/workspace/styles.css",
+    "src/workspace/assets.mjs"
+  ],
+  "tests": [
+    "tests/advanced-settings-view.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/advanced-settings-e2e.mjs",
+    "tests/e2e/update-e2e.mjs",
+    "tests/e2e/desktop-data-e2e.mjs",
+    "tests/e2e/desktop-smoke.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-25-advanced-settings-redesign.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-25-advanced-settings-redesign.md": "f41fdaaf47084468714a9a522f27dd741d3ae9859231c15ae462c9b40025921e",
+    "docs/design-system.md": "e27ce18dec45fa7c24dec6bd9630862c50a1a228f4c59352132606470e84c14c",
+    "src/workspace/advanced-settings-view.js": "cf8e64cb8be934088e113dae3562728e3b8302949f1a517da13bf812d5c1c3ae",
+    "src/workspace/assets.mjs": "862a52ffcd31bd2395d69a4cdc25920fc076d4e6b1457b0a7b56b73ec5d2fcc1",
+    "src/workspace/styles.css": "1dab92351825f9b93e28e029c25de7dbef7bfcabb0e39b9b82416d6f2a1e2355",
+    "src/workspace/ui/patterns/settings-panel.css": "ae35f0e853cd7bbae415c3996867de8ff29349d7d115101b9bf9deecfe73c5ad",
+    "src/workspace/workbench.js": "3e5ee19c69bdcd62467ac61b372311bee162f1a3c702ad900ec14fe25fe33386",
+    "tests/advanced-settings-view.test.mjs": "d17ebc29b9bbce8b046c606813e38df9d98feadc366c74191ed5e5ad1e30a33b",
+    "tests/e2e/advanced-settings-e2e.mjs": "3995e684fead8150a8db7428913ac7b245650a9492558e69c1c92d12970d6030",
+    "tests/e2e/desktop-data-e2e.mjs": "066735c80272222e22c9d04560a5d3f8094b2fadf1a0a384766982f3756588b1",
+    "tests/e2e/desktop-smoke.mjs": "b60427691a3bdcf63f58edc2d8a2e9500e22a8049134c7589beb9e76809383c9",
+    "tests/e2e/update-e2e.mjs": "a031baa9e803f2c1c430a18818921473c07646b45eff3d3324c65a447e6a0912"
+  },
+  "reviewNote": "高级设置底栏在 Mac 显示检查更新并复用既有面板/状态机；更新面板文案按平台拆分到 update-notes，Windows 文案与交互不变；update/advanced-settings/desktop-smoke E2E 通过"
+}

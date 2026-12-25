@@ -576,8 +576,8 @@ function registerHandlers() {
       const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
       if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
       if (!chapter || chapter.planVersion !== batch.planVersion || !attempt || attempt.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式正文调用无效或已使用。');
-      const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
-      if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || attempt.used !== usedCalls || batch.parts.length >= chapterUsed) fail('正式正文没有已预留的调用额度。');
+      const { usedCalls, chapterUsed } = batch;
+      if (![usedCalls, chapterUsed].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || attempt.used !== usedCalls || batch.parts.length >= chapterUsed) fail('正式正文未到已保存的调用检查点。');
       input = formalWritingInput(book, chapter, batch);
       if (writingFingerprint(input) !== attempt.fingerprint || attempt.revision !== chapter.version) fail('正式正文输入已变化，请重新确认后再试。', 'stale');
       markAttempt(usedWritingAttempts, baseWritingAttempts, attempt.id, baseFallback);
@@ -585,22 +585,32 @@ function registerHandlers() {
     }
 
     if (formalRepair) {
-      const fields = ['projectId', 'batchId', 'attemptId'];
-      if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正文修复输入格式无效。');
+      if (trial || !input || typeof input !== 'object' || Array.isArray(input)) fail('正文修复输入格式无效。');
       const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
-      const p = book?.production, batch = p?.writingBatch, repair = batch?.repair;
-      if (!isFormal(book) || !['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已保存的批次检查点。');
-      const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
-      if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
-      if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
-      const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
-      if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || chapterUsed > perChapterLimit || usedCalls > callLimit || repair.used !== usedCalls || batch.parts.length >= chapterUsed || !Number.isSafeInteger(repair.round) || repair.round < 1 || repair.round > PROSE_REPAIR_ROUNDS || typeof repair.body !== 'string') fail('正文修复没有已预留的调用额度。');
-      if (completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, repair.body])) fail('正文修复依据已变化，请重新确认后再试。', 'stale');
-      primeTechniqueSources(book.id);
-      input = proseRepairInput(book, chapter, repair.body, repair.round);
-      if (writingFingerprint(input) !== repair.fingerprint || repair.revision !== chapter.version) fail('正文修复输入已变化，请重新确认后再试。', 'stale');
-      markAttempt(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback);
-      completedRepair = { book, batch, chapter, repair };
+      if (isFormal(book)) {
+        const fields = ['projectId', 'batchId', 'attemptId'];
+        if (Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正文修复输入格式无效。');
+        const p = book.production, batch = p?.writingBatch, repair = batch?.repair;
+        if (!['ready', 'writing'].includes(p.phase) || p.plan?.status !== 'confirmed' || p.plan.planVersion !== p.planVersion || batch?.planVersion !== p.planVersion || batch.id !== input.batchId || batch.state !== 'running' || !Array.isArray(batch.chapterIds) || !Number.isSafeInteger(batch.cursor) || batch.cursor < 0 || batch.cursor >= batch.chapterIds.length || !Array.isArray(batch.parts)) fail('正文修复未到已保存的批次检查点。');
+        const chapter = book.chapters.find(item => item.id === batch.chapterIds[batch.cursor]);
+        if (chapter?.imported?.locked === true) fail('本章是作者导入的已有正文，受保护，不能让 AI 重写。');
+        if (!chapter || chapter.planVersion !== batch.planVersion || !batch.attempt || !repair || repair.id !== input.attemptId || !attemptAvailable(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正文修复调用无效或已使用。');
+        const { usedCalls, chapterUsed } = batch;
+        if (![usedCalls, chapterUsed].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls || repair.used !== usedCalls || batch.parts.length >= chapterUsed || !Number.isSafeInteger(repair.round) || repair.round < 1 || repair.round > PROSE_REPAIR_ROUNDS || typeof repair.body !== 'string') fail('正文修复未到已保存的调用检查点。');
+        if (completedWritingParts.get(batch.attempt.id) !== writingFingerprint([book.id, batch.id, chapter.id, repair.body])) fail('正文修复依据已变化，请重新确认后再试。', 'stale');
+        primeTechniqueSources(book.id);
+        input = proseRepairInput(book, chapter, repair.body, repair.round);
+        if (writingFingerprint(input) !== repair.fingerprint || repair.revision !== chapter.version) fail('正文修复输入已变化，请重新确认后再试。', 'stale');
+        markAttempt(usedWritingAttempts, baseWritingAttempts, repair.id, baseFallback);
+        completedRepair = { book, batch, chapter, repair };
+      } else {
+        const fields = ['projectId', 'chapterId', 'body'];
+        if (!book || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key]) || input.body.length > 4000000) fail('正文修复输入格式无效。');
+        const chapter = book.chapters?.find(item => item.id === input.chapterId);
+        if (!chapter || chapter.imported?.locked === true) fail('正文修复输入格式无效。');
+        if ([...requests.values()].some(r => r.formalBook === book.id)) fail('已有模型任务正在进行，请稍后再试。');
+        input = proseRepairInput(book, chapter, input.body, 1);
+      }
     }
 
     if (formal) {
@@ -610,7 +620,7 @@ function registerHandlers() {
       const batch = appendBatch ?? ((p?.phase === 'plan' || p?.pendingPlan) ? nextFormalRequest(book) : null);
       const basis = appendBatch ? p?.append?.basis : p?.pendingPlan?.basis;
       if (migrationNeedsMapping(book)) fail('请先在「写作准备」的「参考旧书写新书」里确认新书设定，再开始准备。');
-      if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || p.usedCalls > p.callLimit || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
+      if (trial || !batch || !['plan', 'ready', 'writing'].includes(p.phase) || basis !== formalBasis(book) || !attempt || attempt.id !== input?.attemptId || attempt.used !== p.usedCalls || JSON.stringify(batch) !== JSON.stringify(attempt.batch) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式准备未到已确认并保存的批次检查点。');
       input = appendBatch ? appendInput(book, appendBatch) : formalInput(book, batch);
       if (!appendBatch) inspectReply = text => inspectFormalReply(book, batch, text);
       if (!attemptAvailable(usedFormalAttempts, baseFormalAttempts, attempt.id, baseFallback)) fail('此批次调用已使用。');
@@ -630,9 +640,8 @@ function registerHandlers() {
       if (generating) {
         if (!['ready', 'writing'].includes(p.phase) || batch.planVersion !== plan.planVersion || batch.chapterIds?.[batch.cursor] !== chapter.id ||
             chapter.planVersion !== batch.planVersion || chapter.state !== '已完成' || chapter.version !== attempt.revision) fail('正式交接正文尚未自动应用。');
-        const { usedCalls, callLimit, chapterUsed, perChapterLimit } = batch;
-        if (![usedCalls, callLimit, chapterUsed, perChapterLimit].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls ||
-            chapterUsed > perChapterLimit || usedCalls > callLimit) fail('正式交接没有已保存的调用额度。');
+        const { usedCalls, chapterUsed } = batch;
+        if (![usedCalls, chapterUsed].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls) fail('正式交接未到已保存的调用检查点。');
       } else if (formalHandoffCurrent(book, chapter) || chapter.recheck?.some(row => row.hard) || !chapter.body.trim()) {
         fail('正式交接未到已保存的检查点，或本次调用已使用。');
       }
@@ -666,7 +675,7 @@ function registerHandlers() {
       if (task === 'migration-review' && !book.production?.plan) fail('写作计划应用后才能点评正文。');
     }
     const transport = stub ? testTransports.trialTransport
-      : techniqueTask ? testTransports?.techniqueTransport : migrationTask ? testTransports?.migrationTransport : task === 'draft' ? testTransports?.draftTransport : task === 'assistant' ? testTransports?.assistantTransport : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
+      : task === 'material-chapter-split' ? testTransports?.materialTransport : techniqueTask ? testTransports?.techniqueTransport : migrationTask ? testTransports?.migrationTransport : task === 'draft' ? testTransports?.draftTransport : task === 'assistant' ? testTransports?.assistantTransport : formal ? testTransports?.formalTransport : formalChapter || formalRepair ? testTransports?.formalWritingTransport : formalHandoff ? testTransports?.formalHandoffTransport : task === 'revise' ? testTransports?.revisionTransport : undefined;
     let connection;
     try { connection = transport ? null : await credentials.resolveLine(line); }
     catch (error) { if (withRoute) error.modelRoute = route; throw error; }
@@ -846,10 +855,10 @@ else {
       });
       modelTrace = createModelTrace(directory);
       // 更新管理器：清单来自公开更新仓库（环境变量仅用于测试覆盖），离线试用与不支持应用内更新的平台不查。只检查，下载与安装由作者点击触发。
-      const updateSource = resolveUpdateSource(process.env);
+      const updateSource = resolveUpdateSource(process.env, platform.id);
       updates = offlineTrial || !inAppUpdateEnabled(platform) ? null : createUpdateManager({
         version: app.getVersion(), manifestUrl: updateSource.manifestUrl, allowLoopback: updateSource.allowLoopback,
-        channel: updateChannel,
+        channel: updateChannel, platform: platform.id, arch: process.arch,
         directory: join(directory, 'updates'), openPath: (path) => shell.openPath(path),
         notify: (state) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', state); },
       });

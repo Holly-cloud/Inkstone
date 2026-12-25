@@ -8,7 +8,7 @@ import { fingerprint } from '../review/core/ids.mjs';
 import { factCandidates, factStatus } from '../story-library/continuity.js';
 import { writingLibrary } from '../story-library/formal-library.js';
 import { enabledRuleTexts } from '../writing-rules/rules-model.mjs';
-import { PROSE_LEVEL_LABELS, checkChapter, proseCheckBlocked, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
+import { PROSE_LEVEL_LABELS, checkChapter, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
 import { splitParagraphs } from '../review/core/text.mjs';
 import { checkCandidateBody, isMigrationProject } from '../book-migration/migration-model.mjs';
 import { techniquePromptInput, techniqueUsage } from '../techniques/model.mjs';
@@ -16,6 +16,7 @@ import { chapterMaterialExcerpt } from './material-context.js';
 import { chapterOriginalityReport, originalityBlocked, originalityHardFindings } from '../techniques/originality.mjs';
 
 export const writingParts = goal => Math.ceil(goal / 1250);
+// 原创性硬重合沿用最多 4 轮定向修复；文笔质控扫出 hard/ack 时的自动返工另限为 1 次。
 export const PROSE_REPAIR_ROUNDS = 4;
 export const writingFingerprint = input => fingerprint(JSON.stringify(input));
 const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
@@ -231,7 +232,7 @@ export function formalWritingInput(book, chapter, batch, { allowProtected = fals
   // 超预算时先舍弃技法与可选素材片段，绝不挤掉正文依据。
   if (bytes > 192 * 1024 && input.techniques) { delete input.techniques; bytes = new TextEncoder().encode(JSON.stringify(input)).length; }
   if (bytes > 192 * 1024 && input.sourceExcerpt) { delete input.sourceExcerpt; bytes = new TextEncoder().encode(JSON.stringify(input)).length; }
-  if (bytes > 192 * 1024) throw failureError('budget', '本章必需依据过长，请先缩减相关资料。');
+  if (bytes > 192 * 1024) throw failureError('operation', '本章必需依据过长，请先缩减相关资料。');
   return input;
 }
 
@@ -412,10 +413,6 @@ export function formalDraftProblem(book, chapter, draft, { guard = null } = {}) 
   if (chapter.recheck?.some(row => row.hard)) return '本章还有未处理的硬冲突，需先复核。';
   if (!draft?.body?.trim()) return '正文为空。';
   if (blockPlaceholder(placeholderBody(draft.body))) return '正文仍含占位、拒绝语或缺少收尾。';
-  if (proseCheckBlocked(draft.proseCheck)) {
-    const findings = unresolvedFindings(draft.proseCheck);
-    return '正文未通过形态检查：' + findings.map((finding) => '第 ' + finding.paragraph + ' 段「' + finding.excerpt + '」' + finding.message.replace(/。$/u, '')).join('；') + '。';
-  }
   const hardMigration = (check) => check?.findings?.filter((item) => item.level === 'hard') ?? [];
   if (draft.migrationCheck?.hard) return '新旧内容重复检查未通过：' + hardMigration(draft.migrationCheck).map((item) => item.message.replace(/。$/u, '')).join('；') + '。';
   if (guard) {
@@ -435,6 +432,7 @@ export function applyFormalDraft(book, chapter, draft, { guard = null } = {}) {
   if (problem) { const error = failureError('semantic', problem); error.authorDetail = problem; throw error; }
   const body = draft.body;
   const before = chapter.body;
+  const proseCheck = checkChapter(body);
   if (before !== body) {
     if (draft.rewrite && before.trim()) chapter.previousBody = before;
     recordBodyWrite(book.id, chapter, body, {
@@ -447,6 +445,7 @@ export function applyFormalDraft(book, chapter, draft, { guard = null } = {}) {
     chapter.adoption = { revision: chapter.version, batchId: draft.batchId ?? '' };
   }
   chapter.state = '已完成';
+  chapter.proseCheck = { ...proseCheck, revision: chapter.version, ...(draft.proseReworked ? { reworked: true } : {}) };
   chapter.writingInputs = draft.inputs;
   if (draft.techniquesUsed?.length) chapter.techniquesUsed = draft.techniquesUsed; else delete chapter.techniquesUsed;
   if (draft.originality?.findings?.length) chapter.originality = { ...draft.originality, revision: chapter.version }; else delete chapter.originality;
@@ -561,12 +560,11 @@ export function stageHandoff(book, chapter, result, body = chapter.body) {
 
 const findingProblem = finding => '正文第 ' + finding.paragraph + ' 段「' + finding.excerpt + '」命中「' + (PROSE_LEVEL_LABELS[finding.level] ?? finding.level) + '」项：' + finding.message;
 
-export function generatedBodyProblem(book, chapter, body, findings = unresolvedFindings(checkChapter(body)), originality = originalityHardFindings(chapterOriginalityReport(book, chapter, body))) {
+export function generatedBodyProblem(book, chapter, body, originality = originalityHardFindings(chapterOriginalityReport(book, chapter, body))) {
   if (chapter.recheck?.some(row => row.hard)) return '本章还有未处理的硬冲突，需先复核。';
   if (blockPlaceholder(placeholderBody(body))) return '正文仍含占位、拒绝语或缺少收尾。';
-  const all = [...findings, ...originality];
-  if (!all.length) return '';
-  return all.map(finding => findingProblem(finding).replace(/。$/u, '')).join('；') + '。';
+  if (!originality.length) return '';
+  return originality.map(finding => findingProblem(finding).replace(/。$/u, '')).join('；') + '。';
 }
 
 export function migrationBodyProblem(book, chapter, body, guard = null) {
@@ -582,10 +580,9 @@ export function validateGeneratedBody(book, chapter, body, guard = null) {
   catch (error) { throw Object.assign(error, { authorDetail: error.message }); }
   const migration = migrationBodyProblem(book, chapter, body, guard);
   if (migration.problem) throw Object.assign(failureError('semantic', migration.problem), { authorDetail: migration.problem, migrationFindings: migration.check?.findings ?? [] });
-  const findings = unresolvedFindings(checkChapter(body));
   const originality = originalityHardFindings(chapterOriginalityReport(book, chapter, body));
-  const problem = generatedBodyProblem(book, chapter, body, findings, originality);
-  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem, ...((findings.length || originality.length) && !chapter.recheck?.some(row => row.hard) && !blockPlaceholder(placeholderBody(body)) ? { proseFindings: [...findings, ...originality] } : {}) });
+  const problem = generatedBodyProblem(book, chapter, body, originality);
+  if (problem) throw Object.assign(failureError('semantic', problem), { authorDetail: problem, ...(originality.length && !chapter.recheck?.some(row => row.hard) && !blockPlaceholder(placeholderBody(body)) ? { originalityFindings: originality } : {}) });
 }
 
 // 只把命中段落及对应规则交给模型，避免重写整章；作者写作规则一并带上，仍然优先。
@@ -654,6 +651,7 @@ export function replaceFormalManually(book, chapter, body) {
   const before = chapter.body;
   if (before.trim()) chapter.previousBody = before;
   writeBody(chapter, body, before.trim() ? '编辑正文前' : '');
+  delete chapter.proseCheck;
   if (body.trim()) chapter.state = '已完成';
   delete chapter.aiReview;
   refreshWritingChecks(book);

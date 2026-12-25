@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { capabilityPolicy, capabilityState } from '../src/workspace/capability-policy.js';
 import { formalProject, preparationLockMessage } from '../src/project/formal-production.js';
 import { seed } from '../src/project/example-project.js';
-import { outlinePage, chapterDirectory } from '../src/chapters/chapter-views.js';
+import { outlinePage } from '../src/chapters/chapter-views.js';
+import { writingWorkbench } from '../src/project/writing-workbench.js';
+import { workbenchPage } from '../src/project/workbench-view.js';
 import { libraryPage } from '../src/story-library/library-view.js';
 import { threadsPage } from '../src/foreshadowing/thread-view.js';
 import { contextDock } from '../src/manuscript/chapter-context-view.js';
@@ -71,18 +73,22 @@ test('正式资料编辑器可用但章节数与章序锁定，页面入口保�
   assert.match(pages[1], /准备内容生成并应用后，如有伏笔安排会在此显示/u);
   assert.match(pages[2], /每章写作安排将在准备完成后显示/u);
   assert.equal(outlinePage(free).includes('data-action="edit-chapter"'), true);
-  assert.equal(chapterDirectory(book, chapter, '').includes('data-action="add-chapter"'), false);
-  assert.equal(chapterDirectory(free, free.chapters[0], '').includes('data-action="add-chapter"'), true);
+  const formalPage = workbenchPage(book, writingWorkbench(book, chapter.id), { bodyHtml: '' });
+  const freePage = workbenchPage(free, writingWorkbench(free, free.chapters[0].id), { bodyHtml: '' });
+  assert.equal(formalPage.includes('data-action="add-chapter"'), false);
+  assert.equal(freePage.includes('data-action="add-chapter"'), true);
   const capability = capabilityState(book, null, { activeTask: false });
   assert.equal(capabilityPolicy('workspace-write', capability).visible, false);
   assert.equal(capabilityPolicy('workspace-write', { formal: false, draftable: true }).visible, true);
 });
 
-test('正文最后一位额度为提取保留，检查点存在时仍可续跑', () => {
-  const spent = batch => capabilityState({ id: 'b', production: { writingBatch: {
-    id: 'w', planVersion: 1, chapterIds: ['c1'], cursor: 0, state: 'paused', parts: [], callLimit: 10, perChapterLimit: 10, ...batch,
-  } } }, null, {}).budgetSpent;
-  assert.equal(spent({ usedCalls: 8, chapterUsed: 8 }), false);
-  assert.equal(spent({ usedCalls: 9, chapterUsed: 9 }), true);
-  assert.equal(spent({ usedCalls: 9, chapterUsed: 8 }), true, '整批只剩提取预留位时同样不能再起草');
+test('旧调用次数用尽不再拦截：继续生成与重启仍可用', () => {
+  const state = batch => capabilityState({ id: 'b', production: { mode: 'formal60', writingBatch: {
+    id: 'w', planVersion: 1, chapterIds: ['c1'], cursor: 0, state: 'paused', parts: [], callLimit: 10, perChapterLimit: 10, usedCalls: 10, chapterUsed: 10, ...batch,
+  } } }, null, {});
+  const s = state({});
+  assert.equal(Object.hasOwn(s, 'budgetSpent'), false);
+  assert.equal(capabilityPolicy('production-resume', s).allowed, true, '旧上限用尽也可继续正文生成');
+  const fresh = state({ state: 'done', cursor: 1, chapterIds: ['c1'] });
+  assert.equal(capabilityPolicy('production-restart', fresh).allowed, true);
 });

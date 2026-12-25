@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   APP_GUID,
+  CANCELLED_MESSAGE,
   PHASES,
   buildNsisArgs,
   defaultInstallDir,
@@ -108,9 +109,10 @@ test('安装向导：失败可重试或返回位置，取消显示为中止态',
   let state = reduce(initialInstallState({ installDir: 'C:\\Users\\Holly\\AppData\\Local\\Programs\\Inkstone' }), { type: 'NEXT' });
   state = reduce(state, { type: 'START', path: 'C:\\Users\\Holly\\AppData\\Local\\Programs\\Inkstone' });
   state = reduce(state, { type: 'PHASE', phase: 'write' });
-  const failed = reduce(state, { type: 'FAIL', cancelled: true, message: '已取消安装。' });
+  const failed = reduce(state, { type: 'FAIL', cancelled: true, message: CANCELLED_MESSAGE });
   assert.equal(failed.page, 'installing');
   assert.equal(failed.failure.cancelled, true);
+  assert.equal(CANCELLED_MESSAGE, '已写入的文件可能不完整，可重新安装。');
   assert.deepEqual(failed.phases.map((phase) => phase.status), ['done', 'error', 'pending']);
   assert.equal(reduce(failed, { type: 'COMPLETE', verified: true }).page, 'installing');
   const retried = reduce(failed, { type: 'RETRY' });

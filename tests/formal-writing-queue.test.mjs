@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
 import { formalWritingInput, writingFingerprint, PROSE_REPAIR_ROUNDS } from '../src/project/formal-writing.js';
-import { formalProject, formalCallLimits, formalModes, formalPreparationCalls } from '../src/project/formal-production.js';
+import { formalProject, formalPreparationCalls } from '../src/project/formal-production.js';
 import { rangeBudget, runFormalWriting } from '../src/project/formal-writing-queue.js';
+import { checkChapter, unresolvedFindings } from '../src/manuscript/prose-check/index.mjs';
 
 const extract = async () => ({ handoffs: [], facts: [] });
 
@@ -14,20 +15,20 @@ function fixture(...goals) {
     id: c.id, day: i + 1, placeId: 'port', povId: 'lead', mustDeliver: '找到证据', hold: '暂时保密', actions: [],
   })) };
   const book = { id: 'book', title: '潮门', genre: '悬疑', intro: '', guide: '', chapters, entries: [], threads: [], relations: [], production: { phase: 'ready', planVersion: 1, plan } };
-  const { chapterIds, callLimit, perChapterLimit } = rangeBudget(book, null, 'all');
+  const { chapterIds } = rangeBudget(book, null, 'all');
   const batch = book.production.writingBatch = {
-    id: 'batch', planVersion: 1, chapterIds, callLimit, perChapterLimit, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false,
+    id: 'batch', planVersion: 1, chapterIds, cursor: 0, state: 'running', usedCalls: 0, chapterUsed: 0, parts: [], rewrite: false,
   };
   return { book, batch, chapters };
 }
 
-test('预算包含事实提取，跳过有正文与已完成的章；显式重写可覆盖已完成章', () => {
+test('范围估算包含事实提取，跳过有正文与已完成的章；显式重写可覆盖已完成章', () => {
   const { book, chapters } = fixture(2500, 1250, 1251, 1250, 1250, 1250);
   chapters[1].body = '原正文';
   chapters[3].state = '已完成';
   chapters[5].state = '已完成';
   assert.deepEqual(rangeBudget(book, 'c1', 'range', 2), {
-    chapterIds: ['c2'], skippedIds: ['c1'], estimated: 3, perChapterLimit: 10, callLimit: 10,
+    chapterIds: ['c2'], skippedIds: ['c1'], estimated: 3,
   });
   assert.deepEqual(rangeBudget(book, 'c2', 'all').skippedIds, ['c1', 'c3', 'c5']);
   assert.deepEqual(rangeBudget(book, 'c1', 'single').chapterIds, []);
@@ -47,7 +48,7 @@ test('先保存尝试再发模型，保存半章后可从缺段继续；完成�
     assert.deepEqual(request, { projectId: book.id, batchId: batch.id, attemptId: saved.attempt.id });
     assert.equal(saved.attempt.fingerprint, writingFingerprint(formalWritingInput(durable, chapter, saved)));
     const index = calls++;
-    assert.equal(saved.attempt.used, usedAt[index], '提取调用也计入总额度，生成尝试序号跳过提取占用');
+    assert.equal(saved.attempt.used, usedAt[index], '提取调用也计入总调用次数，生成尝试序号跳过提取占用');
     assert.equal(saved.attempt.revision, chapter.version);
     return { text: ['船铃响了，许灯走到门边。', '水漫过苔阶，他把缆绳拉紧。', '雨滴打在船篷上，舟子抬起头。'][index] };
   };
@@ -87,7 +88,7 @@ test('先保存尝试再发模型，保存半章后可从缺段继续；完成�
   assert.ok(durable.chapters.every(c => !Object.hasOwn(c, 'pendingDraft') && c.state === '已完成'));
 });
 
-test('限流和超时只重试四次，每次有新尝试并扣额度', async () => {
+test('限流和超时只重试四次，每次有新尝试并计入调用次数', async () => {
   const { book, batch, chapters } = fixture(2500);
   const ids = [];
   await runFormalWriting(book, batch, { save: async () => {}, generate: async ({ attemptId }) => {
@@ -102,13 +103,13 @@ test('限流和超时只重试四次，每次有新尝试并扣额度', async ()
   assert.equal(Object.hasOwn(chapters[0], 'pendingDraft'), false);
 });
 
-test('重试达到上限即停不扩额，报告无需重试', async () => {
+test('重试达到上限即停，报告无需重试', async () => {
   const { book, batch, chapters } = fixture(1000);
   let calls = 0;
   const save = async () => {};
   await runFormalWriting(book, batch, { save, generate: async () => { calls += 1; throw failureError('rate-limit'); } });
   assert.equal(calls, 5);
-  assert.equal(batch.callLimit, 8);
+  assert.equal('callLimit' in batch, false);
   assert.equal(batch.usedCalls, 5);
   assert.equal(batch.state, 'paused');
   assert.equal(batch.failureCode, 'rate-limit');
@@ -122,24 +123,22 @@ test('重试达到上限即停不扩额，报告无需重试', async () => {
   assert.equal(Object.hasOwn(next.chapters[0], 'pendingDraft'), false);
 });
 
-test('形态拦截按本次生成失败处理，在暂停原因里写清具体段落与规则且保留旧正文', async () => {
+test('无修复回调时文笔问题仍直接应用，旧正文保留在版本历史', async () => {
   const { book, batch, chapters } = fixture(1000);
   chapters[0].body = '原有正文';
   chapters[0].state = '已完成';
   batch.rewrite = true;
-  const before = structuredClone(chapters[0]);
   await runFormalWriting(book, batch, { save: async () => {}, generate: async () => ({ text: '他不是来道歉的，是来收账的。' }) });
-  assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'semantic');
-  assert.match(batch.reason, /正文第 1 段/);
-  assert.match(batch.reason, /不是来道歉的，是来收账的/);
-  assert.match(batch.reason, /不是A，是B/);
-  assert.match(batch.reason, /此前已保存的章节和检查点仍在/);
-  assert.deepEqual(chapters[0], before, '校验不通过不改旧正文');
+  assert.equal(batch.state, 'done');
+  assert.equal(chapters[0].body, '他不是来道歉的，是来收账的。');
+  assert.equal(chapters[0].state, '已完成');
+  assert.equal(chapters[0].history[0].body, '原有正文', '旧正文保留在版本历史');
+  assert.equal(chapters[0].proseCheck.findings.filter((item) => item.level === 'hard' || item.level === 'ack').length, 1);
+  assert.equal(chapters[0].proseCheck.reworked, undefined, '没有修复回调时不算自动返工');
   assert.equal(Object.hasOwn(chapters[0], 'pendingDraft'), false);
 });
 
-test('命中形态校验后只定向改写命中段落，整章复验通过后自动应用并自动提取', async () => {
+test('命中文笔质控后只定向改写命中段落，返工一次后自动应用并自动提取', async () => {
   const { book, batch, chapters } = fixture(1000);
   const body = '第一段保持原样。\n\n他不是来道歉的，是来收账的。\n\n第三段也保持原样。';
   let durable, repaired = 0, extracted = 0;
@@ -160,15 +159,17 @@ test('命中形态校验后只定向改写命中段落，整章复验通过后�
   assert.equal(batch.state, 'done');
   assert.equal(repaired, 1);
   assert.equal(extracted, 1);
-  assert.equal(batch.usedCalls, 3, '一次生成加一轮修复再加自动提取');
+  assert.equal(batch.usedCalls, 3, '一次生成加一次返工再加自动提取');
   assert.equal(chapters[0].body, '第一段保持原样。\n\n他收起账本，转身往外走。\n\n第三段也保持原样。');
   assert.equal(chapters[0].state, '已完成');
+  assert.equal(chapters[0].proseCheck.reworked, true);
   assert.equal(Object.hasOwn(chapters[0], 'pendingDraft'), false);
   assert.equal(batch.repair, undefined);
 });
 
-test('修复四轮仍不通过就暂停，并完整列出全部未处理项', async () => {
+test('文笔质控返工一次后仍有问题也直接应用，不循环返工，旧数据 callLimit 不阻塞', async () => {
   const { book, batch, chapters } = fixture(1000);
+  batch.callLimit = 1;
   const body = '第一段。\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。';
   let repaired = 0, extracted = 0;
   await runFormalWriting(book, batch, {
@@ -180,38 +181,45 @@ test('修复四轮仍不通过就暂停，并完整列出全部未处理项', as
     },
     extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; },
   });
-  assert.equal(repaired, 4);
-  assert.equal(extracted, 0);
-  assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'semantic');
-  assert.equal(batch.usedCalls, 5);
+  assert.equal(repaired, 1, '最多只返工一次');
+  assert.equal(extracted, 1);
+  assert.equal(batch.state, 'done');
+  assert.equal(batch.usedCalls, 3, '越过旧 callLimit 仍继续生成、返工和提取');
   assert.equal(batch.repair, undefined);
-  assert.equal(chapters[0].body, '');
-  assert.match(batch.reason, /正文第 2 段/);
-  assert.match(batch.reason, /正文第 3 段/);
-  assert.match(batch.reason, /不是来道歉的，是来收账的/);
-  assert.match(batch.reason, /声音不大却/);
-  assert.match(batch.reason, /不是A，是B/);
-  assert.match(batch.reason, /音量反差腔/);
-  assert.doesNotMatch(batch.reason, /另有 1 条未处理/);
+  assert.equal(chapters[0].body, body, '返工后仍命中 hard/ack 也应用正文');
+  assert.equal(chapters[0].state, '已完成');
+  assert.equal(chapters[0].proseCheck.reworked, true);
+  assert.equal(chapters[0].proseCheck.revision, chapters[0].version);
+  assert.ok(chapters[0].proseCheck.findings.filter((item) => item.level === 'hard' || item.level === 'ack').length >= 2);
+  assert.equal(Object.hasOwn(chapters[0], 'pendingDraft'), false);
 });
 
-test('修复调用计入额度，预留提取位或修复失败都保留真实原因并说明额度', async () => {
-  const { book, batch, chapters } = fixture(1000);
-  batch.callLimit = 2;
-  let repairCalls = 0;
-  await runFormalWriting(book, batch, {
+test('返工回包为空或结构损坏时保留有效首稿应用；真实调用失败沿用失败机制', async () => {
+  for (const repairError of [failureError('incomplete'), failureError('syntax'), failureError('structure')]) {
+    const { book, batch, chapters } = fixture(1000);
+    batch.callLimit = 1;
+    let calls = 0;
+    await runFormalWriting(book, batch, {
+      save: async () => {},
+      generate: async () => ({ text: '他不是来道歉的，是来收账的。' }),
+      repair: async () => { calls += 1; throw repairError; },
+      extract: async () => ({ handoffs: [], facts: [] }),
+    });
+    assert.equal(calls, 1, '返工失败不循环重试');
+    assert.equal(batch.state, 'done');
+    assert.equal(chapters[0].body, '他不是来道歉的，是来收账的。', '返工失败时保留首稿并应用');
+    assert.equal(chapters[0].state, '已完成');
+  }
+  const invalidResult = fixture(1000);
+  await runFormalWriting(invalidResult.book, invalidResult.batch, {
     save: async () => {},
     generate: async () => ({ text: '他不是来道歉的，是来收账的。' }),
-    repair: async () => { repairCalls += 1; return { paragraphs: [] }; },
+    repair: async () => ({ bad: 'x' }),
+    extract: async () => ({ handoffs: [], facts: [] }),
   });
-  assert.equal(repairCalls, 0);
-  assert.equal(batch.usedCalls, 1);
-  assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'semantic');
-  assert.match(batch.reason, /正文第 1 段/);
-  assert.match(batch.reason, /本批调用额度已用完，请重新发起生成/);
-  assert.equal(chapters[0].body, '');
+  assert.equal(invalidResult.batch.state, 'done');
+  assert.equal(invalidResult.chapters[0].body, '他不是来道歉的，是来收账的。');
+
   const failed = fixture(1000);
   await runFormalWriting(failed.book, failed.batch, {
     save: async () => {},
@@ -226,7 +234,26 @@ test('修复调用计入额度，预留提取位或修复失败都保留真实�
   assert.equal(failed.chapters[0].body, '');
 });
 
-test('解析失败保留定位详情；无法再跑时提示重新发起生成', async () => {
+test('无问题不返工；density 只提示不触发返工', async () => {
+  for (const text of ['许灯把登记簿放回柜中。', '仿佛犹如，宛若如同，一丝一抹，些许几分。']) {
+    const { book, batch, chapters } = fixture(1000);
+    let repaired = 0, extracted = 0;
+    await runFormalWriting(book, batch, {
+      save: async () => {},
+      generate: async () => ({ text }),
+      repair: async () => { repaired += 1; return { paragraphs: [] }; },
+      extract: async () => { extracted += 1; return { handoffs: [], facts: [] }; },
+    });
+    assert.equal(repaired, 0, '无 hard/ack 不触发返工');
+    assert.equal(extracted, 1);
+    assert.equal(batch.state, 'done');
+    assert.equal(chapters[0].body, text);
+    assert.equal(chapters[0].proseCheck.reworked, undefined);
+    assert.equal(unresolvedFindings(checkChapter(text)).length, 0);
+  }
+});
+
+test('解析失败保留定位详情；旧数据用满 callLimit 仍继续生成且调用统计照常递增', async () => {
   const { book, batch, chapters } = fixture(2500);
   batch.parts = ['上一段正文'];
   batch.usedCalls = 8;
@@ -239,13 +266,15 @@ test('解析失败保留定位详情；无法再跑时提示重新发起生成',
   assert.equal(batch.usedCalls, 9);
   assert.match(batch.reason, /回包 JSON 语法错误：内容不是完整 JSON（第 1 个字符附近）/u);
   assert.match(batch.reason, /此前已保存的章节和检查点仍在/u);
-  assert.match(batch.reason, /本批调用额度已用完，请重新发起生成/u);
+  assert.doesNotMatch(batch.reason, /调用额度已用完|次数上限/u);
   assert.equal(chapters[0].body, '');
   const remaining = fixture(1000);
-  remaining.batch.usedCalls = remaining.batch.callLimit;
-  await runFormalWriting(remaining.book, remaining.batch, { save: async () => {}, generate: async () => assert.fail('额度用完不应再调用') });
-  assert.equal(remaining.batch.failureCode, 'budget');
-  assert.match(remaining.batch.reason, /重新发起新一批生成/u);
+  remaining.batch.callLimit = 1;
+  remaining.batch.usedCalls = 1;
+  await runFormalWriting(remaining.book, remaining.batch, { save: async () => {}, generate: async () => ({ text: '许灯把登记簿放回柜中。' }) });
+  assert.equal(remaining.batch.state, 'done');
+  assert.equal(remaining.batch.usedCalls, 2, '越过旧上限仍继续生成并统计调用');
+  assert.equal(remaining.chapters[0].body, '许灯把登记簿放回柜中。');
 });
 
 test('生成完成后自动提取事实与角色状态并写入资料；提取失败时正文仍保持已应用的最新版并保留重试入口', async () => {
@@ -393,30 +422,25 @@ test('保存检查点失败：不发模型、不写正文', async () => {
   assert.equal(chapters[0].body, '');
 });
 
-test('正式档额度：20/60/80 章上限 30/90/84，批次派生上限与改写轮次同步翻倍', () => {
-  assert.deepEqual(formalCallLimits, { formal20: 30, formal60: 90, formal80: 84 });
-  assert.equal(formalCallLimits.formal20, formalCallLimits.formal60 / formalModes.formal60 * formalModes.formal20, '20 章沿用 60 章每章 1.5 次口径');
+test('正式档不再设置本地调用上限：新建正式档与范围都不含 callLimit，调用统计照常', () => {
   assert.equal(formalPreparationCalls('formal20'), 9);
-  assert.ok(formalCallLimits.formal20 >= formalPreparationCalls('formal20') * 3, '覆盖每批最多 3 次调用');
-  const twenty = formalProject({ title: '二十章' }, 'formal20');
+  const twenty = formalProject({ title: '二十章', callLimit: 1 }, 'formal20');
   assert.equal(twenty.chapters.length, 20);
-  assert.equal(twenty.production.callLimit, 30);
-  assert.equal(formalProject({ title: '六十章' }, 'formal60').production.callLimit, 90);
-  assert.equal(formalProject({ title: '八十章' }, 'formal80').production.callLimit, 84);
+  assert.equal(Object.hasOwn(twenty.production, 'callLimit'), false, '旧传参 callLimit 被忽略');
+  assert.equal(Object.hasOwn(formalProject({ title: '六十章' }, 'formal60').production, 'callLimit'), false);
+  assert.equal(Object.hasOwn(formalProject({ title: '八十章' }, 'formal80').production, 'callLimit'), false);
   assert.deepEqual(rangeBudget(twenty, null, 'all'), {
-    chapterIds: twenty.chapters.map(chapter => chapter.id), skippedIds: [], estimated: 60, perChapterLimit: 10, callLimit: 200,
+    chapterIds: twenty.chapters.map(chapter => chapter.id), skippedIds: [], estimated: 60,
   });
-  assert.equal(PROSE_REPAIR_ROUNDS, 4);
+  assert.equal(PROSE_REPAIR_ROUNDS, 4, '原创性硬重合沿用修复上限，文笔质控返工另限一次');
   const { book } = fixture(2500, 1000);
   assert.deepEqual(rangeBudget(book, null, 'all'), {
-    chapterIds: ['c0', 'c1'], skippedIds: [], estimated: 5, perChapterLimit: 10, callLimit: 18,
+    chapterIds: ['c0', 'c1'], skippedIds: [], estimated: 5,
   });
 });
 
 test('起草校验修复通过后自动应用正文并自动提取，不再进入待审稿', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
-  batch.callLimit = 4;
-  batch.perChapterLimit = 4;
   const body = '第一段保持原样。\n\n他不是来道歉的，是来收账的。\n\n第三段也保持原样。';
   const fixed = '第一段保持原样。\n\n他收起账本，转身往外走。\n\n第三段也保持原样。';
   let generated = 0, repaired = 0, extracted = 0;
@@ -436,10 +460,11 @@ test('起草校验修复通过后自动应用正文并自动提取，不再进�
   assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
 });
 
-test('额度将尽时为自动提取预留，最后额度用于自动提取而不是人工审批', async () => {
+test('旧 callLimit 已满仍继续返工、应用与自动提取，不再因本地次数拦截', async () => {
   const { book, batch, chapters: [chapter] } = fixture(1000);
   batch.callLimit = 3;
   batch.perChapterLimit = 3;
+  batch.usedCalls = 3;
   const body = '第一段。\n\n他不是来道歉的，是来收账的。\n\n他压低声音，声音不大却让屋里静下来。';
   let repairs = 0, extracts = 0;
   await runFormalWriting(book, batch, {
@@ -449,28 +474,12 @@ test('额度将尽时为自动提取预留，最后额度用于自动提取而�
     extract: async () => { extracts += 1; return { handoffs: [], facts: [] }; },
   });
   assert.equal(repairs, 1);
-  assert.equal(extracts, 0);
-  assert.equal(batch.usedCalls, 2);
-  assert.equal(batch.state, 'paused');
-  assert.equal(batch.failureCode, 'semantic');
-  assert.match(batch.reason, /正文第 3 段/);
-  assert.match(batch.reason, /本批调用额度已用完，请重新发起生成/);
-  assert.equal(chapter.body, '');
-
-  const roomy = fixture(1000);
-  roomy.batch.callLimit = 2;
-  roomy.batch.perChapterLimit = 2;
-  let cleaned = 0;
-  await runFormalWriting(roomy.book, roomy.batch, {
-    save: async () => {},
-    generate: async () => ({ text: '许灯把登记簿放回柜中。' }),
-    extract: async () => { cleaned += 1; return { handoffs: [], facts: [] }; },
-  });
-  assert.equal(cleaned, 1);
-  assert.equal(roomy.batch.state, 'done');
-  assert.equal(roomy.batch.usedCalls, 2);
-  assert.equal(roomy.chapters[0].body, '许灯把登记簿放回柜中。');
-  assert.equal(Object.hasOwn(roomy.chapters[0], 'pendingDraft'), false);
+  assert.equal(extracts, 1);
+  assert.equal(batch.state, 'done');
+  assert.equal(batch.usedCalls, 6, '生成、返工与提取照常计入调用次数');
+  assert.equal(chapter.body, '第一段。\n\n他收起账本，转身往外走。\n\n他压低声音，声音不大却让屋里静下来。');
+  assert.equal(chapter.state, '已完成');
+  assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
 });
 
 test('批次完成后重复启动不会重新起草，原暂停原因保持不变', async () => {
@@ -485,17 +494,16 @@ test('批次完成后重复启动不会重新起草，原暂停原因保持不�
   assert.equal(calls, 1);
 
   const limited = fixture(1000);
-  limited.batch.callLimit = 2;
-  limited.batch.perChapterLimit = 2;
   const error = Object.assign(failureError('rate-limit'), { authorDetail: '上游 429', diagnostic: { code: 'rate-limit', httpStatus: 429 } });
   await runFormalWriting(limited.book, limited.batch, {
     save: async () => {},
     generate: async () => { throw error; },
   });
+  assert.equal(limited.batch.state, 'paused');
   assert.equal(limited.batch.failureCode, 'rate-limit');
   assert.match(limited.batch.reason, /模型服务限流或额度不足/);
   assert.match(limited.batch.reason, /上游 429/);
-  assert.match(limited.batch.reason, /本批调用额度已用完，请重新发起生成/);
+  assert.doesNotMatch(limited.batch.reason, /本批调用额度已用完/);
   assert.deepEqual(limited.batch.diagnostic, error.diagnostic);
-  assert.equal(limited.batch.usedCalls, 1);
+  assert.equal(limited.batch.usedCalls, 5, '重试四次加首次调用均计入统计');
 });

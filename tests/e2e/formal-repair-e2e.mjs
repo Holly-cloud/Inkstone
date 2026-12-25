@@ -9,7 +9,7 @@ import electronPath from 'electron';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
 import { openHomeProject, openPrepCard, openWorkbenchDrawer, seedDesktopFixture } from '../fixtures/desktop-work.mjs';
 
-// 正式正文形态修复：命中 prose-check 后自动定向改写、整章复验，达到轮次上限才暂停。
+// 正式正文文笔质控：hard/ack 命中自动定向返工一次，返工后无论结果都应用并保留提示。
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const { dir, cleanup } = trialTemp(root, 'formal-repair-e2e-');
 const profile = join(dir, 'profile');
@@ -90,6 +90,7 @@ try {
   assert.doesNotMatch(pending.body, /不是来道歉的，是来收账的。/u);
   assert.doesNotMatch(pending.body, /声音不大却/u);
   assert.equal(Object.hasOwn(pending, 'pendingDraft'), false);
+  assert.equal(repaired.chapters[0].proseCheck.reworked, true);
   const repairRows = traces().filter((row) => row.task === 'formal-prose-repair');
   assert.equal(repairRows.length, 1);
   const repairInput = JSON.parse(repairRows[0].user);
@@ -110,35 +111,34 @@ try {
   assert.ok(first.confirmedHandoff, '正文自动应用后自动提取交接');
   console.log('PASS 修复成功：命中→定向改写→复验自动应用→自动提取写入资料，调用 4 次');
 
-  // 2) 四轮修复仍不通过 → 暂停，且任务面板与批次原因完整列出全部未处理项。
+  // 2) 返工一次后仍命中 hard/ack → 不再循环返工，照样应用正文并给出可见提示。
   await page.locator('.chapter-nav .chapter-tab').nth(1).click();
   await stub('prose-stuck');
   await action('production-single').click();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '生成本章不再弹确认框');
-  const stuck = await until('四轮修复后暂停', (book) => book.production.writingBatch?.state === 'paused' && Boolean(book.production.writingBatch.chapterIds[book.production.writingBatch.cursor]));
+  const stuck = await until('返工后仍命中仍自动应用', (book) => book.production.writingBatch?.state === 'done' && book.chapters[1].state === '已完成' && Boolean(book.chapters[1].body));
   const batch = stuck.production.writingBatch;
-  assert.equal(batch.failureCode, 'semantic');
-  assert.equal(batch.usedCalls, 6, '2 段正文 + 4 次修复，未调用提取');
-  assert.equal(batch.chapterUsed, 6);
+  assert.equal(batch.usedCalls, 4, '2 段正文 + 1 次返工 + 1 次自动提取');
   assert.equal(batch.repair, undefined);
-  assert.equal(stuck.chapters[1].body, '');
-  for (const part of ['不是来道歉的，是来收账的', '声音不大却', '不是A，是B', '音量反差腔']) {
-    assert.ok(batch.reason.includes(part), '暂停原因缺少：' + part + ' · ' + batch.reason);
-  }
-  assert.equal((batch.reason.match(/正文第 \d+ 段/gu) ?? []).length, 2, '暂停原因要逐条列出全部未处理项：' + batch.reason);
-  assert.doesNotMatch(batch.reason, /另有 \d+ 条未处理/u);
-  const stuckRows = traces().filter((row) => row.task === 'formal-prose-repair' && JSON.parse(row.user).chapterId === stuck.chapters[1].id);
-  assert.equal(stuckRows.length, 4);
-  assert.deepEqual(stuckRows.map((row) => JSON.parse(row.user).round).sort(), [1, 2, 3, 4]);
-  await page.locator('.task-trigger').click();
-  await page.locator('.task-panel').waitFor();
-  const pausedText = await page.locator('.task-panel .task-view[data-task-state="failed"]').filter({ hasText: '生成本章' }).first().innerText();
-  assert.equal((pausedText.match(/正文第 \d+ 段/gu) ?? []).length, 2);
-  assert.match(pausedText, /不是A，是B/u);
-  assert.match(pausedText, /音量反差腔/u);
-  await page.screenshot({ path: join(artifacts, 'formal-repair-stuck-1424x921.png'), animations: 'disabled' });
-  console.log('PASS 四轮上限：暂停并完整展示全部未处理项，调用 6 次');
-  console.log('PASS formal repair: targeted rewrite, whole-chapter recheck, cap and full findings');
+  const applied = stuck.chapters[1];
+  assert.match(applied.body, /不是来道歉的，是来收账的/u, '返工后仍有问题也应用正文');
+  assert.match(applied.body, /声音不大却/u);
+  assert.equal(applied.proseCheck.reworked, true);
+  const remaining = applied.proseCheck.findings.filter((item) => item.level === 'hard' || item.level === 'ack');
+  assert.equal(remaining.length, 2, '质控结果继续记录');
+  const stuckRows = traces().filter((row) => row.task === 'formal-prose-repair' && JSON.parse(row.user).chapterId === applied.id);
+  assert.equal(stuckRows.length, 1, '最多只返工一次');
+  assert.equal(JSON.parse(stuckRows[0].user).round, 1);
+  const hint = page.locator('[data-prose-check]').first();
+  await hint.waitFor();
+  const hintText = await hint.innerText();
+  assert.match(hintText, /文笔质控提示 2 条/u);
+  assert.match(hintText, /正文已应用/u);
+  assert.match(hintText, /已自动返工 1 次/u);
+  assert.doesNotMatch(await page.locator('.writing-control').innerText(), /待审稿|通过审阅|退回重写/u);
+  await page.screenshot({ path: join(artifacts, 'formal-repair-stuck-applied-1424x921.png'), animations: 'disabled' });
+  console.log('PASS 单次返工：返工后仍命中 hard/ack 也应用正文，提示可见，调用 4 次');
+  console.log('PASS formal repair: targeted rewrite once, apply after rework, visible prose hint');
 } finally {
   try {
     if (app?.process().exitCode === null) {

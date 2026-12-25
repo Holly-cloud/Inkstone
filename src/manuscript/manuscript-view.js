@@ -1,66 +1,57 @@
 import { capabilityPolicy, capabilityState, handoffStale } from '../workspace/capability-policy.js';
 import { relativeTime } from '../assistant/task-model.js';
-import { blockPlaceholder, placeholderBody, placeholderNotice, placeholderPlan } from '../project/legacy-placeholder.js';
+import { placeholderNotice } from '../project/legacy-placeholder.js';
 import { icon } from '../shared/ui/icons.js';
-import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
+import { escape, fmt, button } from '../shared/ui/dom.js';
 import { page } from '../shared/ui/pages.js';
-import { chapterContext } from './chapter-context.js';
-import { chapterLabel, chapterNumber, chapterStatus, countWords } from '../chapters/chapter-model.js';
-import { chapterDirectory, formalChapterStatus } from '../chapters/chapter-views.js';
+import { chapterLabel, countWords, isLegacyReviewReason } from '../chapters/chapter-model.js';
 import { isFormal } from '../project/formal-production.js';
 import { resolveMaterialUsage } from '../project/material.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { writingHandoffConflict, adoptedHandoffs } from '../project/formal-writing.js';
 import { handoffConflictHtml, adoptedHandoffHtml } from '../shared/ui/handoff-conflict.js';
 import { validateAppendPlan } from '../project/formal-append.js';
-import { reviewPaper, reviewProposals } from '../review/review-view.js';
+import { reviewParagraphHtml, reviewAnnotationsMap, reviewPaperBars, reviewProposals } from '../review/review-view.js';
 import { revertCheck } from './change-log.js';
 import { techniqueUsage } from '../techniques/model.mjs';
 import { techniquesUsedLine, originalityPanel } from '../techniques/technique-view.js';
 
-export function lockedManuscript(book, current, { directoryOpen, directoryQuery }) {
-  return `<div class="writing-stage locked-manuscript ${directoryOpen ? 'directory-open' : ''}">
-    <div class="mobile-directory">${button('章节目录', 'directory', { graphic: 'files', style: 'toolbar', pressed: directoryOpen })}</div>
-    ${chapterDirectory(book, current, directoryQuery)}
+// 纸面编辑分段：按空行分段，段内单换行原样保留在同一个段落里。
+function editableParagraphs(text) {
+  const normalized = String(text ?? '').replace(/\r\n?/gu, '\n').trim();
+  if (!normalized) return [];
+  return normalized.split(/\n[ \t\u3000]*\n+/u).map((line) => line.trim()).filter(Boolean);
+}
+
+export function lockedManuscript(book, current) {
+  return `<div class="writing-stage locked-manuscript">
     <section class="editor-pane prep-locked"><h1>正文</h1>${current ? '<h2>' + escape(current.title) + '</h2>' : ''}<p>写作准备尚未完成或正在更新，完成后即可生成正文。</p>${button('前往写作准备', 'wb-secondary', { value: 'prep', style: 'console-main' })}</section>
   </div>`;
 }
 
-export function editor(book, current, { directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi, dock, state, review, proposals, reviewPanel, trialRunning, handoff, busy, workbench = false }) {
+export function editor(book, current, { reviewMode, reviewState, reviewUi, dock, state, review, proposals, reviewPanel, trialRunning, handoff, busy, workbench = false }) {
   if (!current) return page(button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
-  const context = chapterContext(book, current);
-  const active = chapterNumber(book, current.id);
   const formal = isFormal(book);
-  const importedCount = book.chapters.filter((chapter) => chapter.imported?.locked === true).length;
-  const materialUsage = book.material?.kind === 'manuscript' ? resolveMaterialUsage(book.material, formal) : '';
-  const freeImportBanner = !formal && materialUsage === 'continuation' && book.chapters.length > 0;
-  const formalImportBanner = formal && materialUsage === 'continuation' && importedCount > 0;
-  const isEditing = !formal && editingChapter === current.id && !trialRunning;
-  const staleHandoff = handoffStale(capabilityState(book, current));
   const activeHandoff = handoff && handoff.chapterId === current.id ? handoff : null;
-  return `<div class="writing-stage ${directoryOpen ? 'directory-open' : ''}${reviewPanel ? ' has-review-dock' : ''}${formal ? ' formal-manuscript' : ''}">
-    <div class="mobile-directory">${button('章节目录', 'directory', { graphic: 'files', style: 'toolbar', pressed: directoryOpen })}<span>第 ${pad(active)} 章 / ${pad(book.chapters.length)} 章</span></div>
-    ${chapterDirectory(book, current, directoryQuery)}
+  const paragraphs = editableParagraphs(current.body);
+  const editable = !trialRunning;
+  const placeholder = formal ? '本章还没有正文。可直接在这里写，或从写作准备生成本章。' : '还没有正文。可以直接在这里写，或让 AI 起稿。';
+  // 纸面只放正文：阅读与改稿模式都是同一个可直接删改的 contenteditable 纸面，改稿模式额外挂批注标记。
+  const reviewParas = reviewMode ? (reviewState?.chapter?.paragraphs ?? []) : [];
+  const annotations = reviewMode ? reviewAnnotationsMap(reviewState) : null;
+  const paragraphHtml = paragraphs.map((text, index) => {
+    const para = reviewParas[index];
+    return reviewMode && para && para.text === text
+      ? reviewParagraphHtml(reviewState, reviewUi, annotations, para, text, index)
+      : `<p>${escape(text)}</p>`;
+  }).join('');
+  const reviewBars = reviewMode ? reviewPaperBars(reviewState, reviewUi) : '';
+  const paperBody = `<div id="manuscript" class="paper-prose${reviewMode ? ' review-prose review-paragraphs' : ''}" contenteditable="${editable ? 'true' : 'false'}" role="textbox" aria-multiline="true" aria-label="章节正文"${editable ? '' : ' aria-readonly="true"'} spellcheck="false" tabindex="0" data-placeholder="${escape(placeholder)}">${paragraphHtml}</div>`;
+  return `<div class="writing-stage ${reviewPanel ? ' has-review-dock' : ''}${formal ? ' formal-manuscript' : ''}">
     <div class="editor-pane" data-chapter="${escape(current.id)}">
-      ${freeImportBanner ? `<div class="material-import-banner" role="group" aria-label="已导入已有正文"><span>已从作品素材导入 ${book.chapters.length} 章已有正文，后续从正文之后续写</span>${button('继续本章', 'continue', { style: 'toolbar' })}${button('新建下一章', 'add-chapter', { style: 'toolbar' })}</div>` : ''}
-      ${formalImportBanner ? `<div class="material-import-banner" role="status"><span>已导入作品素材中的已有正文前 ${importedCount} 章（受保护，AI 不会重写）；后续从第 ${importedCount + 1} 章续写。</span></div>` : ''}
-      <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">
-      <div class="paper-toolbar"><div class="paper-label">${icon(reviewMode ? 'check' : 'pen')}<span>${reviewMode ? '审阅' : '当前手稿'}</span></div>
-        <div class="paper-tools">${button('章节资料', 'dock', { value: 'context', graphic: 'book', style: 'ghost labeled-tool context-button', title: '章节资料', pressed: dock === 'context' })}${workbench || !capabilityPolicy('review-toggle', capabilityState(book, current), 'manuscript').visible ? '' : button('我要修改', 'review-toggle', { graphic: 'pen', style: 'ghost labeled-tool review-button', title: reviewMode ? '回到手稿' : '对正文提出修改意见或批注', pressed: reviewMode })}${formal ? (current.previousBody ? button('查看旧稿', 'previous-body', { style: 'ghost labeled-tool' }) : '') : button('', 'history', { graphic: 'history', style: 'icon-button', title: '版本历史' })}</div>
+      <div class="paper-workspace">
+        <article class="paper${reviewMode ? ' is-review' : ''}" aria-labelledby="chapter-heading">${reviewBars ? `<div class="paper-review-bars" contenteditable="false">${reviewBars}</div>` : ''}${paperBody}</article>
       </div>
-      <div class="paper-content">
-        <div class="chapter-kicker"><span>第 ${pad(active)} 章</span>${badge(formal ? formalChapterStatus(book, current) : chapterStatus(current), 'chapter-state')}${formal && current.imported?.locked ? '<span class="badge imported-badge" title="作者导入的已有正文，受保护">作者导入 · 受保护</span>' : ''}</div>
-        <h1 id="chapter-heading" tabindex="-1">${escape(current.title)}</h1>
-        ${!capabilityPolicy('edit-chapter', capabilityState(book), 'manuscript').visible ? '' : `<div class="manuscript-tools">${button('章节设置', 'edit-chapter', { value: current.id, style: 'ghost subtle' })}${reviewMode ? '' : button(isEditing ? '结束微调' : '手动微调', 'manual-edit', { graphic: 'pen', style: 'ghost subtle' })}</div>`}
-        ${blockPlaceholder(placeholderBody(current.body) || placeholderPlan({ outlines: [current] })) ? '<p role="status">' + placeholderNotice + '</p>' : ''}
-        ${activeHandoff ? `<div class="review-notice is-running" role="status"><span class="task-dot" aria-hidden="true"></span><span>正在重新提取事实与角色状态…</span><span class="notice-meta">最近活动：<time data-task-clock="${escape(activeHandoff.lastAt)}">${escape(relativeTime(activeHandoff.lastAt, Date.now()))}</time></span><span class="review-notice-actions">${button('取消', 'task-cancel', { value: activeHandoff.taskId, style: 'ghost subtle' })}</span></div>` : staleHandoff ? `<div class="review-notice" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。 ${button('重新提取事实与角色状态', 'review-reextract', { value: current.id, style: 'toolbar', disabled: busy || !capabilityPolicy('production-handoff', capabilityState(book, current), 'formal').clickable })}` + '</div>' : ''}
-        <div class="paper-rule"></div>
-        ${formal && current.imported?.locked ? `<div class="review-notice imported-chapter-notice" role="status">本章是新建作品时导入的已有正文（前 ${importedCount} 章），受保护，AI 不会重写；可手动编辑正文或重新提取事实。</div>` : ''}
-        ${reviewMode ? reviewPaper(reviewState, reviewUi) : `<label for="manuscript" class="sr-only">章节正文</label><textarea id="manuscript" class="manuscript" placeholder="${formal ? '本章还没有正文。' : '还没有正文。先生成 AI 初稿，或选择手动微调。'}" spellcheck="false"${isEditing ? '' : ' readonly'}>
-${escape(current.body)}</textarea>`}
-      </div>
-      <div class="paper-foot"><button class="context-link" data-action="dock" data-value="context">${icon('link')}<span>引用 ${context.references.length} 条资料、${context.threads.length} 条伏笔</span></button></div>
-      </article>
     </div>
     <aside class="ai-control writing-control" aria-label="写作控制台">
       <div class="ai-control-head"><h2>章节操作</h2>${workbench ? button('', 'wb-console-close', { graphic: 'close', style: 'icon-button', title: '关闭章节操作' }) : ''}</div>
@@ -94,6 +85,24 @@ export function changeLogBody(rows, current) {
 
 const canStart = chapter => chapter && !chapter.body.trim() && chapter.state !== '已完成';
 
+// 文笔质控只作提示，不阻断正文应用；记录随章节版本失效。
+function proseCheckHint(current) {
+  const check = current.proseCheck;
+  if (!check || check.revision !== current.version) return '';
+  const all = check.findings ?? [];
+  const findings = all.filter((item) => item.level === 'hard' || item.level === 'ack');
+  const density = all.filter((item) => item.level === 'density');
+  if (!findings.length && !density.length) return '';
+  const shown = findings.length ? findings : density;
+  const items = shown.slice(0, 8).map((item) => `<li>第 ${escape(String(item.paragraph))} 段「${escape(item.excerpt)}」：${escape(item.message)}</li>`).join('');
+  const label = findings.length
+    ? '文笔质控提示 ' + findings.length + ' 条 · 正文已应用，可参考修改' + (check.reworked ? '（已自动返工 1 次）' : '')
+    : '文笔质控密度提示 ' + density.length + ' 条 · 正文已应用';
+  const more = shown.length > 8 ? `<p class="console-meta">另有 ${shown.length - 8} 条提示</p>` : '';
+  const extra = findings.length && density.length ? `<p class="console-meta">另有 ${density.length} 条密度提示</p>` : '';
+  return `<details class="console-checks console-soft" data-prose-check><summary>${label}</summary><ul>${items}</ul>${more}${extra}</details>`;
+}
+
 function productionButton(state, name, label, value, style = 'toolbar', forceDisabled = false) {
   const action = 'production-' + name;
   const decision = capabilityPolicy(action, state, 'formal');
@@ -106,6 +115,7 @@ function consoleHelp(label, html) {
 
 function formalWorkflow(book, current, feedback, flags = {}) {
   const { planVersion, writingBatch: batch, append } = book.production;
+  const batchReason = batch?.reason && !isLegacyReviewReason(batch.reason) ? batch.reason : '';
   const busy = Boolean(flags.busy);
   const handoff = flags.handoff || null;
   const conflict = batch?.state === 'paused' && batch.chapterIds?.[batch.cursor] === current.id ? writingHandoffConflict(book, current, batch) : null;
@@ -116,7 +126,7 @@ function formalWorkflow(book, current, feedback, flags = {}) {
   const status = state.generatingChapter ? '生成中' : state.finalized ? '已完成' : state.hasBody ? '写作中' : '未生成';
   const primary = running ? action('暂停正文生成', 'write-pause', 'console-main', book.id)
     : state.finalized ? ''
-    : state.resumable && !state.budgetSpent ? action('继续正文生成', 'resume', 'console-main', book.id)
+    : state.resumable ? action('继续正文生成', 'resume', 'console-main', book.id)
     : action('生成本章', 'single', 'console-main');
   const group = (items, className, label) => {
     const row = items.filter(Boolean).join('');
@@ -134,21 +144,22 @@ function formalWorkflow(book, current, feedback, flags = {}) {
   const techHint = !state.finalized && techniqueCount ? `<p class="console-meta" role="status" data-techniques-hint>将带入 ${techniqueCount} 条吸引读者的写法（不含范本原文、短引与不想保留的内容）。</p>` : '';
   return `<div class="writing-console">
     <section class="console-layer" aria-label="本章">
-      <div class="console-row"><span class="console-meta">本章</span><span class="console-meta console-status" role="status">${status}</span>${consoleHelp('本章操作说明', '<p>生成完成后会先做必要校验，通过就自动把结果写为最新正文，旧正文保存在版本历史；校验不通过按本次生成失败处理并保留旧正文。应用后会自动提取事实与角色状态，失败时可点「重新提取事实」。已完成章节可直接编辑正文，也可用「重写本章」生成并自动替换，旧正文保存在版本历史。</p>')}</div>
+      <div class="console-row"><span class="console-meta">本章</span><span class="console-meta console-status" role="status">${status}</span>${consoleHelp('本章操作说明', '<p>生成完成后会先做基础校验，通过就自动把结果写为最新正文，旧正文保存在版本历史；基础校验不通过按本次生成失败处理并保留旧正文。文笔质控扫出问题时会自动返工一次后再应用，返工后仍有提示不影响正文应用。应用后会自动提取事实与角色状态，失败时可点「安排AI重读」。已完成章节可直接编辑正文，也可用「重写本章」生成并自动替换，旧正文保存在版本历史。</p>')}</div>
       <h3>${escape(chapterLabel(book, current.id))}</h3>
       <p class="console-meta"><span class="console-num">${fmt(countWords(current.body))} / ${fmt(current.goal)}</span> 字</p>
       <div class="console-primary">${primary}</div>
       ${techHint}
       ${state.importedBlocked ? `<p class="console-meta console-error" role="status" data-imported-blocked>已导入前 ${state.importedCount} 章的事实与交接尚未就绪：请先完成提取并处理需核对项，再从第 ${state.importedCount + 1} 章续写。</p>` : ''}
       ${techniquesUsedLine(current.techniquesUsed, book)}${current.originality?.revision === current.version ? originalityPanel(current.originality) : ''}
-      ${group([action('编辑正文', 'body'), action('重写本章', 'rewrite'), action('重新提取事实', 'handoff')], 'console-actions console-chapter-actions', '本章操作')}
+      ${group([action('编辑正文', 'body'), action('重写本章', 'rewrite'), action('安排AI重读', 'handoff')], 'console-actions console-chapter-actions', '本章操作')}
       ${group([action('从本章起连续生成', 'range', 'console-action console-batch'), action('生成全部未生成章', 'all', 'console-action console-batch', book.id)], 'console-actions console-range', '批量生成')}
-      ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}/${escape(batch.callLimit)}</span></p>` : ''}
-      ${conflict ? handoffConflictHtml(conflict, { actions: [conflict.canAdopt ? action('采信正文实际', 'handoff-adopt', 'console-main') : '', conflict.sourceChapterId ? button('去上一章处理', 'write', { value: conflict.sourceChapterId, style: 'console-action' }) : ''].filter(Boolean).join('') }) : batch?.reason ? `<p class="${batch.state === 'done' || (batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled')) ? 'console-meta' : 'console-error'}" role="status">${escape(batch.reason)}</p>` : ''}
+      ${batch && (running || state.resumable) ? `<p class="console-meta" role="status">${running ? (state.generatingChapter ? '本批生成中' : '其他章节生成中') : batch.state === 'paused' ? '本批已暂停' : batch.state === 'interrupted' ? '本批已中断' : '本批已停止'} · 已保存 <span class="console-num">${escape(batch.cursor)}/${batch.chapterIds.length}</span> 章 · 调用 <span class="console-num">${escape(batch.usedCalls)}</span> 次</p>` : ''}
+      ${conflict ? handoffConflictHtml(conflict, { actions: [conflict.canAdopt ? action('采信正文实际', 'handoff-adopt', 'console-main') : '', conflict.sourceChapterId ? button('去上一章处理', 'write', { value: conflict.sourceChapterId, style: 'console-action' }) : ''].filter(Boolean).join('') }) : batchReason ? `<p class="${batch.state === 'done' || (batch.state === 'paused' && (!batch.failureCode || batch.failureCode === 'cancelled')) ? 'console-meta' : 'console-error'}" role="status">${escape(batchReason)}</p>` : ''}
       ${!conflict && adopted.length ? adoptedHandoffHtml(adopted) : ''}
-      ${handoff ? `<div class="console-job" role="status"><span class="task-dot" aria-hidden="true"></span><span class="console-job-copy"><span>正在重新提取事实与角色状态…</span><span class="console-job-meta">最近活动：<time data-task-clock="${escape(handoff.lastAt)}">${escape(relativeTime(handoff.lastAt, Date.now()))}</time></span></span>${button('取消', 'task-cancel', { value: handoff.taskId, style: 'ghost subtle' })}</div>` : handoffStale(state) ? '<p class="console-meta" role="status">事实与角色状态未更新；过期结果不会用于后续起稿。</p>' : ''}
+      ${handoff ? `<div class="console-job" role="status"><span class="task-dot" aria-hidden="true"></span><span class="console-job-copy"><span>AI 正在重读本章…</span><span class="console-job-meta">最近活动：<time data-task-clock="${escape(handoff.lastAt)}">${escape(relativeTime(handoff.lastAt, Date.now()))}</time></span></span>${button('取消', 'task-cancel', { value: handoff.taskId, style: 'ghost subtle' })}</div>` : handoffStale(state) ? '<p class="console-meta" role="status">这章的正文被修改了，建议让AI重读这一章以了解新设定。</p>' : ''}
       ${hardChecks.length ? `<div class="console-row console-checks"><p class="console-error" role="status">需重核，处理后后续章节才能继续使用本章。已保存的正文不变。</p>${consoleHelp('重核详情', '<ul>' + hardChecks.map(item => '<li>阻塞 · ' + escape(item.key) + (item.chapterId ? ' · ' + escape(chapterLabel(book, item.chapterId)) : '') + '：' + escape(item.reason) + '</li>').join('') + '</ul>')}</div>` : ''}
       ${softChecks.length ? `<details class="console-checks console-soft"><summary>提醒 ${softChecks.length} 条 · 仅作提示${current.state === '已完成' ? '（本章已完成）' : ''}</summary><ul>${softChecks.map(item => `<li><span>${escape(item.reason)}</span> ${button('确认已知悉', 'recheck-ack', { value: JSON.stringify([item.key, item.chapterId ?? current.id]), style: 'ghost subtle' })}</li>`).join('')}</ul></details>` : ''}
+      ${proseCheckHint(current)}
       ${feedback ? `<p class="console-meta" role="status">${escape(feedback)}</p>` : ''}
     </section>
     <section class="console-layer console-book" aria-label="全书">全书 <span class="console-num">${book.chapters.filter(chapter => chapter.body.trim()).length}/${book.chapters.length}</span> 章</section>
@@ -178,6 +189,6 @@ export function writingWorkflow(book, current, { state, review, proposals, revie
     <div class="workflow-heading"><div><h3>${current.state === '已完成' ? '本章已完成' : hasBody ? '让 AI 继续写这一章' : '让 AI 起草这一章'}</h3><p>${current.beat ? `每章写作安排：${escape(current.beat)}` : '可以先补一条每章写作安排，也可以直接给 AI 本次写作要求。'}</p></div></div>${techHint}
     ${trial ? '' : `<label class="draft-brief" for="draft-brief"><span>给 AI 的写作要求</span><textarea id="draft-brief" rows="2" maxlength="1600" placeholder="例如：保持林岚的视角，先铺悬念，不揭晓来信的真相。">\n${escape(current.writingBrief ?? '')}</textarea></label>`}
     <div class="workflow-actions">${hasBody ? button('AI 辅助审阅', 'review-ai', { graphic: 'sparkle', style: 'ghost', disabled: Boolean(job) }) : ''}${trial ? '' : button(hasBody ? 'AI 生成续写' : 'AI 生成初稿', 'continue', { graphic: 'sparkle', style: 'primary', disabled: Boolean(job) })}${!trial && hasBody ? button('整章重写', 'rewrite-chapter', { graphic: 'pen', style: 'toolbar', disabled: Boolean(job) }) : ''}</div>
-    ${job ? `<div class="job-row chapter-job" role="status"><span>正在${escape(job.label)}…</span>${button('取消请求', 'cancel-ai', { style: 'ghost' })}</div>` : ''}${feedback ? `<p class="workflow-feedback" role="status">${escape(feedback)}</p>` : ''}
+    ${job ? `<div class="job-row chapter-job" role="status"><span>正在${escape(job.label)}…</span>${button('取消请求', 'cancel-ai', { style: 'ghost' })}</div>` : ''}${proseCheckHint(current)}${feedback ? `<p class="workflow-feedback" role="status">${escape(feedback)}</p>` : ''}
     ${review ? `<details class="review-feedback" open><summary>${review.text.startsWith('本地演示检查清单（未调用模型）') ? placeholderNotice : 'AI 审阅建议 · 仅供参考'}</summary><p>${escape(review.text.replace(/^本地演示检查清单（未调用模型）\n?/u, ''))}</p></details>` : ''}${reviewProposals(proposals, reviewUi)}</section>`;
 }

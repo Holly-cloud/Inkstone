@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FORMAL_IMPORT_HISTORY_BYTES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, chapterOrdinal, detectMaterialKind,
-  formalImportIssue, formalImportRows, isChapterHeading, isSceneHeading, materialAllowsBootstrap, materialBrief, materialFingerprint,
-  materialFromInput, materialTextIssue, normalizeMaterialText, resolveMaterialUsage, takeUtf8, utf8Bytes,
+  CHAPTER_SPLIT_TASK, FORMAL_IMPORT_HISTORY_BYTES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, SPLIT_LAYOUT_MIN_CHARS, SPLIT_NO_TITLE_NOTE, analyzeMaterial, chapterOrdinal, chapterSplitInput,
+  confirmedMaterialFromMapping, detectMaterialKind, formalImportIssue, formalImportIssues, formalImportRows, isChapterHeading, isSceneHeading, materialAllowsBootstrap, materialBrief, materialFingerprint,
+  materialFromInput, materialLines, materialTextIssue, normalizeMaterialText, recalculateSplitResult, resolveMaterialUsage, takeUtf8, utf8Bytes, validateChapterSplit,
 } from '../src/project/material.js';
+import { materialIntakeHtml, computeMaterialSplitModel } from '../src/project/material-intake-view.js';
 import { editProject, prepSecondary } from '../src/project/project-view.js';
 import { editChapter } from '../src/chapters/chapter-views.js';
 import { formalProject } from '../src/project/formal-production.js';
@@ -87,7 +88,7 @@ test('素材：256 KiB 上限与摘要 6 KiB 上限阻止创建并显示当前�
   const summary = '摘'.repeat(Math.floor(MAX_MATERIAL_SUMMARY_BYTES / 3) + 1);
   assert.ok(utf8Bytes(summary) > MAX_MATERIAL_SUMMARY_BYTES);
   assert.throws(() => materialFromInput({ rawText: outline, kind: 'outline', summary }), /摘要超过 6 KiB 上限（当前 \d+ 字节）/u);
-  assert.throws(() => materialFromInput({ rawText: '   ', kind: 'outline' }), /请粘贴要使用的内容/u);
+  assert.throws(() => materialFromInput({ rawText: '   ', kind: 'outline' }), /请先输入要使用的内容/u);
   assert.throws(() => materialFromInput({ rawText: outline, kind: 'unknown' }), /请选择内容类型/u);
 });
 
@@ -113,37 +114,64 @@ test('素材：保存字段只读白名单、指纹覆盖结构/摘要/类型并
   assert.equal(brief.summaryChars, 4);
 });
 
-test('开书：素材区默认关闭、不含 details/summary，并校验空/超限/乱码/计划正文确认/试用档', () => {
+const headingsReply = (preface = true) => ({
+  splitSource: 'headings', layoutFeature: null,
+  segments: [
+    { title: '第一章 来信', titleLine: 3, startLine: 3, suggestedOwner: 1, confidence: 0.96, basis: '独立成行，行首为「第X章」编号' },
+    { title: '第二章 旧案', titleLine: 6, startLine: 6, suggestedOwner: 2, confidence: 0.9, basis: '独立成行，行首为「第X章」编号' },
+    { title: '第三章 真相', titleLine: 9, startLine: 9, suggestedOwner: 3, confidence: 0.9, basis: '独立成行，行首为「第X章」编号' },
+  ],
+  preface: preface ? { startLine: 1, endLine: 2 } : null,
+  notes: '',
+});
+const mappingOf = (result, prefaceMode = 'exclude') => JSON.stringify({
+  splitSource: result.splitSource, layoutFeature: result.layoutFeature ?? null, prefaceMode,
+  segments: result.segments.map((seg) => ({ id: seg.id, title: seg.title, startLine: seg.startLine, endLine: seg.endLine, titleLine: seg.titleLine ?? null, owner: seg.owner ?? seg.suggestedOwner, removed: Boolean(seg.removed), confidence: seg.confidence, basis: seg.basis })),
+});
+
+test('开书：素材区渐进式入口、无确认勾选、范本参考最简、正文续写按确认映射写入', () => {
   let form, submit, created;
   const ui = { allowFormal: true, allowTrial: false, showDialog(_, markup, save) { form = markup; submit = save; }, addProject(book) { created = book; return '作品已创建'; } };
   editProject(null, ui);
   assert.match(form, /<input[^>]*name="materialEnabled"[^>]*value="1"[^>]*>/u);
-  assert.match(form, /使用已有内容/u);
+  assert.match(form, /我有自备内容/u);
   assert.match(form, /<section class="step" data-step="material"[^>]*hidden>/u);
   assert.match(form, /name="materialKind" value="outline" checked/u);
   assert.match(form, /<fieldset class="usage-box" data-material-usage hidden><legend>已有正文的用法<\/legend>/u);
   assert.match(form, /name="materialUsage" value="reference"/u);
   assert.match(form, /name="materialUsage" value="continuation" checked/u);
-  assert.match(form, /范本参考/u);
-  assert.match(form, /正文续写/u);
-  assert.match(form, /我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。/u);
-  assert.match(form, /name="materialUsageAck"/u);
-  assert.doesNotMatch(form, /<details|<summary/u);
+  assert.match(form, /data-usage-desc="continuation"[^>]*>作为作品正文，从下一章接着写<\/span>/u);
+  assert.match(form, /data-usage-desc="reference"[^>]*>只作写法参考，不写入正文<\/span>/u);
+  assert.match(form, /data-material-intake-root/u);
+  assert.match(form, /name="materialSplit"/u);
+  assert.doesNotMatch(form, /materialUsageAck|materialWarningAck|我知道，已有正文|我已核对|<details|<summary/u);
+  assert.doesNotMatch(form, /粘贴/u);
 
-  const free = new URLSearchParams({ title: '续写书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialUsage: 'continuation', materialUsageAck: '1', materialText: manuscript, materialSummary: ' 自填摘要 ' });
+  const result = validateChapterSplit(manuscript, headingsReply(true));
+  const mapping = mappingOf(result);
+  const free = new URLSearchParams({ title: '续写书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialUsage: 'continuation', materialText: manuscript, materialSplit: mapping, materialSummary: ' 自填摘要 ' });
   assert.equal(submit(free), '作品已创建');
   assert.equal(created.intro, '');
-  assert.equal(created.chapters.length, 0, '自由写作创建只保存作品与素材，导入在确认弹窗后进行');
   assert.equal(created.material.kind, 'manuscript');
   assert.equal(created.material.usage, 'continuation');
   assert.equal(created.material.summary, '自填摘要');
   assert.equal(created.material.sections.length, 3);
-  assert.match(prepSecondary(created), /data-action="import-material"/u);
+  assert.equal(created.chapters.length, 4, '自由写作创建时直接按确认映射写入章节，并留第 K+1 章继续写，不再二次弹窗');
+  assert.deepEqual(created.chapters.slice(0, 3).map((chapter) => chapter.title), ['第一章 来信', '第二章 旧案', '第三章 真相']);
+  assert.ok(created.chapters.slice(0, 3).every((chapter) => chapter.state === '已完成' && chapter.imported?.locked === true && /^[a-f0-9]{16}$/u.test(chapter.imported.initialFingerprint)));
+  assert.equal(created.chapters[3].title, '第 4 章');
+  assert.equal(created.chapters[3].body, '');
+  assert.equal(created.chapters[3].imported, undefined);
+  assert.deepEqual(created.material.sections.map((section) => section.chapterId), created.chapters.slice(0, 3).map((chapter) => chapter.id), 'sections[].chapterId 与章节 ID 对齐');
+  assert.match(created.chapters[0].body, /林岚回到雾港/u);
+  assert.doesNotMatch(created.chapters[0].body, /第一章 来信/u, '标题行不写进正文');
 
-  // 自由写作 + 范本参考：不要求勾选确认，不出现导入入口，可基于参考生成起步方案。
+  // 自由写作 + 范本参考：不要求勾选确认、不需要切分映射、不导入章节，可基于参考生成起步方案。
   const freeRef = new URLSearchParams({ title: '参考书', genre: '悬疑', mode: 'manual', materialEnabled: '1', materialKind: 'manuscript', materialUsage: 'reference', materialText: manuscript });
   assert.equal(submit(freeRef), '作品已创建');
   assert.equal(created.material.usage, 'reference');
+  assert.equal(created.chapters.length, 0);
+  assert.ok(created.material.sections.every((section) => section.chapterId === undefined), '范本参考不写 chapterId');
   assert.equal(materialAllowsBootstrap(created), true);
   const freeRefPage = prepSecondary(created);
   assert.doesNotMatch(freeRefPage, /data-action="import-material"/u);
@@ -160,28 +188,27 @@ test('开书：素材区默认关闭、不含 details/summary，并校验空/超
   submit(clean);
   assert.equal(Object.hasOwn(created, 'material'), false, '无素材时不出现 material 字段');
 
-  assert.throws(() => submit(new URLSearchParams({ title: '空素材', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: '  ' })), /请粘贴要使用的内容/u);
+  assert.throws(() => submit(new URLSearchParams({ title: '空素材', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: '  ' })), /请先输入要使用的内容/u);
   assert.throws(() => submit(new URLSearchParams({ title: '超长', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: 'a'.repeat(MAX_MATERIAL_BYTES + 1) })), new RegExp('当前 ' + (MAX_MATERIAL_BYTES + 1) + ' 字节', 'u'));
   assert.throws(() => submit(new URLSearchParams({ title: '二进制', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: '正常\u0000内容' })), /二进制/u);
-  assert.throws(() => submit(new URLSearchParams({ title: '乱码', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: '正常\uFFFD内容' })), /勾选确认/u);
-  submit(new URLSearchParams({ title: '乱码确认', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: '正常\uFFFD内容', materialWarningAck: '1' }));
+  submit(new URLSearchParams({ title: '乱码', genre: '', mode: 'manual', materialEnabled: '1', materialKind: 'outline', materialText: '正常\uFFFD内容' }));
   assert.match(created.material.rawText, /\uFFFD/u);
 
   const formalBase = { title: '计划书', genre: '悬疑', premise: '查清旧案。', mode: 'formal60', materialEnabled: '1', materialKind: 'manuscript', materialText: manuscript };
-  assert.throws(() => submit(new URLSearchParams(formalBase)), /请先勾选确认：我知道，已有正文会作为作品的一部分/u);
-  assert.throws(() => submit(new URLSearchParams({ ...formalBase, materialUsage: 'reference' })), /请先勾选确认：我知道，已有正文只作参考，不算已写章节/u);
-  submit(new URLSearchParams({ ...formalBase, materialUsage: 'reference', materialUsageAck: '1' }));
+  assert.throws(() => submit(new URLSearchParams({ ...formalBase, materialUsage: 'continuation' })), /请先让 AI 识别章节并确认切分与归属/u);
+  submit(new URLSearchParams({ ...formalBase, materialUsage: 'reference' }));
   assert.equal(created.production.mode, 'formal60');
   assert.equal(created.material.kind, 'manuscript');
   assert.equal(created.material.usage, 'reference');
   assert.equal(created.chapters.length, 60);
   assert.ok(created.chapters.every((chapter) => !chapter.body && !chapter.imported), '范本参考不导入正文');
-  // 计划写作 + 正文续写：前 K 章占名额并保存导入保护字段。
-  submit(new URLSearchParams({ ...formalBase, materialUsage: 'continuation', materialUsageAck: '1' }));
+  // 计划写作 + 正文续写：按确认映射写入前 K 章，chapterId 对齐并保存导入保护字段。
+  submit(new URLSearchParams({ ...formalBase, materialUsage: 'continuation', materialSplit: mapping }));
   assert.equal(created.material.usage, 'continuation');
   assert.equal(created.chapters.length, 60);
   assert.deepEqual(created.chapters.slice(0, 3).map((chapter) => chapter.title), ['第一章 来信', '第二章 旧案', '第三章 真相']);
   assert.ok(created.chapters.slice(0, 3).every((chapter) => chapter.state === '已完成' && chapter.version === 1 && chapter.body && chapter.imported?.locked === true && /^[a-f0-9]{16}$/u.test(chapter.imported.initialFingerprint)));
+  assert.equal(created.material.sections[0].chapterId, created.chapters[0].id);
   assert.equal(created.chapters[3].title, '第 4 章');
   assert.equal(created.chapters[3].body, '');
   // 自动识别为正文但作者选择大纲时以作者选择为准。
@@ -294,7 +321,7 @@ test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64
   assert.match(formalImportIssue(analyzeMaterial('第一章 重复\n内容。\n\n第一章 重复\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*重复章号/u);
   assert.match(formalImportIssue(analyzeMaterial('第一章 空章\n\n第二章 有内容\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*空章/u);
   const tooBig = '第一章 长章\n' + '字'.repeat(Math.ceil(FORMAL_IMPORT_HISTORY_BYTES / 3) + 16);
-  assert.match(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), new RegExp('超过计划写作导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节', 'u'));
+  assert.match(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), new RegExp('超过正文续写导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节', 'u'));
 });
 
 test('正文用法：指纹覆盖用法，旧素材默认规则与备份白名单/畸形拒绝', () => {
@@ -338,15 +365,19 @@ test('正文用法：指纹覆盖用法，旧素材默认规则与备份白名�
 
 test('备份：导入章提取进度与旧作品默认保持不变', () => {
   const book = importedBook();
-  book.production.importedHandoff = { id: 'imported-handoff-1', chapterIds: book.chapters.slice(0, 3).map((chapter) => chapter.id), cursor: 1, state: 'paused', usedCalls: 2, callLimit: 6, perChapterLimit: 2, at: '2026-12-18T00:00:00.000Z', reason: '等待重试' };
+  book.production.importedHandoff = { id: 'imported-handoff-1', chapterIds: book.chapters.slice(0, 3).map((chapter) => chapter.id), cursor: 1, state: 'paused', usedCalls: 2, perChapterLimit: 2, at: '2026-12-18T00:00:00.000Z', reason: '等待重试' };
   const restored = parseBackup(JSON.stringify(book)).projects[0];
   assert.deepEqual(restored.production.importedHandoff, book.production.importedHandoff);
+  const withLimit = JSON.parse(JSON.stringify(book));
+  withLimit.production.importedHandoff.callLimit = 7;
+  withLimit.production.importedHandoff.usedCalls = 99;
+  const legacyHandoffRestored = parseBackup(JSON.stringify(withLimit)).projects[0].production.importedHandoff;
+  assert.equal(legacyHandoffRestored.usedCalls, 99, '实际调用统计保留');
+  assert.equal(Object.hasOwn(legacyHandoffRestored, 'callLimit'), false, '旧 callLimit 不再迁移也不再拦截');
   const running = JSON.parse(JSON.stringify(book));
   running.production.importedHandoff.state = 'running';
   assert.equal(parseBackup(JSON.stringify(running)).projects[0].production.importedHandoff.state, 'paused');
   for (const mutate of [
-    (b) => { b.production.importedHandoff.callLimit = 7; },
-    (b) => { b.production.importedHandoff.usedCalls = 99; },
     (b) => { b.production.importedHandoff.chapterIds = ['nope']; },
     (b) => { b.production.importedHandoff.state = 'other'; },
     (b) => { b.production.importedHandoff.at = 'bad'; },
@@ -358,4 +389,213 @@ test('备份：导入章提取进度与旧作品默认保持不变', () => {
   assert.equal(Object.hasOwn(legacyRestored.material, 'usage'), false);
   assert.equal(materialBrief(legacyRestored.material, { formal: true }).usageLabel, '范本参考');
   assert.equal(materialAllowsBootstrap({ ...legacyRestored, chapters: [] }), true, '旧自由素材仍可走原起步方案路径');
+});
+
+test('AI 章节切分：schema 与行号校验，按原文重算字符偏移/字数/终点与前言', () => {
+  const result = validateChapterSplit(manuscript, headingsReply(true));
+  assert.equal(result.totalLines, 10);
+  assert.deepEqual(result.segments.map((seg) => [seg.startLine, seg.endLine]), [[3, 5], [6, 8], [9, 10]]);
+  assert.deepEqual(result.segments.map((seg) => seg.titleLine), [3, 6, 9]);
+  assert.deepEqual(result.segments.map((seg) => seg.body), ['林岚回到雾港，在旧屋门口发现父亲留下的信。', '她沿着码头找到当年的仓库。', '父亲承认当年改过记录。']);
+  assert.equal(result.segments[0].titleExcerpt, '第一章 来信');
+  assert.equal(result.preface.startLine, 1);
+  assert.equal(result.preface.endLine, 2);
+  assert.match(result.preface.head, /旧稿序言/u);
+  const lines = materialLines(manuscript);
+  assert.equal(result.segments[0].charStart, lines.lineStarts[2]);
+  assert.equal(result.segments[0].charEnd, lines.lineStarts[5] - 1);
+  assert.equal(result.segments[2].charEnd, manuscript.length);
+  assert.equal(result.splitSource, 'headings');
+  assert.equal(result.notes, '');
+  assert.equal(CHAPTER_SPLIT_TASK, 'material-chapter-split');
+  const input = chapterSplitInput(manuscript, { targetCount: 20, instruction: ' 第 1 行不是标题 ' });
+  assert.match(input.text, /^1\|旧稿序言\n2\|\n3\|第一章 来信/u);
+  assert.equal(input.targetCount, 20);
+  assert.equal(input.instruction, '第 1 行不是标题');
+
+  const bad = (mutate, pattern) => {
+    const reply = headingsReply(true);
+    mutate(reply);
+    assert.throws(() => validateChapterSplit(manuscript, reply), (error) => error.splitInvalid === true && pattern.test(error.message));
+  };
+  bad((reply) => { delete reply.splitSource; }, /splitSource/u);
+  bad((reply) => { reply.segments[0].startLine = 0; }, /起点行号无效/u);
+  bad((reply) => { reply.segments[1].startLine = 3; }, /起点行号无效/u);
+  bad((reply) => { reply.segments[0].titleLine = 99; }, /标题行号越界/u);
+  bad((reply) => { reply.segments[0].titleLine = null; }, /缺少标题行号/u);
+  bad((reply) => { reply.segments[0].confidence = 1.5; }, /置信度无效/u);
+  bad((reply) => { reply.segments[0].suggestedOwner = 0; }, /建议归属无效/u);
+  bad((reply) => { reply.preface = null; }, /前言范围/u);
+  bad((reply) => { reply.layoutFeature = 'separator'; }, /layoutFeature/u);
+});
+
+test('无明确章标题：优先版式特征（块数≥2、每块≥20 字、篇幅比≤5），否则按理解切分；仅单行整段一章', () => {
+  const layoutText = ['第一段：林岚回到雾港，在旧屋门口发现父亲留下的信，信封已经发黄。', '——', '第二段：她沿着码头找到当年的仓库，里面堆着旧账本和潮汐记录。', '***', '第三段：父亲承认当年改过记录，父女在雨夜把旧案重新翻开。'].join('\n');
+  const layoutReply = {
+    splitSource: 'layout', layoutFeature: 'separator',
+    segments: [
+      { title: '旧信', titleLine: null, startLine: 1, suggestedOwner: 1, confidence: 0.55, basis: '按分隔线切分' },
+      { title: '仓库', titleLine: null, startLine: 3, suggestedOwner: 2, confidence: 0.55, basis: '按分隔线切分' },
+      { title: '旧案', titleLine: null, startLine: 5, suggestedOwner: 3, confidence: 0.55, basis: '按分隔线切分' },
+    ],
+    preface: null, notes: SPLIT_NO_TITLE_NOTE,
+  };
+  const layout = validateChapterSplit(layoutText, layoutReply);
+  assert.equal(layout.splitSource, 'layout');
+  assert.equal(layout.layoutLabel, '分隔线');
+  assert.equal(layout.notes, SPLIT_NO_TITLE_NOTE);
+  assert.equal(layout.segments.length, 3);
+  assert.ok(layout.segments.every((seg) => seg.titleLine === null && seg.chars >= SPLIT_LAYOUT_MIN_CHARS));
+
+  const shortBlock = structuredClone(layoutReply);
+  shortBlock.segments[0].startLine = 1;
+  shortBlock.segments[1].startLine = 3;
+  assert.throws(() => validateChapterSplit('短块。\n——\n' + '第二段：' + '很长的一段正文。'.repeat(8) + '\n***\n' + '第三段：' + '又一段正文。'.repeat(8), shortBlock), /不足 20 字/u);
+
+  const skewedText = ['第一段：' + '短句。'.repeat(8), '——', '第二段：' + '很长的一段正文。'.repeat(30), '***', '第三段：' + '又一段正文。'.repeat(30)].join('\n');
+  const skewed = structuredClone(layoutReply);
+  skewed.segments[0].startLine = 1; skewed.segments[1].startLine = 3; skewed.segments[2].startLine = 5;
+  assert.throws(() => validateChapterSplit(skewedText, skewed), /篇幅悬殊/u);
+
+  const semanticReply = {
+    splitSource: 'semantic', layoutFeature: null,
+    segments: [
+      { title: '起', titleLine: null, startLine: 1, suggestedOwner: 1, confidence: 0.5, basis: '按内容转折' },
+      { title: '承', titleLine: null, startLine: 3, suggestedOwner: 2, confidence: 0.5, basis: '按内容转折' },
+    ],
+    preface: null, notes: SPLIT_NO_TITLE_NOTE,
+  };
+  const semantic = validateChapterSplit('林岚回到雾港。\n\n她发现一封旧信。', semanticReply);
+  assert.equal(semantic.splitSource, 'semantic');
+  assert.equal(semantic.notes, SPLIT_NO_TITLE_NOTE);
+  const single = structuredClone(semanticReply);
+  single.segments = [single.segments[0]];
+  assert.throws(() => validateChapterSplit('林岚回到雾港。\n\n她发现一封旧信。', single), /不能只给整段一章/u);
+  const oneLine = validateChapterSplit('林岚回到雾港，发现父亲留下的旧信。', single);
+  assert.equal(oneLine.segments.length, 1);
+  assert.equal(oneLine.segments[0].body, '林岚回到雾港，发现父亲留下的旧信。');
+});
+
+test('正文续写校验：连续前缀 1..K、K<计划总章数、64 KiB 与章号异常', () => {
+  const result = validateChapterSplit(manuscript, headingsReply(true));
+  const base = { sections: result.segments.map((seg) => ({ ...seg, owner: seg.suggestedOwner })), preface: result.preface, prefaceMode: 'exclude', targetCount: 20, free: false };
+  const totalBytes = result.segments.reduce((sum, seg) => sum + utf8Bytes(seg.body), 0);
+  assert.deepEqual(formalImportIssues({ ...base, totalBytes }), []);
+  assert.equal(formalImportIssues({ ...base, totalBytes, targetCount: 3 }).some((issue) => issue.code === 'full'), true, '写满计划总章数');
+  assert.equal(formalImportIssues({ ...base, totalBytes, targetCount: 2 }).some((issue) => issue.code === 'over'), true, '超出计划总章数');
+  assert.equal(formalImportIssues({ ...base, totalBytes, free: true, targetCount: 0 }).length, 0, '自由写作不设总章数上限');
+  assert.equal(formalImportIssues({ ...base, totalBytes: FORMAL_IMPORT_HISTORY_BYTES + 1 }).some((issue) => issue.code === 'too-big'), true);
+  const skipped = structuredClone(base);
+  skipped.sections[1].owner = 3; skipped.sections[2].owner = 4;
+  assert.equal(formalImportIssues({ ...skipped, totalBytes }).some((issue) => issue.code === 'missing'), true, '跳号');
+  const dup = structuredClone(base);
+  dup.sections[1].owner = 1;
+  assert.equal(formalImportIssues({ ...dup, totalBytes }).some((issue) => issue.code === 'duplicate'), true, '章号重复');
+  const order = structuredClone(base);
+  order.sections[0].owner = 2; order.sections[1].owner = 1;
+  assert.equal(formalImportIssues({ ...order, totalBytes }).some((issue) => issue.code === 'order'), true, '乱序');
+  const empty = structuredClone(base);
+  empty.sections[1].body = '';
+  assert.equal(formalImportIssues({ ...empty, totalBytes }).some((issue) => issue.code === 'empty'), true, '空章');
+  assert.equal(formalImportIssues({ ...base, totalBytes, sections: [] }).some((issue) => issue.code === 'no-rows'), true, '全部排除');
+});
+
+test('确认映射：formalImportRows 按用户确认的标题/归属/前言写入，不重新解析原文，chapterId 对齐', () => {
+  const result = validateChapterSplit(manuscript, headingsReply(true));
+  // 用户改过的标题与原文标题不同：写入必须以确认结果为准，而不是重新按正则解析原文。
+  result.segments[0].title = '雨夜来信';
+  const mapping = JSON.parse(mappingOf(result, 'exclude'));
+  const confirmed = confirmedMaterialFromMapping(manuscript, mapping, { targetCount: 20, free: false });
+  assert.deepEqual(confirmed.issues, []);
+  const material = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'continuation', sections: confirmed.sections, prefaceMode: confirmed.prefaceMode });
+  assert.equal(material.sections.length, 3);
+  assert.equal(material.sections[0].title, '雨夜来信');
+  assert.equal(material.sections[0].owner, 1);
+  assert.equal(material.preface.mode, 'exclude');
+  const rows = formalImportRows(material, 20);
+  assert.deepEqual(rows.map((row) => row.title), ['雨夜来信', '第二章 旧案', '第三章 真相']);
+  assert.deepEqual(rows.map((row) => row.chapterIndex), [0, 1, 2]);
+  assert.equal(rows[0].body, '林岚回到雾港，在旧屋门口发现父亲留下的信。');
+  assert.equal(rows[0].initialFingerprint, formalImportRows(material, 20)[0].initialFingerprint);
+  assert.match(rows[0].sourceId, /^material:sec-/u);
+
+  // 前言并入第 1 章开头：正文与 initialFingerprint 都按并入后的正文计算，指纹与不并入不同。
+  const mergedMapping = JSON.parse(mappingOf(result, 'merge'));
+  const mergedConfirmed = confirmedMaterialFromMapping(manuscript, mergedMapping, { targetCount: 20, free: false });
+  const mergedMaterial = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'continuation', sections: mergedConfirmed.sections, prefaceMode: mergedConfirmed.prefaceMode });
+  const mergedRows = formalImportRows(mergedMaterial, 20);
+  assert.equal(mergedRows[0].body, '旧稿序言\n\n林岚回到雾港，在旧屋门口发现父亲留下的信。');
+  assert.notEqual(mergedRows[0].initialFingerprint, rows[0].initialFingerprint, '并入前言后重新计算指纹');
+  assert.notEqual(materialFingerprint(mergedMaterial), materialFingerprint(material), '素材指纹反映前言处理');
+  assert.equal(mergedRows[0].body.replace(/^旧稿序言\n\n/u, ''), rows[0].body, '并入后去掉前言仍是原第 1 章正文');
+
+  // 用户调整：排除中间章后归属不连续 → 校验阻断；按原文顺序对应后可写入且被排除章正文不被吞并。
+  result.segments[1].removed = true;
+  const broken = JSON.parse(mappingOf(result, 'exclude'));
+  const brokenConfirmed = confirmedMaterialFromMapping(manuscript, broken, { targetCount: 20, free: false });
+  assert.equal(brokenConfirmed.issues[0].code, 'missing');
+  result.segments[1].removed = false;
+  result.segments[1].owner = 2; result.segments[2].owner = 3;
+  result.segments[0].owner = 1;
+  result.segments[1].removed = true;
+  result.segments[2].owner = 2;
+  const excluded = confirmedMaterialFromMapping(manuscript, JSON.parse(mappingOf(result, 'exclude')), { targetCount: 20, free: false });
+  assert.deepEqual(excluded.issues, []);
+  const excludedMaterial = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'continuation', sections: excluded.sections, prefaceMode: excluded.prefaceMode });
+  const excludedRows = formalImportRows(excludedMaterial, 20);
+  assert.deepEqual(excludedRows.map((row) => row.title), ['雨夜来信', '第三章 真相']);
+  assert.equal(excludedRows[1].body, '父亲承认当年改过记录。', '排除中间章不吞并它的正文');
+});
+
+test('范本参考不走 AI：页面只留输入/统计/清空与摘要，无 AI 入口、任务态或确认勾选', () => {
+  const state = { intake: 'input', content: manuscript, edited: false, source: null, aiState: 'idle', aiResult: null, history: [], editorOpen: {}, prefaceMode: 'exclude', fileError: null, failedFile: null, fileBusy: null, encodingWarning: false, encodingChoice: 'auto', clearConfirm: false, pendingReplace: null, rereadConfirm: false, emptyError: false, error: '' };
+  const html = materialIntakeHtml(state, { kind: 'manuscript', usage: 'reference', free: false, planTotal: 20 });
+  assert.match(html, /name="materialText"/u);
+  assert.match(html, /data-mi-stats/u);
+  assert.match(html, /清空/u);
+  assert.match(html, /placeholder="在这里输入参考内容。"/u);
+  assert.doesNotMatch(html, /让 AI 识别章节|data-mi-ai|data-mi-result|data-mi-owner|type="checkbox"|不占章节|不导入正文|不需要识别/u);
+  const continuation = materialIntakeHtml({ ...state, aiState: 'done', aiResult: validateChapterSplit(manuscript, headingsReply(true)) }, { kind: 'manuscript', usage: 'continuation', free: false, planTotal: 20 });
+  assert.match(continuation, /data-mi-result/u);
+  assert.match(continuation, /置信度/u);
+  assert.match(continuation, /data-mi-raw/u);
+  assert.doesNotMatch(continuation, /type="checkbox"/u);
+  // 初始入口只显示两个入口卡，不展开输入框或拖放区。
+  const entry = materialIntakeHtml({ ...state, intake: 'choose', content: '' }, { kind: 'manuscript', usage: 'continuation', free: false, planTotal: 20 });
+  assert.match(entry, /data-mi-intake="file"/u);
+  assert.match(entry, /data-mi-intake="input"/u);
+  assert.doesNotMatch(entry, /<textarea|data-mi-dropzone|让 AI 识别章节/u);
+});
+
+test('备份：确认映射素材（chapterId/前言/行号映射）随 JSON 往返，指纹与导入章节保持一致', () => {
+  const result = validateChapterSplit(manuscript, headingsReply(true));
+  const mapping = JSON.parse(mappingOf(result, 'merge'));
+  const confirmed = confirmedMaterialFromMapping(manuscript, mapping, { targetCount: 20, free: false });
+  const material = materialFromInput({ rawText: manuscript, kind: 'manuscript', usage: 'continuation', sections: confirmed.sections, prefaceMode: confirmed.prefaceMode });
+  const book = formalProject({ title: '映射备份', genre: '悬疑', premise: '寻找真相。' }, 'formal20');
+  const rows = formalImportRows(material, 20);
+  rows.forEach((row) => {
+    const chapter = book.chapters[row.chapterIndex];
+    chapter.title = row.title;
+    writeBody(chapter, row.body);
+    chapter.state = '已完成';
+    chapter.imported = { sourceId: row.sourceId, locked: true, initialFingerprint: row.initialFingerprint };
+    const section = material.sections.find((item) => item.id === row.sourceId.replace(/^material:/u, ''));
+    section.chapterId = chapter.id;
+  });
+  book.material = material;
+  const json = exportText(book, 'json');
+  const restored = parseBackup(json).projects[0];
+  assert.deepEqual(restored.material, book.material);
+  assert.equal(materialFingerprint(restored.material), materialFingerprint(book.material));
+  assert.deepEqual(restored.chapters.slice(0, 3).map((chapter) => chapter.imported), book.chapters.slice(0, 3).map((chapter) => chapter.imported));
+  assert.match(restored.chapters[0].body, /^旧稿序言\n\n林岚回到雾港/u);
+  assert.equal(restored.material.sections[0].chapterId, restored.chapters[0].id);
+  // 备份里的新字段非法时拒绝整份导入。
+  const bad = JSON.parse(json);
+  bad.material.sections[0].owner = 0;
+  assert.throws(() => parseBackup(JSON.stringify(bad)), /作品素材/u);
+  const badPreface = JSON.parse(json);
+  badPreface.material.preface.mode = 'other';
+  assert.throws(() => parseBackup(JSON.stringify(badPreface)), /作品素材/u);
 });

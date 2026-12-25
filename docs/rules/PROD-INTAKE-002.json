@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-INTAKE-002",
+  "title": "范本参考只作写法参考",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-INTAKE-002"
+  },
+  "sources": [
+    "src/project/material.js"
+  ],
+  "tests": [
+    "tests/material.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/manuscript-intake-e2e.mjs",
+    "tests/e2e/material-opening-e2e.mjs"
+  ],
+  "relatedDocs": [],
+  "decisionRef": "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md": "acc966e640599c85f11d10b5736ab5a11f526190f37fb8cff9f291e3108c1cc8",
+    "src/project/material.js": "6a1eabf34b74c56bc0ad1e7f18a4aa3be28dfeff699f4490608de3afaa624d7b",
+    "tests/e2e/manuscript-intake-e2e.mjs": "4ea014dc38a43348dfdf9773249bd02087d6d70f2cae29af8a2dd4644ce1e7d3",
+    "tests/e2e/material-opening-e2e.mjs": "4d91dae3d38ff9b1140db993a194e8c946c91ed1b1147e7ac7ea4a1b3b1b3e9a",
+    "tests/material.test.mjs": "edc5a2e15bfc4f30b0d379b337780cf606f16f7d37c03176df58e847576bbe82"
+  },
+  "reviewNote": "tests/material.test.mjs 仅更新旧导入章提取 callLimit 兼容断言，范本参考规则未变。"
+}

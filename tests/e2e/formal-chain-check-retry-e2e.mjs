@@ -28,7 +28,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
     await page.getByRole('button', { name: '开始准备', exact: true }).click();
     await until(() => { const p = load()?.production; return (p?.preparation && p.preparation.state !== 'running') || p?.phase === 'ready'; }, '未到达校验停止或自动应用现场');
     const state = load().production;
-    assert.equal(state.callLimit, 90);
+    assert.equal(Object.hasOwn(state, 'callLimit'), false, '新计划不再设置本地调用上限');
     if (twice) {
       await page.locator('#toast').filter({ hasText: '准备停在第 3/19 批' }).waitFor();
       assert.equal(state.phase, 'plan');
@@ -68,7 +68,7 @@ for (const twice of [false, true]) test('批次校验' + (twice ? '三次失败�
       assert.equal(state.plan.timeline.events[0].day, 1);
       assert.equal(state.plan.outlines.length, 60);
       assert.notEqual(state.plan.status, 'draft');
-      console.log('校验回灌断言通过：events.day 进入下一请求，usedCalls=20/90，phase=ready');
+      console.log('校验回灌断言通过：events.day 进入下一请求，usedCalls=20，phase=ready');
     }
   } finally { try { if (app) await stopApp(app); } finally { cleanup(); } }
 });
@@ -154,7 +154,7 @@ for (const twice of [false, true]) test(twice ? '第 2 段三次失败，重启�
       assert.equal(stopped.pendingPlan.segments, undefined);
       assert.equal(stopped.pendingPlan.segmentDraft.length, 1);
       [saved] = stopped.pendingPlan.segmentDraft;
-      await checkCard(view.page, /等待重试/u, /^AI 已用 8 \/ 90 次 · 本批未保存$/u, '重试本批', /第 6\/19 批「按剧情分段 · 第 21–40 章」：模型返回的格式不符合本批要求/u);
+      await checkCard(view.page, /等待重试/u, /^AI 已用 8 次 · 本批未保存$/u, '重试本批', /第 6\/19 批「按剧情分段 · 第 21–40 章」：模型返回的格式不符合本批要求/u);
       const bar = view.page.locator('.formal-overview-row');
       assert.match(await bar.innerText(), /第 6\/19 批.*本批未完成/u);
       assert.doesNotMatch(await bar.innerText(), /已完成/u);

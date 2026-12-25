@@ -2,14 +2,17 @@ import { dialogCopy } from '../shared/ui/dialog.js';
 import { failureCode, failureError, failureText, failureDiagnosticText, isInvalidResponseFailure, redactDiagnosticText } from '../model-access/failures.js';
 import { capabilityPolicy, capabilityState } from './capability-policy.js';
 import { htmlToPlainText, nativePlainText, normalizePastedText } from './clipboard-text.js';
-import { formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, handoffCurrent, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict, acknowledgeRecheck } from '../project/formal-writing.js';
+import { formalHandoffInput, stageHandoff, applyFormalHandoff, replaceFormalManually, handoffCurrent, writingFingerprint, refreshWritingChecks, validateFormalText, writingHandoffConflict, adoptHandoffActual, refreshPausedConflict, acknowledgeRecheck, applyProseRepair } from '../project/formal-writing.js';
 import { handoffConflictHtml } from '../shared/ui/handoff-conflict.js';
 import { rangeBudget, runFormalWriting } from '../project/formal-writing-queue.js';
 import { formalCopyErrors } from '../project/formal-copy.js';
 import { beginAppend, nextAppendBatch, stageAppendBatch, validateAppendPlan, releaseAppendPlan, cancelAppend } from '../project/formal-append.js';
 import { formalView } from '../project/formal-view.js';
 import { isFormal, formalCanDraft, formalBasis, formalTask, formalModes, batchLabels, nextFormalBatch, nextFormalRequest, remainingSegmentCalls, inspectFormalReply, validateBatch, validateFormalPlan, applyPreparation, preparationComplete, preparationEditLocked, preparationLockMessage, updatePreparation, formalProgress, formalChainLabel, formalInputProblem, hasImportedChapters, importedHandoffPending, importedHandoffIssues, volumeFunctions, arcTensions, arcEmotions } from '../project/formal-production.js';
-import { MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, analyzeMaterial, formalImportIssue, materialAllowsBootstrap, materialBrief, materialKindLabel, materialSectionsPreview, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from '../project/material.js';
+import { CHAPTER_SPLIT_TASK, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, chapterSplitInput, materialAllowsBootstrap, materialBrief, materialSectionsPreview, materialTextIssue, materialUsageLabel, normalizeMaterialText, recalculateSplitResult, resolveMaterialUsage, utf8Bytes, validateChapterSplit } from '../project/material.js';
+import { materialIntakeHtml, computeMaterialSplitModel } from '../project/material-intake-view.js';
+import { parseReplyJson } from '../model-access/reply-json.js';
+import { decodeSourceBytes } from '../book-migration/source-parse.mjs';
 import { bootstrapMaterialContext } from '../project/material-context.js';
 import { runTrial, trialDirectory } from '../project/trial-production.js';
 import { prepSecondary, editProject } from '../project/project-view.js';
@@ -19,14 +22,16 @@ import { libraryPage, editEntry, editFact } from '../story-library/library-view.
 import { threadsPage, editThread } from '../foreshadowing/thread-view.js';
 import { contextDock, editCharacterState, editCharacterMention } from '../manuscript/chapter-context-view.js';
 import { editor, lockedManuscript, writingWorkflow, changeLogBody, changeLine } from '../manuscript/manuscript-view.js';
+import { playReviewWave, cancelReviewWave } from '../manuscript/review-wave.js';
 import { assistantDock, artifactText, planArtifact } from '../assistant/assistant-view.js';
 import { field, memo, select, requireText, syncFieldInput } from '../shared/ui/fields.js';
 import { mountHome } from './home-view.js';
 import { icon } from '../shared/ui/icons.js';
 import { page } from '../shared/ui/pages.js';
 import { entryGroups, applyPlanProposal, assistantSnapshot, stageBatch, stageBatchProblem, stageBootstrap, canBootstrap } from '../project/project-model.js';
-import { id, makeChapter, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages, migrateLegacyDraft } from '../chapters/chapter-model.js';
-import { stageDraft, draftContext, applyGeneratedDraft } from '../manuscript/draft-workflow.js';
+import { id, makeChapter, countWords, chapterNumber, chapterLabel, writeBody, saveVersion, chapterStatus, workflowStages, migrateLegacyDraft, migrateLegacyWritingBatch } from '../chapters/chapter-model.js';
+import { stageDraft, draftProblem, draftContext, applyGeneratedDraft } from '../manuscript/draft-workflow.js';
+import { checkChapter, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
 import { recordBodyWrite, replaceChapterBody, takeChanges, restoreChanges, revertCheck, revertBody } from '../manuscript/change-log.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
 import { modelStatus, modelCatalog, modelRoles, setRoleLine, setLineModel, resetModelSettings, generate, parsePlan, projectInput, assistantInput, cloudLogin, cloudLogout, onModelFallbackNotice } from '../model-access/client.js';
@@ -41,7 +46,7 @@ import { addTask, pruneTasks, updateTask, resumeTask, finishTask, markRead, deri
 import { taskTrigger, taskPanel } from '../tasks/task-view.js';
 import { historyLimits, toHistory } from '../assistant/session-model.js';
 import { factCandidates } from '../story-library/continuity.js';
-import { escape, fmt, button } from '../shared/ui/dom.js';
+import { escape, fmt, button, settingsButton } from '../shared/ui/dom.js';
 import { syncPixelReaders } from '../shared/ui/pixel-reader.js';
 import { syncInfoRails } from '../shared/ui/info-rail.js';
 import { openReview, runReviewOp, pendingProposals } from '../review/bridge.mjs';
@@ -53,14 +58,15 @@ import { traceView } from '../model-access/trace-structure.mjs';
 import { createMigrationController } from '../book-migration/migration-client.js';
 import { isMigrationChoice, isMigrationProject, migrationReadyFor, MIGRATION_STEP_LABELS } from '../book-migration/migration-model.mjs';
 import { renderMigrationCard, migrationRailGroup } from '../book-migration/migration-view.js';
-import { writingWorkbench } from '../project/writing-workbench.js';
+import { writingWorkbench, WORKBENCH_GROUPS } from '../project/writing-workbench.js';
 import { workbenchPage, workbenchMigrationStage, migrationArchiveDrawer } from '../project/workbench-view.js';
 import { prepDrawerContent, resolvePlanValue, resolveTimeline, sortTimelineEvents, STORY_FIELDS } from '../project/prep-drawer.js';
 import { techniquePromptInput, techniqueDigestOf, techniquesOf, setChapterOverride, clearChapterOverride, techniqueUsage } from '../techniques/model.mjs';
 import { originalityFindingKey, ackOriginality, originalityGate } from '../techniques/originality.mjs';
 import { ensureTechniqueSources } from '../techniques/source-cache.mjs';
 import { createTechniqueEditor } from '../techniques/technique-editor.js';
-import { parseUpdateNotes } from './update-notes.mjs';
+import { parseUpdateNotes, updatePlatformCopy } from './update-notes.mjs';
+import { advancedSettingsHtml, clearConfirmHtml, clearScopes, updateTone, warningBar } from './advanced-settings-view.js';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
@@ -88,6 +94,8 @@ for (const book of db.projects) {
     delete batch.attempt; delete batch.extraction; delete batch.repair;
     recoveredBatchIds.push(batch.id);
   }
+  // 旧版待审阅暂停原因和已自动应用的候选对齐：清掉旧原因并推进批次，不留待审阅状态。
+  if (migrateLegacyWritingBatch(book)) legacyMigrated = true;
   // 旧版暂停状态没有存冲突详情：启动时按当前章节重算一次，控制台与任务面板才能显示具体原因。
   refreshPausedConflict(book);
   // 旧档可能存着旧版逐条扩散的软提醒：打开时按当前规则重算一遍（仅软项收敛，硬项语义不变）。
@@ -115,7 +123,7 @@ let taskEntries = [];
 const taskHandlers = new Map();
 let taskPanelOpen = false;
 // 顶栏入口与右侧面板只投影当前作品的任务；切换作品后随 render 一起换成该作品的列表。
-function visibleTasks() { return tasksForProject(taskEntries, db.projectId); }
+function visibleTasks() { return [...tasksForProject(taskEntries, db.projectId), ...tasksForProject(taskEntries, '__new__')]; }
 let activeHandoff = null;
 for (const book of db.projects) {
   for (const spec of deriveStartupTasks(book, { recoveredBatchIds, at: new Date().toISOString() })) {
@@ -131,7 +139,10 @@ if (canClearData && desktop.testTransports) {
   const result = await desktop.load(trialDirectory);
   if (!result.ok) { app.textContent = result.error; throw new Error(result.error); }
   trialDb = result.value ? JSON.parse(result.value) : { projects: [], projectId: '', chapterId: '' };
-  for (const book of trialDb.projects ?? []) for (const chapter of book.chapters ?? []) if (migrateLegacyDraft(chapter)) legacyMigrated = true;
+  for (const book of trialDb.projects ?? []) {
+    for (const chapter of book.chapters ?? []) if (migrateLegacyDraft(chapter)) legacyMigrated = true;
+    if (migrateLegacyWritingBatch(book)) legacyMigrated = true;
+  }
 }
 let view = 'home';
 let home;
@@ -143,22 +154,24 @@ let pendingContent;
 let dock = '';
 let assistantPosition;
 let homeAssistantBook;
-let directoryOpen = false;
 let directoryQuery = '';
 let resultTab = '';
 let prepGroup = '';
 let prepDrawer = null;
 let prepDrawerTrigger = null;
-let wbGroup = 'outline';
+let wbMode = 'body';
+let wbOpenGroups = new Set(['outline', 'world']);
+let wbActiveGroup = 'outline';
+let wbBookmarkLock = '';
 let wbArchiveOpen = false;
-let wbPrepOpen = false;
 let wbConsoleOpen = false;
 let wbDraft = null;
 let wbDirty = false;
+let wbSavedJustNow = false;
 let modelGroup = '';
 // 计划应用后页面内容整体变了，沿用旧滚动位置会把顶部标题和主操作切掉。
 let resetScroll = false;
-let editingChapter = '';
+let manuscriptSessionDirty = false;
 let group = '人物';
 let factChapterId = '';
 let saved = true;
@@ -318,43 +331,158 @@ function closeWbSecondary() {
 function updateWbDirtyMark() {
   if (typeof document.querySelectorAll !== 'function') return;
   const dirty = Boolean(wbDirty && wbDraft && wbDraft.chapterId === db.chapterId);
-  document.querySelectorAll('[data-wb-save-note]').forEach((node) => { node.innerHTML = dirty ? '有未保存的修改<br>保存后在下一次生成时读取' : '已保存 · 生成时读取<br>修改不覆盖已有正文'; });
+  const label = dirty ? '有未保存的修改' : (wbSavedJustNow ? '已保存 · 刚刚更新' : '已保存 · 生成时读取');
+  document.querySelectorAll('[data-wb-save-note]').forEach((node) => { node.textContent = label; });
   document.querySelectorAll('[data-action="wb-save-prep"]').forEach((node) => { node.disabled = !dirty; });
+  document.querySelectorAll('.wb-prep').forEach((node) => node.classList.toggle('is-dirty', dirty));
+}
+function wbRoot() { return typeof app.querySelector === 'function' ? app.querySelector('.wb[data-wb]') : null; }
+function wbNextFrame(fn) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn); }
+function wbGroupEl(id) { return app.querySelector('.wb-scroll [data-wb-group="' + CSS.escape(id) + '"]'); }
+function wbReduceMotion() { return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches); }
+function syncWbModeDom() {
+  const root = wbRoot();
+  if (!root) return;
+  const prep = wbMode === 'prep';
+  root.dataset.wbMode = wbMode;
+  const narrow = root.querySelector('.wb-prep-narrow');
+  const wide = root.querySelector('.wb-prep-wide');
+  const full = root.querySelector('.wb-body-full');
+  const thumb = root.querySelector('.wb-body-thumb');
+  if (narrow) { narrow.inert = prep; narrow.setAttribute('aria-hidden', String(prep)); }
+  if (wide) { wide.inert = !prep; wide.setAttribute('aria-hidden', String(!prep)); }
+  if (full) { full.inert = prep; full.setAttribute('aria-hidden', String(prep)); }
+  if (thumb) { thumb.inert = !prep; thumb.setAttribute('aria-hidden', String(!prep)); }
+  const toggle = app.querySelector('.topbar .wb-mode-toggle');
+  if (toggle) {
+    const label = toggle.querySelector('span');
+    if (label) label.textContent = prep ? '回到正文' : '写作准备';
+    toggle.setAttribute('aria-pressed', String(prep));
+    toggle.title = prep ? '回到正文' : '进入写作准备';
+    toggle.setAttribute('aria-label', prep ? '回到正文' : '进入写作准备');
+  }
+}
+function setWbMode(mode) {
+  if (view !== 'workbench') return;
+  const next = mode === 'prep' ? 'prep' : 'body';
+  if (wbMode === next) { syncWbModeDom(); return; }
+  wbMode = next;
+  if (wbMode !== 'prep') wbBookmarkLock = '';
+  syncWbModeDom();
+  wbNextFrame(layoutPaper);
+  if (wbMode === 'prep') wbNextFrame(() => { if (view === 'workbench' && wbMode === 'prep') wbUpdateBookmarkFromScroll(); });
+}
+function syncWbGroupDom(group, open) {
+  if (!group) return;
+  group.classList.toggle('is-open', open);
+  const head = group.querySelector('.wb-group-head');
+  const wrap = group.querySelector('.wb-group-body-wrap');
+  if (head) head.setAttribute('aria-expanded', String(open));
+  if (wrap) wrap.inert = !open;
+}
+function syncWbGroupsDom() {
+  if (typeof app.querySelectorAll !== 'function') return;
+  app.querySelectorAll('.wb-scroll [data-wb-group]').forEach((group) => syncWbGroupDom(group, wbOpenGroups.has(group.dataset.wbGroup)));
+}
+function setWbBookmarkActive(id) {
+  const index = WORKBENCH_GROUPS.findIndex((group) => group.id === id);
+  if (index < 0) return;
+  wbActiveGroup = id;
+  if (typeof app.querySelectorAll !== 'function') return;
+  app.querySelectorAll('.wb-bookmarks .wb-bm-item').forEach((button) => {
+    const on = button.dataset.value === id;
+    button.classList.toggle('is-current', on);
+    if (on) button.setAttribute('aria-current', 'location');
+    else button.removeAttribute('aria-current');
+  });
+  const progress = document.getElementById('wb-bm-progress');
+  if (progress) progress.textContent = WORKBENCH_GROUPS[index].no + ' / ' + String(WORKBENCH_GROUPS.length).padStart(2, '0') + ' ' + WORKBENCH_GROUPS[index].name;
+}
+function syncWbBookmarkDom() { setWbBookmarkActive(wbActiveGroup); }
+function wbComputeActiveGroup() {
+  const scroller = app.querySelector('.wb-scroll');
+  const groups = Array.from(app.querySelectorAll('.wb-scroll [data-wb-group]'));
+  if (!scroller || !groups.length || scroller.getBoundingClientRect().height <= 0) return groups[0]?.dataset.wbGroup ?? '';
+  const scRect = scroller.getBoundingClientRect();
+  const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+  if (atBottom) {
+    const first = groups.find((group) => group.getBoundingClientRect().top - scRect.top >= -1);
+    return (first ?? groups[groups.length - 1]).dataset.wbGroup;
+  }
+  const line = Math.min(72, scroller.clientHeight * 0.15);
+  let active = groups[0];
+  for (const group of groups) if (group.getBoundingClientRect().top - scRect.top <= line) active = group;
+  return active.dataset.wbGroup;
+}
+function wbUpdateBookmarkFromScroll() {
+  if (wbBookmarkLock) return;
+  const id = wbComputeActiveGroup();
+  if (id) setWbBookmarkActive(id);
+}
+function wbScrollToGroup(id) {
+  const group = wbGroupEl(id);
+  const scroller = app.querySelector('.wb-scroll');
+  if (!group || !scroller) return;
+  const scRect = scroller.getBoundingClientRect();
+  const target = scroller.scrollTop + (group.getBoundingClientRect().top - scRect.top) - 14;
+  scroller.scrollTo({ top: Math.max(0, target), behavior: wbReduceMotion() ? 'auto' : 'smooth' });
 }
 function collectWbDraft() {
   if (view !== 'workbench' || !wbDirty) return;
-  const form = app.querySelector('[data-wb-form]');
-  if (!form) return;
-  const data = new FormData(form);
+  const forms = Array.from(app.querySelectorAll('[data-wb-form]'));
+  const outlineForm = forms.find((node) => node.dataset.wbForm === 'outline') ?? forms[0];
+  if (!outlineForm) return;
+  const data = new FormData(outlineForm);
   const draft = {
-    chapterId: db.chapterId, title: String(data.get('title') ?? ''), povId: String(data.get('povId') ?? ''), placeId: String(data.get('placeId') ?? ''),
-    day: String(data.get('day') ?? ''), goal: String(data.get('goal') ?? ''), beat: String(data.get('beat') ?? ''),
-    mustDeliver: String(data.get('mustDeliver') ?? ''), hold: String(data.get('hold') ?? ''), writingBrief: String(data.get('writingBrief') ?? ''),
-    referenceIds: data.getAll('referenceIds').map(String), threadIds: data.getAll('threadIds').map(String), actions: [],
+    chapterId: db.chapterId, title: String(data.get('wbTitle') ?? ''), povId: String(data.get('wbPovId') ?? ''), placeId: String(data.get('wbPlaceId') ?? ''),
+    day: String(data.get('wbDay') ?? ''), goal: String(data.get('wbGoal') ?? ''), beat: String(data.get('wbBeat') ?? ''),
+    mustDeliver: String(data.get('wbMustDeliver') ?? ''), hold: String(data.get('wbHold') ?? ''), writingBrief: String(data.get('wbWritingBrief') ?? ''),
+    referenceIds: data.getAll('wbReferenceIds').map(String), threadIds: data.getAll('wbThreadIds').map(String), actions: [],
   };
   for (let index = 0; index < 64; index++) {
-    if (!data.has('actionActor:' + index)) break;
-    draft.actions.push({ actorId: String(data.get('actionActor:' + index) ?? ''), action: String(data.get('actionText:' + index) ?? ''), cause: String(data.get('actionCause:' + index) ?? '') });
+    if (!data.has('wbActionActor:' + index)) break;
+    draft.actions.push({ actorId: String(data.get('wbActionActor:' + index) ?? ''), action: String(data.get('wbActionText:' + index) ?? ''), cause: String(data.get('wbActionCause:' + index) ?? '') });
   }
+  const worldForm = forms.find((node) => node.dataset.wbForm === 'world');
+  const wdata = worldForm ? new FormData(worldForm) : null;
+  draft.bookTitle = String(wdata?.get('bookTitle') ?? '');
+  draft.genre = String(wdata?.get('bookGenre') ?? '');
+  draft.premise = String(wdata?.get('bookPremise') ?? '');
+  draft.entryDescs = {};
+  if (wdata) for (const [key, value] of wdata.entries()) if (key.startsWith('entryDesc:')) draft.entryDescs[key.slice(10)] = String(value);
   wbDraft = draft;
 }
+function wbDirtyBlock(message) {
+  if (view === 'workbench' && wbDirty) { notice(message); return true; }
+  return false;
+}
 function markWbDirty() {
-  if (!app.querySelector('[data-wb-form]')) return;
+  if (typeof app.querySelector !== 'function' || !app.querySelector('[data-wb-form]')) return;
   wbDirty = true;
+  wbSavedJustNow = false;
   collectWbDraft();
   updateWbDirtyMark();
 }
 function restoreWbDraft() {
   if (view !== 'workbench') return;
+  if (typeof app.querySelectorAll !== 'function') { updateWbDirtyMark(); return; }
   if (wbDraft && wbDraft.chapterId !== db.chapterId) { wbDraft = null; wbDirty = false; }
-  const form = app.querySelector('[data-wb-form]');
-  if (!form || !wbDraft) { updateWbDirtyMark(); return; }
+  const forms = Array.from(app.querySelectorAll('[data-wb-form]'));
+  const outlineForm = forms.find((node) => node.dataset.wbForm === 'outline') ?? forms[0];
+  if (!outlineForm || !wbDraft) { updateWbDirtyMark(); return; }
   const draft = wbDraft;
-  const set = (name, value) => { const node = form.elements.namedItem(name); if (!node) return; if (node.type === 'checkbox') node.checked = Array.isArray(value) && value.includes(node.value); else node.value = value ?? ''; };
-  for (const name of ['title', 'povId', 'placeId', 'day', 'goal', 'beat', 'mustDeliver', 'hold', 'writingBrief']) set(name, draft[name]);
-  for (const node of form.querySelectorAll('input[type="checkbox"][name="referenceIds"]')) node.checked = draft.referenceIds.includes(node.value);
-  for (const node of form.querySelectorAll('input[type="checkbox"][name="threadIds"]')) node.checked = draft.threadIds.includes(node.value);
-  draft.actions.forEach((row, index) => { set('actionActor:' + index, row.actorId); set('actionText:' + index, row.action); set('actionCause:' + index, row.cause); });
+  const set = (form, name, value) => { const node = form.elements.namedItem(name); if (!node) return; if (node.type === 'checkbox') node.checked = Array.isArray(value) && value.includes(node.value); else node.value = value ?? ''; };
+  for (const [name, key] of [['wbTitle', 'title'], ['wbPovId', 'povId'], ['wbPlaceId', 'placeId'], ['wbDay', 'day'], ['wbGoal', 'goal'], ['wbBeat', 'beat'], ['wbMustDeliver', 'mustDeliver'], ['wbHold', 'hold'], ['wbWritingBrief', 'writingBrief']]) set(outlineForm, name, draft[key]);
+  for (const node of outlineForm.querySelectorAll('input[type="checkbox"][name="wbReferenceIds"]')) node.checked = (draft.referenceIds ?? []).includes(node.value);
+  for (const node of outlineForm.querySelectorAll('input[type="checkbox"][name="wbThreadIds"]')) node.checked = (draft.threadIds ?? []).includes(node.value);
+  (draft.actions ?? []).forEach((row, index) => { set(outlineForm, 'wbActionActor:' + index, row.actorId); set(outlineForm, 'wbActionText:' + index, row.action); set(outlineForm, 'wbActionCause:' + index, row.cause); });
+  const worldForm = forms.find((node) => node.dataset.wbForm === 'world');
+  if (worldForm) {
+    set(worldForm, 'bookTitle', draft.bookTitle);
+    set(worldForm, 'bookGenre', draft.genre);
+    set(worldForm, 'bookPremise', draft.premise);
+    for (const [id, value] of Object.entries(draft.entryDescs ?? {})) set(worldForm, 'entryDesc:' + id, value);
+  }
   updateWbDirtyMark();
 }
 async function saveWbPrep() {
@@ -367,23 +495,36 @@ async function saveWbPrep() {
   const draft = wbDraft;
   if (!draft || draft.chapterId !== current.id) return;
   if (isFormal(book)) {
+    const patch = { outlines: [{ id: current.id, title: draft.title, beat: draft.beat, writingBrief: draft.writingBrief,
+      mustDeliver: draft.mustDeliver, hold: draft.hold, povId: draft.povId, placeId: draft.placeId,
+      referenceIds: draft.referenceIds, threadIds: draft.threadIds, actions: draft.actions }] };
+    if (draft.bookTitle !== book.title || draft.genre !== (book.genre ?? '') || draft.premise !== (book.premise ?? '')) patch.book = { title: draft.bookTitle, genre: draft.genre, premise: draft.premise };
+    const changedEntries = Object.entries(draft.entryDescs ?? {}).map(([id, description]) => ({ id, description }))
+      .filter((row) => { const entry = book.entries.find((item) => item.id === row.id); return entry && (entry.description ?? '') !== row.description; });
+    if (changedEntries.length) patch.world = { entries: changedEntries };
     let summary = null;
-    try {
-      summary = await savePreparationEdit(book, { outlines: [{ id: current.id, title: draft.title, beat: draft.beat, writingBrief: draft.writingBrief,
-        mustDeliver: draft.mustDeliver, hold: draft.hold, povId: draft.povId, placeId: draft.placeId,
-        referenceIds: draft.referenceIds, threadIds: draft.threadIds, actions: draft.actions }] });
-    } catch (error) { notice(error.message || '保存失败，请重试。'); return; }
+    try { summary = await savePreparationEdit(book, patch); } catch (error) { notice(error.message || '保存失败，请重试。'); return; }
     if (!summary) return;
-    wbDirty = false; wbDraft = null;
+    wbDirty = false; wbDraft = null; wbSavedJustNow = true;
     render();
     notice(summary.applied ? '已保存并应用：下一次生成或重写本章时读取这些修改，不覆盖已有正文。' : (summary.message || '已保存到工作内容；六类齐备并通过校验后自动应用。'));
     return;
   }
+  if (draft.bookTitle.trim() === '') { notice('请填写书名。'); return; }
   const rollback = structuredClone(book);
   const goal = draft.goal.trim() && Number(draft.goal) > 0 ? Math.min(1000000, Math.round(Number(draft.goal))) : current.goal;
   Object.assign(current, { title: draft.title, goal, beat: draft.beat, writingBrief: draft.writingBrief, povId: draft.povId, placeId: draft.placeId, day: draft.day, referenceIds: draft.referenceIds, actions: draft.actions });
+  if (draft.bookTitle.trim() !== book.title || draft.genre.trim() !== (book.genre ?? '') || draft.premise.trim() !== (book.premise ?? '')) {
+    book.title = draft.bookTitle.trim();
+    book.genre = draft.genre.trim();
+    book.premise = draft.premise.trim();
+  }
+  for (const [id, description] of Object.entries(draft.entryDescs ?? {})) {
+    const entry = book.entries.find((item) => item.id === id);
+    if (entry) entry.description = description;
+  }
   if (!persist(() => Object.assign(book, rollback)) || (desktop && !await latestSave)) { render(); notice('保存失败，已撤回这次修改。'); return; }
-  wbDirty = false; wbDraft = null;
+  wbDirty = false; wbDraft = null; wbSavedJustNow = true;
   render();
   notice('已保存：下一次生成或重写本章时读取这些修改，不覆盖已有正文。');
 }
@@ -396,10 +537,11 @@ function workbenchMarkup(book, current, flow, reviewPanel = '') {
     return workbenchMigrationStage(book, renderMigrationCard(vm), wb) + (wbArchiveOpen ? migrationArchiveDrawer(book, vm, wb) : '');
   }
   let bodyHtml = '';
-  if (!capabilityPolicy('workspace-write', capabilityState(book)).visible || (formal && !formalCanDraft(book))) {
-    bodyHtml = lockedManuscript(book, current, { directoryOpen, directoryQuery });
+  const bodyLocked = !capabilityPolicy('workspace-write', capabilityState(book)).visible || (formal && !formalCanDraft(book));
+  if (bodyLocked) {
+    bodyHtml = lockedManuscript(book, current);
   } else if (!current) bodyHtml = page(button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
-  else bodyHtml = editor(book, current, { reviewPanel, directoryOpen, directoryQuery, editingChapter, reviewMode, reviewState, reviewUi: flow.reviewUi, dock,
+  else bodyHtml = editor(book, current, { reviewPanel, reviewMode, reviewState, reviewUi: flow.reviewUi, dock,
     state: flow.state, review: flow.review, proposals: reviewPanel ? [] : flow.proposals, trialRunning: flow.trialRunning, handoff: flow.handoff, busy: flow.busy, workbench: true });
   let secondaryHtml = '';
   if (secondaryKey) {
@@ -413,9 +555,9 @@ function workbenchMarkup(book, current, flow, reviewPanel = '') {
     }
   }
   const archiveVm = wbArchiveOpen && book.migration ? migrationController.buildVm(book) : null;
-  return workbenchPage(book, wb, { bodyHtml, activeGroup: wbGroup, prepOpen: wbPrepOpen, archiveOpen: wbArchiveOpen, archiveVm,
+  return workbenchPage(book, wb, { bodyHtml, openGroups: [...wbOpenGroups], activeGroup: wbActiveGroup, mode: wbMode, directoryQuery, archiveOpen: wbArchiveOpen, archiveVm,
     secondaryOpen: Boolean(secondaryKey), secondaryHtml, consoleOpen: wbConsoleOpen,
-    headerOpts: { flags: { ...taskFlags(book), desktop: Boolean(desktop), closing }, desktop: Boolean(desktop), closing, reviewMode } });
+    headerOpts: { flags: { ...taskFlags(book), desktop: Boolean(desktop), closing }, desktop: Boolean(desktop), closing, reviewMode, dock, handoff: flow.handoff, busy: flow.busy, bodyLocked } });
 }
 let modalSubmit;
 let editorMemory;
@@ -425,6 +567,9 @@ let developerMode = false;
 let developerStatus = { limits: {} };
 let updateState = null;   // 更新检查的视图状态：available / downloading / ready / failed / none
 let updateNotes = null;   // 可更新态日志：{ title, items, expanded, canExpand }
+let advancedDataOpen = false;
+let clearConfirmScope = '';
+let confirmEscSuppressCancelUntil = 0;
 if (desktop) { try { const status = await desktop.developerStatus(); if (status.ok) { developerMode = status.value.enabled; developerStatus = status.value; } } catch {} }
 let reviewMode = false;        // 写作台是否处在「审阅」视图
 let reviewUi = createReviewUi();
@@ -634,13 +779,13 @@ function writingTaskFields(book, batch) {
   return {
     chapterId, chapterLabel: chapterId ? chapterLabel(book, chapterId) : '',
     phase: batch.repair ? '正在改写命中句段' : batch.attempt ? '正在等模型返回' : batch.chapterUsed > 0 && !batch.parts?.length ? '正在提取事实与角色状态' : '正在准备本章正文',
-    progress: { done: batch.cursor ?? 0, total: batch.chapterIds?.length ?? 0, unit: '章', callsUsed: batch.usedCalls ?? 0, callLimit: batch.callLimit ?? 0 },
+    progress: { done: batch.cursor ?? 0, total: batch.chapterIds?.length ?? 0, unit: '章', callsUsed: batch.usedCalls ?? 0 },
     target: { view: 'write', chapterId },
   };
 }
 
 function appendProgress(book, append) {
-  return { done: append?.outlines?.length ?? 0, total: append?.requestedCount ?? 0, unit: '章', callsUsed: book.production.usedCalls ?? 0, callLimit: book.production.callLimit ?? 0 };
+  return { done: append?.outlines?.length ?? 0, total: append?.requestedCount ?? 0, unit: '章', callsUsed: book.production.usedCalls ?? 0 };
 }
 
 function appendPhase(batch, append) {
@@ -681,7 +826,7 @@ function header() {
       <button class="project-switch" data-action="switcher" aria-label="切换作品：${escape(book.title)} · ${escape(bookKindLabel(book))}">${icon('book')}<span>${escape(book.title)}</span>${bookKindTag(book)}${icon('down')}</button>
     </div>
     <nav class="nav" aria-label="工作台导航">${nav.map(([key, graphic, label]) => `<button data-action="navigate" data-value="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(graphic)}<span>${label}</span></button>`).join('')}</nav>
-    <div class="top-actions">${button('写作准备', 'wb-prep-toggle', { graphic: 'pen', style: 'toolbar wb-prep-toggle', title: '打开或收起写作准备' })}${book?.migration ? `<button class="archive-btn${wbArchiveOpen ? ' is-active' : ''}" data-action="wb-archive" title="旧书参考">${icon('book')}<span>旧书参考</span><span class="archive-pill">${migrationReadyFor(book) ? '已归档' : '进行中'}</span></button>` : ''}${taskTrigger(visibleTasks(), taskPanelOpen)}${desktop ? button('', 'model-settings', { graphic: 'settings', style: 'icon-button', title: '高级设置' }) : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}</div>
+    <div class="top-actions">${view === 'workbench' ? button(wbMode === 'prep' ? '回到正文' : '写作准备', 'wb-mode-toggle', { graphic: 'pen', style: 'toolbar wb-mode-toggle', title: wbMode === 'prep' ? '回到正文' : '进入写作准备', pressed: wbMode === 'prep' }) : ''}${book?.migration ? `<button class="archive-btn${wbArchiveOpen ? ' is-active' : ''}" data-action="wb-archive" title="旧书参考" aria-label="旧书参考">${icon('book')}<span>旧书参考</span><span class="archive-pill">${migrationReadyFor(book) ? '已归档' : '进行中'}</span></button>` : ''}${taskTrigger(visibleTasks(), taskPanelOpen)}${desktop ? settingsButton() : ''}${button('', 'export', { graphic: 'export', style: 'icon-button export-button', title: '导出作品' })}</div>
   </header>`;
 }
 
@@ -782,9 +927,10 @@ const humanSize = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + '
 // 发现新版本只在客户端里给这一处提示：不弹系统对话框、不自动下载、不打断写作。
 function updateChip() {
   const { state, version, progress } = updateState ?? {};
+  const copy = updatePlatformCopy(updateState?.platform);
   if (state === 'available') return button('有新版本 ' + version, 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
   if (state === 'downloading') return `<span class="update-chip is-busy">正在下载更新 ${progress ?? 0}%</span>`;
-  if (state === 'ready') return button('新版本已就绪 · 打开安装包', 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
+  if (state === 'ready') return button(copy.readyChip, 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
   if (state === 'failed') return button('更新未完成 · 重试', 'update-panel', { graphic: 'down', style: 'toolbar update-chip' });
   return '';
 }
@@ -801,6 +947,8 @@ function applyUpdateState(next) {
     cloudLine.textContent = line;
     cloudLine.hidden = !line;
   }
+  const updateDot = dialog.open ? dialog.querySelector('[data-update-dot]') : null;
+  if (updateDot) updateDot.dataset.tone = updateTone(next);
   if (!dialog.open || dialog.dataset.update !== '1') return;
   if (next.state === 'downloading' && previous?.state === 'downloading') {
     const value = next.progress ?? 0;
@@ -816,7 +964,7 @@ function applyUpdateState(next) {
   const changed = previous?.state !== next.state
     || (next.state === 'fallback' && previous?.attempt !== next.attempt)
     || (next.state === 'error' && (previous?.reason !== next.reason || previous?.fallbackTried !== next.fallbackTried))
-    || (next.state === 'none' && (previous?.empty !== next.empty || previous?.version !== next.version || previous?.cloudVersion !== next.cloudVersion || previous?.older !== next.older))
+    || (next.state === 'none' && (previous?.empty !== next.empty || previous?.noAsset !== next.noAsset || previous?.version !== next.version || previous?.cloudVersion !== next.cloudVersion || previous?.older !== next.older))
     || (next.state === 'available' && (previous?.version !== next.version || previous?.cloudVersion !== next.cloudVersion))
     || previous?.connected !== next.connected
     || previous?.viaFallback !== next.viaFallback;
@@ -876,9 +1024,17 @@ function updateVersionLine(info = updateState ?? {}) {
   const connected = info.connected === true || ['available', 'ready', 'downloading', 'failed'].includes(info.state);
   const connection = connected ? '已连接更新服务' + (info.viaFallback ? ' · 已通过备用连接' : '')
     : info.state === 'error' ? '未能连接更新服务' + (info.reason ? ' · ' + info.reason : '') : '';
+  const mac = info.platform === 'darwin';
   if (info.state === 'none') {
-    if (info.empty) return connection ? connection + ' · 云端暂无更新信息' : '云端暂无更新信息';
+    if (info.empty) {
+      const empty = mac ? '暂无 Mac 更新' : '云端暂无更新信息';
+      return connection ? connection + ' · ' + empty : empty;
+    }
     const cloud = info.cloudVersion ?? info.version;
+    if (info.noAsset) {
+      const summary = (cloud ? '云端版本 v' + cloud + ' · 当前 v' + (info.currentVersion ?? '') + ' · ' : '') + (mac ? '暂无 Mac 更新' : '暂无可用更新');
+      return connection ? connection + ' · ' + summary : summary;
+    }
     if (!cloud) return connection;
     const summary = '云端版本 v' + cloud + ' · 当前 v' + (info.currentVersion ?? '') + ' · ' + (info.older ? '云端版本较旧，已是最新' : '已是最新');
     return connection ? connection + ' · ' + summary : summary;
@@ -897,6 +1053,7 @@ function updateVersionLine(info = updateState ?? {}) {
 function showUpdatePanel() {
   const info = updateState ?? {};
   const { state, version, size, notes, reason, progress, currentVersion, fileName, attempt, attempts } = info;
+  const copy = updatePlatformCopy(info.platform);
   const connectedLine = updateConnectionLine(info);
   const failedRow = updateStatusRow('danger', 'failed', '未能连接更新服务');
   updateNotes = null;
@@ -916,8 +1073,11 @@ function showUpdatePanel() {
   } else if (state === 'none') {
     const cloud = String(info.cloudVersion ?? version ?? '');
     if (info.empty) {
-      body = connectedLine + updateHeadline('云端暂无更新信息') + updateMetaLine('当前 v' + String(currentVersion ?? ''), '');
-      hint = '更新服务已响应，但还没有发布更新清单；当前版本可继续使用。';
+      body = connectedLine + updateHeadline(copy.emptyHeadline) + updateMetaLine('当前 v' + String(currentVersion ?? ''), '');
+      hint = copy.emptyHint;
+    } else if (info.noAsset) {
+      body = connectedLine + updateHeadline(copy.noAssetHeadline) + updateMetaLine('当前 v' + String(currentVersion ?? '') + ' · 云端 v' + cloud, '');
+      hint = copy.noAssetHint;
     } else {
       body = connectedLine + updateHeadline('已是最新版本') + updateMetaLine('当前 v' + String(currentVersion ?? '') + ' · 云端 v' + cloud, '');
       if (info.older) hint = '云端版本较旧，无需更新。';
@@ -932,15 +1092,15 @@ function showUpdatePanel() {
     if (!version) { notice('暂时没有可用的更新。'); return; }
     const cloud = String(info.cloudVersion ?? version);
     const currentText = String(currentVersion ?? '');
-    const aria = state === 'ready' ? '当前 v' + currentText + '，v' + cloud + ' 安装包已就绪'
+    const aria = state === 'ready' ? '当前 v' + currentText + '，v' + cloud + ' ' + copy.readyAriaSuffix
       : state === 'downloading' ? '当前 v' + currentText + '，正在下载 v' + cloud
       : '当前 v' + currentText + '，可更新到 v' + cloud;
     const facts = connectedLine + versionHeadline(currentText, cloud, aria)
       + (size != null ? updateMetaLine('安装包 ' + humanSize(size), fileName) : '');
     if (state === 'ready') {
-      body = facts + '<p class="update-callout is-ok">安装包已下载并通过校验。</p>';
-      hint = '点击「打开安装包」会启动安装程序；按安装程序的提示退出纸间即可完成更新。';
-      actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button('打开安装包', 'update-install', { style: 'primary' });
+      body = facts + '<p class="update-callout is-ok">' + escape(copy.readyCallout) + '</p>';
+      hint = copy.readyHint;
+      actions = button('关闭', 'close-dialog', { style: 'ghost' }) + button(copy.readyAction, 'update-install', { style: 'primary' });
     } else if (state === 'downloading') {
       const percent = Math.max(0, Math.min(100, Number(progress) || 0));
       body = facts + '<div class="update-progress"><div class="update-progress-top"><span>正在下载更新</span><strong data-update-progress>' + percent + '%</strong></div>'
@@ -965,6 +1125,9 @@ function showUpdatePanel() {
   }
   modalSubmit = null;
   delete dialog.dataset.trace;
+  delete dialog.dataset.advanced;
+  delete dialog.dataset.clearConfirmScope;
+  delete dialog.dataset.dialogKind;
   dialog.dataset.update = '1';
   dialog.innerHTML = '<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">更新纸间</h2>' + button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) + '</div><div class="dialog-body">' + body + '</div><div class="dialog-actions">' + (hint ? '<p class="update-hint">' + hint + '</p>' : '') + '<div class="update-action-row">' + actions + '</div></div></form>';
   dialog.setAttribute('aria-labelledby', 'dialog-title');
@@ -973,15 +1136,102 @@ function showUpdatePanel() {
   dialog.querySelector('.dialog-actions .button')?.focus();
 }
 
+const EDITOR_BLOCKS = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3']);
+
+function editorInlineText(node) {
+  let text = '';
+  for (const child of node.childNodes) {
+    if (child.nodeType === 3) { text += child.nodeValue ?? ''; continue; }
+    if (child.nodeType !== 1) continue;
+    if (child.tagName === 'BR') { text += '\n'; continue; }
+    if (EDITOR_BLOCKS.has(child.tagName)) { text += '\n\n' + editorInlineText(child) + '\n\n'; continue; }
+    text += editorInlineText(child);
+  }
+  return text;
+}
+
+// 纸面编辑区读回正文：段落块之间用空行分隔，块内换行（Shift+Enter 或粘贴进来的单换行）原样保留。
+function editorText(area) {
+  if (!area) return '';
+  if (typeof area.value === 'string') return area.value;
+  const normalize = (value) => value.replace(/\u00a0/gu, ' ').replace(/\r\n?/gu, '\n').replace(/\n+$/u, '');
+  const blocks = [];
+  let inline = '';
+  const flush = () => { if (inline) { blocks.push(normalize(inline)); inline = ''; } };
+  for (const child of area.childNodes) {
+    if (child.nodeType === 3) { inline += child.nodeValue ?? ''; continue; }
+    if (child.nodeType !== 1) continue;
+    if (child.tagName === 'BR') { inline += '\n'; continue; }
+    if (EDITOR_BLOCKS.has(child.tagName)) { flush(); blocks.push(normalize(editorInlineText(child))); continue; }
+    inline += editorInlineText(child);
+  }
+  flush();
+  while (blocks.length && blocks.at(-1) === '') blocks.pop();
+  return blocks.join('\n\n').replace(/\n{3,}/gu, '\n\n').replace(/^\n+|\n+$/gu, '');
+}
+
+function manuscriptLocked(area) {
+  if (!area) return true;
+  if (area.readOnly === true || area.disabled === true) return true;
+  return area.getAttribute?.('contenteditable') === 'false' || area.getAttribute?.('aria-readonly') === 'true';
+}
+
+function editorOffsets(area) {
+  const selection = window.getSelection?.();
+  if (!selection || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!area.contains(range.startContainer) || !area.contains(range.endContainer)) return null;
+  const before = (node, offset) => {
+    const probe = document.createRange();
+    probe.selectNodeContents(area);
+    probe.setEnd(node, offset);
+    return probe.toString().length;
+  };
+  return { start: before(range.startContainer, range.startOffset), end: before(range.endContainer, range.endOffset) };
+}
+
+function placeEditorSelection(area, start = 0, end = start) {
+  const texts = [];
+  const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) texts.push(node);
+  const total = texts.reduce((sum, item) => sum + item.nodeValue.length, 0);
+  const locate = (offset) => {
+    const target = Math.max(0, Math.min(Number.isFinite(offset) ? offset : 0, total));
+    let passed = 0;
+    for (const item of texts) {
+      const length = item.nodeValue.length;
+      if (target <= passed + length) return [item, target - passed];
+      passed += length;
+    }
+    const last = texts.at(-1);
+    return last ? [last, last.nodeValue.length] : null;
+  };
+  const selection = window.getSelection?.();
+  if (!selection) return;
+  const head = locate(start);
+  const tail = locate(end);
+  if (!head || !tail) { area.focus({ preventScroll: true }); return; }
+  const range = document.createRange();
+  range.setStart(head[0], head[1]);
+  range.setEnd(tail[0], tail[1]);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 function rememberEditor() {
   const area = document.getElementById('manuscript');
   if (!area) return;
-  editorMemory = { chapterId: db.chapterId, start: area.selectionStart, end: area.selectionEnd, active: area === document.activeElement };
+  const range = typeof area.value === 'string' ? { start: area.selectionStart, end: area.selectionEnd } : editorOffsets(area);
+  editorMemory = { chapterId: db.chapterId, start: range?.start ?? 0, end: range?.end ?? range?.start ?? 0, active: area === document.activeElement };
 }
 
 function resizeEditor(area) {
-  area.style.height = '0px';
-  area.style.height = `${Math.max(area.scrollHeight, area.value.trim() ? 36 : 208)}px`;
+  if (area && typeof area.value === 'string') {
+    area.style.height = '0px';
+    area.style.height = `${Math.max(area.scrollHeight, area.value.trim() ? 36 : 208)}px`;
+  }
+  layoutPaper();
 }
 
 function workflowState(book, current) {
@@ -995,10 +1245,32 @@ function workflowState(book, current) {
   };
 }
 
+// 纸页高度：舒适宽纸取 min(纸宽×1.414, 工作区可视高度×1.25)，长文随正文自然增长。
+let paperObserver = null;
+function layoutPaper() {
+  const workspace = document.querySelector('.wb .paper-workspace');
+  const sheet = workspace?.querySelector('.paper');
+  if (!workspace || !sheet) return;
+  // 滚动条占位从右侧工作区边距里扣除，保证纸宽与预览规格一致且左右留白对称。
+  workspace.style.setProperty('--ws-scrollbar', Math.max(0, workspace.offsetWidth - workspace.clientWidth) + 'px');
+  const width = sheet.getBoundingClientRect().width;
+  if (!width || !workspace.clientHeight) return;
+  sheet.style.minHeight = Math.round(Math.min(width * 1.414, workspace.clientHeight * 1.25)) + 'px';
+}
+function observePaper() {
+  const workspace = document.querySelector('.wb .paper-workspace');
+  if (!workspace) { paperObserver?.disconnect?.(); paperObserver = null; return; }
+  if (!paperObserver && typeof ResizeObserver === 'function') paperObserver = new ResizeObserver(() => layoutPaper());
+  paperObserver?.disconnect?.();
+  paperObserver?.observe?.(workspace);
+  layoutPaper();
+}
+
 function render({ restoreFocus = false } = {}) {
+  cancelReviewWave();
   if (view !== 'workbench' && prepDrawer) { prepDrawer = null; prepDrawerTrigger = null; document.getElementById('prep-drawer-root')?.remove(); }
   if (view === 'home') {
-    home ??= mountHome(app, { onDelete: requestDeleteProject });
+    home ??= mountHome(app, { onDelete: requestDeleteProject, desktop });
     home.update(normalDb, workspaceInitialized);
     home.setUpdate(updateChip());
     app.querySelector('.assistant-floating')?.remove();
@@ -1034,7 +1306,7 @@ function render({ restoreFocus = false } = {}) {
   const keepRange = keepId && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
   const previous = document.querySelector('.main-scroll');
   const railOffset = document.querySelector('.chapter-nav')?.scrollTop ?? 0;
-  const oldPane = document.querySelector('.editor-pane .paper-content');
+  const oldPane = document.querySelector('.editor-pane .paper-workspace');
   const paneOffset = oldPane?.closest('.editor-pane').dataset.chapter === db.chapterId ? oldPane.scrollTop : 0;
   const key = `${db.projectId}:${view}:${view === 'workbench' ? db.chapterId : ''}`;
   const wbPrepScroll = document.querySelector('.wb-scroll')?.scrollTop ?? 0;
@@ -1057,7 +1329,12 @@ function render({ restoreFocus = false } = {}) {
   if (wbPrepNode) wbPrepNode.scrollTop = wbPrepScroll;
   const wbSecondaryNode = document.querySelector('.wb-drawer-body');
   if (wbSecondaryNode) wbSecondaryNode.scrollTop = wbSecondaryScroll;
+  wbBookmarkLock = '';
+  syncWbModeDom();
+  syncWbGroupsDom();
+  syncWbBookmarkDom();
   restoreWbDraft();
+  if (view === 'workbench') wbNextFrame(() => { if (view === 'workbench' && wbMode === 'prep') wbUpdateBookmarkFromScroll(); });
   syncPixelReaders(app);
   if (document.querySelector('[data-task-clock], [data-prep-live], [data-task-elapsed], [data-tab-elapsed], [data-task-stale-after]')) startTaskClock();
   const preparationDetails = document.getElementById('formal-preparation-details');
@@ -1072,15 +1349,17 @@ function render({ restoreFocus = false } = {}) {
     if (selected && selected.top < bounds.top) rail.scrollTop -= bounds.top - selected.top;
     if (selected && selected.bottom > bounds.bottom) rail.scrollTop += selected.bottom - bounds.bottom;
   }
-  const pane = document.querySelector('.editor-pane .paper-content');
+  const pane = document.querySelector('.editor-pane .paper-workspace');
   const area = document.getElementById('manuscript');
   if (area) {
     resizeEditor(area);
     if (editorMemory?.chapterId === db.chapterId) {
-      area.setSelectionRange(editorMemory.start, editorMemory.end);
       if (restoreFocus && editorMemory.active) area.focus({ preventScroll: true });
+      if (typeof area.setSelectionRange === 'function') area.setSelectionRange(editorMemory.start, editorMemory.end);
+      else if (editorMemory.active) placeEditorSelection(area, editorMemory.start, editorMemory.end);
     }
   }
+  observePaper();
   if (pane) pane.scrollTop = paneOffset;
   const aiScroller = document.querySelector('.ai-control-scroll');
   if (aiScroller) {
@@ -1106,7 +1385,7 @@ function render({ restoreFocus = false } = {}) {
   // 小窗关闭或提交后，焦点回到正文里原来那一段。
   const returnPara = reviewUi.returnFocusParaId;
   reviewUi.returnFocusParaId = null;
-  if (returnPara) document.querySelector(`[data-para-id="${CSS.escape(returnPara)}"] [data-review="text"]`)?.focus({ preventScroll: true });
+  if (returnPara) focusParagraph(returnPara);
   syncPrepDrawer();
 }
 
@@ -1117,6 +1396,8 @@ function showDialog(title, contents, submit = null, submitLabel = title, foot = 
   const close = button('关闭', 'close-dialog', { style: 'primary' });
   const actions = options.actions ?? (submit ? cancel + button(submitLabel, '', { style: 'primary', type: 'submit' }) : kind === 'result' ? resultAction || close : '');
   dialog.innerHTML = `<form class="dialog-form"><div class="dialog-head"><h2 id="dialog-title">${escape(title)}</h2>${options.headExtra ?? ''}${kind === 'view' ? button('', 'close-dialog', { graphic: 'close', title: '关闭', style: 'icon-button' }) : ''}</div><div class="dialog-body">${contents}${foot ? '' : error}</div>${foot ? `<div class="dialog-foot">${error}${foot}</div>` : ''}${actions ? `<div class="dialog-actions">${actions}</div>` : ''}</form>`;
+  delete dialog.dataset.advanced;
+  delete dialog.dataset.clearConfirmScope;
   dialog.dataset.dialogKind = kind;
   delete dialog.dataset.trace;
   delete dialog.dataset.update;
@@ -1194,7 +1475,7 @@ function showProjectEditor(book) {
       db.projects.push(newBook);
       db.projectId = newBook.id;
       const importedCount = newBook.chapters.filter((chapter) => chapter.imported?.locked === true).length;
-      db.chapterId = isFormal(newBook) && importedCount ? (newBook.chapters[importedCount]?.id ?? newBook.chapters.at(-1)?.id ?? '') : newBook.chapters[0]?.id ?? '';
+      db.chapterId = importedCount ? (newBook.chapters[importedCount]?.id ?? newBook.chapters.at(-1)?.id ?? '') : newBook.chapters[0]?.id ?? '';
       if (!persist() || (desktop && !await latestSave)) {
         db.projects.pop();
         Object.assign(db, pointers);
@@ -1209,7 +1490,7 @@ function showProjectEditor(book) {
       if (target === trialDb) void startTrial();
       else {
         notice('已新建作品');
-        if (!isFormal(newBook) && newBook.material?.kind === 'manuscript' && resolveMaterialUsage(newBook.material, false) === 'continuation') openMaterialImport(newBook);
+        if (importedCount) taskEntries = taskEntries.map((task) => task.projectId === '__new__' ? { ...task, projectId: newBook.id, projectTitle: newBook.title } : task);
       }
       return false;
     } finally { switching = false; }
@@ -1231,27 +1512,12 @@ function showProjectEditor(book) {
   const materialKinds = [...dialog.querySelectorAll('[name="materialKind"]')];
   const materialUsages = [...dialog.querySelectorAll('[name="materialUsage"]')];
   const materialUsageBox = dialog.querySelector('[data-material-usage]');
-  const materialText = dialog.querySelector('[name="materialText"]');
+  const intakeRoot = dialog.querySelector('[data-material-intake-root]');
+  const splitInput = dialog.querySelector('[name="materialSplit"]');
   const materialSummary = dialog.querySelector('[name="materialSummary"]');
-  const materialStats = dialog.querySelector('[data-material-stats]');
-  const materialIssues = dialog.querySelector('[data-material-issues]');
-  const materialPreview = dialog.querySelector('[data-material-preview]');
-  const recognizedSummary = dialog.querySelector('[data-recognized-summary]');
-  const recognizedNote = dialog.querySelector('[data-recognized-note]');
-  const recognizedAnomalies = dialog.querySelector('[data-recognized-anomalies]');
-  const sectionDetails = dialog.querySelector('[data-section-details]');
-  const detailsToggle = dialog.querySelector('[data-details-toggle]');
-  const kindHint = dialog.querySelector('[data-material-kind-hint]');
-  const usageAckRow = dialog.querySelector('[data-material-usage-row]');
-  const ackText = dialog.querySelector('[data-material-ack-text]');
-  const usageAck = dialog.querySelector('[name="materialUsageAck"]');
-  const warningRow = dialog.querySelector('[data-material-warning-row]');
-  const warningAck = dialog.querySelector('[name="materialWarningAck"]');
   const summaryToggleRow = dialog.querySelector('[data-summary-toggle-row]');
   const summaryToggle = dialog.querySelector('[data-summary-toggle]');
   const summaryField = dialog.querySelector('[data-summary-field]');
-  const confirmBox = dialog.querySelector('[data-confirm-box]');
-  const outcome = dialog.querySelector('[data-material-note]');
   const materialDrop = dialog.querySelector('[data-material-drop]');
   const alertNode = dialog.querySelector('[data-form-alert]');
   const examplesToggle = dialog.querySelector('[data-examples-toggle]');
@@ -1268,12 +1534,10 @@ function showProjectEditor(book) {
     title: dialog.querySelector('[name="title"]'),
     genre: dialog.querySelector('[name="genre"]'),
     premise,
-    materialText,
+    materialText: null,
     materialSummary,
-    usageAck,
-    warningAck,
   };
-  const ERROR_ORDER = ['title', 'genre', 'premise', 'materialText', 'materialSummary', 'usageAck', 'warningAck'];
+  const ERROR_ORDER = ['title', 'genre', 'premise', 'materialText', 'materialSummary'];
   ERROR_ORDER.forEach((key) => { errorNodes[key] = dialog.querySelector('[data-error-for="' + key + '"]'); });
 
   let step = 'mode';
@@ -1356,7 +1620,7 @@ function showProjectEditor(book) {
     ERROR_ORDER.forEach((key) => setFieldError(key, errors[key] || ''));
     if (errors.materialSummary) {
       summaryOpen = true;
-      if (step === 'material') renderMaterial();
+      if (step === 'material') renderIntake();
     }
     refreshAlert();
     const first = ERROR_ORDER.find((key) => Boolean(errors[key]));
@@ -1377,31 +1641,355 @@ function showProjectEditor(book) {
     }
     return errors;
   };
-  const collectMaterialErrors = () => {
-    const errors = {};
-    const raw = materialText?.value ?? '';
-    const normalized = normalizeMaterialText(raw);
+  const emptyIntake = () => ({ intake: 'choose', content: '', edited: false, source: null, fileBytes: null, fileBusy: null, failedFile: null, fileError: null, encodingWarning: false, encodingChoice: 'auto', rereadConfirm: false, pendingReplace: null, clearConfirm: false, emptyError: false, aiState: 'idle', aiResult: null, previousResult: null, aiError: '', aiToken: 0, aiJob: null, aiTaskId: '', history: [], editorOpen: {}, selectedLine: null, lineTarget: null, boundaryError: '', boundaryErrorFor: '', rejudgeText: '', rejudgeConfirm: false, rejudgeNote: '', contentChangedAfterAi: false, prefaceMode: 'exclude', error: '' });
+  let intake = emptyIntake();
+  let materialSummaryOpen = false;
+  const intakeCtx = () => ({ kind: selectedKind(), usage: selectedUsage(), free: family() === 'free', planTotal: planTarget() });
+  const splitMapping = () => {
+    if (!intake.aiResult || intake.aiState !== 'done') return '';
+    const result = intake.aiResult;
+    return JSON.stringify({ splitSource: result.splitSource, layoutFeature: result.layoutFeature ?? null, prefaceMode: intake.prefaceMode, segments: result.segments.map((seg) => ({ id: seg.id, title: seg.title, startLine: seg.startLine, endLine: seg.endLine, titleLine: seg.titleLine ?? null, owner: seg.owner, removed: Boolean(seg.removed), confidence: seg.confidence, basis: seg.basis })) });
+  };
+  const syncMaterialSplit = () => { if (splitInput) splitInput.value = selectedKind() === 'manuscript' && selectedUsage() === 'continuation' ? splitMapping() : ''; };
+  const resetAiState = (changed) => {
+    const had = Boolean(intake.aiResult) || ['done', 'running', 'failed'].includes(intake.aiState);
+    intake.aiToken += 1;
+    if (intake.aiJob) { intake.aiJob.abort(); intake.aiJob = null; }
+    if (intake.aiTaskId) { settleTask(intake.aiTaskId, { status: 'cancelled', result: { summary: '已取消识别。' } }); intake.aiTaskId = ''; }
+    intake.aiState = 'idle'; intake.aiResult = null; intake.previousResult = null; intake.aiError = ''; intake.history = []; intake.editorOpen = {}; intake.selectedLine = null; intake.lineTarget = null; intake.boundaryError = ''; intake.boundaryErrorFor = ''; intake.rejudgeConfirm = false; intake.rejudgeNote = ''; intake.prefaceMode = 'exclude';
+    intake.contentChangedAfterAi = changed ? (had || intake.contentChangedAfterAi) : false;
+    syncMaterialSplit();
+  };
+  const renderIntake = (focusSel = false) => {
+    if (!intakeRoot) return;
+    const body = dialog.querySelector('.dialog-body');
+    const scrollTop = body?.scrollTop ?? 0;
+    const current = intakeRoot.querySelector('#create-material-text');
+    const keep = focusSel && current && document.activeElement === current ? [current.selectionStart, current.selectionEnd] : null;
+    const ctx = intakeCtx();
+    intakeRoot.innerHTML = materialIntakeHtml(intake, ctx);
+    if (body) body.scrollTop = scrollTop;
+    if (materialUsageBox) materialUsageBox.hidden = ctx.kind !== 'manuscript';
+    dialog.querySelectorAll('[data-usage-desc]').forEach((node) => {
+      node.textContent = node.dataset.usageDesc === 'continuation' ? (ctx.free ? '作为作品正文，按需添加章节接着写' : '作为作品正文，从下一章接着写') : '只作写法参考，不写入正文';
+    });
+    const hasText = Boolean(intake.content.trim());
+    if (summaryToggleRow) summaryToggleRow.hidden = !hasText;
+    if (summaryToggle) {
+      const hasSummary = Boolean(materialSummary?.value.trim());
+      summaryToggle.textContent = materialSummaryOpen ? '收起摘要' : (hasSummary ? '查看摘要（已填写）' : '添加摘要（可选）');
+      summaryToggle.setAttribute('aria-expanded', materialSummaryOpen ? 'true' : 'false');
+    }
+    if (summaryField) summaryField.hidden = !(hasText && materialSummaryOpen);
+    syncMaterialSplit();
+    if (keep) { const ta = intakeRoot.querySelector('#create-material-text'); if (ta) { ta.focus({ preventScroll: true }); try { ta.setSelectionRange(keep[0], keep[1]); } catch {} } }
+  };
+  const encodingLabel = (enc) => ({ 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16 LE', 'utf-16be': 'UTF-16 BE', gb18030: 'GB18030' }[enc] || String(enc || ''));
+  const hasGarbled = (text) => /\uFFFD/u.test(text) || /锟斤拷|烫烫|屯屯/u.test(text);
+  const decodeWithChoice = (bytes, choice) => {
+    if (!choice || choice === 'auto') {
+      const decoded = decodeSourceBytes(bytes);
+      return { text: decoded.text, encoding: encodingLabel(decoded.encoding) };
+    }
+    const map = { 'utf-8': 'utf-8', 'utf-16le': 'utf-16le', 'utf-16be': 'utf-16be', gb18030: 'gb18030' };
+    let data = bytes;
+    if (choice === 'utf-8' && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) data = bytes.subarray(3);
+    else if (choice === 'utf-16le' && bytes[0] === 0xff && bytes[1] === 0xfe) data = bytes.subarray(2);
+    else if (choice === 'utf-16be' && bytes[0] === 0xfe && bytes[1] === 0xff) data = bytes.subarray(2);
+    const text = new TextDecoder(map[choice] || 'utf-8').decode(data);
+    if (text.includes('\u0000')) throw new Error('文本包含空字符，无法作为纯文本导入；请确认文件编码为 UTF-8、UTF-16 或 GB18030。');
+    return { text, encoding: encodingLabel(choice) };
+  };
+  const applyFile = (name, size, encoding, text, bytes) => {
+    const normalized = normalizeMaterialText(text);
+    intake.intake = 'file';
+    intake.source = { kind: 'file', name, size, encoding };
+    intake.content = normalized;
+    intake.fileError = null; intake.failedFile = null; intake.fileBusy = null;
+    intake.edited = false; intake.fileBytes = bytes || null;
+    intake.encodingWarning = hasGarbled(normalized); intake.encodingChoice = 'auto';
+    intake.pendingReplace = null; intake.clearConfirm = false; intake.rereadConfirm = false; intake.emptyError = false; intake.error = '';
+    resetAiState(false);
+  };
+  const handleFile = async (file) => {
+    if (!file) return;
+    const name = file.name || '未命名文件';
+    const size = file.size || 0;
+    intake.error = ''; intake.clearConfirm = false; intake.pendingReplace = null; intake.rereadConfirm = false; intake.fileError = null; intake.failedFile = null;
+    const fail = (type, message, bytes = null) => { intake.fileBusy = null; intake.failedFile = { name, size }; intake.fileError = { type, name, size, message }; if (bytes) intake.fileBytes = bytes; renderIntake(); };
+    if (!/\.txt$/iu.test(name)) { fail('type', '只支持 .txt 纯文本文件；这个文件不是 TXT。请另存为 TXT 后再导入。'); return; }
+    if (size > MAX_MATERIAL_BYTES) { fail('size', '文件超过 256 KiB 上限（当前 ' + size + ' 字节）；请删减或拆分后再导入，或改用范本参考。'); return; }
+    intake.fileBusy = { name, size };
+    renderIntake();
+    let buffer;
+    try { buffer = await file.arrayBuffer(); } catch { fail('read', '无法读取这个文件。请确认文件没有被其他程序占用、文件仍然存在，然后再试一次。'); return; }
+    const bytes = new Uint8Array(buffer);
+    let decoded;
+    try { decoded = decodeWithChoice(bytes, 'auto'); }
+    catch (error) { fail('encoding', (error?.message || '无法识别文本编码（仅支持 UTF-8、UTF-16、GB18030），文件可能损坏或不是纯文本。') + ' 可在下方选择编码重新读取。', bytes); return; }
+    if (!normalizeMaterialText(decoded.text)) { fail('empty', '文件里没有可读取的文字内容。', bytes); return; }
+    if (normalizeMaterialText(intake.content) && normalizeMaterialText(intake.content) !== normalizeMaterialText(decoded.text)) {
+      intake.fileBusy = null; intake.pendingReplace = { name, size, encoding: decoded.encoding, text: decoded.text, bytes };
+      intake.fileError = null; intake.failedFile = null; renderIntake(); return;
+    }
+    applyFile(name, size, decoded.encoding, decoded.text, bytes);
+    renderIntake();
+  };
+  const doRereadNow = () => {
+    const choice = intake.encodingChoice || 'auto';
+    const bytes = intake.fileBytes;
+    if (!bytes) { intake.fileError = { type: 'encoding', name: intake.source?.name || intake.failedFile?.name || '文件', size: intake.source?.size || intake.failedFile?.size || 0, message: '没有可重新读取的文件内容，请重新选择文件。' }; intake.rereadConfirm = false; renderIntake(); return; }
+    let decoded;
+    try { decoded = decodeWithChoice(bytes, choice); }
+    catch (error) { intake.fileError = { type: 'encoding', name: intake.source?.name || intake.failedFile?.name || '文件', size: intake.source?.size || intake.failedFile?.size || 0, message: error?.message || '按所选编码读取失败，请换一种编码再试。' }; intake.rereadConfirm = false; renderIntake(); return; }
+    intake.rereadConfirm = false;
+    if (!intake.source && intake.failedFile) { applyFile(intake.failedFile.name, intake.failedFile.size, decoded.encoding, decoded.text, bytes); renderIntake(); return; }
+    intake.content = normalizeMaterialText(decoded.text);
+    if (intake.source) intake.source = { ...intake.source, encoding: decoded.encoding };
+    intake.encodingWarning = hasGarbled(intake.content);
+    intake.fileError = null; intake.failedFile = null; intake.edited = false;
+    resetAiState(false);
+    renderIntake();
+  };
+  const clearContentNow = () => {
+    intake.content = ''; intake.source = null; intake.fileError = null; intake.failedFile = null; intake.fileBusy = null;
+    intake.encodingWarning = false; intake.edited = false; intake.fileBytes = null; intake.pendingReplace = null;
+    intake.clearConfirm = false; intake.rereadConfirm = false; intake.emptyError = false; intake.error = '';
+    resetAiState(false);
+    renderIntake();
+    if (intake.intake === 'input') intakeRoot?.querySelector('#create-material-text')?.focus({ preventScroll: true });
+  };
+  const chooseIntake = (value) => {
+    if (value !== 'file' && value !== 'input') return;
+    intake.intake = value;
+    intake.clearConfirm = false; intake.pendingReplace = null; intake.fileError = null; intake.failedFile = null; intake.fileBusy = null; intake.rereadConfirm = false; intake.error = ''; intake.emptyError = false;
+    if (value === 'input' && intake.content.trim() && !intake.source) intake.source = { kind: 'input' };
+    renderIntake();
+    intakeRoot?.querySelector('#create-material-text')?.focus({ preventScroll: true });
+  };
+  const handleContentInput = (value) => {
+    intake.content = value;
+    if (intake.source?.kind === 'file') intake.edited = true;
+    intake.emptyError = false; intake.error = '';
+    clearFieldError('materialText');
+    resetAiState(true);
+    renderIntake(true);
+  };
+  const pushSplitHistory = () => { if (!intake.aiResult) return; intake.history.push(structuredClone(intake.aiResult)); if (intake.history.length > 12) intake.history.shift(); };
+  const touchSplit = () => { intake.boundaryError = ''; intake.boundaryErrorFor = ''; intake.error = ''; };
+  const isSplitAdjusted = () => {
+    if (!intake.aiResult) return false;
+    if (intake.prefaceMode !== 'exclude' || intake.history.length) return true;
+    return intake.aiResult.segments.some((seg) => seg.adjusted || seg.titleEdited || seg.removed);
+  };
+  const applyStartLine = (segId, lineNo) => {
+    const result = intake.aiResult; if (!result) return;
+    const segs = result.segments; const index = segs.findIndex((seg) => seg.id === segId); if (index < 0) return;
+    intake.boundaryError = ''; intake.boundaryErrorFor = '';
+    if (!Number.isInteger(lineNo) || lineNo < 1 || lineNo > result.totalLines) { intake.boundaryError = '请输入 1–' + result.totalLines + ' 之间的行号。'; intake.boundaryErrorFor = segId; renderIntake(); return; }
+    const seg = segs[index];
+    if (lineNo === seg.startLine) { intake.boundaryError = '起点没有变化。'; intake.boundaryErrorFor = segId; renderIntake(); return; }
+    if (index > 0 && lineNo <= segs[index - 1].startLine) { intake.boundaryError = '起点必须晚于上一章的起点（第 ' + segs[index - 1].startLine + ' 行）。'; intake.boundaryErrorFor = segId; renderIntake(); return; }
+    if (index < segs.length - 1 && lineNo >= segs[index + 1].startLine) { intake.boundaryError = '起点必须早于下一章的起点（第 ' + segs[index + 1].startLine + ' 行）。'; intake.boundaryErrorFor = segId; renderIntake(); return; }
+    pushSplitHistory();
+    seg.startLine = lineNo;
+    if (seg.titleLine !== null && seg.titleLine !== undefined) seg.titleLine = lineNo;
+    seg.adjusted = true;
+    if (!seg.titleEdited && seg.titleLine !== null) seg.title = (result.lines[lineNo - 1] || '').trim() || seg.title;
+    recalculateSplitResult(result); touchSplit(); renderIntake();
+  };
+  const splitSeg = (segId, lineNo) => {
+    const result = intake.aiResult; if (!result) return;
+    const segs = result.segments; const index = segs.findIndex((seg) => seg.id === segId); if (index < 0) return;
+    const seg = segs[index];
+    intake.boundaryError = ''; intake.boundaryErrorFor = '';
+    if (!Number.isInteger(lineNo) || lineNo <= seg.startLine || lineNo > seg.endLine) { intake.boundaryError = '拆分点必须在第 ' + (seg.startLine + 1) + '–' + seg.endLine + ' 行之间。'; intake.boundaryErrorFor = segId; renderIntake(); return; }
+    pushSplitHistory();
+    const nextNum = segs.reduce((max, item) => { const match = /^seg-(\d+)$/u.exec(item.id); return Math.max(max, match ? Number(match[1]) : 0); }, 0) + 1;
+    const newSeg = { id: 'seg-' + nextNum, startLine: lineNo, endLine: lineNo, titleLine: null, titleExcerpt: '', title: ((result.lines[lineNo - 1] || '').trim().slice(0, 30)) || ('第 ' + (index + 2) + ' 章'), titleEdited: false, confidence: 0.5, basis: '由你拆分（AI 原始判断保留在上一章）', originalNo: null, owner: seg.owner + 1, adjusted: true, removed: false, chars: 0, charStart: 0, charEnd: 0, bodyStart: 0, bodyEnd: 0, body: '' };
+    seg.adjusted = true;
+    segs.splice(index + 1, 0, newSeg);
+    recalculateSplitResult(result);
+    intake.editorOpen[newSeg.id] = true; intake.selectedLine = null;
+    touchSplit(); renderIntake();
+  };
+  const mergePrev = (segId) => {
+    const result = intake.aiResult; if (!result) return;
+    const segs = result.segments; const index = segs.findIndex((seg) => seg.id === segId); if (index <= 0) return;
+    pushSplitHistory();
+    segs.splice(index, 1);
+    segs[index - 1].adjusted = true;
+    delete intake.editorOpen[segId];
+    recalculateSplitResult(result); touchSplit(); renderIntake();
+  };
+  const toggleRemove = (segId) => {
+    const seg = intake.aiResult?.segments.find((item) => item.id === segId); if (!seg) return;
+    pushSplitHistory();
+    seg.removed = !seg.removed; seg.adjusted = true;
+    recalculateSplitResult(intake.aiResult); touchSplit(); renderIntake();
+  };
+  const undoAi = () => { if (!intake.history.length) return; intake.aiResult = intake.history.pop(); recalculateSplitResult(intake.aiResult); touchSplit(); renderIntake(); };
+  const restorePrevAi = () => { if (!intake.previousResult) return; const current = intake.aiResult; intake.aiResult = intake.previousResult; intake.previousResult = current; intake.rejudgeNote = ''; recalculateSplitResult(intake.aiResult); touchSplit(); renderIntake(); };
+  const activeSplitRows = () => (intake.aiResult?.segments ?? []).filter((seg) => !seg.removed);
+  const fixByOrder = () => { const rows = activeSplitRows(); if (!rows.length) return; pushSplitHistory(); rows.forEach((seg, index) => { seg.owner = index + 1; seg.adjusted = true; }); touchSplit(); renderIntake(); };
+  const removeDuplicates = () => { const rows = activeSplitRows(); if (!rows.length) return; pushSplitHistory(); const seen = new Set(); rows.forEach((seg) => { if (seen.has(seg.owner)) { seg.removed = true; seg.adjusted = true; } else seen.add(seg.owner); }); touchSplit(); renderIntake(); };
+  const removeOver = () => { const plan = planTarget(); const rows = activeSplitRows(); if (!rows.length) return; pushSplitHistory(); rows.forEach((seg) => { if (plan && seg.owner > plan) { seg.removed = true; seg.adjusted = true; } }); touchSplit(); renderIntake(); };
+  const removeLast = () => { const rows = activeSplitRows(); if (!rows.length) return; pushSplitHistory(); const last = rows[rows.length - 1]; last.removed = true; last.adjusted = true; touchSplit(); renderIntake(); };
+  const removeEmpty = () => { const rows = activeSplitRows(); if (!rows.length) return; pushSplitHistory(); rows.forEach((seg) => { if (!seg.body.trim()) { seg.removed = true; seg.adjusted = true; } }); touchSplit(); renderIntake(); };
+  const restoreRows = () => { if (!intake.aiResult) return; pushSplitHistory(); intake.aiResult.segments.forEach((seg) => { seg.removed = false; }); touchSplit(); renderIntake(); };
+  const ownerFirst = () => { const rows = activeSplitRows(); if (!rows.length) return; pushSplitHistory(); rows[0].owner = 1; rows[0].adjusted = true; touchSplit(); renderIntake(); };
+  const setOwner = (segId, value) => { const seg = intake.aiResult?.segments.find((item) => item.id === segId); if (!seg || !Number.isInteger(value) || value < 1) return; pushSplitHistory(); seg.owner = value; seg.adjusted = true; touchSplit(); renderIntake(); };
+  const cancelAi = () => {
+    intake.aiToken += 1;
+    if (intake.aiJob) { intake.aiJob.abort(); intake.aiJob = null; }
+    if (intake.aiTaskId) { settleTask(intake.aiTaskId, { status: 'cancelled', result: { summary: '已取消识别。' } }); intake.aiTaskId = ''; }
+    intake.rejudgeConfirm = false; intake.aiError = '';
+    if (intake.aiState === 'running' && intake.aiResult) { intake.aiState = 'done'; intake.rejudgeNote = '已取消重新判断，保留上一版识别结果。'; }
+    else if (intake.aiState === 'running' || intake.aiState === 'failed') intake.aiState = intake.aiResult ? 'done' : 'idle';
+    if (intake.aiState === 'idle') { intake.aiResult = null; intake.previousResult = null; }
+    renderIntake();
+  };
+  const splitFailureText = (error) => {
+    if (error?.splitInvalid) return error.message;
+    if (failureCode(error?.failureCode) === 'cancelled') return '';
+    return error?.message || '模型暂时没有返回可用结果，或返回格式不符合要求。';
+  };
+  const startAi = (instruction, rejudge) => {
+    const ctx = intakeCtx();
+    if (ctx.kind !== 'manuscript' || ctx.usage !== 'continuation' || intake.aiState === 'running') return;
+    const normalized = normalizeMaterialText(intake.content);
+    if (!normalized) return;
+    let input;
+    try { input = chapterSplitInput(normalized, { targetCount: planTarget(), free: ctx.free, instruction }); }
+    catch (error) { intake.aiState = 'failed'; intake.aiError = error.message; renderIntake(); return; }
+    const backup = rejudge && intake.aiResult ? structuredClone(intake.aiResult) : null;
+    const token = ++intake.aiToken;
+    intake.aiState = 'running'; intake.aiError = ''; intake.rejudgeConfirm = false; intake.boundaryError = ''; intake.boundaryErrorFor = ''; intake.error = ''; intake.editorOpen = {};
+    const controller = new AbortController();
+    intake.aiJob = controller;
+    const task = pushTask({ kind: CHAPTER_SPLIT_TASK, action: '识别章节切分', projectId: '__new__', projectTitle: '新建作品 · 已有正文', scope: ctx.free ? '自由写作' : '计划 ' + planTarget() + ' 章', status: 'running', phase: '正在判断章节标题与切分点', progress: { label: '读取原文 → 判断标题与切分 → 映射章节与置信度' }, capabilities: { cancel: true, keepActive: true, jump: false }, source: { type: 'materialSplit', id: token }, handlers: { cancel: () => cancelAi() } });
+    intake.aiTaskId = task.id;
+    renderIntake();
+    const parse = (raw) => {
+      const parsed = parseReplyJson(raw, { allowArray: false });
+      if (!parsed.value) throw Object.assign(new Error('模型返回格式不符合要求（不是合法 JSON）。'), { splitInvalid: true });
+      return validateChapterSplit(normalized, parsed.value);
+    };
+    void generate(CHAPTER_SPLIT_TASK, input, controller.signal, parse).then((result) => {
+      if (token !== intake.aiToken) return;
+      intake.aiJob = null;
+      if (normalizeMaterialText(intake.content) !== normalized) { intake.aiState = 'idle'; intake.aiResult = null; intake.contentChangedAfterAi = true; settleTask(intake.aiTaskId, { status: 'cancelled', result: { summary: '内容已变化，识别结果未采用。' } }); intake.aiTaskId = ''; renderIntake(); return; }
+      intake.previousResult = backup;
+      intake.aiResult = result;
+      intake.aiState = 'done'; intake.aiError = ''; intake.history = []; intake.editorOpen = {}; intake.selectedLine = null;
+      intake.lineTarget = result.segments[0]?.id ?? null; intake.prefaceMode = 'exclude'; intake.contentChangedAfterAi = false;
+      const note = String(instruction ?? '').trim();
+      intake.rejudgeNote = rejudge ? (note ? '已按说明重新判断：「' + note + '」' : '已让 AI 重新判断。') : '';
+      settleTask(intake.aiTaskId, { status: 'done', result: { summary: '识别到 ' + result.segments.length + ' 章' + (result.splitSource === 'layout' ? '（按版式切分）' : result.splitSource === 'semantic' ? '（按理解切分）' : '') } });
+      intake.aiTaskId = '';
+      renderIntake();
+    }).catch((error) => {
+      if (token !== intake.aiToken) return;
+      intake.aiJob = null;
+      const cancelled = controller.signal.aborted || failureCode(error?.failureCode) === 'cancelled';
+      const message = splitFailureText(error);
+      if (backup) {
+        intake.aiResult = backup; intake.aiState = 'done'; intake.previousResult = null; intake.aiError = '';
+        intake.rejudgeNote = cancelled ? '已取消重新判断，保留上一版识别结果。' : '重新判断失败：' + (message || '模型暂时没有返回可用结果') + ' 已保留上一版识别结果。';
+        settleTask(intake.aiTaskId, cancelled ? { status: 'cancelled', result: { summary: '已取消重新判断。' } } : { status: 'failed', error: { code: failureCode(error?.failureCode) || 'operation', message: message || '重新判断失败。' } });
+      } else if (cancelled) {
+        intake.aiState = 'idle'; intake.aiError = ''; intake.rejudgeNote = '';
+        settleTask(intake.aiTaskId, { status: 'cancelled', result: { summary: '已取消识别。' } });
+      } else {
+        intake.aiState = 'failed'; intake.aiError = message || '模型暂时没有返回可用结果，或返回格式不符合要求。';
+        settleTask(intake.aiTaskId, { status: 'failed', error: { code: failureCode(error?.failureCode) || 'operation', message: intake.aiError } });
+      }
+      intake.aiTaskId = '';
+      renderIntake();
+    });
+  };
+  const requestRejudge = () => {
+    if (intake.aiState === 'running') return;
+    if (isSplitAdjusted()) { intake.rejudgeConfirm = true; renderIntake(); return; }
+    startAi(intake.rejudgeText.trim(), true);
+  };
+  const switchReference = () => {
+    materialUsages.forEach((item) => { item.checked = item.value === 'reference'; });
+    resetAiState(true); clearErrors(); intake.error = ''; renderIntake(); updateChrome();
+  };
+  const handleIntakeAction = (action, id, line, button) => {
+    switch (action) {
+      case 'change-intake': intake.intake = 'choose'; intake.clearConfirm = false; intake.pendingReplace = null; intake.error = ''; renderIntake(); intakeRoot?.querySelector('[data-mi-intake]')?.focus(); break;
+      case 'pick-file': intakeRoot?.querySelector('#create-file-input')?.click(); break;
+      case 'request-clear': intake.clearConfirm = true; renderIntake(); break;
+      case 'confirm-clear': clearContentNow(); break;
+      case 'cancel-clear': intake.clearConfirm = false; renderIntake(); break;
+      case 'confirm-replace': { const pending = intake.pendingReplace; intake.pendingReplace = null; if (pending) { applyFile(pending.name, pending.size, pending.encoding, pending.text, pending.bytes); renderIntake(); } break; }
+      case 'cancel-replace': intake.pendingReplace = null; renderIntake(); break;
+      case 'reread': if (intake.edited && intake.content.trim() && intake.source?.kind === 'file') { intake.rereadConfirm = true; renderIntake(); } else doRereadNow(); break;
+      case 'confirm-reread': doRereadNow(); break;
+      case 'cancel-reread': intake.rereadConfirm = false; renderIntake(); break;
+      case 'run-ai': startAi('', false); break;
+      case 'cancel-ai': cancelAi(); break;
+      case 'toggle-editor': intake.editorOpen[id] = !intake.editorOpen[id]; intake.boundaryError = ''; renderIntake(); break;
+      case 'apply-start-input': { const input = intakeRoot?.querySelector('[data-mi-start-input="' + id + '"]'); applyStartLine(id, Number(input?.value)); break; }
+      case 'split-seg': { const input = intakeRoot?.querySelector('[data-mi-split-input="' + id + '"]'); splitSeg(id, Number(input?.value)); break; }
+      case 'merge-prev': mergePrev(id); break;
+      case 'toggle-remove': toggleRemove(id); break;
+      case 'undo': undoAi(); break;
+      case 'restore-prev': restorePrevAi(); break;
+      case 'rejudge': requestRejudge(); break;
+      case 'confirm-rejudge': startAi(intake.rejudgeText.trim(), true); break;
+      case 'cancel-rejudge': intake.rejudgeConfirm = false; renderIntake(); break;
+      case 'select-line': intake.selectedLine = line; renderIntake(); break;
+      case 'apply-selected-start': { if (!intake.selectedLine) { intake.error = '请先在原文切分预览里点选一行。'; renderIntake(); break; } const rows = activeSplitRows(); const target = rows.some((seg) => seg.id === intake.lineTarget) ? intake.lineTarget : rows[0]?.id; if (!target) { intake.error = '没有可用的章节，请先恢复被排除的章节。'; renderIntake(); break; } applyStartLine(target, intake.selectedLine); break; }
+      case 'issue-fix-order': fixByOrder(); break;
+      case 'issue-remove-dup': removeDuplicates(); break;
+      case 'issue-plan-60': planChoice = 'formal60'; applyMode('formal60'); break;
+      case 'issue-remove-over': removeOver(); break;
+      case 'issue-remove-last': removeLast(); break;
+      case 'issue-remove-empty': removeEmpty(); break;
+      case 'issue-restore-rows': restoreRows(); break;
+      case 'issue-owner-1': ownerFirst(); break;
+      case 'issue-to-reference': switchReference(); break;
+      default: break;
+    }
+  };
+  const focusFirstIssue = () => { const first = intakeRoot?.querySelector('.mi-alert[data-issue]'); if (first) { first.scrollIntoView({ block: 'center' }); first.querySelector('button')?.focus(); } };
+  const focusMaterialField = () => {
+    if (!intakeRoot) return;
+    const ctx = intakeCtx();
+    if (ctx.kind === 'manuscript' && !normalizeMaterialText(intake.content) && intake.intake === 'choose') { intakeRoot.querySelector('[data-mi-intake]')?.focus(); return; }
+    const ta = intakeRoot.querySelector('#create-material-text'); if (ta) { ta.focus({ preventScroll: true }); ta.scrollIntoView({ block: 'center' }); }
+  };
+  const setMaterialMessage = (message) => { intake.error = message; renderIntake(); };
+  const advanceMaterialStep = () => {
+    if (!intakeRoot) return true;
+    clearFieldError('materialText'); clearFieldError('materialSummary');
+    intake.error = '';
+    const ctx = intakeCtx();
+    if (intake.fileBusy) { setMaterialMessage('正在读取文件，请稍候。'); return false; }
+    const normalized = normalizeMaterialText(intake.content);
     if (!normalized) {
-      errors.materialText = '请粘贴要使用的内容，或点「不使用已有内容」。';
-      return errors;
+      const msg = ctx.kind === 'manuscript' && intake.intake === 'choose' ? '请先选择「导入 TXT 文件」或「直接输入文本」。'
+        : ctx.kind === 'manuscript' && intake.intake === 'file' ? '请先选择 TXT 文件，或点「换一种方式」改为直接输入文本。'
+        : '请先输入要使用的内容，或点「不带入已有内容」。';
+      intake.emptyError = true; setMaterialMessage(msg); focusMaterialField(); return false;
     }
-    const analysis = analyzeMaterial(raw, { kind: selectedKind() });
-    if (analysis.tooLong) errors.materialText = '内容超过 256 KiB 上限（当前 ' + analysis.bytes + ' 字节），请删减后再创建。';
-    else if (analysis.issue.blocking) errors.materialText = analysis.issue.blocking;
-    else if (selectedKind() === 'manuscript' && selectedUsage() === 'continuation' && isMaterialFormal()) {
-      const formalIssue = formalImportIssue(analysis, planTarget());
-      if (formalIssue) errors.materialText = formalIssue;
-    }
+    const bytes = utf8Bytes(normalized);
+    if (bytes > MAX_MATERIAL_BYTES) { setMaterialMessage('内容超过 256 KiB 上限（当前 ' + bytes + ' 字节），请删减后再创建。'); focusMaterialField(); return false; }
+    const issue = materialTextIssue(normalized);
+    if (issue.blocking) { setMaterialMessage(issue.blocking); focusMaterialField(); return false; }
     const summary = String(materialSummary?.value ?? '').trim();
-    const summaryBytes = utf8Bytes(summary);
-    if (summaryBytes > MAX_MATERIAL_SUMMARY_BYTES) errors.materialSummary = '摘要超过 6 KiB 上限（当前 ' + summaryBytes + ' 字节），请删减后再创建。';
-    if (analysis.issue.warning && !warningAck?.checked) errors.warningAck = '内容含替换字符或疑似乱码，请检查并勾选确认后再创建。';
-    if (selectedKind() === 'manuscript' && (selectedUsage() === 'continuation' || isMaterialFormal()) && !usageAck?.checked) {
-      errors.usageAck = selectedUsage() === 'continuation'
-        ? '请先勾选确认：我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。'
-        : '请先勾选确认：我知道，已有正文只作参考，不算已写章节，系统仍从第一章开始规划和生成。';
+    if (utf8Bytes(summary) > MAX_MATERIAL_SUMMARY_BYTES) { const msg = '摘要超过 6 KiB 上限（当前 ' + utf8Bytes(summary) + ' 字节），请删减后再创建。'; errorsState.materialSummary = msg; setFieldError('materialSummary', msg); refreshAlert(); return false; }
+    if (ctx.kind === 'manuscript' && ctx.usage === 'continuation') {
+      if (intake.aiState === 'running') { setMaterialMessage('AI 正在识别章节，请稍候。'); return false; }
+      if (intake.aiState !== 'done' || !intake.aiResult) { startAi('', false); intake.error = '正在让 AI 识别章节切分…'; renderIntake(); return false; }
+      const model = computeMaterialSplitModel(intake, ctx);
+      if (model.issues.length) { setMaterialMessage('请先处理标出的 ' + model.issues.length + ' 项问题。'); focusFirstIssue(); return false; }
     }
-    return errors;
+    syncMaterialSplit();
+    return true;
   };
 
   const syncModeStep = () => {
@@ -1429,7 +2017,7 @@ function showProjectEditor(book) {
   };
   const syncInfoFields = () => {
     const f = family();
-    if (modeSummary) modeSummary.textContent = modeLabel(mode) + (materialOn && materialAllowed() ? ' · 使用已有内容' : '');
+    if (modeSummary) modeSummary.textContent = modeLabel(mode) + (materialOn && materialAllowed() ? ' · 带入已有内容' : '');
     dialog.querySelectorAll('[data-plan-only]').forEach((node) => { node.hidden = f !== 'plan'; });
     if (genreReq) genreReq.textContent = f === 'plan' ? '必填' : '可选';
     if (nextStrip) {
@@ -1453,149 +2041,6 @@ function showProjectEditor(book) {
       }
     }
   };
-  const syncMaterialMeta = () => {
-    const formal = isMaterialFormal();
-    dialog.querySelectorAll('[data-usage-desc]').forEach((node) => {
-      if (node.dataset.usageDesc === 'continuation') node.textContent = formal ? '分章导入作品，接着往下写；已写章节计入计划总章数。' : '分章导入作品，后续章节从正文之后接着写。';
-      else node.textContent = formal ? '只作参考，不算已写章节；仍从第一章开始规划。' : '只作参考，不导入章节；用来生成起步方案。';
-    });
-    if (ackText) {
-      ackText.textContent = selectedUsage() === 'continuation'
-        ? '我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。'
-        : '我知道，已有正文只作参考，不算已写章节，系统仍从第一章开始规划和生成。';
-    }
-  };
-  function renderMaterial() {
-    if (!materialText) return;
-    const raw = materialText.value;
-    const normalized = normalizeMaterialText(raw);
-    let analysis = analyzeMaterial(raw, { kind: selectedKind() });
-    if (normalized && materialKinds.length && !materialKinds.some((radio) => radio.dataset.touched === '1') && analysis.suggestion !== selectedKind()) {
-      const target = materialKinds.find((radio) => radio.value === analysis.suggestion);
-      if (target) { target.checked = true; analysis = analyzeMaterial(raw, { kind: selectedKind() }); }
-    }
-    const kind = selectedKind();
-    const usage = selectedUsage();
-    const formal = isMaterialFormal();
-    const hasText = Boolean(normalized);
-    if (materialStats) {
-      if (!hasText) materialStats.textContent = '尚未粘贴内容。';
-      else materialStats.textContent = '已粘贴 ' + analysis.chars + ' 字 · ' + analysis.bytes + ' 字节（上限 256 KiB）' + (analysis.tooLong ? ' · 超出上限，无法创建' : '');
-      materialStats.dataset.state = analysis.tooLong ? 'error' : '';
-    }
-    const issues = [];
-    if (hasText) {
-      if (analysis.tooLong) issues.push('内容超过 256 KiB 上限（当前 ' + analysis.bytes + ' 字节），请删减后再创建。');
-      if (analysis.issue.blocking) issues.push(analysis.issue.blocking);
-      else if (analysis.issue.warning) issues.push(analysis.issue.warning);
-    }
-    let formalIssue = '';
-    if (hasText && kind === 'manuscript' && usage === 'continuation' && formal) {
-      formalIssue = formalImportIssue(analysis, planTarget());
-      if (formalIssue) issues.push(formalIssue);
-    }
-    if (materialIssues) materialIssues.innerHTML = issues.map((text) => '<p class="material-issue">' + escape(text) + '</p>').join('');
-    if (materialUsageBox) materialUsageBox.hidden = kind !== 'manuscript';
-    if (kindHint) {
-      kindHint.textContent = normalized
-        ? '自动识别建议：' + materialKindLabel(analysis.suggestion) + (analysis.suggestion !== kind ? '（你选择了' + materialKindLabel(kind) + '，将按你的选择保存）' : '；可修改')
-        : '粘贴内容后自动识别类型作为建议，可修改；单作品只保留一份素材。';
-    }
-    const showUsageAck = kind === 'manuscript' && (usage === 'continuation' || formal);
-    const showWarning = Boolean(normalized && analysis.issue.warning && !analysis.issue.blocking);
-    if (usageAckRow) usageAckRow.hidden = !showUsageAck;
-    if (warningRow) warningRow.hidden = !showWarning;
-    if (confirmBox) confirmBox.hidden = !normalized || (!showUsageAck && !showWarning);
-    if (summaryToggleRow) summaryToggleRow.hidden = !hasText;
-    if (summaryToggle) {
-      const hasSummary = Boolean(materialSummary?.value.trim());
-      summaryToggle.textContent = summaryOpen ? '收起摘要' : (hasSummary ? '查看摘要（已填写）' : '添加摘要（可选）');
-      summaryToggle.setAttribute('aria-expanded', summaryOpen ? 'true' : 'false');
-    }
-    if (summaryField) summaryField.hidden = !(hasText && summaryOpen);
-
-    const recognizedVisible = hasText && !analysis.tooLong && !analysis.issue.blocking;
-    if (materialPreview) materialPreview.hidden = !recognizedVisible;
-    if (!recognizedVisible) {
-      if (recognizedSummary) recognizedSummary.textContent = '';
-      if (recognizedNote) recognizedNote.textContent = '';
-      if (recognizedAnomalies) recognizedAnomalies.innerHTML = '';
-      if (sectionDetails) { sectionDetails.hidden = true; sectionDetails.innerHTML = ''; }
-      if (detailsToggle) { detailsToggle.hidden = true; detailsToggle.setAttribute('aria-expanded', 'false'); }
-    } else {
-      const unit = kind === 'script' ? '场' : kind === 'outline' ? '节' : '章';
-      const sections = analysis.sections || [];
-      let summary = '';
-      let note = '';
-      if (sections.length) {
-        summary = '识别到 ' + sections.length + ' ' + unit + ' · 共 ' + analysis.chars + ' 字';
-        note = kind === 'manuscript' ? '已按章节标题切分；确认后按下面的用法处理。' : kind === 'script' ? '已按场次标题切分。' : '已按大纲条目切分。';
-      } else {
-        summary = kind === 'manuscript' ? '未识别到独立章标题 · 共 ' + analysis.chars + ' 字' : kind === 'script' ? '未识别到独立场次标题 · 共 ' + analysis.chars + ' 字' : '按整份大纲处理 · 共 ' + analysis.chars + ' 字';
-        note = kind === 'manuscript' ? '自由写作可选择整篇作为第 1 章或仅作素材；计划写作仅作素材。' : '';
-      }
-      if (kind === 'manuscript' && analysis.preface) {
-        note = '正文之前：' + analysis.preface.chars + ' 字 · ' + analysis.preface.head + (analysis.preface.tail && analysis.preface.tail !== analysis.preface.head ? ' … ' + analysis.preface.tail : '') + ' ' + note;
-      }
-      let importPlan = '';
-      if (kind === 'manuscript' && formal && sections.length) {
-        const target = planTarget();
-        if (usage === 'continuation' && sections.length < target && !analysis.tooLong && !analysis.issue.blocking && !formalIssue) {
-          importPlan = '将导入前 ' + sections.length + ' 章作为已写正文，从第 ' + (sections.length + 1) + ' 章继续写；计划共 ' + target + ' 章。';
-        } else if (usage === 'reference' && !analysis.tooLong && !analysis.issue.blocking) {
-          note = '范本参考不算已写章节，仍按 ' + target + ' 章从第一章规划。';
-        }
-      }
-      if (recognizedSummary) recognizedSummary.textContent = summary;
-      if (recognizedNote) recognizedNote.innerHTML = escape(note) + (importPlan ? ' <span data-material-import-plan>' + escape(importPlan) + '</span>' : '');
-      if (recognizedAnomalies) {
-        const anomalies = analysis.anomalies || [];
-        recognizedAnomalies.innerHTML = anomalies.length ? '<ul class="material-anomalies">' + anomalies.map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul>' : '';
-      }
-      let listHtml = '';
-      if (sections.length) {
-        listHtml = '<ol class="material-section-list">' + sections.map((section, index) => {
-          const tail = section.tail && section.tail !== section.head ? ' … ' + section.tail : '';
-          return '<li data-material-section="' + index + '"><strong>' + escape(section.title) + '</strong><span class="material-section-meta">' + section.chars + ' 字</span><p class="material-section-peek">' + escape(section.head) + escape(tail) + '</p></li>';
-        }).join('') + '</ol>';
-        if (sections.length > 40) listHtml += '<p class="recognized-note">共 ' + sections.length + ' 项，明细可在上方框内滚动查看。</p>';
-      }
-      if (sectionDetails) {
-        sectionDetails.innerHTML = listHtml;
-        sectionDetails.hidden = !(previewOpen && sections.length);
-      }
-      if (detailsToggle) {
-        detailsToggle.hidden = !sections.length;
-        detailsToggle.textContent = previewOpen ? '收起章节明细' : '查看' + unit + '明细';
-        detailsToggle.setAttribute('aria-expanded', previewOpen ? 'true' : 'false');
-      }
-    }
-
-    const blocking = Boolean(normalized && (analysis.tooLong || analysis.issue.blocking || formalIssue));
-    if (outcome) {
-      if (!normalized || blocking) {
-        outcome.hidden = true;
-        outcome.textContent = '';
-      } else {
-        let text = '';
-        if (kind === 'manuscript' && usage === 'continuation') {
-          text = formal
-            ? '创建后前 ' + (analysis.sections?.length ?? 0) + ' 章直接写入作品并锁定（AI 不会重写），其余章节后续规划。'
-            : '创建后还需要在弹窗里确认如何导入已有正文。';
-        } else if (kind === 'manuscript') {
-          text = formal ? '创建后不会导入章节；仍按计划总章数从第一章规划和生成。' : '创建后进入作品信息；只作参考，不导入章节。';
-        } else if (kind === 'script') {
-          text = formal ? '创建后进入写作准备；剧本只作准备依据（不承诺逐场忠实改编），AI 会分批参考摘要和相关原文片段。' : '创建后进入作品信息；可用来生成起步方案，你确认后才写入。';
-        } else {
-          text = formal ? '创建后进入写作准备；这份大纲会在生成写作计划时参考（AI 分批收到摘要和相关片段）。' : '创建后进入作品信息；这份大纲可用来生成起步方案，你确认后才写入。';
-        }
-        outcome.textContent = text;
-        outcome.hidden = false;
-      }
-    }
-    syncMaterialMeta();
-  }
-
   function updateChrome() {
     const seq = stepSequence();
     if (!seq.includes(step)) step = seq[0];
@@ -1604,7 +2049,7 @@ function showProjectEditor(book) {
     const counter = dialog.querySelector('[data-step-counter]');
     if (counter) counter.textContent = '第 ' + number + ' 步，共 ' + seq.length + ' 步';
     if (backBtn) backBtn.hidden = number === 1;
-    if (nextBtn) nextBtn.textContent = step === 'mode' ? (materialOn && materialAllowed() ? '下一步：填写已有内容' : '下一步') : step === 'material' ? '下一步' : '新建作品';
+    if (nextBtn) nextBtn.textContent = step === 'mode' ? (materialOn && materialAllowed() ? '下一步：带入已有内容' : '下一步') : step === 'material' ? '下一步' : '新建作品';
     syncInfoFields();
   }
   function goStep(key, { focus = true, errors = null } = {}) {
@@ -1618,7 +2063,7 @@ function showProjectEditor(book) {
     if (errors) { showErrors(errors); return; }
     if (!focus) return;
     if (step === 'mode') modeCards.find((radio) => radio.checked)?.focus({ preventScroll: true });
-    else if (step === 'material') materialKinds.find((radio) => radio.checked)?.focus({ preventScroll: true });
+    else if (step === 'material') { const first = intakeRoot?.querySelector('[data-mi-intake], #create-material-text'); if (first) first.focus({ preventScroll: true }); else materialKinds.find((radio) => radio.checked)?.focus({ preventScroll: true }); }
     else fieldInputs.title?.focus({ preventScroll: true });
   }
   const applyMode = (nextMode) => {
@@ -1627,7 +2072,7 @@ function showProjectEditor(book) {
     if (!materialAllowed()) materialOn = false;
     clearErrors();
     syncModeStep();
-    renderMaterial();
+    renderIntake();
     updateChrome();
   };
   modeCards.forEach((radio) => radio.addEventListener('change', () => {
@@ -1649,34 +2094,28 @@ function showProjectEditor(book) {
     materialOn = materialToggle.checked && materialAllowed();
     if (!materialOn) materialToggle.checked = false;
     clearErrors();
-    renderMaterial();
+    renderIntake();
     updateChrome();
   });
   materialKinds.forEach((radio) => radio.addEventListener('change', () => {
     radio.dataset.touched = '1';
     materialUsages.forEach((item) => { item.checked = item.value === 'continuation'; });
-    if (usageAck) usageAck.checked = false;
-    previewOpen = false;
-    ['materialText', 'materialSummary', 'usageAck', 'warningAck'].forEach((key) => clearFieldError(key));
-    renderMaterial();
+    intake.error = ''; intake.emptyError = false;
+    ['materialText', 'materialSummary'].forEach((key) => clearFieldError(key));
+    resetAiState(true);
+    renderIntake();
   }));
   materialUsages.forEach((radio) => radio.addEventListener('change', () => {
-    if (usageAck) usageAck.checked = false;
-    ['materialText', 'materialSummary', 'usageAck', 'warningAck'].forEach((key) => clearFieldError(key));
-    renderMaterial();
+    intake.error = '';
+    ['materialText', 'materialSummary'].forEach((key) => clearFieldError(key));
+    resetAiState(true);
+    renderIntake();
   }));
-  materialText?.addEventListener('input', () => {
-    clearFieldError('materialText');
-    renderMaterial();
-  });
   materialSummary?.addEventListener('input', () => clearFieldError('materialSummary'));
-  usageAck?.addEventListener('change', () => clearFieldError('usageAck'));
-  warningAck?.addEventListener('change', () => clearFieldError('warningAck'));
-  detailsToggle?.addEventListener('click', () => { previewOpen = !previewOpen; renderMaterial(); });
   summaryToggle?.addEventListener('click', () => {
-    summaryOpen = !summaryOpen;
-    renderMaterial();
-    if (summaryOpen) {
+    materialSummaryOpen = !materialSummaryOpen;
+    renderIntake();
+    if (materialSummaryOpen) {
       materialSummary?.focus({ preventScroll: true });
       materialSummary?.scrollIntoView({ block: 'nearest' });
     }
@@ -1684,10 +2123,42 @@ function showProjectEditor(book) {
   materialDrop?.addEventListener('click', () => {
     materialOn = false;
     if (materialToggle) materialToggle.checked = false;
+    intake.error = ''; intake.emptyError = false;
+    resetAiState(false);
     clearErrors();
     syncModeStep();
-    renderMaterial();
+    renderIntake();
     goStep('info');
+  });
+  intakeRoot?.addEventListener('click', (event) => {
+    const intakeBtn = event.target.closest('[data-mi-intake]');
+    if (intakeBtn) { chooseIntake(intakeBtn.dataset.miIntake); return; }
+    const act = event.target.closest('[data-mi-action]');
+    if (act) { handleIntakeAction(act.dataset.miAction, act.dataset.id || '', act.dataset.line ? Number(act.dataset.line) : null, act); return; }
+  });
+  intakeRoot?.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target.matches('[data-mi-file-input]')) { const file = target.files && target.files[0]; target.value = ''; if (file) void handleFile(file); return; }
+    if (target.matches('[data-mi-owner]')) { setOwner(target.dataset.miOwner, Number(target.value)); return; }
+    if (target.matches('[data-mi-preface]')) { pushSplitHistory(); intake.prefaceMode = target.value === 'merge' ? 'merge' : 'exclude'; touchSplit(); renderIntake(); return; }
+    if (target.matches('[data-mi-encoding-select]')) { intake.encodingChoice = target.value; return; }
+    if (target.matches('[data-mi-line-target]')) { intake.lineTarget = target.value; return; }
+    if (target.matches('[data-mi-title]')) { const seg = intake.aiResult?.segments.find((item) => item.id === target.dataset.miTitle); if (seg) { const value = target.value.trim(); if (value) { seg.title = value; seg.titleEdited = true; seg.adjusted = true; touchSplit(); } renderIntake(); } return; }
+  });
+  intakeRoot?.addEventListener('input', (event) => {
+    const target = event.target;
+    if (target.id === 'create-material-text') { handleContentInput(target.value); return; }
+    if (target.matches('[data-mi-rejudge-input]')) { intake.rejudgeText = target.value; return; }
+    if (target.matches('[data-mi-title]')) { const seg = intake.aiResult?.segments.find((item) => item.id === target.dataset.miTitle); if (seg && target.value.trim()) { seg.title = target.value.trim(); seg.titleEdited = true; seg.adjusted = true; touchSplit(); } return; }
+  });
+  intakeRoot?.addEventListener('dragover', (event) => { if (!event.target.closest?.('[data-mi-dropzone]')) return; event.preventDefault(); event.target.closest('[data-mi-dropzone]').classList.add('is-over'); });
+  intakeRoot?.addEventListener('dragleave', (event) => { event.target.closest?.('[data-mi-dropzone]')?.classList.remove('is-over'); });
+  intakeRoot?.addEventListener('drop', (event) => {
+    const zone = event.target.closest?.('[data-mi-dropzone]');
+    if (!zone) return;
+    event.preventDefault(); zone.classList.remove('is-over');
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void handleFile(file);
   });
   changeMode?.addEventListener('click', () => goStep('mode'));
   backBtn?.addEventListener('click', () => {
@@ -1824,8 +2295,7 @@ function showProjectEditor(book) {
     if (step === 'material') {
       event.preventDefault();
       event.stopPropagation();
-      const errors = collectMaterialErrors();
-      if (Object.keys(errors).length) { showErrors(errors); return; }
+      if (!advanceMaterialStep()) return;
       goStep('info');
       return;
     }
@@ -1837,11 +2307,12 @@ function showProjectEditor(book) {
       return;
     }
     if (materialOn && materialAllowed()) {
-      const materialErrors = collectMaterialErrors();
-      if (Object.keys(materialErrors).length) {
+      clearFieldError('materialText'); clearFieldError('materialSummary');
+      if (!advanceMaterialStep()) {
         event.preventDefault();
         event.stopPropagation();
-        goStep('material', { errors: materialErrors });
+        goStep('material');
+        advanceMaterialStep();
         return;
       }
     }
@@ -1849,7 +2320,7 @@ function showProjectEditor(book) {
   });
 
   syncModeStep();
-  renderMaterial();
+  renderIntake();
   goStep('mode');
 }
 function showMaterialView(book) {
@@ -1984,13 +2455,13 @@ function formalBatchLabel(batch) {
 }
 
 // 走同一批次序列：chain=false 只跑一批（保留的退路），chain=true 跑到没有下一批并自动应用计划。
-// 任一批失败、调用上限触顶或暂停都立刻停下：已保存的候选留在本地，现场写进 production.preparation。
+// 任一批失败或暂停都立刻停下：已保存的候选留在本地，现场写进 production.preparation。
 async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const p = book.production;
   if (!isFormal(book) || closing || formalJob || (!restart && formalCanDraft(book))) return;
   const total = formalProgress(book).total;
   let batch = restart ? { kind: 'story' } : nextFormalBatch(book);
-  if (!batch || p.usedCalls >= p.callLimit) return;
+  if (!batch) return;
   const controller = new AbortController();
   const started = new Date().toISOString();
   const now = () => new Date().toISOString();
@@ -2015,13 +2486,13 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   const previousTask = !restart && state.task?.label === formalChainLabel ? state.task : null;
   const initialIndex = formalProgress(book).done + 1;
   const initialPhase = '第 ' + initialIndex + '/' + total + ' 批 · ' + formalBatchLabel(batch) + ' · 正在调用模型';
-  const progressOf = (index, done, batchStartedAt, calls = p.usedCalls) => ({ batchIndex: index, batchTotal: total, done, total, callsUsed: calls, callLimit: p.callLimit, batchStartedAt });
+  const progressOf = (index, done, batchStartedAt, calls = p.usedCalls) => ({ batchIndex: index, batchTotal: total, done, total, callsUsed: calls, batchStartedAt });
   const syncPrep = (phase, index, done, batchStartedAt, stage) => {
     if (formalJob === job) { job.stage = stage; job.batchStartedAt = batchStartedAt; }
     if (prepTask) touchTask(prepTask.id, { phase, progress: progressOf(index, done, batchStartedAt, p.usedCalls) });
   };
   state.task = { ...beginTask({ label: formalChainLabel, phase: initialPhase, at: started }),
-    startedAt: previousTask?.startedAt ?? started, steps: previousTask?.steps ?? [], stepLimit: 2 * p.callLimit + total, detailLimit: Infinity };
+    startedAt: previousTask?.startedAt ?? started, steps: previousTask?.steps ?? [], stepLimit: Infinity, detailLimit: Infinity };
   let prepTask = null;
   const previousPrep = taskEntries.find(item => item.kind === 'formal-prepare' && item.projectId === book.id && ['failed', 'paused', 'cancelled'].includes(item.status));
   const initialProgress = progressOf(initialIndex, formalProgress(book).done, started);
@@ -2067,7 +2538,6 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     };
     for (;;) {
       if (controller.signal.aborted) stop('paused', 'cancelled');
-      if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
       const request = nextFormalRequest(book), segment = request.kind === 'segments';
       const index = formalProgress(book).done + 1;
       const label = '第 ' + index + '/' + total + ' 批 · ' + formalBatchLabel(request);
@@ -2075,14 +2545,13 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       let response, inspectedReply, spent, charged, snapshot;
       for (;;) {
         if (controller.signal.aborted) stop('paused', 'cancelled');
-        if (p.usedCalls >= p.callLimit) stop('blocked', 'budget');
         const waiting = retryKind === 'invalid' ? ' · 响应无法读取，正在同线路自动重试（第 ' + (retried + 1) + ' 次，已计入调用）'
           : retryKind === 'format' ? ' · 按校验错误让模型修正本次输出（第 ' + (retried + 1) + ' 次，已计入调用）' : '';
         const stage = '正在调用模型';
         const phase = label + ' · ' + stage + waiting;
         state.task = taskNote(state.task, { at: now(), phase });
-        const budgetProblem = formalInputProblem(book, request);
-        if (budgetProblem) stop('blocked', 'budget', budgetProblem);
+        const inputProblem = formalInputProblem(book, request);
+        if (inputProblem) stop('blocked', 'operation', inputProblem);
         spent = p.usedCalls;
         p.attempt = { id: id(), batch: request, used: ++p.usedCalls, ...(batchErrors.length && { errors: batchErrors }) };
         charged = p.attempt;
@@ -2104,7 +2573,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
             break;
           }
           if (isInvalidResponseFailure(error)) {
-            if (retried < 2 && p.usedCalls < p.callLimit) { retried += 1; retryKind = 'invalid'; batchErrors = []; continue; }
+            if (retried < 2) { retried += 1; retryKind = 'invalid'; batchErrors = []; continue; }
             if (retried > 0) error.authorDetail = [error.authorDetail, '已自动重试 ' + retried + ' 次仍失败。'].filter(Boolean).join('；');
           }
           throw error;
@@ -2141,7 +2610,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
           await save(() => { p.pendingPlan = candidate; p.attempt = charged; });
           const doneNow = formalProgress(book).done;
           lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
-          state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
+          state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + ' 次', startedAt: batchStartedAt });
           batchStartedAt = state.task.lastAt || now();
           if (formalJob === job) job.batchStartedAt = batchStartedAt;
           continue;
@@ -2160,7 +2629,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         else p.pendingPlan.status = 'review';
       }
       const usedAfter = p.usedCalls;
-      // 保存失败时回到上一次真正落盘的状态（保留已发生的模型调用额度），不留下半有效状态。
+      // 保存失败时回到上一次真正落盘的状态（保留已发生的模型调用次数），不留下半有效状态。
       await save(() => {
         for (const key of Object.keys(book)) if (!Object.hasOwn(beforeBatch, key)) delete book[key];
         Object.assign(book, beforeBatch);
@@ -2169,7 +2638,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
       if (appliedNow) appliedInfo = appliedNow;
       const doneNow = formalProgress(book).done;
       lastCompletedLabel = '第 ' + doneNow + '/' + total + ' 批 · ' + formalBatchLabel(request);
-      state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + '/' + p.callLimit, startedAt: batchStartedAt });
+      state.task = taskStep(state.task, { at: now(), label: lastCompletedLabel, detail: '调用 ' + p.usedCalls + ' 次', startedAt: batchStartedAt });
       batchStartedAt = state.task.lastAt || now();
       if (formalJob === job) job.batchStartedAt = batchStartedAt;
       batch = nextFormalBatch(book);
@@ -2184,7 +2653,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     }
     if (!chain) {
       if (p.preparation?.state === 'running') { delete p.preparation; await save(() => {}).catch(() => {}); }
-      finishDone('已保存「' + lastCompletedLabel + '」，调用 ' + p.usedCalls + '/' + p.callLimit + '。', '本批已保存。'); return;
+      finishDone('已保存「' + lastCompletedLabel + '」，调用 ' + p.usedCalls + ' 次。', '本批已保存。'); return;
     }
     const planErrors = validateFormalPlan(book);
     if (planErrors.length) {
@@ -2238,13 +2707,13 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
   }
 }function confirmFormalChain() {
   const book = project(), p = book.production;
-  const decision = capabilityPolicy('production-chain', capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit }), 'confirm');
+  const decision = capabilityPolicy('production-chain', capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true }), 'confirm');
   if (!decision.allowed) { if (decision.message) notice(decision.message); return; }
   if (!nextFormalRequest(book)) return;
   void runFormalBatches(book, { chain: true });
 }function confirmFormal(action) {
   const book = project(), p = book.production;
-  const state = capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true, budgetSpent: p?.usedCalls >= p?.callLimit });
+  const state = capabilityState(book, null, { closing, ...taskFlags(book), hasBatch: true });
   const name = 'production-' + action;
   const opening = capabilityPolicy(name, state, 'confirm');
   if (!opening.allowed) { if (opening.message) notice(opening.message); return; }
@@ -2277,7 +2746,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
     showDialog('追加章节到原作品', dialogCopy(`会扩大《${escape(book.title)}》的目标章数，并生成新章和新计划。`, [
       tail ? escape(chapterLabel(book, tail.id)) + (tail.state === '已完成' ? '已完成。' : '尚未完成，需先完成尾章。') : '没有尾章。',
       '旧正文、原有章节和已应用的写作计划不变；取消不影响旧作。',
-      `全作上限 ${p.callLimit} 次，已用 ${p.usedCalls} 次；触顶暂停，不自动扩额。`,
+      `已用调用 ${p.usedCalls} 次；继续生成按实际调用统计。`,
     ], header + `<p>尾章：${tail?.state === '已完成' ? '正文 v' + tail.version : '尚无正文'} · 开放伏笔 ${open.length} 条 · 已确认事实 ${(book.facts ?? []).length} 条</p>`) + '<label>追加章数<input name="count" type="number" min="1" max="80" value="1" required></label><label>续篇目的<textarea name="purpose" rows="2" maxlength="2000" placeholder="例如：接住航标员的下落，收束旧线索。"></textarea></label>', async (values) => {
       if (project() !== book || formalJob || closing) throw new Error('作品已变化，请重新确认。');
       const count = Number(values.get('count'));
@@ -2305,7 +2774,6 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         await save(() => {});
         let batch, errors = [], formatRetries = 0;
         while ((batch = nextAppendBatch(book))) {
-          if (p.usedCalls >= p.callLimit) throw failureError('budget');
           const live = book.production.append;
           if (task) touchTask(task.id, { phase: appendPhase(batch, live), progress: appendProgress(book, live) });
           let parsedReply, skipBatch = false;
@@ -2323,7 +2791,6 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
           };
           for (let responseTry = 1;; responseTry++) {
             if (controller.signal.aborted) throw failureError('cancelled');
-            if (p.usedCalls >= p.callLimit) throw failureError('budget');
             const attempt = { id: id(), batch, used: ++p.usedCalls, ...(errors.length && { errors }) };
             p.attempt = attempt;
             await save(() => {});
@@ -2340,7 +2807,7 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
                 skipBatch = true;
                 break;
               }
-              if (isInvalidResponseFailure(error) && responseTry <= 2 && p.usedCalls < p.callLimit) continue;
+              if (isInvalidResponseFailure(error) && responseTry <= 2) continue;
               if (isInvalidResponseFailure(error) && responseTry > 1) {
                 error.authorDetail = [error.authorDetail, '已自动重试 ' + (responseTry - 1) + ' 次仍失败。'].filter(Boolean).join('；');
               }
@@ -2423,7 +2890,7 @@ async function confirmWriting(action, key, data) {
   if (action === 'write-pause') {
     const job = formalJob;
     const active = book.chapters.find(c => c.id === batch.chapterIds[batch.cursor]);
-    modal('暂停正文生成', dialogCopy(`会暂停${escape(chapterLabel(book, active.id))}的正文生成。`, [`不会再预留调用；已发出的调用可能计费。当前 ${batch.usedCalls}/${batch.callLimit} 次。`], header + '<ul>' + target(active) + '</ul>'), () => {
+    modal('暂停正文生成', dialogCopy(`会暂停${escape(chapterLabel(book, active.id))}的正文生成。`, [`已发出的调用可能计费。当前已调用 ${batch.usedCalls} 次。`], header + '<ul>' + target(active) + '</ul>'), () => {
       if (formalJob !== job || p.writingBatch !== batch) throw new Error('批次已结束。');
       job.controller.abort(); return false;
     });
@@ -2435,10 +2902,9 @@ async function confirmWriting(action, key, data) {
     const start = async (count) => {
       try {
         guard();
-        const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor), skippedIds: [], callLimit: batch.callLimit - batch.usedCalls, perChapterLimit: batch.perChapterLimit } : rangeBudget(book, current?.id, action, count);
+        const budget = resume ? { chapterIds: batch.chapterIds.slice(batch.cursor) } : rangeBudget(book, current?.id, action, count);
         if (!budget.chapterIds.length) throw new Error('所选范围没有可生成章节。');
-        if (budget.callLimit <= 0) throw new Error('剩余额度不足，请重新发起新一批生成。');
-        await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, callLimit:budget.callLimit, chapterUsed:0, perChapterLimit:budget.perChapterLimit, parts:[], rewrite:action === 'rewrite' }, label);
+        await startFormalWriting(book, resume ? batch : { id:id(), planVersion:p.planVersion, chapterIds:budget.chapterIds, cursor:0, state:'running', usedCalls:0, chapterUsed:0, parts:[], rewrite:action === 'rewrite' }, label);
       } catch (error) { notice(error.message); }
     };
     if (action === 'range') showDialog('预览范围', dialogCopy(`从${escape(chapterLabel(book, current.id))}起选择要连续生成的章数。`, [], header) + '<label>连续生成章数<input name="count" type="number" min="1" max="' + (book.chapters.length - chapterNumber(book, current.id) + 1) + '" value="' + (data?.count ?? 2) + '" required></label>', values => { void start(Number(values.get('count'))); return false; });
@@ -2492,9 +2958,9 @@ async function confirmWriting(action, key, data) {
     let task = null;
     try {
       await save(() => { current.handoffAttempt = attempt; });
-      task = pushTask({ kind: 'handoff', action: '重新提取事实与角色状态', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: '正在等模型返回', target: { view: 'write', chapterId: current.id, dock: 'context' }, source: { type: 'handoff', id: attempt.id }, capabilities: { cancel: true, jump: { label: '查看角色状态' } }, handlers: { cancel: (t) => { if (activeHandoff?.taskId === t.id && formalJob) formalJob.controller.abort(); } }, dedupeKey: 'handoff:' + book.id + ':' + current.id });
+      task = pushTask({ kind: 'handoff', action: '安排AI重读', projectId: book.id, projectTitle: book.title, chapterId: current.id, chapterLabel: chapterLabel(book, current.id), phase: 'AI 正在重读本章…', target: { view: 'write', chapterId: current.id, dock: 'context' }, source: { type: 'handoff', id: attempt.id }, capabilities: { cancel: true, jump: { label: '查看角色状态' } }, handlers: { cancel: (t) => { if (activeHandoff?.taskId === t.id && formalJob) formalJob.controller.abort(); } }, dedupeKey: 'handoff:' + book.id + ':' + current.id });
       activeHandoff = { taskId: task.id, projectId: book.id, chapterId: current.id, controller };
-      notice('已开始：重新提取第 ' + chapterNumber(book, current.id) + ' 章事实与角色状态');
+      notice('已开始：安排AI重读第 ' + chapterNumber(book, current.id) + ' 章');
       if (here()) render(); else syncFormalChrome();
       const result = await generate('formal-handoff', { projectId:book.id, chapterId:current.id, attemptId:attempt.id }, controller.signal);
       if (controller.signal.aborted || current.handoffAttempt !== attempt || writingFingerprint(formalHandoffInput(book,current)) !== attempt.fingerprint) throw failureError('stale');
@@ -2502,7 +2968,7 @@ async function confirmWriting(action, key, data) {
       await save(() => { applyFormalHandoff(book,current,review); });
       const summary = handoffSummary(review);
       settleTask(task.id, { status: 'done', result: { summary } });
-      notice('重新提取完成：' + summary);
+      notice('AI 重读完成：' + summary);
     } catch (error) {
       const aborted = controller.signal.aborted;
       const code = aborted ? 'cancelled' : error.failureCode;
@@ -2522,15 +2988,15 @@ function confirmImportedHandoff() {
   if (!decision.allowed) { if (decision.message) notice(decision.message); return; }
   const pending = importedHandoffPending(book);
   if (!pending.length) { notice('已导入章节的事实与交接已提取。'); return; }
-  const perChapterLimit = 2, callLimit = pending.length * perChapterLimit;
-  void runImportedHandoffs(book, pending.map((chapter) => chapter.id), { perChapterLimit, callLimit });
-}async function runImportedHandoffs(book, chapterIds, { perChapterLimit, callLimit }) {
+  const perChapterLimit = 2;
+  void runImportedHandoffs(book, pending.map((chapter) => chapter.id), { perChapterLimit });
+}async function runImportedHandoffs(book, chapterIds, { perChapterLimit }) {
   const controller = new AbortController();
   const workspace = db;
   const here = () => db === workspace && project() === book;
   const job = formalJob = { controller, workspace, book, projectId: book.id, kind: 'imported-handoff' };
   const p = book.production;
-  const record = p.importedHandoff = { id: id(), chapterIds: [...chapterIds], cursor: 0, state: 'running', usedCalls: 0, callLimit, perChapterLimit, at: new Date().toISOString() };
+  const record = p.importedHandoff = { id: id(), chapterIds: [...chapterIds], cursor: 0, state: 'running', usedCalls: 0, perChapterLimit, at: new Date().toISOString() };
   let task = null;
   let checkpoint = structuredClone(book);
   const save = async () => {
@@ -2549,12 +3015,11 @@ function confirmImportedHandoff() {
     await save();
     for (let i = 0; i < chapterIds.length; i++) {
       if (controller.signal.aborted) { record.state = 'paused'; record.reason = '已取消'; break; }
-      if (record.usedCalls >= record.callLimit) { record.state = 'paused'; record.reason = '本次提取预算已用尽。'; break; }
       const chapter = book.chapters.find((item) => item.id === chapterIds[i]);
       if (!chapter) { record.state = 'failed'; record.reason = '待提取章节已不存在。'; break; }
       if (handoffCurrent(book, chapter)) { record.cursor = i + 1; await save(); continue; }
       let ok = false, lastMessage = '';
-      for (let tries = 0; tries < record.perChapterLimit && record.usedCalls < record.callLimit; tries++) {
+      for (let tries = 0; tries < record.perChapterLimit; tries++) {
         if (controller.signal.aborted) break;
         let input;
         try { input = formalHandoffInput(book, chapter); }
@@ -2584,7 +3049,7 @@ function confirmImportedHandoff() {
           record.state = 'failed';
           record.reason = lastMessage;
           await save().catch(() => {});
-          if (tries + 1 < record.perChapterLimit && record.usedCalls < record.callLimit) { record.state = 'running'; delete record.reason; continue; }
+          if (tries + 1 < record.perChapterLimit) { record.state = 'running'; delete record.reason; continue; }
           break;
         }
       }
@@ -2601,7 +3066,7 @@ function confirmImportedHandoff() {
     await save().catch(() => {});
     if (record.state === 'done') {
       const issues = importedHandoffIssues(book).length;
-      const summary = '已提取 ' + record.chapterIds.length + ' 章；调用 ' + record.usedCalls + '/' + record.callLimit + ' 次' + (issues ? '，仍有 ' + issues + ' 项必需交接待作者核对。' : '。');
+      const summary = '已提取 ' + record.chapterIds.length + ' 章；调用 ' + record.usedCalls + ' 次' + (issues ? '，仍有 ' + issues + ' 项必需交接待作者核对。' : '。');
       settle('done', summary);
       notice('已导入正文事实提取完成：' + summary);
     } else {
@@ -2905,10 +3370,9 @@ function selectProject(key) {
   const recorded = current.lastChapterId ?? (db.projectId === key ? db.chapterId : '');
   db.projectId = key;
   db.chapterId = current.chapters.find((item) => item.id === recorded)?.id ?? current.chapters[0]?.id ?? '';
-  directoryOpen = false;
   directoryQuery = '';
   resultTab = '';
-  editingChapter = '';
+  manuscriptSessionDirty = false;
   const bookmark = bookmarks.get(current);
   view = 'workbench';
   dock = '';
@@ -2917,12 +3381,15 @@ function selectProject(key) {
   prepGroup = '';
   prepDrawer = null;
   prepDrawerTrigger = null;
-  wbGroup = 'outline';
+  wbMode = 'body';
+  wbOpenGroups = new Set(['outline', 'world']);
+  wbActiveGroup = 'outline';
+  wbBookmarkLock = '';
   wbArchiveOpen = false;
-  wbPrepOpen = false;
   wbConsoleOpen = false;
   wbDraft = null;
   wbDirty = false;
+  wbSavedJustNow = false;
   reviewMode = false;
   reviewState = null;
   resetReviewUi(reviewUi);
@@ -2952,7 +3419,9 @@ function bookmarkWorkbench() {
 
 async function openProject(key, target) {
   const book = target?.projects.find((item) => item.id === key);
-  if (!book || !await beginSwitch()) return;
+  if (!book) return;
+  if (wbDirtyBlock('有未保存的写作准备修改，请先点「保存修改」再切换作品。')) return false;
+  if (!await beginSwitch()) return;
   const prior = db;
   const pointers = { projectId: target.projectId, chapterId: target.chapterId };
   try {
@@ -2982,9 +3451,8 @@ async function openProject(key, target) {
 
 function openChapter(key) {
   if (!chapterNumber(project(), key)) return;
-  if (key !== db.chapterId) { editorMemory = null; editingChapter = ''; resetReviewUi(reviewUi); }
+  if (key !== db.chapterId) { editorMemory = null; manuscriptSessionDirty = false; wbSavedJustNow = false; resetReviewUi(reviewUi); }
   db.chapterId = key;
-  directoryOpen = false;
   view = 'workbench';
 }
 
@@ -3079,39 +3547,114 @@ async function developerTraces(latest = false) {
   apply();
 }
 
-const clearScopes = {
-  all: ['清除整个数据', '删除纸间数据目录内的所有普通与开发者数据，包括作品、规则、密钥、设置、缓存及调试记录。开发版同时删除仓库根目录的 .env。建议先导出备份。'],
-  normal: ['清除正常模式数据', '删除本机作品、试用作品及其调用记录、章节、批注、规则、设置、密钥、线路配置及常规缓存；开发版也删除仓库根目录的 .env。开发者设置和调用记录会保留。调试记录含发送给模型的正文片段；本操作不会删除这些文字。如需删除，另用「清除开发者模式数据」。建议先导出备份。'],
-  developer: ['清除开发者模式数据', '删除本机调试数据以及隔离的试用作品，开发者模式回到默认开启。手工作品、其规则、密钥和线路配置不受影响。'],
-};
+function advancedRoot() {
+  return dialog.open && dialog.dataset.advanced === '1' ? dialog.querySelector('[data-advanced-root]') : null;
+}
+
+function syncAdvancedDataToggle() {
+  const root = advancedRoot();
+  if (!root) return;
+  const body = root.querySelector('#adv-data-body');
+  const toggle = root.querySelector('[data-action="toggle-data-manage"]');
+  const label = root.querySelector('[data-data-toggle-label]');
+  if (!body || !toggle) return;
+  body.hidden = !advancedDataOpen;
+  toggle.setAttribute('aria-expanded', advancedDataOpen ? 'true' : 'false');
+  if (label) label.textContent = advancedDataOpen ? '收起选项' : '管理清除选项';
+}
+
+function dialogFocusable(container) {
+  if (!container) return [];
+  return [...container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+    .filter((node) => !node.closest('[hidden]') && !node.closest('[inert]') && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden');
+}
+
+function trapDialogFocus(event, container) {
+  if (event.key !== 'Tab') return;
+  const items = dialogFocusable(container);
+  if (!items.length) { event.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey) {
+    if (active === first || !container.contains(active)) { event.preventDefault(); last.focus({ preventScroll: true }); }
+  } else if (active === last || !container.contains(active)) {
+    event.preventDefault(); first.focus({ preventScroll: true });
+  }
+}
+
+function closeClearConfirm() {
+  const root = advancedRoot();
+  const layer = root?.querySelector('[data-clear-confirm]');
+  const panel = root?.querySelector('.adv-panel');
+  if (!root || !layer || !panel || layer.hidden) return;
+  const scope = clearConfirmScope;
+  layer.hidden = true;
+  layer.replaceChildren();
+  panel.inert = false;
+  panel.removeAttribute('inert');
+  panel.removeAttribute('aria-hidden');
+  clearConfirmScope = '';
+  delete dialog.dataset.clearConfirmScope;
+  const restore = (scope && root.querySelector('[data-action="clear-data"][data-value="' + scope + '"]')) || root.querySelector('[data-action="toggle-data-manage"]');
+  restore?.focus({ preventScroll: true });
+}
+
+function openClearConfirm(scope) {
+  if (!canClearData || !Object.hasOwn(clearScopes, scope) || (scope === 'developer' && !developerMode)) return;
+  const root = advancedRoot();
+  const layer = root?.querySelector('[data-clear-confirm]');
+  const panel = root?.querySelector('.adv-panel');
+  if (!root || !layer || !panel) return;
+  layer.innerHTML = clearConfirmHtml(scope);
+  layer.hidden = false;
+  clearConfirmScope = scope;
+  dialog.dataset.clearConfirmScope = scope;
+  panel.inert = true;
+  panel.setAttribute('inert', '');
+  panel.setAttribute('aria-hidden', 'true');
+  const input = layer.querySelector('#clear-confirm-input');
+  const submit = layer.querySelector('[data-action="clear-data-submit"]');
+  if (submit) submit.disabled = true;
+  input?.focus({ preventScroll: true });
+}
 
 async function modelSettings() {
   if (!desktop) return;
   const { gateways = [], models = [], service = '', source, account } = await modelCatalog();
   const cloudProblem = modelConnection.cloud && modelConnection.cloud.mode !== 'live' ? modelConnection.cloud.reason : '';
-  const modelList = models.length
-    ? `<div class="route-settings">${models.map((item) => `<div><strong>${escape(item.name)} · ${escape(item.model)}</strong><p>服务端模型 ${escape(item.id)}${item.service ? ' · ' + escape(item.service) : ''}</p></div>`).join('')}</div>`
-    : '';
-  const accountBlock = account
-    ? `<p>来源：云端线路 · 账号 ${escape(account.username)}</p><p>云端服务：<code>${escape(service)}</code></p>${modelList || '<p>服务端还没有返回启用的模型。</p>'}<div class="row-actions">${button('退出云端账号', 'cloud-logout', { style: 'ghost' })}</div>`
-    : `<p>来源：${source === 'cloud' ? '云端线路（未登录）' : '本机密钥'}</p><p>云端服务：<code>${escape(service || '未配置')}</code></p><label>云端服务地址<input name="cloud-server" value="${escape(service || '')}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"></label><label>用户名<input name="cloud-username" maxlength="32" autocomplete="username" spellcheck="false"></label><label>密码<input name="cloud-password" type="password" maxlength="200" autocomplete="current-password"></label><div class="row-actions">${button('登录云端线路', 'cloud-login', { style: 'toolbar' })}</div><p>登录后使用云端下发的模型密钥；不登录也可以继续写作。</p>${modelList}`;
+  const wasAdvanced = dialog.open && dialog.dataset.advanced === '1';
+  if (!wasAdvanced) advancedDataOpen = false;
   const currentVersion = updateState?.currentVersion ?? '';
   const versionLine = updateVersionLine();
-  const updateSupported = updateState?.state !== 'unsupported';
-  showDialog('高级设置', `${modelConnection.mode !== 'live' ? '<p class="warning">模型设置里没有可用模型，无法生成。</p>' : ''}<p>线路：${gateways.map((item) => escape(item.name) + ' <code>' + escape(item.baseUrl) + '</code>').join(' · ')}</p><p>请在「模型设置」里设置本机密钥和岗位模型。</p>${accountBlock}${cloudProblem ? `<p class="warning">云端服务：${escape(cloudProblem)}</p>` : ''}<label class="developer-toggle"><span><input id="developer-mode" type="checkbox" ${developerMode ? 'checked' : ''}> 开发者模式</span><small>开启后将创作上下文与回包保存在本机；关闭后停止写入，不删除旧记录。</small></label>${developerMode ? `<div class="row-actions">${button('查看模型调用记录', 'model-traces', { style: 'toolbar' })}${button('运行环境', 'developer-runtime', { style: 'toolbar' })}</div>` : ''}${canClearData ? ['all', 'normal', ...(developerMode ? ['developer'] : [])].map((scope) => button(clearScopes[scope][0], 'clear-data', { value: scope, style: 'ghost' })).join('') : ''}<div class="update-settings-row"><div class="update-settings-copy"><p>当前版本 <code>${escape(currentVersion)}</code></p><p class="update-notes" data-update-cloud${versionLine ? '' : ' hidden'}>${escape(versionLine)}</p></div>${updateSupported ? button('检查更新', 'update-check', { style: 'toolbar' }) : ''}</div>`);
+  dialog.innerHTML = advancedSettingsHtml({
+    modelConnection, gateways, models, service, source, account, cloudProblem,
+    developerMode, canClearData, currentVersion, versionLine, updateState, dataOpen: advancedDataOpen,
+  });
+  delete dialog.dataset.dialogKind;
+  delete dialog.dataset.update;
+  delete dialog.dataset.trace;
+  delete dialog.dataset.artifact;
+  delete dialog.dataset.creating;
+  delete dialog.dataset.creationLayout;
+  dialog.dataset.advanced = '1';
+  dialog.setAttribute('aria-labelledby', 'dialog-title');
+  dialog.removeAttribute('aria-describedby');
+  if (!dialog.open) dialog.showModal();
+  const root = dialog.querySelector('[data-advanced-root]');
+  root.querySelector('.adv-close')?.focus({ preventScroll: true });
   for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
-    dialog.querySelector(`[name="${name}"]`)?.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') { event.preventDefault(); void actions['cloud-login'](); }
+    dialog.querySelector('[name="' + name + '"]')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void actions['cloud-login'](); }
     });
   }
   if (developerMode) {
-    const form = dialog.firstElementChild;
     void desktop.developerStatus().then((result) => {
-      if (!result.value?.writeFailed || !developerMode || !dialog.open || dialog.firstElementChild !== form) return;
-      const warning = document.createElement('p');
-      warning.dataset.traceWarning = '';
-      warning.textContent = '本次未能写入调用记录，模型调用不受影响。';
-      form.querySelector('.row-actions').after(warning);
+      if (!result.value?.writeFailed || !developerMode || !dialog.open || dialog.dataset.advanced !== '1' || !root.isConnected) return;
+      const slot = root.querySelector('[data-trace-warning-slot]');
+      if (!slot || slot.firstElementChild) return;
+      slot.innerHTML = warningBar('本次未能写入调用记录，模型调用不受影响。');
+      slot.firstElementChild?.setAttribute('data-trace-warning', '');
     }).catch(() => {});
   }
 }
@@ -3189,6 +3732,9 @@ function startModel(book, label, text, task, targetId = '', kind = 'assistant') 
     try {
       const result = await task(job.controller.signal);
       if (state.job !== job) return;
+      // AI 返回时若用户正在纸面输入（含输入法未提交的字），先同步进正文，后续版本校验会保留这次修改而不是覆盖。
+      const liveArea = document.getElementById('manuscript');
+      if (liveArea && !manuscriptLocked(liveArea) && (liveArea === document.activeElement || liveArea.contains(document.activeElement))) saveManuscript(liveArea);
       if (result.proposal?.kind === 'draft') {
         const target = book.chapters.find((item) => item.id === result.proposal.chapterId);
         if (!target) throw new Error('目标章节已不存在，未写入正文。');
@@ -3307,7 +3853,35 @@ function draftRequest(book, current, mode = 'continue') {
     if (!stillCurrent()) throw new Error('生成期间正文、相关资料或技法卡已更新，旧稿未写入，请重新生成。');
     const limit = rewrite ? Math.min(40000, Math.max(8000, (current.goal ?? 0) * 2)) : 8000;
     if (!text.trim() || text.length > limit || protectedSecrets(book, current).some((secret) => text.includes(secret))) throw new Error('模型输出过长或包含未到回收时点的真相，未生成可采纳的稿件。');
-    return { proposal: stageDraft(book, current, text, 2, { rewrite }), message: rewrite ? '整章重写已完成并自动应用，旧正文保存在版本历史。' : '正文已生成并自动应用为最新版本。' };
+    let proposal = stageDraft(book, current, text, 2, { rewrite });
+    const basic = draftProblem(book, current, proposal);
+    if (basic) { const error = failureError('semantic', basic); error.authorDetail = basic; throw error; }
+    let reworked = false;
+    // 文笔质控扫出 hard/ack 时自动打回返工一次；返工后无论仍有几条都直接应用，density 只提示不触发返工。
+    if (unresolvedFindings(checkChapter(text)).length) {
+      let result = null, repairError = null;
+      try { result = await generate('formal-prose-repair', { projectId: book.id, chapterId: current.id, body: text }, signal); }
+      catch (error) { repairError = error; }
+      if (repairError) {
+        const code = failureCode(repairError?.failureCode, 'operation');
+        // 返工回包为空或结构损坏：保留首稿继续应用，不循环重试；真实调用失败沿用现有失败机制。
+        if (!['incomplete', 'syntax', 'structure'].includes(code)) throw repairError;
+      } else {
+        reworked = true;
+        let candidateText = text;
+        try { candidateText = applyProseRepair(text, result, book, current); } catch { candidateText = text; }
+        if (candidateText !== text && candidateText.trim() && candidateText.length <= limit && !protectedSecrets(book, current).some((secret) => candidateText.includes(secret))) {
+          const next = stageDraft(book, current, candidateText, 2, { rewrite });
+          if (!draftProblem(book, current, next)) proposal = next;
+        }
+      }
+    }
+    if (!stillCurrent()) throw new Error('生成期间正文、相关资料或技法卡已更新，旧稿未写入，请重新生成。');
+    const check = checkChapter(proposal.body);
+    const remaining = unresolvedFindings(check).length;
+    proposal.proseCheck = check;
+    proposal.proseReworked = reworked;
+    return { proposal, message: (rewrite ? '整章重写已完成并自动应用，旧正文保存在版本历史。' : '正文已生成并自动应用为最新版本。') + (remaining ? ' 文笔质控提示 ' + remaining + ' 条，可参考修改。' : '') };
   };
 }
 
@@ -3665,6 +4239,7 @@ async function applyArtifact(state, artifact) {
 
 const actions = {
   home: async () => {
+    if (wbDirtyBlock('有未保存的写作准备修改，请先点「保存修改」再返回首页。')) return;
     if (!await beginSwitch()) return;
     try {
       bookmarkWorkbench();
@@ -3682,23 +4257,52 @@ const actions = {
     const entering = key === 'project' || key === 'write' || key === 'workbench';
     if (entering) key = 'workbench';
     if (!['home', 'workbench', 'outline', 'library', 'threads', 'models'].includes(key)) key = 'workbench';
-    if (entering) { prepGroup = ''; prepDrawer = null; prepDrawerTrigger = null; wbArchiveOpen = false; wbConsoleOpen = false; }
+    if (entering) { prepGroup = ''; prepDrawer = null; prepDrawerTrigger = null; wbArchiveOpen = false; wbConsoleOpen = false; wbMode = 'body'; wbOpenGroups = new Set(['outline', 'world']); wbActiveGroup = 'outline'; wbBookmarkLock = ''; }
     view = key; if (dock === 'context' && view !== 'workbench') dock = ''; render();
   },
   write: (key) => {
     if (wbDirty && view === 'workbench') { notice('有未保存的写作准备修改，请先点「保存修改」再切换章节。'); return; }
     openChapter(key); saveAndRender(); document.getElementById('chapter-heading')?.focus({ preventScroll: true });
   },
-  'search-chapters': (query) => { if (!chapter()) return; view = 'workbench'; directoryOpen = true; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
+  'search-chapters': (query) => { if (!chapter()) return; view = 'workbench'; wbMode = 'body'; directoryQuery = query; render(); document.getElementById('directory-search')?.focus(); },
   'chapter-context': () => { if (chapter()) { view = 'workbench'; dock = 'context'; render(); } },
-  'wb-group': (key) => { if (view !== 'workbench') return; wbGroup = WB_GROUP_IDS.includes(key) ? key : 'outline'; render(); },
-  'wb-prep-toggle': () => { wbPrepOpen = !wbPrepOpen; render(); },
-  'wb-prep-open': () => { wbPrepOpen = true; render(); },
-  'wb-prep-close': () => { wbPrepOpen = false; render(); },
+  'wb-group': (key) => {
+    if (view !== 'workbench') return;
+    const id = WB_GROUP_IDS.includes(key) ? key : 'outline';
+    wbOpenGroups.add(id);
+    wbActiveGroup = id;
+    if (wbMode !== 'prep') setWbMode('prep');
+    syncWbGroupsDom();
+    setWbBookmarkActive(id);
+    wbBookmarkLock = id;
+    window.setTimeout(() => { if (view === 'workbench' && wbMode === 'prep') wbScrollToGroup(id); }, wbReduceMotion() ? 40 : (wbMode === 'prep' ? 340 : 0));
+  },
+  'wb-toggle-group': (key) => {
+    if (view !== 'workbench' || wbMode !== 'prep') return;
+    const id = WB_GROUP_IDS.includes(key) ? key : 'outline';
+    const open = !wbOpenGroups.has(id);
+    if (open) wbOpenGroups.add(id); else wbOpenGroups.delete(id);
+    syncWbGroupDom(wbGroupEl(id), open);
+    wbBookmarkLock = '';
+    window.setTimeout(() => { if (view === 'workbench' && wbMode === 'prep') wbUpdateBookmarkFromScroll(); }, wbReduceMotion() ? 30 : 220);
+  },
+  'wb-bookmark': (key) => {
+    if (view !== 'workbench' || wbMode !== 'prep' || !WB_GROUP_IDS.includes(key)) return;
+    const group = wbGroupEl(key);
+    if (!group) return;
+    const wasOpen = wbOpenGroups.has(key);
+    if (!wasOpen) { wbOpenGroups.add(key); syncWbGroupDom(group, true); }
+    wbBookmarkLock = key;
+    setWbBookmarkActive(key);
+    window.setTimeout(() => { if (view === 'workbench' && wbMode === 'prep') wbScrollToGroup(key); }, wasOpen ? 0 : (wbReduceMotion() ? 30 : 200));
+  },
+  'wb-mode-toggle': () => setWbMode(wbMode === 'prep' ? 'body' : 'prep'),
+  'wb-prep-open': () => setWbMode('prep'),
+  'wb-prep-close': () => setWbMode('body'),
   'wb-save-prep': () => { void saveWbPrep(); },
   'wb-archive': () => { if (!project()?.migration) return; wbArchiveOpen = true; render(); document.querySelector('.wb-archive-drawer [data-action="wb-archive-close"]')?.focus({ preventScroll: true }); },
   'wb-archive-close': () => { if (!wbArchiveOpen) return; wbArchiveOpen = false; render(); document.querySelector('.archive-btn')?.focus({ preventScroll: true }); },
-  'wb-archive-to-extras': () => { wbArchiveOpen = false; wbGroup = 'extras'; render(); notice('已切到本章「补充参考」，可查看旧书蓝图约束。'); },
+  'wb-archive-to-extras': () => { wbArchiveOpen = false; wbOpenGroups.add('extras'); wbActiveGroup = 'extras'; wbMode = 'prep'; render(); notice('已切到本章「补充参考」，可查看旧书蓝图约束。'); window.setTimeout(() => { if (view === 'workbench' && wbMode === 'prep') wbScrollToGroup('extras'); }, wbReduceMotion() ? 40 : 340); },
   'wb-secondary': (key) => { if (view !== 'workbench' || !WB_SECONDARY_KEYS.includes(key)) return; wbArchiveOpen = false; if (project()?.migration && !migrationReadyFor(project())) { render(); return; } prepGroup = key; prepDrawer = null; prepDrawerTrigger = null; render(); document.querySelector('[data-action="wb-secondary-close"]')?.focus({ preventScroll: true }); },
   'wb-secondary-close': () => { closeWbSecondary(); render(); },
   'wb-console-toggle': () => { if (view !== 'workbench' || !chapter()) return; wbConsoleOpen = !wbConsoleOpen; render(); },
@@ -3770,15 +4374,7 @@ const actions = {
     recordDoneTask({ kind: 'review-apply', action: '确认写入正文', book, chapterId: current.id, summary: '正文已更新，可查看版本历史。', target: { view: 'write', chapterId: current.id }, jumpLabel: '查看修订', source: { type: 'write', id: current.id } });
     render();
   },
-  directory: () => { directoryOpen = !directoryOpen; render(); if (directoryOpen) document.getElementById('directory-search')?.focus({ preventScroll: true }); else document.querySelector('.mobile-directory button')?.focus(); },
-  'manual-edit': () => {
-    const current = chapter();
-    if (!current) return;
-    editingChapter = editingChapter === current.id ? '' : current.id;
-    render();
-    if (editingChapter) document.getElementById('manuscript')?.focus({ preventScroll: true });
-    else document.querySelector('[data-action="manual-edit"]')?.focus({ preventScroll: true });
-  },
+
   'originality-ack': (key) => {
     const current = chapter();
     const report = current?.originality;
@@ -3820,7 +4416,7 @@ const actions = {
     if (floating) app.querySelector('.assistant-ball')?.focus({ preventScroll: true });
     else if (trigger && (!editorMemory?.active || view !== 'workbench')) document.querySelector(trigger)?.focus({ preventScroll: true });
   },
-  'add-chapter': () => showChapterEditor(),
+  'add-chapter': () => { if (wbDirtyBlock('有未保存的写作准备修改，请先点「保存修改」再新建章节。')) return; showChapterEditor(); },
   'edit-chapter': (key) => showChapterEditor(project().chapters.find((item) => item.id === key)),
   'edit-thread': (key) => showThreadEditor(project().threads.find((item) => item.id === key)),
   'edit-character-state': (index) => editCharacterState(chapter(), Number(index), { showDialog }),
@@ -3866,7 +4462,7 @@ const actions = {
     const result = await desktop.updateInstall();
     if (!result.ok) { notice(result.error); return; }
     dialog.close();
-    notice('安装程序已启动。按它的提示退出纸间即可完成更新；正文已保存。');
+    notice(updatePlatformCopy(updateState?.platform).installNotice);
   },
   'check-model-line': (line) => readLineDiagnosis(true, line),
   'copy-model-diagnosis': async () => {
@@ -3897,6 +4493,15 @@ const actions = {
       }
     } catch { notice('未能复制诊断信息。'); }
   },
+  'open-model-page': async () => {
+    if (!desktop) return;
+    const target = project() ?? normalDb.projects.find((item) => item.id === normalDb.projectId) ?? normalDb.projects[0];
+    if (!target) { notice('先新建或打开作品，再进入模型设置。'); return; }
+    if (project() !== target && !await openProject(target.id, normalDb)) return;
+    dialog.close();
+    view = 'models';
+    render();
+  },
   'model-settings': modelSettings,
   'dev-mode': modelSettings,
   'model-traces': () => developerTraces(),
@@ -3909,30 +4514,68 @@ const actions = {
   },
   'copy-trace': async (key) => { const result = await desktop.copyModelTrace(key); if (result.ok && result.value) notice('已复制这条模型调用记录。'); },
   'clear-traces': () => showDialog('清空模型调用记录', dialogCopy('会永久清空本机的模型调用记录。', ['不可撤销；作品与密钥不受影响。']), async () => { const result = await desktop.clearModelTraces(); if (!result.ok || !result.value) throw new Error(result.error || '未能清空记录。'); notice('模型调用记录已清空。'); return false; }, undefined, '', 'danger'),
-  'clear-data': (scope) => {
-    if (!canClearData || !Object.hasOwn(clearScopes, scope) || (scope === 'developer' && !developerMode)) return;
-    const [title, detail] = clearScopes[scope];
-    showDialog(title, dialogCopy('会重启纸间，并在下次启动时清除以下数据。', [detail, '清除后无法撤销。']) + '<label>输入「清除」<input name="clear-confirmation" required autocomplete="off" spellcheck="false" maxlength="2"></label>', async (values) => {
-      const result = await desktop.clearData(scope, values.get('clear-confirmation'));
-      if (!result.ok) throw new Error(result.error);
-    }, undefined, '', 'danger-form');
-    const input = dialog.querySelector('[name="clear-confirmation"]');
-    const submit = dialog.querySelector('[type="submit"]');
-    submit.disabled = true;
-    input.addEventListener('input', () => { submit.disabled = input.value !== '清除'; });
+  'toggle-data-manage': () => {
+    advancedDataOpen = !advancedDataOpen;
+    syncAdvancedDataToggle();
+  },
+  'close-clear-confirm': () => closeClearConfirm(),
+  'clear-data': (scope) => openClearConfirm(scope),
+  'clear-data-submit': async () => {
+    if (!desktop) return;
+    const scope = clearConfirmScope;
+    const layer = dialog.querySelector('[data-clear-confirm]:not([hidden])');
+    if (!scope || !layer || !canClearData || !Object.hasOwn(clearScopes, scope) || (scope === 'developer' && !developerMode)) return;
+    const input = layer.querySelector('#clear-confirm-input');
+    const submit = layer.querySelector('[data-action="clear-data-submit"]');
+    const errorLine = layer.querySelector('[data-clear-error]');
+    if (!input || input.value !== '清除' || submit?.disabled) return;
+    if (submit) submit.disabled = true;
+    if (errorLine) errorLine.hidden = true;
+    input.removeAttribute('aria-invalid');
+    try {
+      const result = await desktop.clearData(scope, input.value);
+      if (!result.ok) throw new Error(result.error || '清除请求没有完成。');
+    } catch (error) {
+      if (errorLine) { errorLine.textContent = error.message || '清除请求没有完成。'; errorLine.hidden = false; }
+      input.setAttribute('aria-invalid', 'true');
+      if (submit && input.value === '清除') submit.disabled = false;
+    }
   },
   'cloud-login': async () => {
     if (!desktop) return;
-    const form = dialog.querySelector('.dialog-form');
+    const form = dialog.querySelector('[data-advanced-root] [data-cloud-form]');
     if (!form) return;
-    const field = (name) => form.querySelector(`[name="${name}"]`);
-    const showError = (message) => { const line = form.querySelector('.form-error'); if (line) { line.textContent = message; line.hidden = false; } };
+    const field = (name) => form.querySelector('[name="' + name + '"]');
+    const errorLine = form.querySelector('[data-login-error]');
+    const trigger = form.querySelector('[data-action="cloud-login"]');
+    if (trigger?.disabled) return;
+    const showError = (message) => {
+      if (!errorLine) { notice(message); return; }
+      errorLine.textContent = message;
+      errorLine.hidden = false;
+    };
+    const fields = ['cloud-server', 'cloud-username', 'cloud-password'].map(field).filter(Boolean);
+    for (const node of fields) node.removeAttribute('aria-invalid');
+    if (errorLine) errorLine.hidden = true;
     const server = field('cloud-server')?.value.trim() ?? '';
     const username = field('cloud-username')?.value.trim() ?? '';
     const password = field('cloud-password')?.value ?? '';
-    if (!username || !password) { showError('请填写用户名和密码。'); return; }
-    const trigger = form.querySelector('[data-action="cloud-login"]');
-    if (trigger) trigger.disabled = true;
+    const missing = [];
+    if (!username) missing.push(field('cloud-username'));
+    if (!password) missing.push(field('cloud-password'));
+    if (missing.length) {
+      for (const node of missing) node.setAttribute('aria-invalid', 'true');
+      showError('请填写用户名和密码。');
+      missing[0]?.focus({ preventScroll: true });
+      return;
+    }
+    if (trigger) {
+      trigger.disabled = true;
+      trigger.setAttribute('aria-busy', 'true');
+      const label = trigger.querySelector('span');
+      if (label) label.textContent = '正在登录…';
+    }
+    for (const node of fields) node.disabled = true;
     try {
       const result = await cloudLogin(server, username, password);
       if (!result.ok) { showError(result.error || '登录没有完成。'); return; }
@@ -3940,19 +4583,41 @@ const actions = {
       render();
       await modelSettings();
       notice('已登录云端服务：' + result.value.username);
+      dialog.querySelector('[data-action="cloud-logout"]')?.focus({ preventScroll: true });
     } catch (error) { showError(error.message || '登录没有完成。'); }
-    finally { const again = dialog.querySelector('[data-action="cloud-login"]'); if (again) again.disabled = false; }
+    finally {
+      const again = dialog.querySelector('[data-advanced-root] [data-cloud-form]');
+      if (again) {
+        const againButton = again.querySelector('[data-action="cloud-login"]');
+        if (againButton) {
+          againButton.disabled = false;
+          againButton.removeAttribute('aria-busy');
+          const label = againButton.querySelector('span');
+          if (label) label.textContent = '登录云端';
+        }
+        for (const name of ['cloud-server', 'cloud-username', 'cloud-password']) {
+          const node = again.querySelector('[name="' + name + '"]');
+          if (node) node.disabled = false;
+        }
+      }
+    }
   },
   'cloud-logout': async () => {
     if (!desktop) return;
+    const trigger = dialog.querySelector('[data-action="cloud-logout"]');
+    if (trigger) trigger.disabled = true;
     try {
       const result = await cloudLogout();
-      if (!result.ok) { notice(result.error || '退出没有完成。'); return; }
+      if (!result.ok) { notice(result.error || '退出没有完成。'); if (trigger?.isConnected) trigger.disabled = false; return; }
       modelConnection = await modelStatus();
       render();
       await modelSettings();
       notice('已退出云端账号，改用本机线路。');
-    } catch (error) { notice(error.message || '退出没有完成。'); }
+      dialog.querySelector('[name="cloud-username"]')?.focus({ preventScroll: true });
+    } catch (error) {
+      notice(error.message || '退出没有完成。');
+      if (trigger?.isConnected) trigger.disabled = false;
+    }
   },
   'import-model-keys': async () => {
     if (!desktop) return;
@@ -4018,7 +4683,10 @@ const actions = {
   },
   ...Object.fromEntries(['single','range','all','rewrite','resume','write-pause','handoff','handoff-adopt','body'].map(name => ['production-' + name, (key, data) => confirmWriting(name, key, data)])),
   'new-project': () => showProjectEditor(),
-  switcher: () => showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + ' · ' + (scope ? '试用' : bookKindLabel(item)), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`),
+  switcher: () => {
+    if (wbDirtyBlock('有未保存的写作准备修改，请先点「保存修改」再切换作品。')) return;
+    showDialog('切换作品', `<div class="switch-list">${[...normalDb.projects.map((item) => [item, '']), ...(trialDb?.projects ?? []).map((item) => [item, trialDirectory])].map(([item, scope]) => button(item.title + ' · ' + (scope ? '试用' : bookKindLabel(item)), 'pick-project', { value: item.id, graphic: item === project() ? 'check' : 'book', style: 'toolbar', data: { scope } })).join('')}</div><div class="row-actions">${button('新建作品', 'new-project', { graphic: 'plus', style: 'primary' })}${button('导入作品', 'import', { style: 'toolbar' })}</div>`);
+  },
   'pick-project': (key, data) => openProject(key, data?.scope === trialDirectory ? trialDb : normalDb),
   group: (key) => { group = key; view = 'library'; render(); },
   'prep-group': (key) => { if (prepDrawer) { prepDrawer = null; prepDrawerTrigger = null; } if (WB_SECONDARY_KEYS.includes(key)) { prepGroup = key; if (view !== 'workbench') view = 'workbench'; } render(); },
@@ -4282,15 +4950,55 @@ async function reviewOp(op, payload, message, onError = null) {
 
 // ── 划词新建批注：小窗贴着选区，回车保存、Esc 取消。 ──
 function focusParagraph(paraId) {
-  const host = paraId ? document.querySelector(`[data-para-id="${CSS.escape(paraId)}"] [data-review="text"]`) : null;
-  host?.focus({ preventScroll: true });
+  const host = paraId ? document.querySelector(`[data-para-id="${CSS.escape(paraId)}"][data-review="text"], [data-para-id="${CSS.escape(paraId)}"] [data-review="text"]`) : null;
+  if (!host) return;
+  const root = host.closest('#manuscript');
+  if (root && typeof root.focus === 'function') {
+    root.focus({ preventScroll: true });
+    const first = host.firstChild;
+    if (first?.nodeType === 3) {
+      const range = document.createRange();
+      range.setStart(first, 0);
+      range.collapse(true);
+      const selection = window.getSelection?.();
+      if (selection) { selection.removeAllRanges(); selection.addRange(range); }
+    }
+    return;
+  }
+  host.focus({ preventScroll: true });
+}
+
+function paintComposerHighlight() {
+  if (!composer?.highlight) return;
+  const rects = [...composer.range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+  composer.highlight.dataset.reviewText = composer.range.toString().trim();
+  if (!rects.length) { composer.highlight.replaceChildren(); return; }
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const right = Math.max(...rects.map((rect) => rect.right));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+  composer.highlight.style.left = left + 'px';
+  composer.highlight.style.top = top + 'px';
+  composer.highlight.style.width = (right - left) + 'px';
+  composer.highlight.style.height = (bottom - top) + 'px';
+  const cells = rects.map((rect) => {
+    const cell = document.createElement('span');
+    cell.className = 'review-selection-rect';
+    cell.style.left = (rect.left - left) + 'px';
+    cell.style.top = (rect.top - top) + 'px';
+    cell.style.width = rect.width + 'px';
+    cell.style.height = rect.height + 'px';
+    return cell;
+  });
+  composer.highlight.replaceChildren(...cells);
 }
 
 function closeComposer({ restoreFocus = false, clearSelection = false } = {}) {
   if (!composer) return;
-  const { el, startId } = composer;
+  const { el, startId, highlight } = composer;
   composer = null;
   el.remove();
+  highlight?.remove();
   if (clearSelection) window.getSelection()?.removeAllRanges();
   if (restoreFocus) focusParagraph(startId);
 }
@@ -4308,6 +5016,7 @@ function placeComposer() {
   composer.el.style.left = `${box.left}px`;
   composer.el.style.top = `${box.top}px`;
   composer.el.dataset.placement = box.placement;
+  paintComposerHighlight();
 }
 
 function openComposer({ range, startId, endId }) {
@@ -4326,8 +5035,12 @@ function openComposer({ range, startId, endId }) {
       <span class="review-composer-hint" id="review-composer-hint">回车保存 · Shift+回车换行 · Esc 取消</span>
       <button class="button primary" id="review-composer-save" type="button"><span>保存</span></button>
     </div>`;
-  document.body.append(el);
-  composer = { el, range, startId, endId };
+  const highlight = document.createElement('div');
+  highlight.id = 'review-selection-highlight';
+  highlight.className = 'review-selection-highlight';
+  highlight.setAttribute('aria-hidden', 'true');
+  document.body.append(el, highlight);
+  composer = { el, range, startId, endId, highlight };
   el.querySelector('#review-composer-save').addEventListener('click', () => { void submitComposer(); });
   const note = el.querySelector('#review-composer-note');
   note.addEventListener('keydown', (event) => {
@@ -4340,13 +5053,8 @@ function openComposer({ range, startId, endId }) {
     if (hint) hint.textContent = '回车保存 · Shift+回车换行 · Esc 取消';
   });
   placeComposer();
+  paintComposerHighlight();
   note.focus({ preventScroll: true });
-  // 焦点进输入框会清掉文档选区；把选区放回去，小窗盖上前后都看得见批注的是哪几个字。
-  const live = window.getSelection();
-  if (live) {
-    live.removeAllRanges();
-    live.addRange(range.cloneRange());
-  }
 }
 
 /** 焦点句就是选区文字；跨段落时取起点段落里的那一段，保证落在锚定段落内。 */
@@ -4458,18 +5166,24 @@ function scrollToAnnotation(paraId) {
 const reviewActions = {
   'review-reextract': (chapterId) => actions['production-handoff'](chapterId),
   'review-toggle': () => {
-    reviewMode = !reviewMode;
-    if (!reviewMode) {
+    const entering = !reviewMode;
+    reviewMode = entering;
+    if (!entering) {
       if (dock === 'review') dock = '';
       resetReviewUi(reviewUi);
+      if (composer) closeComposer({ restoreFocus: false, clearSelection: true });
     }
-    saveAndRender(reviewMode ? '已进入审阅。在正文里划出一段文字就能写批注。' : '');
+    saveAndRender();
+    const layer = document.getElementById('wb-review-wave');
+    const toggle = document.querySelector('[data-action="review-toggle"]');
+    playReviewWave(layer, toggle, entering ? 'enter' : 'exit');
+    if (!entering) document.getElementById('manuscript')?.focus({ preventScroll: true });
   },
   'review-open-annotations': (paraId) => {
     reviewMode = true;
-    dock = 'review';
+    dock = reviewUi.relocating ? '' : 'review';
     saveAndRender();
-    scrollToAnnotation(paraId);
+    if (dock === 'review') scrollToAnnotation(paraId);
   },
   'review-jump-proposal': (proposalId) => {
     if (isFormal(project()) && dock !== 'review') { dock = 'review'; render(); }
@@ -4480,7 +5194,7 @@ const reviewActions = {
   },
   'review-compose': () => {
     const { startId, endId } = reviewUi.selection ?? {};
-    const text = document.querySelector(`[data-para-id="${CSS.escape(startId)}"] [data-review="text"]`);
+    const text = document.querySelector(`[data-para-id="${CSS.escape(startId)}"][data-review="text"], [data-para-id="${CSS.escape(startId)}"] [data-review="text"]`);
     if (!text) return;
     const range = document.createRange();
     range.selectNodeContents(text);
@@ -4590,8 +5304,9 @@ app.addEventListener('mouseup', (event) => {
     }
   }
   if (composer) closeComposer();
-  const row = event.target.closest('[data-review="para"]');
-  if (!row) return;
+  // 改稿纸面本身可直接点入编辑：只有「重新定位批注」或按住 Shift 整段选批注时把点击当作选段，其余点击不重绘、不抢光标。
+  const row = event.target.closest('.review-para[data-para-id]');
+  if (!row || (!reviewUi.relocating && !event.shiftKey)) return;
   const paragraphs = reviewState?.chapter?.paragraphs ?? [];
   const paraId = row.dataset.paraId;
   reviewUi.selection = event.shiftKey && reviewUi.selection
@@ -4604,7 +5319,7 @@ document.addEventListener('scroll', () => { if (composer) placeComposer(); hideA
 window.addEventListener('resize', () => { if (composer) placeComposer(); });
 
 document.addEventListener('pointerdown', (event) => {
-  if (event.target.closest('.topbar, .bottom-bar, .paper') && event.target.closest('[data-action]') && !dock) rememberEditor();
+  if (event.target.closest('.topbar, .bottom-bar, .paper, .wb-body-tools') && event.target.closest('[data-action]') && !dock) rememberEditor();
 });
 
 // 批注划选浮条：在设定阅读/编辑卡片里选中一段文字后出现「添加批注」，不改动正文选择。
@@ -4672,7 +5387,7 @@ function dispatchAction(name, value, data) {
   if (switching || closing) return;
   if (name === 'open-assistant') return actions[name](value);
   if (dock === 'assistant' && ['collapse-assistant', 'close-dock', 'view-artifact'].includes(name)) return actions[name](value);
-  if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'update-panel', 'update-check', 'update-download', 'update-install'].includes(name)) return;
+  if (view === 'home' && !['new-project', 'open-project', 'close-dialog', 'model-settings', 'open-model-page', 'update-panel', 'update-check', 'update-download', 'update-install', 'toggle-data-manage', 'close-clear-confirm', 'clear-data', 'clear-data-submit', 'cloud-login', 'cloud-logout', 'model-traces', 'latest-trace', 'developer-runtime', 'copy-trace', 'clear-traces'].includes(name)) return;
   if (name.startsWith('migration-')) {
     if (formalJob || trialJob) { notice('请先暂停或等当前任务完成。'); return; }
     return migrationController.handleAction(name, value, data);
@@ -4686,7 +5401,7 @@ function dispatchAction(name, value, data) {
     return;
   }
   if (project()?.production?.mode === trialDirectory && ['continue', 'add-chapter', 'edit-chapter', 'reorder-up', 'reorder-down', 'ai-intro', 'ai-bootstrap'].includes(name)) { notice('试用档固定生成范围，不另行起稿或改每章写作安排。'); return; }
-  if (trialJob && ['import', 'import-backup', 'migrate-browser', 'manual-edit', 'edit-project', 'edit-entry', 'edit-thread', 'prompt', 'restore', 'save-manuscript'].includes(name)) { notice('请先取消或等试用生成完成。'); return; }
+  if (trialJob && ['import', 'import-backup', 'migrate-browser', 'edit-project', 'edit-entry', 'edit-thread', 'prompt', 'restore', 'save-manuscript'].includes(name)) { notice('请先取消或等试用生成完成。'); return; }
   if (Object.hasOwn(actions, name)) return actions[name](value, data);
 }
 
@@ -4720,7 +5435,18 @@ document.addEventListener('keydown', (event) => {
     if (wbArchiveOpen) { event.preventDefault(); wbArchiveOpen = false; render(); return; }
     if (prepGroup) { event.preventDefault(); closeWbSecondary(); render(); return; }
     if (wbConsoleOpen) { event.preventDefault(); wbConsoleOpen = false; render(); return; }
-    if (wbPrepOpen) { event.preventDefault(); wbPrepOpen = false; render(); return; }
+    if (wbMode === 'prep') {
+      const tag = event.target?.tagName ?? '';
+      if (!/^(INPUT|TEXTAREA|SELECT)$/u.test(tag) && !event.target?.isContentEditable) { event.preventDefault(); setWbMode('body'); return; }
+    }
+  }
+  if (event.target?.closest?.('.wb-scroll') && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) wbBookmarkLock = '';
+  const bookmarkItem = event.target.closest?.('.wb-bookmarks .wb-bm-item');
+  if (bookmarkItem && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    const items = Array.from(bookmarkItem.closest('.wb-bookmarks').querySelectorAll('.wb-bm-item'));
+    const index = items.indexOf(bookmarkItem);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? Math.min(items.length - 1, index + 1) : Math.max(0, index - 1);
+    if (next !== index) { event.preventDefault(); items[next].focus(); }
   }
   const profileTab = event.target.closest?.('#migration-profile-tabs [role="tab"]');
   if (profileTab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -4734,18 +5460,85 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !dialog.open && !rulesEditor.open) {
     if (switching || view === 'home' && dock !== 'assistant') return;
     if (dock) actions['close-dock']();
-    else if (directoryOpen) actions.directory();
   }
   if (event.key === 'Enter' && !event.isComposing && event.target.id === 'directory-search') {
     document.querySelector('.chapter-nav .chapter-tab')?.click();
   }
 });
 
+let wbBookmarkFrame = 0;
+document.addEventListener('scroll', (event) => {
+  if (!event.target?.matches?.('.wb-scroll')) return;
+  if (wbBookmarkFrame) return;
+  wbBookmarkFrame = requestAnimationFrame(() => {
+    wbBookmarkFrame = 0;
+    if (view === 'workbench' && wbMode === 'prep') wbUpdateBookmarkFromScroll();
+  });
+}, true);
+['wheel', 'touchmove', 'pointerdown'].forEach((type) => {
+  document.addEventListener(type, (event) => { if (event.target?.closest?.('.wb-scroll')) wbBookmarkLock = ''; }, { passive: true, capture: true });
+});
+
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
   delete dialog.dataset.creating;
   delete dialog.dataset.creationLayout;
+  delete dialog.dataset.advanced;
+  delete dialog.dataset.clearConfirmScope;
+  delete dialog.dataset.dialogKind;
+  delete dialog.dataset.update;
+  delete dialog.dataset.trace;
+  delete dialog.dataset.artifact;
+  advancedDataOpen = false;
+  clearConfirmScope = '';
   dialog.replaceChildren();
+});
+
+dialog.addEventListener('cancel', (event) => {
+  if (dialog.dataset.advanced !== '1') return;
+  if (Date.now() < confirmEscSuppressCancelUntil) { event.preventDefault(); return; }
+  if (dialog.querySelector('[data-clear-confirm]:not([hidden])')) {
+    event.preventDefault();
+    closeClearConfirm();
+  }
+});
+
+dialog.addEventListener('keydown', (event) => {
+  if (dialog.dataset.advanced !== '1') return;
+  const layer = dialog.querySelector('[data-clear-confirm]:not([hidden])');
+  if (event.key === 'Escape') {
+    confirmEscSuppressCancelUntil = 0;
+    if (layer) {
+      event.preventDefault();
+      event.stopPropagation();
+      confirmEscSuppressCancelUntil = Date.now() + 120;
+      closeClearConfirm();
+    }
+    return;
+  }
+  if (event.key === 'Tab') {
+    event.stopPropagation();
+    trapDialogFocus(event, layer || dialog.querySelector('.adv-panel'));
+  }
+});
+
+dialog.addEventListener('input', (event) => {
+  if (dialog.dataset.advanced !== '1') return;
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.id === 'clear-confirm-input') {
+    const submit = dialog.querySelector('[data-action="clear-data-submit"]');
+    if (submit) submit.disabled = target.value !== '清除';
+    target.removeAttribute('aria-invalid');
+    const errorLine = dialog.querySelector('[data-clear-error]');
+    if (errorLine) errorLine.hidden = true;
+    return;
+  }
+  if (target.closest('[data-cloud-form]')) {
+    target.removeAttribute('aria-invalid');
+    const errorLine = target.closest('[data-cloud-form]')?.querySelector('[data-login-error]');
+    if (errorLine) errorLine.hidden = true;
+  }
 });
 
 dialog.addEventListener('click', (event) => {
@@ -4897,8 +5690,14 @@ app.addEventListener('input', (event) => {
   if (element.id === 'directory-search') {
     directoryQuery = element.value;
     const rail = document.querySelector('.chapter-nav');
-    rail.innerHTML = directoryRows(project(), chapter(), directoryQuery);
-    rail.scrollTop = 0;
+    if (rail) {
+      rail.innerHTML = directoryRows(project(), chapter(), directoryQuery);
+      rail.scrollTop = 0;
+      const total = project()?.chapters.length ?? 0;
+      const visible = rail.querySelectorAll('.chapter-tab').length;
+      const count = document.getElementById('wb-axis-count');
+      if (count) count.textContent = directoryQuery.trim() ? '匹配 ' + visible + ' / ' + total + ' 章' : '共 ' + total + ' 章';
+    }
     return;
   }
   if (element.id === 'draft-brief') {
@@ -4910,10 +5709,11 @@ app.addEventListener('input', (event) => {
     if (feedback && !reviewIsCurrent(project(), chapter())) feedback.remove();
     return;
   }
-  if (switching || element.id !== 'manuscript') return;
-  resizeEditor(element);
+  const area = element.closest?.('#manuscript');
+  if (switching || !area) return;
+  resizeEditor(area);
   if (event.isComposing) return;
-  saveManuscript(element);
+  saveManuscript(area);
 });
 
 function updateManuscript(current, body, snapshot = '') {
@@ -4926,21 +5726,28 @@ function updateManuscript(current, body, snapshot = '') {
 function saveManuscript(element) {
   if (switching || closing) return;
   const current = chapter();
-  if (element.readOnly || !current || trialJob) return;
-  const approved = current.state === '已完成';
-  const changed = updateManuscript(current, element.value);
-  if (changed && approved && isFormal(project()) && current.body.trim()) current.state = '已完成';
+  if (manuscriptLocked(element) || !current || trialJob) return;
+  const book = project();
+  const formal = isFormal(book);
+  const text = editorText(element);
+  const before = current.body;
+  const firstFormalChange = formal && !manuscriptSessionDirty && before.trim() && before !== text;
+  if (firstFormalChange) current.previousBody = before;
+  const changed = updateManuscript(current, text, firstFormalChange ? '编辑正文前' : '');
+  if (changed && formal && current.body.trim()) current.state = '已完成';
   if (changed) document.querySelector('.review-feedback')?.remove();
+  if (changed && formal) { manuscriptSessionDirty = true; refreshWritingChecks(book); }
   persist();
   const words = document.querySelector('[data-count]');
-  if (words) words.textContent = `${fmt(countWords(element.value))} 字`;
+  if (words) words.textContent = `${fmt(countWords(text))} 字`;
   updateSaveIndicator();
-  document.querySelector('.chapter-kicker .chapter-state').textContent = chapterStatus(current);
+  const stateBadge = document.querySelector('.wb-body-title-row .chapter-state');
+  if (stateBadge) stateBadge.textContent = chapterStatus(current);
   const row = document.querySelector('.chapter-nav [aria-current="page"] .chapter-row-state');
   if (row) { row.dataset.state = chapterStatus(current); row.textContent = chapterStatus(current); }
   if (changed) {
-    const book = project();
-    document.querySelector('.workflow-card').outerHTML = writingWorkflow(book, current, workflowState(book, current));
+    const card = document.querySelector('.workflow-card');
+    if (card) card.outerHTML = writingWorkflow(book, current, workflowState(book, current));
   }
 }
 
@@ -4980,14 +5787,14 @@ app.addEventListener('toggle', async (event) => {
 }, true);
 
 app.addEventListener('compositionend', (event) => {
-  if (event.target.id === 'manuscript') saveManuscript(event.target);
+  const area = event.target instanceof HTMLElement ? event.target.closest?.('#manuscript') : null;
+  if (area) saveManuscript(area);
 });
 
 function manuscriptReadOnlyHint() {
   const book = project();
-  if (book && isFormal(book)) return chapter()?.body?.trim() ? '正式档正文只读：请在写作控制台点「编辑正文」后粘贴。' : '本章还没有正文。';
-  if (trialJob?.book === book) return '正文正在生成，完成后才能编辑和粘贴。';
-  return '正文当前只读：请先点「手动微调」，再粘贴到正文。';
+  if (book && trialJob?.book === book) return '正文正在生成，完成后才能编辑和粘贴。';
+  return '正文当前暂时不能编辑，请稍后再试。';
 }
 
 const pasteTextInputTypes = new Set(['text', 'search', 'url', 'tel', 'email']);
@@ -4999,21 +5806,42 @@ function editableTextControl(target) {
 }
 
 app.addEventListener('contextmenu', (event) => {
-  if (event.target instanceof HTMLElement && event.target.id === 'manuscript' && event.target.readOnly) notice(manuscriptReadOnlyHint());
+  const area = event.target instanceof HTMLElement ? event.target.closest('#manuscript') : null;
+  if (area && manuscriptLocked(area)) notice(manuscriptReadOnlyHint());
 });
 
-// 普通文本继续走 Chromium 原生粘贴；只有带不可见格式或剪贴板仅有 HTML 时才自行清理并插入，保留选区与撤销。
+// 只有正文处在生成中锁定态时才拦截粘贴并说明原因；正常正文直接可粘贴。
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'v') return;
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const area = target.closest('#manuscript') ?? target.closest('.paper-prose');
+  if (area && manuscriptLocked(area)) {
+    event.preventDefault();
+    notice(manuscriptReadOnlyHint());
+  }
+});
+
+// 正文纸面编辑区支持粘贴纯文本（含 HTML-only 清理）；其它输入框普通文本继续走 Chromium 原生粘贴。
 window.addEventListener('paste', (event) => {
   const target = event.target;
-  if (target instanceof HTMLElement && target.id === 'manuscript' && target.readOnly) {
+  if (!(target instanceof HTMLElement)) return;
+  const host = target.closest('#manuscript');
+  if (host && manuscriptLocked(host)) {
     event.preventDefault();
     notice(manuscriptReadOnlyHint());
     return;
   }
-  const control = editableTextControl(target);
+  if (!host && target.closest('.paper-prose')) {
+    const prose = target.closest('.paper-prose');
+    if (manuscriptLocked(prose)) { event.preventDefault(); notice(manuscriptReadOnlyHint()); }
+    return;
+  }
+  const control = host && !manuscriptLocked(host) ? host : editableTextControl(target);
   if (!control) return;
   const clipboard = event.clipboardData;
   if (!clipboard) return;
+  const contentEditable = Boolean(control.isContentEditable);
   const singleLine = control instanceof HTMLInputElement;
   const plain = clipboard.getData('text/plain');
   let raw = plain;
@@ -5024,10 +5852,31 @@ window.addEventListener('paste', (event) => {
     if (!raw) { event.preventDefault(); return; }
   }
   const clean = normalizePastedText(raw, singleLine);
-  if (plain && clean === nativePlainText(plain, singleLine)) return;
+  if (!contentEditable && plain && clean === nativePlainText(plain, singleLine)) return;
   event.preventDefault();
   if (!clean) return;
-  if (document.activeElement !== control) control.focus({ preventScroll: true });
+  if (!control.contains(document.activeElement) && document.activeElement !== control) control.focus({ preventScroll: true });
+  if (contentEditable) {
+    const lines = clean.split('\n');
+    let inserted = true;
+    for (let index = 0; index < lines.length && inserted; index++) {
+      if (index > 0 && !document.execCommand('insertLineBreak')) inserted = false;
+      if (inserted && lines[index] && !document.execCommand('insertText', false, lines[index])) inserted = false;
+    }
+    if (inserted) return;
+    const selection = window.getSelection?.();
+    if (!selection || !selection.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    range.deleteContents();
+    const node = document.createTextNode(clean);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    control.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: clean }));
+    return;
+  }
   if (!document.execCommand('insertText', false, clean)) {
     const start = control.selectionStart ?? control.value.length;
     const end = control.selectionEnd ?? start;
@@ -5036,9 +5885,29 @@ window.addEventListener('paste', (event) => {
   }
 });
 
+// 纸面任意空白处点一下也能直接开始写：把光标送回正文末尾，像普通文档编辑器一样。
+document.addEventListener('click', (event) => {
+  if (view !== 'workbench' || reviewMode) return;
+  if (!(event.target instanceof HTMLElement)) return;
+  const paper = event.target.closest('.paper');
+  if (!paper || event.target.closest('#manuscript, button, a, input, textarea, select, [data-action], summary')) return;
+  const area = document.getElementById('manuscript');
+  if (!area || manuscriptLocked(area)) return;
+  area.focus({ preventScroll: true });
+  const selection = window.getSelection?.();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(area);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+});
+
 window.addEventListener('resize', () => {
   const area = document.getElementById('manuscript');
   if (area) resizeEditor(area);
+  layoutPaper();
+  cancelReviewWave();
 });
 
 desktop?.onPrepareClose(async () => {

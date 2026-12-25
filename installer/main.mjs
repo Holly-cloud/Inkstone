@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   APP_GUID,
+  CANCELLED_MESSAGE,
   buildNsisArgs,
   defaultInstallDir,
   formatBytes,
@@ -36,7 +37,7 @@ function readMeta() {
 }
 
 function version() {
-  return typeof meta.version === 'string' && meta.version ? meta.version : '0.3.15';
+  return typeof meta.version === 'string' && meta.version ? meta.version : '0.4.0';
 }
 
 function installSizeBytes() {
@@ -147,7 +148,7 @@ function startInstall(installDir) {
     child = null;
     if (aborting) {
       aborting = false;
-      publish(reduce(state, { type: 'FAIL', cancelled: true, message: '已取消安装。已写入的文件可能不完整，请重新运行安装程序完成安装。' }));
+      publish(reduce(state, { type: 'FAIL', cancelled: true, message: CANCELLED_MESSAGE }));
       return;
     }
     if (code !== 0) {
@@ -244,7 +245,7 @@ ipcMain.handle('installer:action', async (_event, rawAction) => {
     if (state.page !== 'installing' || state.failure) return state;
     if (launch.demo) {
       clearDemoTimers();
-      return publish(reduce(state, { type: 'FAIL', cancelled: true, message: '已取消安装。已写入的文件可能不完整，请重新运行安装程序完成安装。' }));
+      return publish(reduce(state, { type: 'FAIL', cancelled: true, message: CANCELLED_MESSAGE }));
     }
     if (!cancelInstall()) return publish(reduce(state, { type: 'FAIL', message: '当前没有正在进行的安装。' }));
     return state;

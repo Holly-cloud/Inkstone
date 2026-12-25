@@ -1,4 +1,4 @@
-import { stages, id, migrateLegacyDraft } from '../chapters/chapter-model.js';
+import { stages, id, migrateLegacyDraft, migrateLegacyWritingBatch } from '../chapters/chapter-model.js';
 import { entryGroups, threadStages } from '../project/project-model.js';
 import { factKinds, factScopes } from '../story-library/continuity.js';
 import { ANNOTATION_TYPES, SEVERITIES, STATUSES } from '../review/core/annotation.mjs';
@@ -126,10 +126,9 @@ function normalizeProduction(value, book) {
   const plan = value.plan == null ? null : normalizePlan(value.plan, targetCount, true);
   const pendingPlan = value.pendingPlan == null ? null : normalizePlan(value.pendingPlan, targetCount);
   const phase = pick(value.phase, ['setup', 'plan', 'ready', 'writing'], '生产阶段');
-  const minLimit = mode === 'migrationSource' ? 0 : 1;
+  // 旧数据里的 callLimit 不再迁移也不再参与拦截；只保留实际调用统计。
   const production = book.production = { mode, targetCount, defaultGoal: integer(value.defaultGoal, '默认目标字数', 1, 1000000),
-    phase, planVersion, sessionState: 'idle', callLimit: integer(value.callLimit, '调用上限', minLimit, 100000), usedCalls: integer(value.usedCalls, '已用调用数', 0, 100000), pendingPlan, plan };
-  if (production.usedCalls > production.callLimit) invalid('已用调用数');
+    phase, planVersion, sessionState: 'idle', usedCalls: integer(value.usedCalls, '已用调用数', 0, 100000), pendingPlan, plan };
   if (mode === 'migrationSource' && targetCount === 0 && (planVersion !== 0 || phase !== 'setup' || plan || pendingPlan)) invalid('迁书档位');
   if ((plan?.planVersion ?? 0) !== planVersion || (['ready', 'writing'].includes(phase) && !plan)) invalid('已应用计划版本');
   if (value.append != null) production.append = normalizeAppend(value.append, book, planVersion);
@@ -138,15 +137,13 @@ function normalizeProduction(value, book) {
     const row = object(value.importedHandoff, path);
     const chapterIds = array(row.chapterIds, path + '章节', targetCount).map((key) => { const keyId = text(key, path + '章节', 128, true); if (!book.chapters.some((chapter) => chapter.id === keyId)) invalid(path + '章节'); return keyId; });
     if (!chapterIds.length || new Set(chapterIds).size !== chapterIds.length) invalid(path + '章节');
-    const callLimit = integer(row.callLimit, path + '预算', 1, 100000);
-    const perChapterLimit = integer(row.perChapterLimit, path + '单章预算', 1, 1000);
-    if (callLimit > chapterIds.length * perChapterLimit) invalid(path + '预算');
-    const usedCalls = integer(row.usedCalls, path + '已用调用', 0, callLimit);
+    const perChapterLimit = integer(row.perChapterLimit ?? 2, path + '单章重试次数', 1, 1000);
+    const usedCalls = integer(row.usedCalls, path + '已用调用', 0, 100000);
     const cursor = integer(row.cursor, path + '游标', 0, chapterIds.length);
     const at = text(row.at, path + '时间', 80, true);
     if (!Number.isFinite(Date.parse(at))) invalid(path + '时间');
     const state = pick(row.state, ['running', 'paused', 'done', 'failed', 'closed'], path + '状态');
-    production.importedHandoff = { id: identifier(row.id), chapterIds, cursor, state: state === 'running' ? 'paused' : state, usedCalls, callLimit, perChapterLimit, at, ...(typeof row.reason === 'string' && row.reason ? { reason: text(row.reason, path + '原因', 2000) } : {}) };
+    production.importedHandoff = { id: identifier(row.id), chapterIds, cursor, state: state === 'running' ? 'paused' : state, usedCalls, perChapterLimit, at, ...(typeof row.reason === 'string' && row.reason ? { reason: text(row.reason, path + '原因', 2000) } : {}) };
   }
   const checkConfirmed = snapshot => {
     if (validateReleasedPlan(book, snapshot).length) invalid('已应用计划结构');
@@ -241,12 +238,10 @@ function normalizeWriting(value, book) {
   const state = pick(row.state, ['running', 'paused', 'done', 'closed'], '正文批次状态');
   const planVersion = planRef(row.planVersion, '正文批次计划版本');
   if (!chapterIds.length || (state === 'done' && cursor !== chapterIds.length) || (state === 'running' && (cursor === chapterIds.length || planVersion !== p.planVersion))) invalid(path);
-  const callLimit = integer(row.callLimit, '正文批次调用上限', 1);
-  const usedCalls = integer(row.usedCalls, '正文批次已用调用数', 0, callLimit);
-  const perChapterLimit = integer(row.perChapterLimit, '正文批次单章调用上限', 1);
-  const chapterUsed = integer(row.chapterUsed, '正文批次章节调用数', 0, Math.min(usedCalls, perChapterLimit));
+  const usedCalls = integer(row.usedCalls, '正文批次已用调用数', 0, 100000);
+  const chapterUsed = integer(row.chapterUsed ?? 0, '正文批次章节调用数', 0, usedCalls);
   p.writingBatch = { id: identifier(row.id), planVersion, chapterIds, cursor, state: state === 'running' ? 'paused' : state,
-    usedCalls, callLimit, chapterUsed, perChapterLimit, parts: array(row.parts, '正文批次分段', chapterUsed).map(part => text(part, '正文批次分段', 4000000, true)),
+    usedCalls, chapterUsed, parts: array(row.parts, '正文批次分段', chapterUsed).map(part => text(part, '正文批次分段', 4000000, true)),
     ...(row.reason !== undefined ? { reason: text(row.reason, '正文批次原因', 2000) } : {}), rewrite: boolean(row.rewrite, path),
     ...(row.chapterFingerprint !== undefined ? { chapterFingerprint: text(row.chapterFingerprint, '正文批次章节指纹', 500000, true) } : {}) };
 }
@@ -430,8 +425,21 @@ function normalizeMaterial(raw) {
       if (end <= start) invalid(path + '分段范围');
       const section = { id, title: text(row.title, path + '分段标题', 200, true), start, end };
       if (row.chapterId !== undefined) section.chapterId = text(row.chapterId, path + '分段章节', 128, true);
+      if (row.bodyStart !== undefined) section.bodyStart = integer(row.bodyStart, path + '分段正文起点', start, end);
+      if (row.bodyEnd !== undefined) section.bodyEnd = integer(row.bodyEnd, path + '分段正文终点', section.bodyStart ?? start, end);
+      if (row.owner !== undefined) section.owner = integer(row.owner, path + '分段归属', 1, 100000);
+      if (row.startLine !== undefined) section.startLine = integer(row.startLine, path + '分段起始行', 1, 1000000);
+      if (row.endLine !== undefined) section.endLine = integer(row.endLine, path + '分段结束行', section.startLine ?? 1, 1000000);
+      if (row.titleLine !== undefined) section.titleLine = row.titleLine === null ? null : integer(row.titleLine, path + '分段标题行', 1, 1000000);
       return section;
     });
+  }
+  if (value.preface !== undefined) {
+    const preface = object(value.preface, path + '前言');
+    const mode = pick(preface.mode, ['merge', 'exclude'], path + '前言处理');
+    const start = integer(preface.start, path + '前言起点', 0, rawText.length);
+    const end = integer(preface.end, path + '前言终点', start, rawText.length);
+    material.preface = { mode, start, end };
   }
   const createdAt = text(value.createdAt, path + '创建时间', 80, true);
   if (!Number.isFinite(Date.parse(createdAt))) invalid(path + '创建时间');
@@ -594,6 +602,7 @@ function normalizeProject(raw) {
     normalizeProduction(value.production, book);
     normalizeWriting(value, book);
     remapCandidate(value, book);
+    migrateLegacyWritingBatch(book);
   }
   return book;
 }

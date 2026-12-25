@@ -69,7 +69,7 @@ test('正文续写：正式筹备输入发送已导入章完整正文，不重�
   // 完整历史不截断：基础資料过大时预检明确阻止。
   const huge = structuredClone(book);
   huge.production.pendingPlan = { story: { proposition: '字'.repeat(70000) } };
-  assert.match(formalInputProblem(huge, { kind: 'story' }), /不会截断历史.*未扣调用额度/u);
+  assert.match(formalInputProblem(huge, { kind: 'story' }), /不会截断历史.*未计入调用次数/u);
 });
 
 test('正文续写：依据纳入导入章正文/版本/状态/确认事实，应用后保留原章名正文版本历史与状态', async () => {

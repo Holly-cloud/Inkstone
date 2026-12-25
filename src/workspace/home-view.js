@@ -1,5 +1,5 @@
 import { countWords } from '../chapters/chapter-model.js';
-import { escape, fmt, button } from '../shared/ui/dom.js';
+import { escape, fmt, button, settingsButton } from '../shared/ui/dom.js';
 import { icon } from '../shared/ui/icons.js';
 import { bookKindTag } from '../project/book-kind.js';
 
@@ -9,10 +9,10 @@ const stamp = (value) => typeof value === 'string' && Number.isFinite(Date.parse
 const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' });
 const counts = new WeakMap();
 
-export function mountHome(app, { onDelete = null } = {}) {
+export function mountHome(app, { onDelete = null, desktop = false } = {}) {
   const root = document.createElement('div');
   root.className = 'home';
-  root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span></div></header>' +
+  root.innerHTML = '<header class="home-topbar"><div class="home-brand brand"><span class="brand-mark">' + icon('brand') + '</span><strong>纸间 <span class="brand-alt">Inkstone</span></strong></div><span class="home-current" aria-current="page">首页</span><div class="home-top-actions"><span class="update-slot" data-update-slot></span>' + (desktop ? settingsButton() : '') + '</div></header>' +
     '<main class="home-scroll"><div class="home-content"><header class="home-intro"><button class="button primary home-new" type="button" data-action="new-project">＋ 新建作品</button></header>' +
     '<section class="home-shelf" aria-label="作品浏览"><ul class="home-grid" aria-label="作品"></ul><button type="button" class="button home-more" data-action="home-more">加载更多</button></section>' +
     '<section class="home-empty home-first" hidden><div class="home-empty-mark brand-mark">' + icon('book') + '</div><h2>先新建作品</h2><p><strong></strong> · 每章写作安排和资料可以稍后补。</p><button class="button primary" type="button" data-action="new-project">＋ 新建作品</button></section></div></main>';

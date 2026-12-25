@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { seed } from '../src/project/example-project.js';
-import { checkChapter, proseCheckBlocked } from '../src/manuscript/prose-check/index.mjs';
+import { checkChapter, unresolvedFindings } from '../src/manuscript/prose-check/index.mjs';
 import { applyGeneratedDraft, draftProblem, stageDraft } from '../src/manuscript/draft-workflow.js';
 import { applyFormalDraft, formalWritingInput, stageFormalDraft } from '../src/project/formal-writing.js';
 import { parseBackup, mergeBackup } from '../src/project-transfer/backup.js';
 import { editor, writingWorkflow } from '../src/manuscript/manuscript-view.js';
+import { migrateLegacyDraft, migrateLegacyWritingBatch } from '../src/chapters/chapter-model.js';
 
 const rules = (text) => checkChapter(text).findings.map((item) => item.rule);
 const levelOf = (text, rule) => checkChapter(text).findings.find((item) => item.rule === rule)?.level;
@@ -33,34 +34,40 @@ for (const [rule, hit, miss] of cases) {
   });
 }
 
-test('三档分级：硬项阻断、需说明要理由、密度只提示', () => {
+test('三档分级：hard 与 ack 触发自动返工，density 只提示', () => {
   assert.equal(levelOf('他翻开细纲。', 'meta-leak'), 'hard');
-  assert.equal(proseCheckBlocked(checkChapter('他翻开细纲。')), true);
+  assert.equal(unresolvedFindings(checkChapter('他翻开细纲。')).length, 1);
 
   const ack = checkChapter('他关上门。这一夜注定无人入眠。');
   const finding = ack.findings.find((item) => item.rule === 'trailer-summary');
   assert.equal(finding.level, 'ack');
-  assert.equal(proseCheckBlocked(ack), true, '需说明项在自动校验里同样阻断');
+  assert.equal(unresolvedFindings(ack).length, 1, '需说明项与硬项一样触发一次返工');
 
   const density = checkChapter('仿佛犹如，宛若如同，一丝一抹，些许几分。');
   assert.ok(density.findings.length);
   assert.ok(density.findings.every((item) => item.level === 'density'));
-  assert.equal(proseCheckBlocked(density), false, '密度项只列出，不挡路');
+  assert.equal(unresolvedFindings(density).length, 0, '密度项只列出提示，不触发返工');
 });
 
 test('引号内台词豁免：写作术语在台词里降为只提示', () => {
   assert.equal(levelOf('“细纲。”他说。', 'meta-leak'), 'density');
 });
 
-test('自动校验拦住形态硬项：按本次生成失败处理，旧正文不动且不产生待审稿', () => {
+test('文笔质控问题不再阻断自由写作自动应用，旧正文保留在版本历史', () => {
   const book = structuredClone(seed.projects[0]);
   const chapter = book.chapters[0];
   const before = chapter.body;
   const bad = stageDraft(book, chapter, '他翻开细纲。');
-  assert.equal(proseCheckBlocked(checkChapter(bad.body)), true);
-  assert.match(draftProblem(book, chapter, bad), /形态|自动校验/u);
-  assert.throws(() => applyGeneratedDraft(book, chapter, bad), /形态|自动校验/u);
-  assert.equal(chapter.body, before, '被拦下时正文不动');
+  assert.equal(unresolvedFindings(checkChapter(bad.body)).length, 1);
+  assert.equal(draftProblem(book, chapter, bad), '');
+  bad.proseCheck = checkChapter(bad.body);
+  bad.proseReworked = true;
+  assert.equal(applyGeneratedDraft(book, chapter, bad), true);
+  assert.equal(chapter.body, bad.body, '文笔问题不阻断自动应用');
+  assert.equal(chapter.state, '已完成');
+  assert.equal(chapter.history[0].body, before, '旧正文保留在版本历史');
+  assert.equal(chapter.proseCheck.reworked, true);
+  assert.equal(chapter.proseCheck.revision, chapter.version);
   assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
   const good = stageDraft(book, chapter, '他推开那扇旧门，屋里没有人。');
   assert.equal(applyGeneratedDraft(book, chapter, good), true);
@@ -80,20 +87,23 @@ test('正文界面不再出现待审稿、通过审阅、微调或退回入口',
   assert.match(editorHtml, /AI 生成续写/u);
 });
 
-test('正式档：形态硬项自动拦截不写正文，干净正文自动应用', () => {
+test('正式档：文笔质控问题不阻断自动应用，干净正文同样自动应用', () => {
   const chapter = { id: 'ch1', title: '第一章', goal: 2500, state: '写作中', beat: '', body: '', referenceIds: [], history: [], version: 3, planVersion: 1 };
   const plan = { planVersion: 1, status: 'confirmed', segments: [], outlines: [{ id: 'ch1', day: 1, placeId: 'port', povId: 'lead', mustDeliver: '找到证据', hold: '暂时保密', actions: [] }] };
   const book = { id: 'book', title: '书', genre: '', intro: '', guide: '', chapters: [chapter], threads: [], entries: [], relations: [], production: { phase: 'ready', planVersion: 1, plan } };
   const batch = { id: 'batch', planVersion: 1, parts: [] };
   const bad = '他推开门，屋里没有人';
   const badDraft = stageFormalDraft(book, chapter, batch, bad, formalWritingInput(book, chapter, batch).inputs);
-  assert.equal(proseCheckBlocked(badDraft.proseCheck), true);
-  assert.throws(() => applyFormalDraft(book, chapter, badDraft), /形态|自动校验/u);
-  assert.equal(chapter.body, '');
+  assert.equal(unresolvedFindings(badDraft.proseCheck).length > 0, true);
   const good = '他推开门，屋里没有人。';
   const goodDraft = stageFormalDraft(book, chapter, batch, good, formalWritingInput(book, chapter, batch).inputs);
+  badDraft.proseReworked = true;
+  applyFormalDraft(book, chapter, badDraft);
+  assert.equal(chapter.body, bad);
+  assert.equal(chapter.state, '已完成');
+  assert.equal(chapter.proseCheck.reworked, true);
   applyFormalDraft(book, chapter, goodDraft);
-  assert.equal(chapter.body, good);
+  assert.equal(chapter.body, good + '');
   assert.equal(chapter.state, '已完成');
   assert.equal(Object.hasOwn(chapter, 'pendingDraft'), false);
 });
@@ -127,4 +137,32 @@ test('旧备份里的待审稿形态提示可安全导入，候选正文自动�
   assert.equal(restored.chapters[0].state, '已完成');
   assert.equal(restored.chapters[0].history[0].body, old);
   assert.equal(Object.hasOwn(restored.chapters[0], 'pendingDraft'), false);
+});
+
+test('旧待审阅批次原因兼容迁移：推进已应用章节、清旧审阅字段，不误伤正常暂停原因', () => {
+  const book = { chapters: [
+    { id: 'c1', title: '一', state: '已完成', body: '已应用正文。', version: 2, priorDraftBodies: ['旧'], approvalAttempt: { id: 'a' }, reviewFeedback: '旧' },
+    { id: 'c2', title: '二', state: '未生成', body: '', version: 0 },
+  ] };
+  book.production = { writingBatch: { id: 'b', planVersion: 1, chapterIds: ['c1', 'c2'], cursor: 0, state: 'paused', usedCalls: 4, callLimit: 30,
+    chapterUsed: 0, perChapterLimit: 6, parts: ['半截'], reason: '待作者审阅：「一」的正文候选已生成，请通过审阅、微调或退回后再继续。' } };
+  assert.equal(migrateLegacyWritingBatch(book), true);
+  assert.equal(book.production.writingBatch.cursor, 1, '已应用的待审阅章节已跳过');
+  assert.equal(book.production.writingBatch.state, 'paused', '还有未生成章节时可继续正文生成');
+  assert.equal(book.production.writingBatch.reason, undefined);
+  assert.equal(book.production.writingBatch.attempt, undefined);
+  assert.deepEqual(book.production.writingBatch.parts, []);
+  assert.equal(migrateLegacyDraft(book.chapters[0]), true);
+  assert.equal(Object.hasOwn(book.chapters[0], 'priorDraftBodies'), false);
+  assert.equal(Object.hasOwn(book.chapters[0], 'approvalAttempt'), false);
+  assert.equal(Object.hasOwn(book.chapters[0], 'reviewFeedback'), false);
+  assert.equal(book.chapters[0].body, '已应用正文。', '清理旧字段不改正文');
+  const tail = { production: { writingBatch: { chapterIds: ['c1'], cursor: 0, state: 'paused', reason: '待作者审阅：「一」的正文候选已生成，请通过审阅、微调或退回后再继续。' } },
+    chapters: [{ id: 'c1', state: '已完成', body: '已应用。' }] };
+  assert.equal(migrateLegacyWritingBatch(tail), true);
+  assert.equal(tail.production.writingBatch.state, 'done');
+  assert.equal(tail.production.writingBatch.cursor, 1);
+  const conflict = { production: { writingBatch: { chapterIds: ['c1', 'c2'], cursor: 1, state: 'paused', failureCode: 'author-review', reason: '发现需要你裁决的冲突。 请先处理冲突，再决定是否继续。' } }, chapters: [] };
+  assert.equal(migrateLegacyWritingBatch(conflict), false, '正常交接冲突暂停原因不被当成旧待审阅');
+  assert.equal(conflict.production.writingBatch.state, 'paused');
 });

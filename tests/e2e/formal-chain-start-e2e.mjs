@@ -28,7 +28,7 @@ test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 },
     await dialog.locator('[name="premise"]').fill('选择的代价');
     await dialog.getByRole('button', { name: '新建作品', exact: true }).click();
     await openPrepCard(page);
-    await checkCard(page, /尚未开始/u, /AI 已用 0 \/ 30 次 · 预计剩余：跑完两批再估算/u, '开始准备');
+    await checkCard(page, /尚未开始/u, /AI 已用 0 次 · 预计剩余：跑完两批再估算/u, '开始准备');
     const routeHint = page.locator('#formal-preparation-card [data-prep-route="prepare"]');
     await routeHint.waitFor();
     assert.match(await routeHint.innerText(), /本批模型：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位，可在「模型设置」按岗位切换）/u, '启动前写明本批将走的线路');
@@ -38,7 +38,7 @@ test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 },
     await until(() => load().production.usedCalls >= 1, '20 章筹备没有开始');
     await page.locator('.prep-live').waitFor();
     assert.match(await page.locator('#formal-preparation-card').innerText(), /第 \d+\/9 批/u);
-    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 \d+ \/ 30 次/u);
+    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 \d+ 次/u);
     await page.screenshot({ path: join(shots, '20-running-1424x921.png') });
     await until(() => load().production.phase === 'ready', '20 章连续筹备没有跑到自动应用');
     await page.locator('#toast').filter({ hasText: '全部基础内容已生成并应用' }).waitFor();
@@ -46,7 +46,7 @@ test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 },
     assert.equal(state.mode, 'formal20');
     assert.equal(state.targetCount, 20);
     assert.equal(state.defaultGoal, 2500);
-    assert.equal(state.callLimit, 30);
+    assert.equal(Object.hasOwn(state, 'callLimit'), false, '新计划不再设置本地调用上限');
     assert.equal(book.intro, '');
     assert.equal(book.guide, '');
     assert.equal(state.usedCalls, 9, '20 章共 9 批：4 项基础 + 1 段 + 4 批章纲');
@@ -55,7 +55,7 @@ test('20 章新建从选档、连续筹备到自动应用', { timeout: 120000 },
     assert.equal(state.plan.outlines.length, 20);
     assert.deepEqual(validateReleasedPlan(book, state.plan), []);
     assert.ok(book.chapters.every(chapter => chapter.writingBrief && !chapter.body && chapter.planVersion === 1));
-    await checkCard(page, /已完成/u, /^AI 已用 9 \/ 30 次$/u, '去写正文');
+    await checkCard(page, /已完成/u, /^AI 已用 9 次$/u, '去写正文');
     await page.screenshot({ path: join(shots, '20-released-1424x921.png') });
     await openWorkbenchDrawer(page, 'results');
     await page.locator('.prep-tab[data-value="outlines"]').click();
@@ -87,7 +87,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await page.getByRole('button', { name: '新建作品', exact: true }).click();
 
     await openPrepCard(page);
-    await checkCard(page, /尚未开始/u, /AI 已用 0 \/ 90 次 · 预计剩余：跑完两批再估算/u, '开始准备');
+    await checkCard(page, /尚未开始/u, /AI 已用 0 次 · 预计剩余：跑完两批再估算/u, '开始准备');
     assert.match(await page.locator('#formal-preparation-card [data-prep-route="prepare"]').innerText(), /本批模型：Pa 线路 · DeepSeek · deepseek-flash/u);
     // 发送范围不再折叠：进页面就能读到，不用先点开。
     await page.locator('.prep-scope summary').click();
@@ -164,7 +164,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await page.screenshot({ path: join(shots, '2-running-window.png') });
 
     await page.locator('.preparation-progress').filter({ hasText: '预计剩余：约' }).waitFor();
-    await checkCard(page, /第 \d+\/19 批/u, /AI 已用 \d+ \/ 90 次 · 预计剩余：约/u, '暂停生成');
+    await checkCard(page, /第 \d+\/19 批/u, /AI 已用 \d+ 次 · 预计剩余：约/u, '暂停生成');
     await page.screenshot({ path: join(shots, '02-running.png') });
     await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
@@ -189,7 +189,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     const book = load();
     const state = book.production;
     assert.equal(state.defaultGoal, 2500);
-    assert.equal(state.callLimit, 90);
+    assert.equal(Object.hasOwn(state, 'callLimit'), false, '新计划不再设置本地调用上限');
     assert.equal(state.usedCalls, 19, '60 章共 19 批，叙事段分三次调用');
     assert.equal(state.pendingPlan, null, '应用后候选清空');
     assert.equal(state.planVersion, 1);
@@ -216,7 +216,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     assert.equal(await overview.locator('.batch-panel[data-kind="segments"]').isVisible(), true);
     await overview.locator('.batch-stage[data-value="outlines"]').click();
     await page.waitForFunction(() => document.querySelector('#formal-preparation-card details.batch-group[data-kind="outlines"]')?.open === true);
-    await checkCard(page, /已完成/u, /^AI 已用 19 \/ 90 次$/u, '去写正文');
+    await checkCard(page, /已完成/u, /^AI 已用 19 次$/u, '去写正文');
     await page.screenshot({ path: join(artifacts, 'formal-preparation-complete.png') });
     await page.screenshot({ path: join(shots, '06-released.png') });
     // 四组各选一次，留存交付用的实机截图；检查次级抽屉内容完整、位置一致且不溢出。
@@ -242,7 +242,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     assert.equal(new Set(tops).size, 1, '切抽屉时顶部位置一致：' + JSON.stringify(tops));
     // 故事资料在写作台里是独立资料页：从写作准备的资料入口进入并返回。
     await closeWorkbenchDrawer(page);
-    await page.locator('[data-action="wb-group"][data-value="world"]').click();
+    if (!(await page.locator('.wb-group[data-wb-group="world"]').evaluate((node) => node.classList.contains('is-open')))) await page.locator('.wb-group-head[data-value="world"]').click();
     await page.locator('.wb-prep [data-action="navigate"][data-value="library"]').click();
     await page.locator('.tabs[aria-label="资料类别"]').waitFor();
     assert.equal(await page.locator('.wb').count(), 0, '打开故事资料离开写作台进入资料页');
@@ -268,13 +268,18 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1424, 921));
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await closeWorkbenchDrawer(page);
+    if ((await page.locator('.wb').getAttribute('data-wb-mode')) === 'prep') {
+      await page.locator('.wb-back').click();
+      await page.waitForFunction(() => document.querySelector('.wb')?.dataset.wbMode === 'body');
+      await page.waitForTimeout(360);
+    }
     const workbenchLayout = await page.evaluate(() => {
       const main = document.querySelector('.main-scroll');
       const prep = document.querySelector('.wb-prep').getBoundingClientRect();
       const body = document.querySelector('.wb-body').getBoundingClientRect();
       return { prepW: Math.round(prep.width), bodyRight: Math.round(body.right), bodyW: Math.round(body.width), overflow: main.scrollWidth - main.clientWidth, width: innerWidth };
     });
-    assert.equal(workbenchLayout.prepW, 388, '宽屏写作台左准备 388px：' + JSON.stringify(workbenchLayout));
+    assert.equal(workbenchLayout.prepW, 192, '宽屏写作台窄摘要 192px：' + JSON.stringify(workbenchLayout));
     assert.ok(workbenchLayout.bodyW >= 800 && workbenchLayout.bodyRight <= workbenchLayout.width + 1 && workbenchLayout.overflow <= 1, '宽屏写作台正文区充足且不溢出：' + JSON.stringify(workbenchLayout));
     await openWorkbenchDrawer(page, 'basics');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 740));
@@ -318,7 +323,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await page.locator('.nav [data-value="workbench"]').click();
     await page.locator('.wb').waitFor();
     await page.screenshot({ path: join(shots, '15-prep-narrow.png') });
-    console.log('✓ 60 章 19 批连续跑完：调用 ' + state.usedCalls + '/' + state.callLimit + '，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
+    console.log('✓ 60 章 19 批连续跑完：调用 ' + state.usedCalls + ' 次，phase=' + state.phase + '，pendingPlan=' + state.pendingPlan);
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });

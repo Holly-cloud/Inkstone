@@ -10,7 +10,7 @@ import { seed } from '../../src/project/example-project.js';
 import { cleanEnv, launchDesktop, stopApp } from './helpers/desktop-session.mjs';
 import { skipUnless } from './helpers/platform.mjs';
 
-if (skipUnless('win32', '应用内更新仅在 Windows 提供；macOS 内部版禁用更新入口。')) process.exit(0);
+if (skipUnless('win32', '本 E2E 使用 Windows 安装包清单夹具；macOS 更新由单测与 Mac 真机验证覆盖。')) process.exit(0);
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const artifacts = join(root, 'tests', 'artifacts');
@@ -152,7 +152,7 @@ async function assertConnectedStatusStyle(panel) {
   assert.equal(await status.locator('.update-dot').getAttribute('aria-hidden'), 'true');
   assert.equal(await status.innerText(), '已连接更新服务');
   assert.equal(await status.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', '状态行不再有整行浅绿胶囊');
-  assert.equal(await status.evaluate((node) => getComputedStyle(node).fontSize), '12px');
+  assert.equal(await status.evaluate((node) => getComputedStyle(node).fontSize), '13px');
 }
 
 test('启动检查挂起：首页不阻塞、不弹窗、不进入备用连接', timeout, async () => {
@@ -258,8 +258,8 @@ test('真正失败后重试成功：检查中 → 失败原因与重试 → 有�
     await panel.locator('.dialog-actions [data-action="close-dialog"]').click();
     await page.locator('.top-actions [data-action="model-settings"]').click();
     const failedSettings = page.locator('#dialog[open]');
-    await failedSettings.locator('.update-settings-row').waitFor();
-    const failedSummary = await failedSettings.locator('.update-settings-row').innerText();
+    await failedSettings.locator('[data-update-cloud]').waitFor();
+    const failedSummary = await failedSettings.locator('[data-update-cloud]').innerText();
     assert.match(failedSummary, /未能连接更新服务/u, '高级设置摘要同步显示连接失败');
     assert.match(failedSummary, /暂时限制访问/u);
     await page.keyboard.press('Escape');
@@ -323,8 +323,8 @@ test('云端版本与当前相同：手动检查成功显示已是最新版本�
 
     await page.locator('.top-actions [data-action="model-settings"]').click();
     const settings = page.locator('#dialog[open]');
-    await settings.locator('.update-settings-row').waitFor();
-    const settingsText = await settings.locator('.update-settings-row').innerText();
+    await settings.locator('[data-update-cloud]').waitFor();
+    const settingsText = await settings.locator('[data-update-cloud]').innerText();
     assert.ok(settingsText.includes(summary), '高级设置摘要仍使用原 updateVersionLine 文案');
     assert.match(settingsText, /已连接更新服务/u, '高级设置摘要同步显示连接成功');
   } finally {

@@ -1,4 +1,4 @@
-.workspace { position: relative; display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; isolation: isolate; }
+.workspace { position: relative; display: grid; height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; isolation: isolate; }
 .topbar {
   width: min(calc(100% - 60px), 1328px);
   min-height: 58px;
@@ -24,7 +24,7 @@
 .brand:hover { background: #ffffff80; }
 .brand:hover .brand-home-icon, .brand:focus-visible .brand-home-icon { color: var(--accent-strong); background: #ece6f6; }
 /* 英文副名：跟在中文名后面，只作次要层级，不参与品牌主词的字距。 */
-.brand-alt { font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--quiet); }
+.brand-alt { font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--quiet); }
 /* 顶栏含作品选择后，英文副名在更宽处先让位：品牌与导航、作品名不能互相压住。 */
 @media (max-width: 999px) {
   .topbar .brand-alt { display: none; }
@@ -37,6 +37,11 @@
 .nav button:hover, .project-switch:hover { background: #ffffff80; }
 .nav button[aria-current] { color: var(--accent-strong); background: #fffc; border-color: var(--edge); font-weight: 700; box-shadow: 0 2px 5px #3d345010; }
 .top-actions { display: flex; gap: 5px; justify-content: flex-end; align-items: center; min-width: 0; }
+.button.icon-button.settings-button { flex: 0 0 auto; width: auto; padding: 0 10px; gap: 6px; }
+@media (max-width: 999px) {
+  .button.icon-button.settings-button { flex: 0 0 36px; width: 36px; padding: 0; }
+  .button.icon-button.settings-button span { display: none; }
+}
 .project-switch { max-width: 183px; min-width: 0; gap: 6px; padding: 7px 9px; border: 1px solid #fff9; border-radius: var(--control-radius); font-size: var(--size-small); }
 .project-switch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-switch .kind-tag { padding: 0 5px; }

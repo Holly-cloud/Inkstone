@@ -1,3 +1,4 @@
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path, { join } from 'node:path';
@@ -135,18 +136,18 @@ async function runTaskCenter() {
     await until('正文已手改', (book) => book.chapters[0].body.includes(sentence));
     await page.click('[data-action="wb-console-close"]');
     await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
-    const reextract = page.locator('.paper [data-action="review-reextract"]');
+    const reextract = page.locator('.wb-alert.is-stale [data-action="review-reextract"]');
     await reextract.waitFor();
     await stub('slow');
     await reextract.click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '重新提取事实不再弹确认框');
-    const runningNotice = page.locator('.review-notice.is-running');
+    const runningNotice = page.locator('.wb-top-alert.is-running');
     await runningNotice.waitFor();
-    assert.match(await runningNotice.innerText(), /正在重新提取事实与角色状态/);
+    assert.match(await runningNotice.innerText(), /AI 正在重读本章/);
     await page.click('[data-action="wb-console-toggle"]');
     await page.locator('.ai-control').waitFor();
     await page.locator('.console-job').waitFor();
-    await toast().filter({ hasText: '已开始：重新提取第 1 章事实与角色状态' }).waitFor();
+    await toast().filter({ hasText: '已开始：安排AI重读第 1 章' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.task-trigger .task-count')?.textContent === '1');
     await until('尝试已落盘', (book) => Boolean(book.chapters[0].handoffAttempt));
     await page.click('[data-action="wb-console-close"]');
@@ -163,10 +164,10 @@ async function runTaskCenter() {
     await reextract.click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '重新提取事实不再弹确认框');
     await until('重新提取完成', (book) => book.chapters[0].characterStates?.revision === book.chapters[0].version);
-    await page.locator('.paper .review-notice').waitFor({ state: 'detached' });
-    await toast().filter({ hasText: '重新提取完成' }).waitFor();
+    await page.locator('.wb-top-alert.is-stale').waitFor({ state: 'detached' });
+    await toast().filter({ hasText: 'AI 重读完成' }).waitFor();
     await openPanel();
-    const handoffDone = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '重新提取事实与角色状态' }).first();
+    const handoffDone = page.locator('.task-panel .task-view[data-task-state="done"]').filter({ hasText: '安排AI重读' }).first();
     await handoffDone.waitFor();
     assert.match(await handoffDone.innerText(), /已更新 2 条事实、1 条角色状态。/);
     await closePanel();
@@ -174,9 +175,19 @@ async function runTaskCenter() {
 
     // 审阅：生成修订与接受写回记轻量完成条目，未读圆点与跳转可用。
     await action('review-toggle').click();
-    const paragraph = page.locator('[data-review="text"]').first();
-    await paragraph.click();
-    await action('review-compose').click();
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-review="text"]');
+      el.scrollIntoView({ block: 'center' });
+      const node = el.firstChild;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, Math.min(12, node.textContent.length));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      el.closest('[data-para-id]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    await page.waitForSelector('#review-composer');
     await page.locator('#review-composer-note').fill('调整这一段');
     await page.locator('#review-composer-note').press('Enter');
     await page.locator('.review-card').waitFor();
@@ -221,8 +232,8 @@ async function runTaskCenter() {
     await page.waitForFunction(() => document.querySelectorAll('.task-panel .task-view[data-task-state="interrupted"]').length >= 3);
     const panelText = await page.locator('.task-panel').innerText();
     assert.match(panelText, /上次正文生成/);
-    assert.match(panelText, /重新提取事实与角色状态/);
-    assert.match(panelText, /上次提取中断/);
+    assert.match(panelText, /安排AI重读/);
+    assert.match(panelText, /上次 AI 重读中断/);
     assert.match(panelText, /追加章节/);
     assert.match(panelText, /上次追加每章写作安排没有完成；已生成的候选仍保留/);
     assert.match(panelText, /查看续篇/);

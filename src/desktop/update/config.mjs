@@ -4,6 +4,7 @@ export const updateRepo = 'Holly-Cloud/Inkstone';
 export const updateBranch = 'main';
 export const defaultUpdateBaseUrl = 'https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main';
 export const manifestPath = '/update/latest.json';
+export const macManifestPath = '/update/latest-mac.json';
 export const updateHosts = new Set(['cnb.cool', 'asset.cnb.cool']);
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
@@ -11,9 +12,15 @@ export function isLoopbackHost(hostname) {
   return loopbackHosts.has(String(hostname ?? '').toLowerCase());
 }
 
-export function resolveUpdateSource(env = process.env) {
+export function manifestPathFor(platformId = 'win32') {
+  return platformId === 'darwin' ? macManifestPath : manifestPath;
+}
+
+// Mac 用独立的 latest-mac.json，既有 Windows 清单与旧 Windows 客户端保持不变。
+export function resolveUpdateSource(env = process.env, platformId = 'win32') {
   const base = String(env?.INKSTONE_UPDATE_BASE_URL ?? '').trim().replace(/\/+$/u, '');
-  const manifestUrl = base ? base + manifestPath : defaultUpdateBaseUrl + manifestPath;
+  const path = manifestPathFor(platformId);
+  const manifestUrl = base ? base + path : defaultUpdateBaseUrl + path;
   let allowLoopback = false;
   try { allowLoopback = isLoopbackHost(new URL(manifestUrl).hostname); } catch {}
   return { manifestUrl, allowLoopback };

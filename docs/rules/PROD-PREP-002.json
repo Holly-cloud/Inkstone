@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-PREP-002",
+  "title": "筹备内容生成完成即自动应用；仅生成过程中锁定",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-PREP-002"
+  },
+  "sources": [
+    "src/project/formal-production.js"
+  ],
+  "tests": [
+    "tests/preparation-edit.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/preparation-edit-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "AGENTS.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md": "1692fd32400527b20f266153c49b9e491ce58d8bbb99a699f8be57e77fba9b8f",
+    "src/project/formal-production.js": "7906c85719521715be394086b52acd7f22face889157e691f8ccad9eab3ff7e9",
+    "tests/e2e/preparation-edit-e2e.mjs": "ec27c487692e8836eb87d9f9857f4a5309f87f3b570acee173553ba2626a9957",
+    "tests/preparation-edit.test.mjs": "eadbaecc32cda3436b53612975c39f5bfe3c7f1d62ef331073028b59a100e9b9"
+  },
+  "reviewNote": "AGENTS.md 仅同步 0.4.x 发布口径，筹备自动应用规则未变，仍成立"
+}

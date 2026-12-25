@@ -1,6 +1,8 @@
 // 渲染层共用的最小 DOM 工具：转义、按钮、徽标、格式化。
 import { icon } from './icons.js';
 
+export const settingsButton = () => button('设置', 'model-settings', { graphic: 'settings', style: 'icon-button settings-button', title: '设置' });
+
 export const escape = (value) => String(value ?? '').replace(/[&<>"']/gu, (mark) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[mark]);
 export const fmt = (number) => number.toLocaleString('zh-CN');
 export const pad = (number) => String(number).padStart(2, '0');

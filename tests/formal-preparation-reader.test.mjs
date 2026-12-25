@@ -46,7 +46,7 @@ test('六个横向标签按真实批次排序，运行中默认选中当前批�
   assert.match(html, /AI 正在生成.*检查内容.*保存结果/su);
   assert.match(html, /prep-step is-current">AI 正在生成/u);
   assert.match(html, /本批已用 <time data-prep-elapsed=/u);
-  assert.match(html, /已完成 3\/19 批 · AI 已用 4\/90 次/u, '运行过程显示 AI 已用次数');
+  assert.match(html, /已完成 3\/19 批 · AI 已用 4 次/u, '运行过程显示 AI 已用次数');
   assert.match(html, /自动重试（已计入 AI 使用次数）/u);
   assert.match(html, /生成中 · 本批已用 <time data-tab-elapsed=/u);
 

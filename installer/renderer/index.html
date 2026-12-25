@@ -8,154 +8,81 @@
 <link rel="stylesheet" href="installer.css">
 </head>
 <body>
-<div class="win" id="win">
-  <div class="view" data-view="welcome">
-    <aside class="side">
-      <div class="brand"><img src="../assets/icon.png" alt=""><div><b>纸间</b><i>INKSTONE</i></div></div>
-      <div class="scene">
-        <div class="cardback"></div>
-        <div class="page">
-          <div class="ch"><span>第 1 章</span><span>草稿</span></div>
-          <div class="pt">潮水退到<br>第二级石阶<span class="cursor"></span></div>
-          <div class="ln w1"></div><div class="ln w2"></div><div class="ln w3"></div><div class="ln w4"></div>
-        </div>
-        <div class="chip-side">写作工作台</div>
+<div class="win" id="window">
+  <header class="win-top">
+    <div class="brand">
+      <img src="../assets/icon.png" alt="" width="24" height="24">
+      <span class="brand-name">纸间</span>
+    </div>
+    <div class="win-top-right">
+      <div class="step-indicator" id="step-indicator" role="img" aria-label="第 1 步，共 4 步：开始安装">
+        <span class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="step-count" id="step-count">1 / 4</span>
       </div>
-    </aside>
-    <main class="sheet">
-      <div class="top"><div class="dots"><i class="on"></i><i></i><i></i><i></i><span class="stepnum">1 / 4</span></div><button class="close js-close" aria-label="关闭安装程序">✕</button></div>
-      <div class="main">
-        <div class="kicker">开始安装</div>
-        <h1>安装纸间</h1>
-        <div class="sub">把故事写下去，其余交给纸间。</div>
-        <p class="bodytxt">本地优先的 AI 小说写作工作台。<br>AI 起稿，作者定稿，作品与资料都留在这台电脑。</p>
-        <div class="feats">
-          <div class="feat"><span class="fico"><svg viewBox="0 0 16 16" fill="none" stroke="#50428b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l4.5 2v3.6c0 2.8-1.9 4.8-4.5 6-2.6-1.2-4.5-3.2-4.5-6V4z"/><path d="M6 8l1.5 1.5L10.2 6.6"/></svg></span>仅为当前用户安装，无需管理员权限</div>
-          <div class="feat"><span class="fico"><svg viewBox="0 0 16 16" fill="none" stroke="#50428b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5A1.5 1.5 0 0 1 4 3h3l1.5 1.6H12a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 12 13.5H4A1.5 1.5 0 0 1 2.5 12z"/></svg></span>升级时保留已有作品、设置与桌面快捷方式</div>
-          <div class="feat"><span class="fico"><svg viewBox="0 0 16 16" fill="none" stroke="#50428b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M5.5 6.5h5M5.5 9.5h3"/></svg></span>内置模型线路随应用就绪，装好即可开始</div>
-        </div>
-      </div>
-      <div class="actions"><div class="hint" id="welcome-size">约需 326 MB 空间</div><div class="r"><button class="btn ghost" data-action="cancel">取消</button><button class="btn primary" data-action="next" id="welcome-next">开始安装</button></div></div>
-    </main>
-  </div>
+      <button type="button" class="icon-btn js-close" id="close-btn" aria-label="关闭安装程序" title="关闭">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+      </button>
+    </div>
+  </header>
 
-  <div class="view" data-view="location">
-    <aside class="side">
-      <div class="brand"><img src="../assets/icon.png" alt=""><div><b>纸间</b><i>INKSTONE</i></div></div>
-      <div class="scene">
-        <div class="cardback" style="transform:rotate(-5deg);left:22px;top:52px;background:linear-gradient(160deg,#dcebe7,#e3d9f0);"></div>
-        <div class="page" style="left:36px;top:34px;transform:rotate(2deg);">
-          <div class="ch"><span>安装位置</span><span>本地</span></div>
-          <div class="pt" style="font-size:14px;">书放在<br>自己的书架上</div>
-          <div class="ln w1"></div><div class="ln w2"></div><div class="ln w3"></div><div class="ln w4"></div>
-        </div>
-        <div class="chip-side" style="top:18px;left:2px;">AppData\Local</div>
-        <div class="chip-ai" style="background:linear-gradient(135deg,#3f7d5c,#5a9a78);">不写系统目录</div>
-      </div>
-      <div class="side-foot">升级保留原有数据与快捷方式</div>
-    </aside>
-    <main class="sheet">
-      <div class="top"><div class="dots"><i class="done"></i><i class="on"></i><i></i><i></i><span class="stepnum">2 / 4</span></div><button class="close js-close" aria-label="关闭安装程序">✕</button></div>
-      <div class="main">
-        <div class="kicker">安装位置</div>
-        <h1 class="h-sm">选择安装位置</h1>
-        <div class="sub sub-sm">纸间会装在这里，随时可以更改。</div>
-        <div class="pathcard">
-          <label for="path-input">安装文件夹</label>
-          <div class="prow">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
-            <input class="ptext" id="path-input" type="text" spellcheck="false" autocomplete="off" aria-describedby="path-error">
-            <button class="btn soft" data-action="browse" id="browse-btn">更改…</button>
-          </div>
-        </div>
-        <div class="path-error" id="path-error" role="alert" hidden></div>
-        <div class="meta"><span>需要 <b id="loc-size">326 MB</b> · 可用 <b id="loc-free">62.3 GB</b></span><span>当前用户 · 无需管理员</span></div>
-        <div class="notebox"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.2 6.3 11.4 13 4.6"/></svg>升级时会保留已有作品、设置与桌面快捷方式</div>
-      </div>
-      <div class="actions"><button class="btn ghost" style="margin-left:-12px;" data-action="back">上一步</button><div class="r"><button class="btn ghost" data-action="cancel">取消</button><button class="btn primary" data-action="start" id="install-btn">安装</button></div></div>
-    </main>
-  </div>
+  <main class="win-main" id="win-main">
+    <section class="page" data-page="welcome" hidden>
+      <h1 tabindex="-1" data-heading>安装纸间</h1>
+      <ul class="facts">
+        <li>仅当前用户安装，无需管理员权限</li>
+        <li>升级会保留作品、设置与桌面快捷方式</li>
+      </ul>
+    </section>
 
-  <div class="view" data-view="installing">
-    <aside class="side">
-      <div class="brand"><img src="../assets/icon.png" alt=""><div><b>纸间</b><i>INKSTONE</i></div></div>
-      <div class="scene">
-        <div class="cardback"></div>
-        <div class="page">
-          <div class="ch"><span>正在排版</span><span>安装中</span></div>
-          <div class="pt">新的一页<br>正在展开…</div>
-          <div class="ln w1"></div><div class="ln w2"></div><div class="ln w3"></div><div class="ln w4"></div>
+    <section class="page" data-page="location" hidden>
+      <h1 tabindex="-1" data-heading>选择安装位置</h1>
+      <div class="field">
+        <label for="path-input">安装文件夹</label>
+        <div class="input-row">
+          <input id="path-input" type="text" spellcheck="false" autocomplete="off" aria-describedby="path-error">
+          <button type="button" class="btn btn-secondary" id="browse-btn" data-action="browse">更改…</button>
         </div>
-        <div class="chip-side">请稍候</div>
-        <div class="chip-ai"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.4l1.5 4.1L13.6 7 9.5 8.5 8 12.6 6.5 8.5 2.4 7l4.1-1.5z"/></svg>正在安装</div>
+        <p class="field-error" id="path-error" role="alert" hidden></p>
       </div>
-      <div class="side-foot">安装期间请保持电脑开启</div>
-    </aside>
-    <main class="sheet">
-      <div class="top"><div class="dots"><i class="done"></i><i class="done"></i><i class="on"></i><i></i><span class="stepnum">3 / 4</span></div><button class="close js-close" aria-label="关闭安装程序">✕</button></div>
-      <div class="main installing-body" id="installing-body">
-        <div class="kicker">安装进度</div>
-        <h1 class="h-sm" id="progress-title">正在安装纸间</h1>
-        <div class="progwrap">
-          <div class="ring" aria-hidden="true">
-            <svg viewBox="0 0 132 132">
-              <defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#50428b"/><stop offset="1" stop-color="#9a84d8"/></linearGradient></defs>
-              <circle cx="66" cy="66" r="56" fill="none" stroke="#eee8f4" stroke-width="8"/>
-              <circle class="arc" cx="66" cy="66" r="56" fill="none" stroke="url(#pg)" stroke-width="8" stroke-linecap="round" stroke-dasharray="88 264"/>
-            </svg>
-            <div class="val" id="phase-count" aria-live="polite">1<small>/ 3</small></div>
-          </div>
-          <div class="steps" id="phase-list"></div>
-        </div>
-        <div class="pbar"><i></i></div>
-        <div class="pcap"><span id="phase-status">准备安装…</span><span id="progress-size">326 MB</span></div>
-      </div>
-      <div class="main failbox" id="failbox" hidden>
-        <div class="kicker" id="fail-kicker">安装未完成</div>
-        <h1 class="h-sm" id="fail-title">安装没有完成</h1>
-        <div class="sub sub-sm" id="fail-message"></div>
-      </div>
-      <div class="actions" id="progress-actions"><div class="hint">取消后需重新运行安装程序完成安装</div><div class="r"><button class="btn ghost" data-action="cancel-install" id="cancel-install-btn">取消</button></div></div>
-      <div class="actions" id="fail-actions" hidden><button class="btn ghost" style="margin-left:-12px;" data-action="back-to-location">返回安装位置</button><div class="r"><button class="btn primary" data-action="retry">重试</button></div></div>
-    </main>
-  </div>
+    </section>
 
-  <div class="view" data-view="finish">
-    <aside class="side">
-      <div class="brand"><img src="../assets/icon.png" alt=""><div><b>纸间</b><i>INKSTONE</i></div></div>
-      <div class="scene">
-        <div class="cardback"></div>
-        <div class="page">
-          <div class="ch" style="padding-right:26px;"><span>第 1 章</span><span>可以开始</span></div>
-          <div class="pt">潮水退到<br>第二级石阶<span class="cursor"></span></div>
-          <div class="ln w1"></div><div class="ln w2"></div><div class="ln w3"></div><div class="ln w4"></div>
+    <section class="page" data-page="installing" hidden>
+      <h1 tabindex="-1" data-heading id="install-title">正在安装</h1>
+      <div class="install-progress" id="install-progress">
+        <div class="progress-track" id="progress-track" role="progressbar" aria-label="安装进度" aria-valuemin="0" aria-valuemax="100" aria-valuetext="正在准备安装">
+          <span class="progress-fill"></span>
         </div>
-        <div class="badge-done"><svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 8.2 14.4 16 5.8"/></svg></div>
-        <div class="chip-ai" style="background:linear-gradient(135deg,#3f7d5c,#5a9a78);">已安放</div>
+        <div class="status-line">
+          <span id="phase-label" aria-live="polite">正在准备安装…</span>
+          <span class="phase-count" id="phase-count">1 / 3</span>
+        </div>
       </div>
-      <div class="side-foot">桌面与开始菜单已有入口</div>
-    </aside>
-    <main class="sheet">
-      <div class="top"><div class="dots"><i class="done"></i><i class="done"></i><i class="done"></i><i class="on"></i><span class="stepnum">4 / 4</span></div><button class="close js-close" aria-label="关闭安装程序">✕</button></div>
-      <div class="main">
-        <div class="kicker">安装完成</div>
-        <h1>可以开始写了</h1>
-        <div class="sub">纸间已经安放好，下一页等你落笔。</div>
-        <p class="bodytxt">作品、资料与设置只保存在本机。<br>可以随时从桌面或开始菜单再次打开。</p>
-        <label class="runrow"><input type="checkbox" id="run-toggle" checked><span class="cb"><svg viewBox="0 0 10 10"><path d="M1.5 5.2 3.9 7.4 8.5 2.4" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>完成后打开纸间</label>
-        <div class="finish-error" id="finish-error" role="alert" hidden></div>
-      </div>
-      <div class="actions"><div class="hint finish-loc" id="finish-location">安装位置：%LOCALAPPDATA%\Programs\Inkstone</div><div class="r"><button class="btn primary" data-action="finish" id="finish-btn">完成</button></div></div>
-    </main>
-  </div>
+      <div class="notice" id="install-error" role="alert" hidden><p id="install-error-text"></p></div>
+    </section>
+
+    <section class="page" data-page="finish" hidden>
+      <h1 tabindex="-1" data-heading>安装完成</h1>
+      <p class="lede">作品与资料只保存在本机。</p>
+      <label class="check-row" for="run-toggle">
+        <input type="checkbox" id="run-toggle" checked>
+        <span>完成后打开纸间</span>
+      </label>
+      <div class="notice" id="finish-error" role="alert" hidden>无法打开纸间，可以稍后从桌面或开始菜单启动。</div>
+    </section>
+  </main>
+
+  <footer class="win-foot">
+    <div class="foot-meta" id="foot-meta"></div>
+    <div class="foot-actions" id="foot-actions"></div>
+  </footer>
 
   <div class="overlay" id="overlay" hidden>
-    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title">
-      <h2 id="dialog-title">确定取消安装？</h2>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-text">
+      <h2 id="dialog-title"></h2>
       <p id="dialog-text"></p>
       <div class="dialog-actions">
-        <button class="btn ghost" id="dialog-secondary"></button>
-        <button class="btn primary" id="dialog-primary"></button>
+        <button type="button" class="btn btn-danger" id="dialog-destructive"></button>
+        <button type="button" class="btn btn-primary" id="dialog-safe"></button>
       </div>
     </div>
   </div>

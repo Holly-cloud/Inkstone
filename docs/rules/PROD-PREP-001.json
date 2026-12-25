@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-PREP-001",
+  "title": "写作准备 6 组资料与可移动章节目录中轴",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-PREP-001"
+  },
+  "sources": [
+    "src/project/writing-workbench.js",
+    "src/workspace/ui/pages/workbench.css"
+  ],
+  "tests": [
+    "tests/writing-workbench.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/writing-workbench-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "AGENTS.md",
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md": "1692fd32400527b20f266153c49b9e491ce58d8bbb99a699f8be57e77fba9b8f",
+    "docs/design-system.md": "e27ce18dec45fa7c24dec6bd9630862c50a1a228f4c59352132606470e84c14c",
+    "src/project/writing-workbench.js": "de0d8b5bcb4cec713a60664340ab601d50457a9b0f64551f57096298ec74e79f",
+    "src/workspace/ui/pages/workbench.css": "cba917ce8c06771d22a4c572be8f7cbdba29a4ed318d71fe3d0f7fe791002d21",
+    "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
+    "tests/writing-workbench.test.mjs": "6816a3a1ed4831c272ab07940ff296f8a32c4a897c76fc771e1b87b42ce2ae90"
+  },
+  "reviewNote": "AGENTS.md 仅同步 0.4.x 发布口径，写作准备规则未变，仍成立"
+}

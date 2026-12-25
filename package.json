@@ -1,6 +1,6 @@
 {
   "name": "inkstone-write",
-  "version": "0.3.15",
+  "version": "0.4.0",
   "description": "Inkstone（纸间）· AI 小说写作工作台",
   "author": "Inkstone",
   "main": "src/desktop/main.mjs",
@@ -27,7 +27,11 @@
     "measure:save": "node tools/diagnostics/save-latency.mjs",
     "dist:win": "node tools/build/check-builtin-key.mjs && install-electron && node tools/build/dist-win.mjs",
     "dist:mac": "node tools/build/check-builtin-key.mjs && install-electron && electron-builder --mac",
-    "preview:installer": "electron installer --demo"
+    "preview:installer": "electron installer --demo",
+    "docs:check": "node tools/docs/check.mjs check",
+    "docs:impact": "node tools/docs/check.mjs impact",
+    "docs:review": "node tools/docs/check.mjs review",
+    "docs:strict": "node tools/docs/check.mjs check --strict"
   },
   "devDependencies": {
     "electron": "45.6.1",

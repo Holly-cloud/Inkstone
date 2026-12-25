@@ -5,8 +5,8 @@ import { trialCount, trialDirectory, trialProject } from './trial-production.js'
 import { formalProject, formalModes, isFormal } from './formal-production.js';
 import { MIGRATION_CHOICE_LIST, isMigrationChoice, migrationProject } from '../book-migration/migration-model.mjs';
 import { canBootstrap } from './project-model.js';
-import { id, writeBody } from '../chapters/chapter-model.js';
-import { MATERIAL_KIND_VALUES, MATERIAL_KINDS, MATERIAL_USAGES, MATERIAL_USAGE_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, formalImportRows, materialAllowsBootstrap, materialBrief, materialFromInput, materialTextIssue, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from './material.js';
+import { id, makeChapter, writeBody } from '../chapters/chapter-model.js';
+import { MATERIAL_KIND_VALUES, MATERIAL_KINDS, MATERIAL_USAGES, MATERIAL_USAGE_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SUMMARY_BYTES, confirmedMaterialFromMapping, formalImportRows, materialAllowsBootstrap, materialBrief, materialFromInput, materialTextIssue, materialUsageLabel, normalizeMaterialText, resolveMaterialUsage, utf8Bytes } from './material.js';
 import { bootstrapMaterialContext } from './material-context.js';
 import { prepHead, prepPill, prepText } from './prep-ui.js';
 import { bookKindTag } from './book-kind.js';
@@ -148,33 +148,34 @@ export function prepSecondary(book, { formal = null, migration = null, rulesOpen
     + '<div class="page-main" tabindex="-1"><div class="page-body prep-main">' + shown.html + '</div></div></div>';
 }
 
-function materialFromValues(values) {
-  const mode = values.get('mode');
-  if (mode === trialDirectory) throw new Error('作品素材不适用于开发试用档，请改用计划写作或关闭「使用已有内容」。');
+function materialFromValues(values, { mode, targetCount = 0, free = false } = {}) {
+  if (mode === trialDirectory) throw new Error('作品素材不适用于开发试用档，请改用计划写作或取消勾选「我有自备内容」。');
   const kind = values.get('materialKind') || 'outline';
   const rawText = normalizeMaterialText(values.get('materialText') ?? '');
-  if (!rawText) throw new Error('请粘贴要使用的内容，或关闭「使用已有内容」。');
+  if (!rawText) throw new Error('请先输入要使用的内容，或点「不带入已有内容」。');
   const bytes = utf8Bytes(rawText);
   if (bytes > MAX_MATERIAL_BYTES) throw new Error('内容超过 256 KiB 上限（当前 ' + bytes + ' 字节），请删减后再创建。');
   const issue = materialTextIssue(rawText);
   if (issue.blocking) throw new Error(issue.blocking);
-  if (issue.warning && values.get('materialWarningAck') !== '1') throw new Error('内容含替换字符或疑似乱码，请检查并勾选确认后再创建。');
   const summary = String(values.get('materialSummary') ?? '').trim();
   const summaryBytes = utf8Bytes(summary);
   if (summaryBytes > MAX_MATERIAL_SUMMARY_BYTES) throw new Error('摘要超过 6 KiB 上限（当前 ' + summaryBytes + ' 字节），请删减后再创建。');
   if (!MATERIAL_KIND_VALUES.includes(kind)) throw new Error('请选择已有内容类型。');
   const usage = kind === 'manuscript' ? (values.get('materialUsage') || 'continuation') : undefined;
   if (kind === 'manuscript' && !MATERIAL_USAGE_VALUES.includes(usage)) throw new Error('请选择已有正文的用法（范本参考或正文续写）。');
-  if (kind === 'manuscript' && (usage === 'continuation' || Object.hasOwn(formalModes, mode))) {
-    if (values.get('materialUsageAck') !== '1') {
-      throw new Error(usage === 'continuation'
-        ? '请先勾选确认：我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。'
-        : '请先勾选确认：我知道，已有正文只作参考，不算已写章节，系统仍从第一章开始规划和生成。');
-    }
+  const createdAt = new Date().toISOString();
+  if (kind === 'manuscript' && usage === 'continuation') {
+    const rawMapping = values.get('materialSplit') ?? values.get('materialMapping');
+    let mapping = null;
+    try { mapping = rawMapping ? JSON.parse(rawMapping) : null; } catch { mapping = null; }
+    if (!mapping) throw new Error('请先让 AI 识别章节并确认切分与归属。');
+    const confirmed = confirmedMaterialFromMapping(rawText, mapping, { targetCount, free });
+    if (confirmed.issues.length) throw new Error(confirmed.issues[0].text);
+    const material = materialFromInput({ rawText, kind, summary, usage, sections: confirmed.sections, prefaceMode: confirmed.prefaceMode, createdAt });
+    if (!confirmed.preface) delete material.preface;
+    return material;
   }
-  const material = materialFromInput({ rawText, kind, summary, ...(usage ? { usage } : {}), createdAt: new Date().toISOString() });
-  if (kind === 'manuscript' && usage === 'continuation' && Object.hasOwn(formalModes, mode)) formalImportRows(material, formalModes[mode]);
-  return material;
+  return materialFromInput({ rawText, kind, summary, ...(usage ? { usage } : {}), createdAt });
 }
 
 function createErrorLine(key) {
@@ -208,7 +209,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const modeCards = (allowFormal ? modeCard('plan', '计划写作<span class="mode-tag">默认</span>', '先生成写作计划和每章安排，再开始写正文。', defaultFamily === 'plan') : '')
     + modeCard('free', '自由写作', '不用先做全书计划，自己添加章节，随时开始写。', defaultFamily === 'free')
     + (allowFormal && migrationModes.length ? modeCard('migration', '参考旧书写新书', '从旧书 TXT 整理出故事结构，再按你确认的新书设定写一本新书；不是逐章换名或简单改写。', defaultFamily === 'migration') : '')
-    + (allowTrial ? modeCard('trial', '开发试用档 · 20 章', '仅用于开发试用；不保存为正式作品数据，也不使用已有内容。', defaultFamily === 'trial', ' is-trial') : '');
+    + (allowTrial ? modeCard('trial', '开发试用档 · 20 章', '仅用于开发试用；不保存为正式作品数据，也不带入已有内容。', defaultFamily === 'trial', ' is-trial') : '');
   const pill = (value, label, checked) => '<label class="pill-radio"><input type="radio" name="chapterCount" value="' + escape(value) + '"' + (checked ? ' checked' : '') + '><span>' + escape(label) + '</span></label>';
   const planCounts = allowFormal
     ? '<div class="pill-radios" data-plan-counts role="radiogroup" aria-labelledby="create-spec-label"' + (defaultFamily === 'plan' ? '' : ' hidden') + '>' + [['formal20', '20 章'], ['formal60', '60 章'], ['formal80', '80 章']].map(([value, label]) => pill(value, label, defaultMode === value)).join('') + '</div>'
@@ -219,7 +220,7 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const specLabel = defaultFamily === 'free' ? '章节安排' : defaultFamily === 'trial' ? '章节数量' : '计划总章数';
   const specStaticText = defaultFamily === 'free' ? '不设固定章数，按需添加章节' : defaultFamily === 'trial' ? '固定 20 章' : '';
   const allowMaterialInitial = defaultFamily === 'plan' || defaultFamily === 'free';
-  const materialOpt = '<div class="material-opt" data-material-opt' + (allowMaterialInitial ? '' : ' hidden') + '><label class="check-row" for="create-material-enabled"><input type="checkbox" id="create-material-enabled" name="materialEnabled" value="1" aria-describedby="create-material-desc"><span class="check-copy"><strong id="create-material-title">使用已有内容<span class="opt-tag">可选</span></strong><span class="check-desc" id="create-material-desc">勾选后，下一步可粘贴已有大纲、正文或剧本。</span></span></label></div>';
+  const materialOpt = '<div class="material-opt" data-material-opt' + (allowMaterialInitial ? '' : ' hidden') + '><label class="check-row" for="create-material-enabled"><input type="checkbox" id="create-material-enabled" name="materialEnabled" value="1" aria-describedby="create-material-desc"><span class="check-copy"><strong id="create-material-title">我有自备内容<span class="opt-tag">可选</span></strong><span class="check-desc" id="create-material-desc">我有现成的大纲、正文或剧本，下一步可以直接带进来。</span></span></label></div>';
   const auxNote = '<div class="aux-note" data-aux-note' + (defaultFamily === 'migration' ? '' : ' hidden') + '><p>创建作品后，再导入旧书 TXT。</p><p data-migration-cost-hint' + (defaultFamily === 'migration' && defaultMode === 'migrationSource' ? '' : ' hidden') + '>遵循旧书规模：章数随原稿，调用次数、耗时与费用更高（解析旧书后给出估算）。</p></div>';
 
   const modeSection = '<section class="step" data-step="mode" aria-labelledby="create-step-mode-title">'
@@ -233,24 +234,17 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
   const kindRadios = MATERIAL_KIND_VALUES.map((value) => '<label class="chip-option"><input type="radio" name="materialKind" value="' + escape(value) + '"' + (value === 'outline' ? ' checked' : '') + '><span>' + escape(MATERIAL_KINDS[value]) + '</span></label>').join('');
   const usageOption = (value, titleId, descId, checked, desc) => '<label class="usage-option"><input type="radio" name="materialUsage" value="' + value + '"' + (checked ? ' checked' : '') + ' aria-labelledby="' + titleId + '" aria-describedby="' + descId + '"><span><strong id="' + titleId + '">' + escape(MATERIAL_USAGES[value]) + '</strong><span class="usage-desc" id="' + descId + '" data-usage-desc="' + value + '">' + escape(desc) + '</span></span></label>';
   const materialSection = '<section class="step" data-step="material" aria-labelledby="create-step-material-title" hidden>'
-    + '<div class="step-head"><div class="step-head-row"><h3 id="create-step-material-title" tabindex="-1">填写已有内容</h3><button type="button" class="text-btn" data-material-drop>不使用已有内容</button></div><p>粘贴后会识别类型和章节，你再确认怎么用。</p></div>'
+    + '<div class="step-head"><div class="step-head-row"><h3 id="create-step-material-title" tabindex="-1">带入已有内容</h3><button type="button" class="text-btn" data-material-drop>不带入已有内容</button></div></div>'
     + '<div class="field inline-field"><span class="field-label" id="create-kind-label">已有内容类型</span><div class="chip-radios" role="radiogroup" aria-labelledby="create-kind-label">' + kindRadios + '</div></div>'
-    + '<p class="small-hint" data-material-kind-hint>粘贴内容后自动识别类型作为建议，可修改；单作品只保留一份素材。</p>'
     + '<fieldset class="usage-box" data-material-usage hidden><legend>已有正文的用法</legend>'
-    + usageOption('continuation', 'create-usage-cont-title', 'create-usage-cont-desc', true, '分章导入作品，接着往下写；已写章节计入计划总章数。')
-    + usageOption('reference', 'create-usage-ref-title', 'create-usage-ref-desc', false, '只作参考，不算已写章节；仍从第一章开始规划。')
+    + usageOption('continuation', 'create-usage-cont-title', 'create-usage-cont-desc', true, '作为作品正文，从下一章接着写')
+    + usageOption('reference', 'create-usage-ref-title', 'create-usage-ref-desc', false, '只作写法参考，不写入正文')
     + '</fieldset>'
-    + '<div class="field" data-field="materialText"><label for="create-material-text">粘贴内容</label><textarea id="create-material-text" name="materialText" rows="4" placeholder="粘贴小说大纲、已有正文或剧本；只保存在这台电脑，作为一份只读素材。" aria-describedby="create-material-stats create-err-materialText"></textarea>'
-    + '<div class="material-stats" id="create-material-stats" data-material-stats aria-live="polite">尚未粘贴内容。</div><div class="material-issues" data-material-issues aria-live="polite"></div>' + createErrorLine('materialText') + '</div>'
-    + '<section class="recognized" data-material-preview hidden aria-labelledby="create-recognized-title"><div class="recognized-head"><span class="rec-title" id="create-recognized-title">识别结果</span><strong data-recognized-summary></strong><button type="button" class="text-btn" data-details-toggle aria-controls="create-section-details" aria-expanded="false" hidden></button></div>'
-    + '<p class="recognized-note" data-recognized-note></p><div data-recognized-anomalies></div><div data-section-details id="create-section-details" hidden></div></section>'
+    + '<div class="mi" data-material-intake-root></div>'
+    + '<input type="hidden" name="materialSplit" value="">'
     + '<div class="summary-toggle-row" data-summary-toggle-row hidden><button type="button" class="text-btn" data-summary-toggle aria-controls="create-summary-field" aria-expanded="false">添加摘要（可选）</button></div>'
     + '<div class="field" id="create-summary-field" data-summary-field hidden><label for="create-material-summary">摘要<span class="opt-tag">可选</span><span class="label-note">不超过 6 KiB</span></label><textarea id="create-material-summary" name="materialSummary" rows="2" placeholder="可留空；内容较长时，AI 会按批次参考摘要和相关片段。" aria-describedby="create-err-materialSummary"></textarea>' + createErrorLine('materialSummary') + '</div>'
-    + '<div class="confirm-box" data-confirm-box hidden>'
-    + '<label class="check-row plain" data-material-usage-row><input type="checkbox" id="create-material-usage-ack" name="materialUsageAck" value="1" aria-describedby="create-err-usageAck"><span data-material-ack-text>我知道，已有正文会作为作品的一部分，后续章节从正文之后接着续写。</span></label>' + createErrorLine('usageAck')
-    + '<label class="check-row plain" data-material-warning-row hidden><input type="checkbox" id="create-material-warning-ack" name="materialWarningAck" value="1" aria-describedby="create-err-warningAck"><span>内容含替换字符或疑似乱码，我已检查，仍按当前内容保存。</span></label>' + createErrorLine('warningAck')
-    + '</div>'
-    + '<div class="next-strip" data-material-note aria-live="polite" hidden></div>'
+    + createErrorLine('materialText')
     + '</section>';
 
   const premisePresets = premiseOptions.map((item) => '<button type="button" class="premise-preset example-card" data-premise-option="' + escape(item) + '"><span class="sr-only">推荐预设：</span><span class="preset-text">' + escape(item) + '</span><span class="preset-state example-state">已填入</span></button>').join('');
@@ -285,12 +279,26 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
       const familyPlan = allowFormal && Object.hasOwn(formalModes, mode) && !isMigrationChoice(mode);
       let material = null;
       if (values.get('materialEnabled') === '1') {
-        if (mode === trialDirectory) throw new Error('作品素材不适用于开发试用档，请改用计划写作或关闭「使用已有内容」。');
-        if (familyPlan || mode === 'manual') material = materialFromValues(values);
+        if (mode === trialDirectory) throw new Error('作品素材不适用于开发试用档，请改用计划写作或取消勾选「我有自备内容」。');
+        if (familyPlan) material = materialFromValues(values, { mode, targetCount: formalModes[mode], free: false });
+        else if (mode === 'manual') material = materialFromValues(values, { mode, free: true });
       }
       if (allowFormal && isMigrationChoice(mode)) {
         return addProject(migrationProject({ title, genre: values.get('genre')?.trim() ?? '', intro: '', guide: '' }, mode));
       }
+      const writeImported = (book, source, targetCount) => {
+        const rows = formalImportRows(source, targetCount);
+        for (const row of rows) {
+          const chapter = book.chapters[row.chapterIndex];
+          chapter.title = row.title;
+          writeBody(chapter, row.body);
+          chapter.state = '已完成';
+          chapter.imported = { sourceId: row.sourceId, locked: true, initialFingerprint: row.initialFingerprint };
+          const section = (source.sections ?? []).find((item) => item.id === row.sourceId.replace(/^material:/u, ''));
+          if (section) section.chapterId = chapter.id;
+        }
+        return rows;
+      };
       if (familyPlan) {
         const genre = requireText(values, 'genre', '题材');
         const premise = String(values.get('premise') ?? '').trim();
@@ -298,20 +306,28 @@ export function editProject(book, { showDialog, addProject, allowTrial, allowFor
         const guide = values.get('guide')?.trim() ?? '';
         const created = formalProject({ title, genre, intro: '', guide, premise }, mode);
         if (material) created.material = material;
-        if (material?.kind === 'manuscript' && resolveMaterialUsage(material, true) === 'continuation') {
-          const rows = formalImportRows(material, created.production.targetCount);
-          for (const [index, row] of rows.entries()) {
-            const chapter = created.chapters[index];
-            chapter.title = row.title;
-            writeBody(chapter, row.body);
-            chapter.state = '已完成';
-            chapter.imported = { sourceId: row.sourceId, locked: true, initialFingerprint: row.initialFingerprint };
-          }
-        }
+        if (material?.kind === 'manuscript' && resolveMaterialUsage(material, true) === 'continuation') writeImported(created, material, created.production.targetCount);
         return addProject(created);
       }
       const details = { title, genre: values.get('genre').trim(), intro: '', guide: '' };
       const newBook = allowTrial && mode === trialDirectory ? trialProject(details) : { ...details, id: id(), chapters: [], entries: [], relations: [], threads: [], ...(material && { material }) };
+      if (material?.kind === 'manuscript' && resolveMaterialUsage(material, false) === 'continuation') {
+        const rows = formalImportRows(material, 0);
+        newBook.chapters = rows.map((row) => {
+          const chapter = makeChapter(row.title);
+          chapter.goal = 2500;
+          writeBody(chapter, row.body);
+          chapter.state = '已完成';
+          chapter.imported = { sourceId: row.sourceId, locked: true, initialFingerprint: row.initialFingerprint };
+          const section = (material.sections ?? []).find((item) => item.id === row.sourceId.replace(/^material:/u, ''));
+          if (section) section.chapterId = chapter.id;
+          return chapter;
+        });
+        const next = makeChapter('第 ' + (newBook.chapters.length + 1) + ' 章');
+        next.goal = 2500;
+        newBook.chapters.push(next);
+        newBook.lastChapterId = next.id;
+      }
       return addProject(newBook);
     }, undefined, fixedErrorSlot, 'form', '', { headExtra: creationHead, actions: creationActions });
 }

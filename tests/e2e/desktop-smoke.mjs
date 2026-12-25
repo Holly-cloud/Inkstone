@@ -1,5 +1,6 @@
 // 桌面冒烟：用试用入口的双重隔离（工作区内假 profile + 试用标记）启动纸间，检查渲染、隐藏入口、审阅视图、导入导出往返与重启持久化。
 // 不读写真实数据目录，不调用真实模型（隔离目录里没有密钥，模型状态是演示模式）。
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
@@ -92,6 +93,14 @@ async function runDialogs() {
     await page.keyboard.press('Escape');
     await dialog().waitFor({ state: 'hidden' });
   }
+  async function openUpstream() {
+    if ((await page.locator('.wb').getAttribute('data-wb-mode')) !== 'prep') {
+      await page.locator('[data-action="wb-prep-open"]').click();
+      await page.waitForFunction(() => document.querySelector('.wb')?.dataset.wbMode === 'prep');
+    }
+    const summary = page.locator('.wb-upstream > summary').first();
+    if (!(await page.locator('.wb-upstream[open]').count())) await summary.click();
+  }
   async function migration(port) {
     await action('switcher').click();
     await action('import', dialog()).click();
@@ -120,7 +129,7 @@ async function runDialogs() {
         check('弹窗：删除确认可用 Esc 关闭', true);
 
         await openHomeProject(page, book.title);
-        await page.locator('.wb-upstream summary').first().click();
+        await openUpstream();
         await page.locator('[data-action="wb-secondary"][data-value="results"]').click();
         await page.locator('#formal-results-card').waitFor();
         await page.getByRole('button', { name: '去写正文' }).click();
@@ -143,7 +152,7 @@ async function runDialogs() {
         check('弹窗：摘要可用键盘聚焦', true);
 
         // 较长的筹备表单弹窗：内容区可滚动且底部操作区固定。
-        await page.locator('.wb-upstream summary').first().click();
+        await openUpstream();
         await page.locator('[data-action="wb-secondary"][data-value="results"]').click();
         await page.locator('.prep-tab[data-value="story"]').click();
         await page.locator('#formal-results-card [data-action="prep-edit"]').first().click();
@@ -159,9 +168,19 @@ async function runDialogs() {
         await page.locator('.wb-secondary-drawer').waitFor({ state: 'detached' });
 
         await action('model-settings').click();
-        await dialog().getByRole('button', { name: '清除整个数据', exact: true }).click();
-        await proof('05-clear-data', '清除整个数据', 'danger-form', '[name="clear-confirmation"]', true);
-        assert.ok(await footer().getByRole('button', { name: '清除整个数据' }).isDisabled());
+        await dialog().locator('[data-action="toggle-data-manage"]').click();
+        await dialog().getByRole('button', { name: '清除全部数据', exact: true }).click();
+        const clearConfirm = dialog().getByRole('alertdialog');
+        await clearConfirm.getByRole('heading', { name: '清除全部数据', exact: true }).waitFor();
+        assert.equal(await dialog().getAttribute('data-advanced'), '1');
+        assert.ok(await clearConfirm.getByRole('button', { name: '清除并重启', exact: true }).isDisabled());
+        assert.equal(await dialog().evaluate(node => node.querySelector('#clear-confirm-input') === document.activeElement), true);
+        assert.match(await clearConfirm.innerText(), /清除后无法撤销/u);
+        await page.screenshot({ path: join(evidence, '05-clear-data.png'), animations: 'disabled' });
+        check('弹窗：清除全部数据（05-clear-data）', true);
+        await page.keyboard.press('Escape');
+        await clearConfirm.waitFor({ state: 'hidden' });
+        assert.equal(await dialog().isVisible(), true, 'Esc 先关闭危险确认层，保留高级设置');
         await escapeDialog();
 
         server.listen(0, '127.0.0.1');
@@ -196,19 +215,19 @@ let page = first.page;
 try {
   check('启动后看到顶栏与章节目录', (await page.locator('.chapter-nav .chapter-tab').count()) === 4);
   check('写作台默认显示全局悬浮球', (await page.locator('.assistant-ball').count()) === 1);
-  check('载入的是合成工作区（隔离目录里没有用户数据）', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
-  check('顶栏：首页换图标且作品选择组件在品牌旁，高级设置用齿轮图标', await page.evaluate(() => {
+  check('载入的是合成工作区（隔离目录里没有用户数据）', (await readBody(page)).includes('雾是从海上来的'));
+  check('顶栏：首页换图标且作品选择组件在品牌旁，设置用齿轮图标', await page.evaluate(() => {
     const brand = document.querySelector('.topbar .brand-slot .brand');
     const switcher = document.querySelector('.topbar .brand-slot .project-switch');
     const actions = document.querySelector('.topbar .top-actions');
     const settings = actions?.querySelector('[data-action="model-settings"]');
     const homeIcon = brand?.querySelector('.brand-home-icon svg');
     const gear = settings?.querySelector('svg circle');
-    return Boolean(brand && switcher && settings && homeIcon && gear) && !brand.textContent.includes('首页') && actions.querySelector('.project-switch') === null && brand.getAttribute('aria-label') === '返回首页';
+    return Boolean(brand && switcher && settings && homeIcon && gear) && settings.getAttribute('aria-label') === '设置' && settings.getAttribute('title') === '设置' && !brand.textContent.includes('首页') && actions.querySelector('.project-switch') === null && brand.getAttribute('aria-label') === '返回首页';
   }));
-  check('章节目录只留章节数、搜索与列表，无标题', await page.evaluate(() => {
-    const dir = document.querySelector('.chapter-directory');
-    return Boolean(dir && dir.querySelector('.strip-heading p')?.textContent.includes('共 ') && dir.querySelector('#directory-search') && dir.querySelector('.chapter-nav')) && !dir.querySelector('h2') && !dir.textContent.includes('章节目录');
+  check('章节目录含标题、章节数、搜索与列表', await page.evaluate(() => {
+    const dir = document.querySelector('.wb-axis.chapter-directory');
+    return Boolean(dir && dir.querySelector('.wb-axis-count')?.textContent.includes('共 ') && dir.querySelector('#directory-search') && dir.querySelector('.chapter-nav') && dir.querySelector('h2')?.textContent.includes('章节目录'));
   }));
   check('正文页无专注模式按钮与内联 AI 助手入口', (await page.locator('[data-action="focus"], .focus-mode, .ai-control .ai-button, .ai-control [data-value="assistant"], .assistant-region').count()) === 0);
   for (const width of [1440, 1920]) {
@@ -217,9 +236,9 @@ try {
     const panel = page.locator('.assistant-floating');
     const measure = () => page.evaluate(() => {
       const bounds = (element) => element?.getBoundingClientRect().toJSON() ?? null;
-      const columns = ['.wb-prep', '.wb-body-stage .chapter-directory', '.wb-body-stage .editor-pane'].map((selector) => bounds(document.querySelector(selector)));
+      const columns = ['.wb-prep', '.wb-axis', '.wb-body-stage .editor-pane'].map((selector) => bounds(document.querySelector(selector)));
       const assistant = bounds(document.querySelector('.assistant-floating'));
-      const overflow = ['.main-scroll', '.chapter-nav', '.paper-content', '.ai-control', '.assistant-scroll'].map((selector) => document.querySelector(selector)).filter(Boolean).map((element) => element.scrollWidth - element.clientWidth);
+      const overflow = ['.main-scroll', '.chapter-nav', '.paper-workspace', '.ai-control', '.assistant-scroll'].map((selector) => document.querySelector(selector)).filter(Boolean).map((element) => element.scrollWidth - element.clientWidth);
       const paddingRight = getComputedStyle(document.querySelector('.main-scroll')).paddingRight;
       const assistantPosition = document.querySelector('.assistant-floating') ? getComputedStyle(document.querySelector('.assistant-floating')).position : null;
       return { columns, assistant, overflow, paddingRight, assistantPosition };
@@ -262,9 +281,9 @@ try {
   check('未选中段落时没有操作条', (await page.locator('.review-bar').count()) === 0);
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-02-review.png') });
 
-  await page.click('.review-para >> nth=1');
+  await page.click('.review-para >> nth=1', { modifiers: ['Shift'] });
   await page.waitForSelector('.review-bar');
-  check('点选段落后出现操作条', (await page.locator('.review-bar').count()) === 1);
+  check('Shift 点选段落后出现操作条（普通点击仍就地编辑）', (await page.locator('.review-bar').count()) === 1);
   // 新建批注走正文划词：拖选一段文字，松手弹出小窗，写一句回车。
   const lines = await page.evaluate(() => {
     const el = document.querySelectorAll('.review-text')[1];
@@ -330,14 +349,14 @@ try {
   await page.locator('#chapter-heading').waitFor();
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  const columns = () => page.locator('.wb-prep, .wb-body-stage .chapter-directory, .wb-body-stage .editor-pane').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+  const columns = () => page.locator('.wb-prep, .wb-axis, .wb-body-stage .editor-pane').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
   const baseline = await columns();
-  check('1440px 写作台左准备 388 / 目录 176 / 正文其余宽（不挤压正文）', baseline.length === 3 && Math.abs(baseline[0] - 388) < 1 && Math.abs(baseline[1] - 176) < 1 && Math.abs(baseline[2] - 838) < 1, JSON.stringify(baseline));
+  check('1440px 写作台准备 192 / 中轴 200 / 正文 994（正文最大）', baseline.length === 3 && Math.abs(baseline[0] - 192) < 1 && Math.abs(baseline[1] - 200) < 1 && Math.abs(baseline[2] - 994) < 1, JSON.stringify(baseline));
   console.log('  开发者模式切换前基准宽度：' + JSON.stringify(baseline));
   // 弹窗是覆盖式：打开/关闭不改三栏宽度、不动正文滚动位置，Esc 关闭后焦点回到触发按钮。
   await page.waitForTimeout(300); // 等窗口尺寸调整和正文高度重算落定
-  const scrollPaper = () => page.evaluate(() => { const pane = document.querySelector('.paper-content'); if (pane) pane.scrollTop = 60; return pane ? pane.scrollTop : 0; });
-  const paperTop = () => page.evaluate(() => document.querySelector('.paper-content')?.scrollTop ?? 0);
+  const scrollPaper = () => page.evaluate(() => { const pane = document.querySelector('.paper-workspace'); if (pane) pane.scrollTop = 60; return pane ? pane.scrollTop : 0; });
+  const paperTop = () => page.evaluate(() => document.querySelector('.paper-workspace')?.scrollTop ?? 0);
   await scrollPaper();
   await page.waitForTimeout(150);
   const scrollBefore = await paperTop();
@@ -353,14 +372,14 @@ try {
   await page.locator('.assistant-ball').click();
   await page.locator('.assistant-floating').waitFor();
   const columnsWithAssistant = await columns();
-  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   check('默认开启：开关已勾选、状态栏有提示、诊断入口在 DOM', (await page.locator('#developer-mode').isChecked()) && (await page.locator('[data-action="model-traces"]').count()) === 1 && (await page.locator('.dock-bar [data-action="latest-trace"]').count()) === 1 && (await page.locator('.statusbar [data-action="dev-mode"]').count()) === 1 && JSON.stringify(await columns()) === JSON.stringify(columnsWithAssistant));
   await page.locator('[data-action="model-traces"]').click();
   await page.locator('.trace-list').waitFor();
   await page.locator('#dialog .dialog-head [data-action="close-dialog"]').click();
   await page.locator('.trace-list').waitFor({ state: 'detached' });
   await page.screenshot({ path: path.join(ARTIFACTS, 'smoke-dev-default-on.png') });
-  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.locator('#developer-mode').uncheck();
   await page.locator('[data-action="model-traces"]').waitFor({ state: 'detached' });
   check('关闭即时移除诊断 DOM、状态栏提示与保持三栏宽度', !(await page.locator('[data-action="latest-trace"], [data-action="developer-runtime"], [data-trace-warning], .trace-list, .statusbar [data-action="dev-mode"]').count()) && JSON.stringify(await columns()) === JSON.stringify(columnsWithAssistant));
@@ -370,7 +389,7 @@ try {
   first = await launch();
   page = first.page;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   check('显式关闭后重启仍是关闭', !(await page.locator('#developer-mode').isChecked()) && !(await page.locator('[data-action="model-traces"], .statusbar [data-action="dev-mode"]').count()));
   await page.locator('#dialog[open] .dialog-head [data-action="close-dialog"]').click();
   await page.click('[data-action="switcher"]');

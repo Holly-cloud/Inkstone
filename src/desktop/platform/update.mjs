@@ -4,9 +4,9 @@ export function inAppUpdateEnabled(platform) {
 }
 
 export function updateStatusFor(platform, version, updates) {
-  if (updates) return updates.status();
-  if (inAppUpdateEnabled(platform)) return { state: 'idle', currentVersion: version };
-  return { state: 'unsupported', supported: false, currentVersion: version, message: platform.update.disabledMessage };
+  if (updates) return { platform: platform.id, ...updates.status() };
+  if (inAppUpdateEnabled(platform)) return { state: 'idle', currentVersion: version, platform: platform.id };
+  return { state: 'unsupported', supported: false, currentVersion: version, platform: platform.id, message: platform.update.disabledMessage };
 }
 
 export function updateActionError(platform, action) {

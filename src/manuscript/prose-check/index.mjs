@@ -4,7 +4,7 @@ import { detectAll } from './detect.mjs';
 
 export const PROSE_CHECK_VERSION = 1;
 
-// 三档：hard 与未说明的 ack 都会在生成后的自动校验里拦下；density 只列出。
+// 三档：hard 与 ack 会触发一次自动返工（返工后仍应用正文）；density 只列出提示。
 export const PROSE_LEVELS = ['hard', 'ack', 'density'];
 export const PROSE_LEVEL_LABELS = { hard: '必须改', ack: '需说明', density: '可以不改' };
 
@@ -21,4 +21,3 @@ export function checkChapter(text) {
 export const unresolvedFindings = (check) => (check?.findings ?? [])
   .filter((item) => item.level === 'hard' || item.level === 'ack');
 
-export const proseCheckBlocked = (check) => unresolvedFindings(check).length > 0;

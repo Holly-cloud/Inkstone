@@ -19,22 +19,27 @@ test('平台能力按平台选择：win32 / darwin，当前平台由 process.pla
   assert.ok(['win32', 'darwin', 'posix'].includes(current.id));
 });
 
-test('应用内更新能力：Windows 保持启用，macOS 禁用并给出明确提示', () => {
+test('应用内更新能力：Windows 与 macOS 启用，其他未知平台保持不支持并给出明确提示', () => {
   const win = platformFor('win32');
   const mac = platformFor('darwin');
+  const other = platformFor('linux');
   assert.equal(inAppUpdateEnabled(win), true);
-  assert.equal(inAppUpdateEnabled(mac), false);
-  assert.deepEqual(updateStatusFor(win, '0.3.15', null), { state: 'idle', currentVersion: '0.3.15' });
-  const status = updateStatusFor(mac, '0.3.15', null);
+  assert.equal(inAppUpdateEnabled(mac), true);
+  assert.equal(inAppUpdateEnabled(other), false);
+  assert.deepEqual(updateStatusFor(win, '0.3.15', null), { state: 'idle', currentVersion: '0.3.15', platform: 'win32' });
+  assert.deepEqual(updateStatusFor(mac, '0.3.15', null), { state: 'idle', currentVersion: '0.3.15', platform: 'darwin' });
+  const status = updateStatusFor(other, '0.3.15', null);
   assert.equal(status.state, 'unsupported');
   assert.equal(status.supported, false);
   assert.equal(status.currentVersion, '0.3.15');
-  assert.match(status.message, /内部版.*不提供应用内更新/u);
+  assert.match(status.message, /不提供应用内更新/u);
   assert.equal(updateActionError(win, 'check'), '此入口不检查更新。');
   assert.equal(updateActionError(win, 'download'), '此入口不下载更新。');
   assert.equal(updateActionError(win, 'install'), '此入口不打开安装包。');
-  assert.equal(updateActionError(mac, 'install'), mac.update.disabledMessage);
+  assert.equal(updateActionError(mac, 'install'), '此入口不打开安装包。');
+  assert.equal(updateActionError(other, 'install'), other.update.disabledMessage);
   assert.equal(updateStatusFor(win, '0.3.15', { status: () => ({ state: 'available' }) }).state, 'available');
+  assert.equal(updateStatusFor(mac, '0.3.15', { status: () => ({ state: 'available', platform: 'darwin' }) }).platform, 'darwin');
 });
 
 test('试用启动器二进制路径：Windows 用 electron.exe，macOS 用 Electron.app 内的可执行文件', () => {

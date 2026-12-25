@@ -60,7 +60,7 @@ export function materialTextIssue(rawText) {
   let controls = 0;
   for (const char of text) {
     const code = char.codePointAt(0);
-    if (code === 0) return { blocking: '内容含二进制字符（如 NUL），请改写为纯文本后再粘贴。', warning: '' };
+    if (code === 0) return { blocking: '内容含二进制字符（如 NUL），请改写为纯文本后再输入。', warning: '' };
     if (code < 0x20 && !'\n\t'.includes(char)) controls++;
   }
   if (controls > Math.max(2, Math.floor(text.length * 0.01))) {
@@ -233,9 +233,9 @@ export function analyzeMaterial(rawText, { kind } = {}) {
   };
 }
 
-export function materialFromInput({ rawText, kind, summary = '', usage, createdAt } = {}) {
+export function materialFromInput({ rawText, kind, summary = '', usage, createdAt, sections: confirmedSections, prefaceMode: chosenPrefaceMode } = {}) {
   const text = normalizeMaterialText(rawText);
-  if (!text) throw new Error('请粘贴要使用的内容，或关闭「使用已有内容」。');
+  if (!text) throw new Error('请先输入要使用的内容。');
   const bytes = utf8Bytes(text);
   if (bytes > MAX_MATERIAL_BYTES) throw new Error('内容超过 256 KiB 上限（当前 ' + bytes + ' 字节），请删减后再创建。');
   const issue = materialTextIssue(text);
@@ -250,9 +250,255 @@ export function materialFromInput({ rawText, kind, summary = '', usage, createdA
   const note = String(summary ?? '').trim();
   const summaryBytes = utf8Bytes(note);
   if (summaryBytes > MAX_MATERIAL_SUMMARY_BYTES) throw new Error('摘要超过 6 KiB 上限（当前 ' + summaryBytes + ' 字节），请删减后再创建。');
-  const analysis = analyzeMaterial(text, { kind });
-  const sections = analysis.sections.slice(0, MAX_MATERIAL_SECTIONS).map(({ id, title, start, end }) => ({ id, title, start, end }));
-  return { version: MATERIAL_VERSION, kind, ...(chosenUsage ? { usage: chosenUsage } : {}), rawText: text, ...(note ? { summary: note } : {}), ...(sections.length ? { sections } : {}), createdAt: createdAt ?? new Date().toISOString() };
+  let sections;
+  let preface;
+  if (Array.isArray(confirmedSections)) {
+    const firstStart = confirmedSections.reduce((min, row) => Math.min(min, Number(row.start) || 0), Infinity);
+    if (Number.isFinite(firstStart) && firstStart > 0) preface = { mode: chosenPrefaceMode === 'merge' ? 'merge' : 'exclude', start: 0, end: firstStart };
+    sections = confirmedSections.slice(0, MAX_MATERIAL_SECTIONS).map((row) => ({
+      id: String(row.id), title: String(row.title), start: row.start, end: row.end,
+      ...(row.bodyStart !== undefined ? { bodyStart: row.bodyStart } : {}),
+      ...(row.bodyEnd !== undefined ? { bodyEnd: row.bodyEnd } : {}),
+      ...(row.owner !== undefined ? { owner: row.owner } : {}),
+      ...(row.startLine !== undefined ? { startLine: row.startLine, endLine: row.endLine, titleLine: row.titleLine } : {}),
+      ...(row.chapterId !== undefined ? { chapterId: row.chapterId } : {}),
+    }));
+  } else {
+    const analysis = analyzeMaterial(text, { kind });
+    sections = analysis.sections.slice(0, MAX_MATERIAL_SECTIONS).map(({ id, title, start, end }) => ({ id, title, start, end }));
+  }
+  return { version: MATERIAL_VERSION, kind, ...(chosenUsage ? { usage: chosenUsage } : {}), rawText: text, ...(note ? { summary: note } : {}), ...(sections.length ? { sections } : {}), ...(preface ? { preface } : {}), createdAt: createdAt ?? new Date().toISOString() };
+}
+
+// ---------- AI 章节切分：输入、校验与按原文重算 ----------
+export const CHAPTER_SPLIT_TASK = 'material-chapter-split';
+export const SPLIT_CONFIDENCE_LOW = 0.6;
+export const SPLIT_CONFIDENCE_HIGH = 0.8;
+export const SPLIT_LAYOUT_MIN_CHARS = 20;
+export const SPLIT_LAYOUT_MAX_RATIO = 5;
+export const SPLIT_LAYOUT_FEATURES = Object.freeze({ separator: '分隔线', 'blank-gap': '连续空行', 'short-line': '短行独立成段', 'fixed-wrap': '固定换行' });
+export const SPLIT_NO_TITLE_NOTE = '未发现明确章标题，AI 已按内容与你的排版特征切分，请核对';
+export const SPLIT_INPUT_LIMIT_BYTES = 130 * 1024;
+export const MAX_SPLIT_SEGMENTS = 500;
+
+// 按行号给原文编号；空行也占行号，保证模型返回的 titleLine / startLine 对齐原文。
+export function materialLines(rawText) {
+  const text = normalizeMaterialText(rawText);
+  const lines = text.split('\n');
+  const lineStarts = [];
+  let offset = 0;
+  for (const line of lines) { lineStarts.push(offset); offset += line.length + 1; }
+  lineStarts.push(offset);
+  return { text, lines, lineStarts, totalLines: lines.length };
+}
+
+// 发给模型的输入：带行号原文（不附原文副本）+ 计划信息 + 重新判断说明。
+export function chapterSplitInput(rawText, { targetCount = 0, free = false, instruction = '' } = {}) {
+  const { text, lines } = materialLines(rawText);
+  const numbered = lines.map((line, index) => (index + 1) + '|' + line).join('\n');
+  const input = { targetCount: Number.isFinite(Number(targetCount)) ? Number(targetCount) : 0, free: Boolean(free), instruction: String(instruction ?? '').trim(), text: numbered };
+  if (utf8Bytes(JSON.stringify(input)) > SPLIT_INPUT_LIMIT_BYTES) throw new Error('原文较长，超过单次 AI 识别的输入上限；请删减后重试。');
+  return input;
+}
+
+const isInt = (value) => Number.isInteger(value);
+
+// 校验模型结构化输出（schema 与行号范围）并按原文重算字符偏移、字数与终点；不合法交给调用方按识别失败处理。
+export function validateChapterSplit(rawText, output) {
+  const invalid = (reason) => { throw Object.assign(new Error('AI 返回的章节切分不合法：' + reason), { splitInvalid: true }); };
+  const { text, lines, lineStarts, totalLines } = materialLines(rawText);
+  if (!text || !output || typeof output !== 'object' || Array.isArray(output)) invalid('缺少结果对象。');
+  const splitSource = output.splitSource;
+  if (!['headings', 'layout', 'semantic'].includes(splitSource)) invalid('splitSource 无效。');
+  const layoutFeature = output.layoutFeature ?? null;
+  if (layoutFeature !== null && !Object.hasOwn(SPLIT_LAYOUT_FEATURES, layoutFeature)) invalid('layoutFeature 无效。');
+  if (splitSource === 'layout' && layoutFeature === null) invalid('按版式切分缺少 layoutFeature。');
+  if (splitSource !== 'layout' && layoutFeature !== null) invalid('只有按版式切分才能给出 layoutFeature。');
+  if (output.notes !== undefined && output.notes !== null && typeof output.notes !== 'string') invalid('notes 必须是文字。');
+  const rawSegments = output.segments;
+  if (!Array.isArray(rawSegments) || rawSegments.length < 1 || rawSegments.length > MAX_SPLIT_SEGMENTS) invalid('segments 数量无效。');
+  const nonEmpty = lines.filter((line) => line.trim()).length;
+  const totalChars = materialChars(text);
+  const segments = [];
+  let previousStart = 0;
+  for (const [index, raw] of rawSegments.entries()) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) invalid('第 ' + (index + 1) + ' 章格式无效。');
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (!title || title.length > 120) invalid('第 ' + (index + 1) + ' 章缺少建议标题。');
+    if (!isInt(raw.startLine) || raw.startLine < 1 || raw.startLine > totalLines || raw.startLine <= previousStart) invalid('第 ' + (index + 1) + ' 章起点行号无效（须在 1–' + totalLines + ' 且晚于上一章）。');
+    const titleLine = raw.titleLine;
+    if (titleLine !== null && (!isInt(titleLine) || titleLine < 1 || titleLine > totalLines)) invalid('第 ' + (index + 1) + ' 章标题行号越界。');
+    if (splitSource === 'headings' && titleLine === null) invalid('第 ' + (index + 1) + ' 章缺少标题行号。');
+    if (splitSource !== 'headings' && titleLine !== null) invalid('第 ' + (index + 1) + ' 章不应给出标题行号（未采用明确章标题）。');
+    if (titleLine !== null && !lines[titleLine - 1].trim()) invalid('第 ' + (index + 1) + ' 章标题行是空行。');
+    if (!isInt(raw.suggestedOwner) || raw.suggestedOwner < 1 || raw.suggestedOwner > 100000) invalid('第 ' + (index + 1) + ' 章建议归属无效。');
+    if (typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence) || raw.confidence < 0 || raw.confidence > 1) invalid('第 ' + (index + 1) + ' 章置信度无效。');
+    const basis = typeof raw.basis === 'string' ? raw.basis.trim() : '';
+    if (!basis || basis.length > 400) invalid('第 ' + (index + 1) + ' 章缺少判断依据。');
+    previousStart = raw.startLine;
+    segments.push({ title, titleLine, startLine: raw.startLine, suggestedOwner: raw.suggestedOwner, confidence: raw.confidence, basis });
+  }
+  if (splitSource !== 'headings' && nonEmpty > 1 && segments.length < 2) invalid('未发现明确章标题时不能只给整段一章，需继续按版式或内容切分。');
+  const firstStart = segments[0].startLine;
+  const prefaceRaw = output.preface ?? null;
+  if (firstStart === 1) {
+    if (prefaceRaw !== null) invalid('第 1 行已是章节起点，不能同时有前言。');
+  } else if (!prefaceRaw || typeof prefaceRaw !== 'object' || prefaceRaw.startLine !== 1 || prefaceRaw.endLine !== firstStart - 1) {
+    invalid('前言范围应为第 1–' + (firstStart - 1) + ' 行。');
+  }
+  const resultSegments = segments.map((segment, index) => {
+    const endLine = index + 1 < segments.length ? segments[index + 1].startLine - 1 : totalLines;
+    if (endLine < segment.startLine) invalid('第 ' + (index + 1) + ' 章终点早于起点。');
+    if (segment.titleLine !== null && (segment.titleLine < segment.startLine || segment.titleLine > endLine)) invalid('第 ' + (index + 1) + ' 章标题行不在切分范围内。');
+    const bodyLines = [];
+    for (let line = segment.startLine; line <= endLine; line++) if (line !== segment.titleLine) bodyLines.push(lines[line - 1]);
+    const body = bodyLines.join('\n').trim();
+    const charStart = lineStarts[segment.startLine - 1];
+    const charEnd = lineStarts[endLine] - 1;
+    let firstBodyLine = 0;
+    for (let line = segment.startLine; line <= endLine; line++) if (line !== segment.titleLine && lines[line - 1].trim()) { firstBodyLine = line; break; }
+    const firstRaw = firstBodyLine ? lines[firstBodyLine - 1] : '';
+    const bodyStart = firstBodyLine ? lineStarts[firstBodyLine - 1] + (firstRaw.length - firstRaw.trimStart().length) : charEnd;
+    const bodyEnd = firstBodyLine ? bodyStart + body.length : charEnd;
+    const titleExcerpt = segment.titleLine ? lines[segment.titleLine - 1].trim() : '';
+    return {
+      id: 'seg-' + (index + 1), index, ...segment, endLine, charStart, charEnd, bodyStart, bodyEnd, body,
+      chars: materialChars(body), titleExcerpt, owner: segment.suggestedOwner, removed: false, adjusted: false, titleEdited: false, originalNo: index + 1,
+    };
+  });
+  if (splitSource === 'layout') {
+    if (resultSegments.length < 2) invalid('按版式切分至少需要 2 块。');
+    const sizes = resultSegments.map((segment) => segment.chars);
+    const min = Math.min(...sizes), max = Math.max(...sizes);
+    if (min < SPLIT_LAYOUT_MIN_CHARS) invalid('按版式切分的块不足 ' + SPLIT_LAYOUT_MIN_CHARS + ' 字。');
+    if (max > min * SPLIT_LAYOUT_MAX_RATIO) invalid('按版式切分的块篇幅悬殊（超过 ' + SPLIT_LAYOUT_MAX_RATIO + ' 倍）。');
+  }
+  let preface = null;
+  if (firstStart > 1) {
+    const prefaceText = lines.slice(0, firstStart - 1).join('\n').trim();
+    preface = { startLine: 1, endLine: firstStart - 1, chars: materialChars(prefaceText), head: previewOf(prefaceText, 72), start: 0, end: lineStarts[firstStart - 1] };
+  }
+  return {
+    splitSource, layoutFeature, layoutLabel: layoutFeature ? SPLIT_LAYOUT_FEATURES[layoutFeature] : '',
+    notes: splitSource === 'headings' ? '' : SPLIT_NO_TITLE_NOTE,
+    text, lines, lineStarts, totalLines, totalChars, preface, segments: resultSegments,
+  };
+}
+
+
+// 用户调整（改起点 / 拆分 / 合并 / 排除）后，按原文重算终点、字符偏移、字数与前言；不重新识别。
+export function recalculateSplitResult(result) {
+  const { text, lines, lineStarts, totalLines } = materialLines(result.text);
+  result.text = text; result.lines = lines; result.lineStarts = lineStarts; result.totalLines = totalLines; result.totalChars = materialChars(text);
+  const segs = result.segments ?? [];
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    seg.startLine = Math.max(1, Math.min(totalLines, Math.floor(seg.startLine) || 1));
+    const nextStart = i + 1 < segs.length ? segs[i + 1].startLine : totalLines + 1;
+    seg.endLine = Math.max(seg.startLine, nextStart - 1);
+    if (seg.titleLine !== null && seg.titleLine !== undefined) seg.titleLine = seg.startLine;
+    seg.titleExcerpt = seg.titleLine ? (lines[seg.titleLine - 1] || '').trim() : '';
+    const bodyLines = [];
+    for (let line = seg.startLine; line <= seg.endLine; line++) if (line !== seg.titleLine) bodyLines.push({ line, text: lines[line - 1] || '' });
+    while (bodyLines.length && !bodyLines[0].text.trim()) bodyLines.shift();
+    while (bodyLines.length && !bodyLines[bodyLines.length - 1].text.trim()) bodyLines.pop();
+    seg.body = bodyLines.map((row) => row.text).join('\n').trim();
+    seg.chars = materialChars(seg.body);
+    seg.charStart = lineStarts[seg.startLine - 1] ?? 0;
+    seg.charEnd = (lineStarts[seg.endLine] ?? text.length + 1) - 1;
+    seg.bodyStart = bodyLines.length ? lineStarts[bodyLines[0].line - 1] + (bodyLines[0].text.length - bodyLines[0].text.trimStart().length) : seg.charEnd;
+    seg.bodyEnd = bodyLines.length ? seg.bodyStart + seg.body.length : seg.charEnd;
+    seg.index = i;
+  }
+  const firstStart = segs.length ? segs[0].startLine : totalLines + 1;
+  if (firstStart > 1) {
+    const prefaceText = lines.slice(0, firstStart - 1).join('\n').trim();
+    result.preface = { startLine: 1, endLine: firstStart - 1, chars: materialChars(prefaceText), head: previewOf(prefaceText, 72), start: 0, end: lineStarts[firstStart - 1] };
+  } else result.preface = null;
+  return result;
+}
+
+// 程序校验：连续前缀 1..K、K < 计划总章数（自由写作不设上限）、空章、重复/跳号/乱序/超出/写满、64 KiB。
+// 输入为按切分起点排序的当前有效章节（已排除的不传入）。
+export function formalImportIssues({ sections = [], preface = null, prefaceMode = 'exclude', totalBytes = 0, targetCount = 0, free = false } = {}) {
+  const issues = [];
+  const active = [...sections].filter((row) => row && !row.removed);
+  if (!active.length) { issues.push({ code: 'no-rows', title: '没有可导入的章节', text: '已排除全部章节；请恢复章节，或清空后重新带入内容。' }); return issues; }
+  const empties = active.filter((row) => !String(row.body ?? '').trim());
+  if (empties.length) issues.push({ code: 'empty', title: empties.length > 1 ? '有 ' + empties.length + ' 章没有正文' : '空章：' + empties[0].title, text: empties.map((row) => '「' + row.title + '」只有标题，没有正文').join('；') + '。请调整切分起点，或把没有正文的章节设为不导入。' });
+  const owners = active.map((row) => Number(row.owner));
+  const count = new Map();
+  for (const owner of owners) count.set(owner, (count.get(owner) || 0) + 1);
+  const dupGroups = [...count.entries()].filter(([, n]) => n > 1);
+  if (dupGroups.length) issues.push({ code: 'duplicate', title: '章号重复', text: dupGroups.map(([owner, n]) => '第 ' + owner + ' 章有 ' + n + ' 项').join('；') + '。每一项只能对应一个章节；可以调整其中一项的归属，或排除重复项。' });
+  const planTotal = !free && Number(targetCount) > 0 ? Number(targetCount) : null;
+  if (planTotal !== null) {
+    const over = active.filter((row) => Number(row.owner) > planTotal);
+    if (over.length) issues.push({ code: 'over', title: '超出计划总章数', text: '第 ' + over[0].owner + ' 章超出第 1 步设定的计划总章数（' + planTotal + ' 章）。可回第 1 步调整总章数，或排除超出项；也可以改用范本参考。' });
+  }
+  const maxOwner = Math.max(...owners);
+  const cap = planTotal !== null ? Math.min(maxOwner, planTotal) : maxOwner;
+  const have = new Set(owners);
+  const missing = [];
+  for (let n = 1; n <= cap; n++) if (!have.has(n)) missing.push(n);
+  if (missing.length) {
+    if (active.length === 1 && active[0].titleLine === null && owners[0] > 1) {
+      issues.push({ code: 'missing', title: '已写章节需从第 1 章起连续', text: '整段内容目前归到第 ' + owners[0] + ' 章，但第 1–' + (owners[0] - 1) + ' 章还没有内容。正文续写要求已写章节从第 1 章起连续，不能留空。' });
+    } else {
+      const label = missing.length === 1 ? '第 ' + missing[0] + ' 章' : '第 ' + missing[0] + '–' + missing[missing.length - 1] + ' 章';
+      issues.push({ code: 'missing', title: '已写章节不连续（缺' + label + '）', text: '正文续写要求已写章节从第 1 章起连续，不能跳号。可调整归属，或按原文顺序重新对应。' });
+    }
+  }
+  let orderBad = false;
+  for (let index = 1; index < owners.length; index++) if (owners[index] <= owners[index - 1]) { orderBad = true; break; }
+  if (orderBad) issues.push({ code: 'order', title: '章节顺序与原文顺序不一致', text: '章节归属顺序与原文顺序不一致。可调整归属，或按原文顺序重新对应。' });
+  if (planTotal !== null && maxOwner === planTotal && !dupGroups.length && !missing.length) issues.push({ code: 'full', title: '已写满计划总章数', text: '已写满计划总章数 ' + planTotal + ' 章，没有剩余章节给后续续写；正文续写至少需要留 1 章。可回第 1 步调大总章数，或减少导入章节。' });
+  if (totalBytes > FORMAL_IMPORT_HISTORY_BYTES) issues.push({ code: 'too-big', title: '超过正文续写上限', text: '已写章节正文合计 ' + totalBytes + ' 字节，超过正文续写导入上限 64 KiB（' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节）；请删减原稿，或改用范本参考。' });
+  return issues;
+}
+
+
+// 把界面确认后的切分映射（隐藏字段 JSON）按原文机械还原为素材 sections 与前言；不重新识别标题、不调用模型。
+export function confirmedMaterialFromMapping(rawText, mapping, { targetCount = 0, free = false } = {}) {
+  if (!mapping || typeof mapping !== 'object' || !Array.isArray(mapping.segments)) return { issues: [{ code: 'no-rows', title: '缺少章节切分结果', text: '请先让 AI 识别章节并确认切分结果。' }], sections: [] };
+  const { text, lines, lineStarts, totalLines } = materialLines(rawText);
+  const rawSegments = mapping.segments.filter((seg) => seg && !seg.removed).map((seg, index) => ({
+    id: String(seg.id || ('seg-' + (index + 1))),
+    title: String(seg.title ?? '').trim(), startLine: Number(seg.startLine), titleLine: seg.titleLine === null || seg.titleLine === undefined ? null : Number(seg.titleLine),
+    owner: Number(seg.owner ?? seg.suggestedOwner), confidence: Number(seg.confidence), basis: String(seg.basis ?? ''), adjusted: Boolean(seg.adjusted), titleEdited: Boolean(seg.titleEdited),
+  }));
+  if (!rawSegments.length) return { issues: [{ code: 'no-rows', title: '没有可导入的章节', text: '已排除全部章节；请恢复章节，或清空后重新带入内容。' }], sections: [] };
+  const active = [];
+  for (const [index, seg] of rawSegments.entries()) {
+    if (!Number.isInteger(seg.startLine) || seg.startLine < 1 || seg.startLine > totalLines) return { issues: [{ code: 'range', title: '切分起点无效', text: '第 ' + (index + 1) + ' 章起点行号无效，请重新识别或调整切分。' }], sections: [] };
+    const nextStart = index + 1 < rawSegments.length ? rawSegments[index + 1].startLine : totalLines + 1;
+    if (nextStart <= seg.startLine) return { issues: [{ code: 'range', title: '切分起点无效', text: '章节切分起点必须严格递增，请调整切分。' }], sections: [] };
+    const endLine = nextStart - 1;
+    const titleLine = seg.titleLine;
+    if (titleLine !== null && (!Number.isInteger(titleLine) || titleLine < seg.startLine || titleLine > endLine)) return { issues: [{ code: 'range', title: '标题行无效', text: '第 ' + (index + 1) + ' 章标题行不在切分范围内，请调整切分。' }], sections: [] };
+    const bodyLines = [];
+    for (let line = seg.startLine; line <= endLine; line++) if (line !== titleLine) bodyLines.push({ line, text: lines[line - 1] });
+    while (bodyLines.length && !bodyLines[0].text.trim()) bodyLines.shift();
+    while (bodyLines.length && !bodyLines[bodyLines.length - 1].text.trim()) bodyLines.pop();
+    const body = bodyLines.map((row) => row.text).join('\n').trim();
+    const charStart = lineStarts[seg.startLine - 1];
+    const charEnd = lineStarts[endLine] - 1;
+    const bodyStart = bodyLines.length ? lineStarts[bodyLines[0].line - 1] + (bodyLines[0].text.length - bodyLines[0].text.trimStart().length) : charEnd;
+    const bodyEnd = bodyLines.length ? bodyStart + body.length : charEnd;
+    active.push({ ...seg, index, endLine, charStart, charEnd, bodyStart, bodyEnd, body, chars: materialChars(body) });
+  }
+  const firstStart = active[0].startLine;
+  const preface = firstStart > 1 ? { start: 0, end: lineStarts[firstStart - 1], text: lines.slice(0, firstStart - 1).join('\n').trim() } : null;
+  const prefaceMode = preface && mapping.prefaceMode === 'merge' ? 'merge' : 'exclude';
+  let totalBytes = 0;
+  for (const seg of active) totalBytes += utf8Bytes(seg.body) + (seg.owner === 1 && prefaceMode === 'merge' && preface ? utf8Bytes(preface.text) : 0);
+  const issues = formalImportIssues({ sections: active, prefaceMode, totalBytes, targetCount, free });
+  if (issues.length) return { issues, sections: [] };
+  const sections = active.map((seg, index) => ({
+    id: 'sec-' + (index + 1), title: seg.title, start: seg.charStart, end: seg.charEnd,
+    bodyStart: seg.bodyStart, bodyEnd: seg.bodyEnd, owner: seg.owner, startLine: seg.startLine, endLine: seg.endLine, titleLine: seg.titleLine,
+  }));
+  return { issues: [], sections, prefaceMode, preface: preface ? { mode: prefaceMode, start: 0, end: preface.end } : undefined };
 }
 
 // 素材指纹只覆盖影响生成的字段：版本、类型、原文、摘要与已确认分段。
@@ -262,6 +508,7 @@ export function materialFingerprint(material) {
   return fingerprint(JSON.stringify({
     version: material.version, kind: material.kind, ...(material.usage ? { usage: material.usage } : {}), raw: fingerprint(material.rawText),
     summary: material.summary ?? '',
+    ...(material.preface?.mode === 'merge' ? { prefaceMode: 'merge' } : {}),
     sections: (material.sections ?? []).map((row) => [row.id, row.title, row.start, row.end, row.chapterId ?? '']),
   }));
 }
@@ -270,22 +517,23 @@ export function materialBrief(material, { formal = false } = {}) {
   if (!material) return null;
   const analysis = analyzeMaterial(material.rawText, { kind: material.kind });
   const sections = Array.isArray(material.sections) ? material.sections : analysis.sections;
+  const confirmed = sections.some((row) => row && row.owner !== undefined);
   const unit = material.kind === 'script' ? '场' : material.kind === 'outline' ? '节' : '章';
   const usage = resolveMaterialUsage(material, formal);
   return {
     kind: material.kind, kindLabel: materialKindLabel(material.kind), usage, usageLabel: materialUsageLabel(usage), chars: analysis.chars, bytes: utf8Bytes(material.rawText),
     sectionCount: sections.length, unit, summaryChars: material.summary ? [...material.summary].length : 0,
-    createdAt: material.createdAt, sections, preface: analysis.preface, anomalies: analysis.anomalies,
-    importable: material.kind === 'manuscript' && sections.length > 0 && !analysis.anomalies.length,
+    createdAt: material.createdAt, sections, preface: analysis.preface, anomalies: confirmed ? [] : analysis.anomalies,
+    importable: material.kind === 'manuscript' && sections.length > 0 && (confirmed || !analysis.anomalies.length),
     canWholeChapter: material.kind === 'manuscript' && sections.length === 0,
   };
 }
 
 // 呈现用的首尾预览；只用于预览与确认，不改正文。
-// 正式档正文续写：只在满足 1 ≤ K < N、连续覆盖开篇、无分章异常且完整历史不超过上限时允许导入。
+// 正式档正文续写（旧素材）：只在满足 1 ≤ K < N、连续覆盖开篇、无分章异常且完整历史不超过上限时允许导入。
 export function formalImportIssue(analysis, targetCount) {
   if (!analysis || analysis.kind !== 'manuscript') return '';
-  if (analysis.empty) return '已有正文为空，无法作为正文续写；请粘贴内容或改用其他内容类型。';
+  if (analysis.empty) return '已有正文为空，无法作为正文续写；请输入内容或改用其他内容类型。';
   if (analysis.anomalies?.length) return '已有正文无法结构化导入：' + analysis.anomalies.slice(0, 3).join('；');
   const sections = analysis.sections ?? [];
   if (!sections.length) return '已有正文未识别到独立章标题，无法作为正文续写；请改用范本参考或自由写作。';
@@ -298,18 +546,33 @@ export function formalImportIssue(analysis, targetCount) {
     if (!body) return '已有正文第 ' + (index + 1) + ' 章「' + (section.title ?? '') + '」没有正文，无法导入。';
     bytes += utf8Bytes(body);
   }
-  if (bytes > FORMAL_IMPORT_HISTORY_BYTES) return '已有正文前 ' + count + ' 章共 ' + bytes + ' 字节，超过计划写作导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节（64 KiB）；请删减原稿或改用范本参考 / 自由写作。';
+  if (bytes > FORMAL_IMPORT_HISTORY_BYTES) return '已有正文前 ' + count + ' 章共 ' + bytes + ' 字节，超过正文续写导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节（64 KiB）；请删减原稿或改用范本参考。';
   return '';
 }
 
+// 按用户确认的切分/标题/归属/前言输出写入章节；不再重新解析原文。旧素材（无 owner）沿用原识别路径。
 export function formalImportRows(material, targetCount) {
+  const stored = Array.isArray(material?.sections) ? material.sections : [];
+  const confirmed = stored.some((row) => row && row.owner !== undefined);
+  if (confirmed) {
+    const rows = stored.map((row) => ({ ...row, body: material.rawText.slice(row.bodyStart, row.bodyEnd).trim() }));
+    const prefaceText = material.preface?.mode === 'merge' ? material.rawText.slice(material.preface.start ?? 0, material.preface.end).trim() : '';
+    const totalBytes = rows.reduce((sum, row) => sum + utf8Bytes(row.body) + (row.owner === 1 && prefaceText ? utf8Bytes(prefaceText) : 0), 0);
+    const issues = formalImportIssues({ sections: rows, preface: material.preface, prefaceMode: material.preface?.mode ?? 'exclude', totalBytes, targetCount, free: !(Number(targetCount) > 0) });
+    if (issues.length) throw new Error(issues[0].text);
+    return rows.sort((a, b) => a.owner - b.owner).map((row) => {
+      let body = row.body;
+      if (row.owner === 1 && prefaceText) body = prefaceText + '\n\n' + body;
+      return { owner: row.owner, chapterIndex: row.owner - 1, title: row.title, body, sourceId: 'material:' + row.id, initialFingerprint: fingerprint(body) };
+    });
+  }
   const analysis = analyzeMaterial(material.rawText, { kind: 'manuscript' });
   const issue = formalImportIssue(analysis, targetCount);
   if (issue) throw new Error(issue);
-  return analysis.sections.map((section) => {
+  return analysis.sections.map((section, index) => {
     const block = analysis.text.slice(section.start, section.end).trim();
     const body = (section.body ?? block.slice(section.title.length).trim());
-    return { title: section.title, body, sourceId: 'material:' + section.id, initialFingerprint: fingerprint(body) };
+    return { owner: index + 1, chapterIndex: index, title: section.title, body, sourceId: 'material:' + section.id, initialFingerprint: fingerprint(body) };
   });
 }
 

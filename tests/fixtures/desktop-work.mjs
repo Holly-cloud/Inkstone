@@ -36,6 +36,10 @@ export async function closeWorkbenchDrawer(page) {
 export async function openWorkbenchDrawer(page, key) {
   await ensureWorkbench(page);
   await closeWorkbenchDrawer(page);
+  if ((await page.locator('.wb').getAttribute('data-wb-mode')) !== 'prep') {
+    await page.locator('[data-action="wb-prep-open"]').click();
+    await page.waitForFunction(() => document.querySelector('.wb')?.dataset.wbMode === 'prep');
+  }
   const fold = page.locator('.wb-upstream');
   if (await fold.count() && !(await page.locator('.wb-upstream[open]').count())) await page.locator('.wb-upstream > summary').first().click();
   const button = page.locator('[data-action="wb-secondary"][data-value="' + key + '"]').first();

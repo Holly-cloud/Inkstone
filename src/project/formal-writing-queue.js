@@ -2,6 +2,7 @@ import { formalDisplayText } from './formal-copy.js';
 import { failures, failureCode, failureError, failureText, isInvalidResponseFailure } from '../model-access/failures.js';
 import { id } from '../chapters/chapter-model.js';
 import { formalWritingInput, stageFormalDraft, applyFormalDraft, stageFormalExtractionAttempt, commitFormalExtraction, validateGeneratedBody, writingFingerprint, writingParts, proseRepairInput, applyProseRepair, PROSE_REPAIR_ROUNDS } from './formal-writing.js';
+import { checkChapter, unresolvedFindings } from '../manuscript/prose-check/index.mjs';
 
 // 批量生成只处理未完成且无正文的章节；显式整章重写可把已完成章节生成新正文并自动应用，旧稿保存在版本历史。
 const eligible = (chapter, rewrite) => chapter.imported?.locked !== true &&
@@ -13,18 +14,16 @@ export function rangeBudget(book, startId, kind, count) {
     kind === 'range' && Number.isSafeInteger(count) && count > 0 ? book.chapters.slice(start, start + count) :
     ['single', 'rewrite'].includes(kind) ? book.chapters.slice(start, start + 1) : [];
   const chapterIds = [], skippedIds = [];
-  let estimated = 0, perChapterLimit = 0;
+  let estimated = 0;
   for (const chapter of span) {
     if (!eligible(chapter, kind === 'rewrite')) {
       skippedIds.push(chapter.id);
       continue;
     }
     chapterIds.push(chapter.id);
-    const parts = writingParts(chapter.goal);
-    estimated += parts + 1;
-    perChapterLimit = Math.max(perChapterLimit, (parts + 3) * 2);
+    estimated += writingParts(chapter.goal) + 1;
   }
-  return { chapterIds, skippedIds, estimated, perChapterLimit, callLimit: (estimated + 2 * chapterIds.length) * 2 };
+  return { chapterIds, skippedIds, estimated };
 }
 
 // 传输类失败的消息已是带线路前缀的整句，再塞进失败文案会重复；只保留解析出的作者详情。
@@ -32,7 +31,6 @@ const errorDetail = error => error?.authorDetail ?? (error?.failureCode && failu
 const retryable = error => ['rate-limit', 'local-timeout', 'upstream-timeout'].includes(error?.failureCode);
 const TRANSIENT_RETRIES = 4;
 const INVALID_RESPONSE_RETRIES = 2;
-const BUDGET_SUFFIX = ' 本批调用额度已用完，请重新发起生成。';
 const stale = 'stale';
 const stopped = 'cancelled';
 const activeRuns = new WeakSet();
@@ -59,24 +57,15 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
     await save();
     onProgress?.(batch);
   };
-  const exhausted = () => batch.usedCalls >= batch.callLimit || batch.chapterUsed >= batch.perChapterLimit;
-  // 非提取调用之后至少要留一次给事实与角色状态提取，避免正文已生成却因额度见底跳过提取。
-  const hasExtractionReserve = () => batch.usedCalls + 1 < batch.callLimit && batch.chapterUsed + 1 < batch.perChapterLimit;
-  const noMoreRuns = () => exhausted() || !hasExtractionReserve();
-  const pause = async (code, detail, transportHint, diagnostic, { budget = false, conflict = null, reasonPrefix = '' } = {}) => {
+  const pause = async (code, detail, transportHint, diagnostic, { conflict = null, reasonPrefix = '' } = {}) => {
     batch.state = 'paused';
     const nextCode = failureCode(code);
-    if (nextCode === 'budget' && batch.failureCode && batch.failureCode !== 'budget') {
-      if (!String(batch.reason ?? '').includes('本批调用额度已用完')) batch.reason = String(batch.reason ?? failureText(batch.failureCode, 'writing')).replace(/。?$/u, '。') + BUDGET_SUFFIX;
-    } else {
-      batch.failureCode = nextCode;
-      batch.reason = reasonPrefix + failureText(nextCode, 'writing', detail, transportHint) +
-        (nextCode !== 'budget' && (budget || noMoreRuns()) ? BUDGET_SUFFIX : '');
-      if (detail) batch.authorDetail = detail; else delete batch.authorDetail;
-      if (conflict) batch.conflict = conflict; else delete batch.conflict;
-      if (transportHint) batch.transportHint = transportHint; else delete batch.transportHint;
-      if (diagnostic) batch.diagnostic = diagnostic; else delete batch.diagnostic;
-    }
+    batch.failureCode = nextCode;
+    batch.reason = reasonPrefix + failureText(nextCode, 'writing', detail, transportHint);
+    if (detail) batch.authorDetail = detail; else delete batch.authorDetail;
+    if (conflict) batch.conflict = conflict; else delete batch.conflict;
+    if (transportHint) batch.transportHint = transportHint; else delete batch.transportHint;
+    if (diagnostic) batch.diagnostic = diagnostic; else delete batch.diagnostic;
     delete batch.repair;
     delete batch.attempt;
     await checkpoint();
@@ -118,7 +107,6 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
       if ((batch.chapterFingerprint !== undefined && batch.chapterFingerprint !== chapterFingerprint) ||
           input.part !== batch.parts.length + 1 || !Number.isSafeInteger(input.parts) || input.parts < input.part) return await pause(stale);
 
-      if (!hasExtractionReserve()) return await pause('budget');
       batch.chapterFingerprint = chapterFingerprint;
       delete batch.reason;
       delete batch.failureCode;
@@ -155,7 +143,6 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
             const detail = [errorDetail(error), '已自动重试 ' + INVALID_RESPONSE_RETRIES + ' 次仍失败。'].filter(Boolean).join('；');
             return await pause(error?.failureCode, detail, error?.transportHint, error?.diagnostic);
           }
-          if (!hasExtractionReserve()) return await pause(error?.failureCode, errorDetail(error), error?.transportHint, error?.diagnostic, { budget: true });
           invalidRetries += 1;
           await backoff(150, signal);
           if (!ownsAttempt(cursor, attempt)) return batch;
@@ -163,7 +150,6 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           continue;
         }
         if (!retryable(error) || retries >= TRANSIENT_RETRIES) return await pause(error?.failureCode, errorDetail(error), error?.transportHint, error?.diagnostic);
-        if (!hasExtractionReserve()) return await pause(error?.failureCode, errorDetail(error), error?.transportHint, error?.diagnostic, { budget: true });
         await backoff(150 * 2 ** retries++, signal);
         if (!ownsAttempt(cursor, attempt)) return batch;
         if (!stillMatches()) return await pause(stale);
@@ -178,38 +164,63 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
           const unchanged = () => planMatches() && validTarget() && chapter.version === attempt.revision &&
             chapter.body === existingBody &&
             (() => { try { return writingFingerprint(formalWritingInput(book, chapter, batch)) === attempt.fingerprint; } catch { return false; } })();
+          const runRepair = async (round) => {
+            if (signal?.aborted) return { stop: await pause(stopped) };
+            if (!unchanged()) return { stop: await pause(stale) };
+            const repairFingerprint = writingFingerprint(proseRepairInput(book, chapter, body, round));
+            const item = { id: id(), round, revision: chapter.version, fingerprint: repairFingerprint, body, used: ++batch.usedCalls };
+            batch.chapterUsed += 1;
+            batch.repair = { ...item };
+            await checkpoint();
+            if (!ownsRepair(cursor, item)) return { stop: batch };
+            if (signal?.aborted) return { stop: await pause(stopped) };
+            if (!unchanged() || batch.usedCalls !== item.used) return { stop: await pause(stale) };
+            let result, repairFailure;
+            try { result = await repair({ projectId, batchId, attemptId: item.id }, signal); }
+            catch (repairError) { repairFailure = { error: repairError }; }
+            if (!ownsRepair(cursor, item)) return { stop: batch };
+            if (signal?.aborted) return { stop: await pause(stopped) };
+            if (!unchanged() || batch.usedCalls !== item.used) return { stop: await pause(stale) };
+            delete batch.repair;
+            return repairFailure ? { failure: repairFailure.error } : { result };
+          };
           let repairRounds = 0;
+          // 原创性硬重合沿用定向修复回路；基础校验不通过按失败处理。
           for (;;) {
             try { validateGeneratedBody(book, chapter, body, migrationGuard); break; }
             catch (error) {
               if (error?.migrationFindings?.length) { batch.parts = []; throw error; }
-              if (!error?.proseFindings?.length || repairRounds >= PROSE_REPAIR_ROUNDS || !repair) throw error;
-              if (signal?.aborted) return await pause(stopped);
-              if (!unchanged()) return await pause(stale);
-              if (!hasExtractionReserve()) return await pause(error?.failureCode, errorDetail(error), error?.transportHint, error?.diagnostic, { budget: true });
+              if (!error?.originalityFindings?.length || repairRounds >= PROSE_REPAIR_ROUNDS || !repair) throw error;
               repairRounds += 1;
-              const repairFingerprint = writingFingerprint(proseRepairInput(book, chapter, body, repairRounds));
-              const item = { id: id(), round: repairRounds, revision: chapter.version, fingerprint: repairFingerprint, body, used: ++batch.usedCalls };
-              batch.chapterUsed += 1;
-              batch.repair = { ...item };
-              await checkpoint();
-              if (!ownsRepair(cursor, item)) return batch;
-              if (signal?.aborted) return await pause(stopped);
-              if (!unchanged() || batch.usedCalls !== item.used) return await pause(stale);
-              let result, repairFailure;
-              try { result = await repair({ projectId, batchId, attemptId: item.id }, signal); }
-              catch (repairError) { repairFailure = { error: repairError }; }
-              if (!ownsRepair(cursor, item)) return batch;
-              if (signal?.aborted) return await pause(stopped);
-              if (!unchanged() || batch.usedCalls !== item.used) return await pause(stale);
-              if (repairFailure) throw repairFailure.error;
-              body = applyProseRepair(body, result, book, chapter);
-              delete batch.repair;
+              const outcome = await runRepair(repairRounds);
+              if (outcome.stop) return outcome.stop;
+              if (outcome.failure) throw outcome.failure;
+              body = applyProseRepair(body, outcome.result, book, chapter);
+            }
+          }
+          let reworked = false;
+          // 文笔质控扫出 hard/ack 时自动打回返工一次；返工后无论结果都应用，density 只提示不触发返工。
+          if (repairRounds === 0 && unresolvedFindings(checkChapter(body)).length && repair) {
+            const outcome = await runRepair(1);
+            if (outcome.stop) return outcome.stop;
+            if (outcome.failure) {
+              const repairCode = failureCode(outcome.failure?.failureCode, 'operation');
+              // 返工回包为空或结构损坏：保留首稿继续应用，不循环重试；真实调用失败沿用现有失败机制。
+              if (!['incomplete', 'syntax', 'structure'].includes(repairCode)) throw outcome.failure;
+            } else {
+              reworked = true;
+              let candidate = body;
+              try { candidate = applyProseRepair(body, outcome.result, book, chapter); } catch { candidate = body; }
+              if (candidate !== body) {
+                try { validateGeneratedBody(book, chapter, candidate, migrationGuard); body = candidate; }
+                catch { /* 返工结果基础校验不通过时保留有效首稿 */ }
+              }
             }
           }
           if (!unchanged()) return await pause(stale);
           // 生成完成后的自动校验与自动应用：不通过按本次生成失败处理，旧正文保持不变。
           const draft = stageFormalDraft(book, chapter, batch, body, input.inputs, migrationGuard);
+          draft.proseReworked = reworked;
           applyFormalDraft(book, chapter, draft, { guard: migrationGuard });
         }
         catch (error) {
@@ -222,7 +233,7 @@ export async function runFormalWriting(book, batch, { signal, save, generate, ex
         invalidRetries = 0;
         // 正文已自动应用；接着自动提取事实与角色状态，成功或失败都推进批次，不回到待审状态。
         let extractionError = null;
-        if (typeof extract === 'function' && batch.usedCalls < batch.callLimit && batch.chapterUsed < batch.perChapterLimit) {
+        if (typeof extract === 'function') {
           let extAttempt = null;
           try {
             if (signal?.aborted) throw failureError('cancelled');

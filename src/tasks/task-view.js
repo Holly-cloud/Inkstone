@@ -22,7 +22,7 @@ function progressText(task) {
     parts.push('第 ' + progress.batchIndex + '/' + progress.batchTotal + ' 批');
     if (Number.isFinite(progress.done)) parts.push('已完成 ' + progress.done + '/' + progress.batchTotal + ' 批');
   } else if (Number.isFinite(progress.total)) parts.push('本批 ' + (progress.done ?? 0) + '/' + progress.total + ' ' + (progress.unit || '章'));
-  if (Number.isFinite(progress.callsUsed)) parts.push(Number.isFinite(progress.callLimit) ? '调用 ' + progress.callsUsed + '/' + progress.callLimit : '调用 ' + progress.callsUsed + ' 次');
+  if (Number.isFinite(progress.callsUsed)) parts.push('调用 ' + progress.callsUsed + ' 次');
   return parts.join(' · ');
 }
 

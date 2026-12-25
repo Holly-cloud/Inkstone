@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-UPDATE-001",
+  "title": "跨平台应用内更新：Mac 与 Windows 清单、下载校验与安装入口",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-UPDATE-001"
+  },
+  "sources": [
+    "src/desktop/platform/darwin.mjs",
+    "src/desktop/platform/update.mjs",
+    "src/desktop/update/config.mjs",
+    "src/desktop/update/manifest.mjs",
+    "src/desktop/update/manager.mjs",
+    "src/desktop/main.mjs",
+    "src/workspace/update-notes.mjs",
+    "src/workspace/workbench.js",
+    "tools/release/make-latest.mjs",
+    "tools/release/publish-cnb.mjs",
+    "src/workspace/advanced-settings-view.js"
+  ],
+  "tests": [
+    "tests/update.test.mjs",
+    "tests/update-cnb.test.mjs",
+    "tests/update-mac.test.mjs",
+    "tests/release-manifest.test.mjs",
+    "tests/platform.test.mjs",
+    "tests/build-config.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/update-e2e.mjs",
+    "tests/e2e/advanced-settings-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/发布更新说明.md",
+    "docs/macOS版本可行性规划.md",
+    "README.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-25-mac-in-app-update.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "docs/decisions/DEC-2026-12-25-mac-in-app-update.md": "a63a31bbb77788f8b8b627051bd39dc4f62d3b3511e97ff3538877b59f0cc712",
+    "docs/macOS版本可行性规划.md": "9023fdb66cffd1f511f4ec02bb9a7d0cfe3ee67ab9443ddf52e295ba23df4eef",
+    "docs/发布更新说明.md": "e19e73023c950256378709b2ec8bf5a944fce54b56c60f7cbdf7885822c7a26a",
+    "src/desktop/main.mjs": "46c31d10302e6eb3cccaad78707e9bbea0f4173ae22db968d2427aadba309e67",
+    "src/desktop/platform/darwin.mjs": "adb72b18cfc19c1bf1fe0e1698d0d78361628f3867641bf603ba53b5d191efaa",
+    "src/desktop/platform/update.mjs": "59d497779014e2b03a3d297d8589a6d43a335712ae9a6fdfebc1c2c0f1461fb4",
+    "src/desktop/update/config.mjs": "9e44e73452002d917026ba904a989de13c9da1980e77352899de2df8558426ec",
+    "src/desktop/update/manager.mjs": "219aa0439f48f0cc577d19d11cc9dda7cfd121913452db82f8e24164d16bdd5b",
+    "src/desktop/update/manifest.mjs": "a670b60d9efd803faa4d4308dc9015d20705f4d6fb3f08380208d1d1dc1848da",
+    "src/workspace/advanced-settings-view.js": "cf8e64cb8be934088e113dae3562728e3b8302949f1a517da13bf812d5c1c3ae",
+    "src/workspace/update-notes.mjs": "724c3e2af0e4fe8625340f66090fd090f6ca6e0362cda2f29fa3bcfefa41fad2",
+    "src/workspace/workbench.js": "3e5ee19c69bdcd62467ac61b372311bee162f1a3c702ad900ec14fe25fe33386",
+    "tests/build-config.test.mjs": "e6ceae1a61babe17389537ffe1442885cf9a79d29b9e3cf03d5a7c070ab2f32d",
+    "tests/e2e/advanced-settings-e2e.mjs": "3995e684fead8150a8db7428913ac7b245650a9492558e69c1c92d12970d6030",
+    "tests/e2e/update-e2e.mjs": "a031baa9e803f2c1c430a18818921473c07646b45eff3d3324c65a447e6a0912",
+    "tests/platform.test.mjs": "2ce4486bc12bca4e6fe3453e7291bf67c7f7c57f7a34ce1242ae9f3b0fbeba74",
+    "tests/release-manifest.test.mjs": "8ef7920802446bdaa312a04944d4798577ebfc6e90d0b83c0a512b9d424dccb4",
+    "tests/update-cnb.test.mjs": "58b58f157b0717740463508972ce874bb2a454098ddd008412f2654f8c48f487",
+    "tests/update-mac.test.mjs": "bcb3519371adfe86f62a8d6410482f57fabe990fd37a02cbdf4f4026d3701aa7",
+    "tests/update.test.mjs": "5d27ed75e099cc44ce39146e5ca922e35c1c612d7301f5a5e0aa4e5b8a79718f",
+    "tools/release/make-latest.mjs": "5d7b18444ecc4cd12298fdfa960239c155bf7b9924bc61f76177e121919cbb7f",
+    "tools/release/publish-cnb.mjs": "d4b9945fa8d0e3c8b15d3e0757ba882bbf549d8b0a8cd1d360c577ff274b3d2d"
+  },
+  "reviewNote": "README.md 与 macOS 规划仅同步 0.4.0 版本号/安装包文件名，跨平台更新规则未变，仍成立"
+}

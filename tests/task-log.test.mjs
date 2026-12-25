@@ -6,7 +6,7 @@ import { taskTrigger, taskPanel } from '../src/tasks/task-view.js';
 const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
 
 test('任务条目开始后即可投影，终态保留结果且只收口一次', () => {
-  let list = addTask([], { id: 't1', kind: 'handoff', action: '重新提取事实与角色状态', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', at: at(0) });
+  let list = addTask([], { id: 't1', kind: 'handoff', action: '安排AI重读', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', at: at(0) });
   assert.equal(list[0].status, 'running');
   assert.equal(list[0].lastAt, at(0));
   list = updateTask(list, 't1', { phase: '正在等模型返回' }, at(5));
@@ -92,19 +92,20 @@ test('重启从既有持久状态派生中断提示，并清理残留 handoffAtt
 test('已收口或没有未完成章节的批次不派生任务；普通暂停不冒充中断', () => {
   const closed = { id: 'p', title: '书', production: { writingBatch: { id: 'b', state: 'closed', chapterIds: ['c1'], cursor: 0 } }, chapters: [] };
   assert.deepEqual(deriveStartupTasks(closed), []);
-  const paused = { id: 'p', title: '书', production: { writingBatch: { id: 'b', state: 'paused', chapterIds: ['c1'], cursor: 0, usedCalls: 1, callLimit: 5, failureCode: 'budget', reason: '已达本次调用上限' } }, chapters: [{ id: 'c1', title: '一' }] };
+  const paused = { id: 'p', title: '书', production: { writingBatch: { id: 'b', state: 'paused', chapterIds: ['c1'], cursor: 0, usedCalls: 1, callLimit: 5, failureCode: 'operation', reason: '模型服务暂时不可用' } }, chapters: [{ id: 'c1', title: '一' }] };
   const [task] = deriveStartupTasks(paused, { at: at(0) });
   assert.equal(task.status, 'paused');
   assert.equal(task.action, '生成本章正文');
   assert.equal(task.unread, false);
-  assert.match(task.error.message, /调用上限/);
+  assert.match(task.error.message, /暂时不可用/);
+  assert.equal(Object.hasOwn(task.progress, 'callLimit'), false);
 });
 
 test('顶栏按钮区分进行中数字、未读圆点与默认静默；面板列出分组与失败原因', () => {
   const tasks = [
     createTask({ id: 'run', kind: 'formal-writing', action: '生成本章正文', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', progress: { done: 1, total: 2, unit: '章', callsUsed: 5, callLimit: 10 }, capabilities: { pause: true }, at: at(0) }),
     createTask({ id: 'bad', action: '审阅生成修订', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'failed', error: { message: '当前没有可用的模型线路。' }, startedAt: at(0), endedAt: at(2), lastAt: at(2), unread: true }),
-    createTask({ id: 'done', action: '重新提取事实与角色状态', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'done', result: { summary: '已更新 2 条事实、1 条角色状态。' }, startedAt: at(0), endedAt: at(3), lastAt: at(3), unread: true }),
+    createTask({ id: 'done', action: '安排AI重读', projectId: 'p', projectTitle: '雾港', chapterId: 'c1', chapterLabel: '第 3 章 · 地图上的空白', status: 'done', result: { summary: '已更新 2 条事实、1 条角色状态。' }, startedAt: at(0), endedAt: at(3), lastAt: at(3), unread: true }),
   ];
   const active = taskTrigger(tasks);
   assert.match(active, /task-trigger is-active/);
@@ -118,7 +119,7 @@ test('顶栏按钮区分进行中数字、未读圆点与默认静默；面板�
   const html = taskPanel(tasks, Date.parse(at(5)));
   assert.ok(html.includes('进行中 <small>1</small>'));
   assert.ok(html.includes('最近 <small>2</small>'));
-  assert.ok(html.includes('本批 1/2 章 · 调用 5/10'));
+  assert.ok(html.includes('本批 1/2 章 · 调用 5 次'));
   assert.match(html, /这一步没有完成/);
   assert.match(html, /当前没有可用的模型线路。/);
   assert.match(html, /已更新 2 条事实、1 条角色状态。/);
@@ -136,7 +137,7 @@ test('筹备任务在面板显示当前批次、已完成数、计时与诊断�
   assert.match(trigger, /task-count">1</);
   const html = taskPanel([prep], Date.parse(at(65)));
   assert.match(html, /第 3\/19 批 · 时间线与伏笔 · 正在调用模型/u);
-  assert.match(html, /第 3\/19 批 · 已完成 2\/19 批 · 调用 6\/90/u);
+  assert.match(html, /第 3\/19 批 · 已完成 2\/19 批 · 调用 6 次/u);
   assert.match(html, /本批已用 <time data-task-elapsed="[^"]+">1 分 5 秒<\/time>/u);
   assert.match(html, /data-action="task-pause"/);
   assert.equal(displayState(prep, Date.parse(at(120))), 'running');
@@ -194,7 +195,7 @@ test('追加章节任务：显示章纲进度、取消操作与查看续篇，�
   const runningHtml = taskPanel([running], Date.parse(at(65)));
   assert.match(runningHtml, /追加章节/u);
   assert.match(runningHtml, /正在生成章纲 · 第 6–10\/20 章/u);
-  assert.match(runningHtml, /本批 5\/20 章 · 调用 6\/800/u);
+  assert.match(runningHtml, /本批 5\/20 章 · 调用 6 次/u);
   assert.match(runningHtml, /data-action="task-cancel" data-value="append"/);
   const done = { ...running, status: 'done', phase: '已完成', result: { summary: '已生成追加 20 章的续篇章纲候选，检查后发布新计划版。' }, endedAt: at(2), lastAt: at(2), unread: false };
   const doneHtml = taskPanel([done], Date.parse(at(3)));
@@ -215,7 +216,7 @@ test('重启派生进行中的追加候选为中断任务，清掉残留尝试�
   assert.equal(task.phase, '上次追加每章写作安排生成中断');
   assert.equal(task.chapterId, 'c81');
   assert.match(task.error.message, /已生成的候选仍保留/u);
-  assert.deepEqual(task.progress, { done: 0, total: 20, unit: '章', callsUsed: 7, callLimit: 800 });
+  assert.deepEqual(task.progress, { done: 0, total: 20, unit: '章', callsUsed: 7 });
   assert.deepEqual(task.target, { view: 'write', continuation: true });
   assert.equal(task.unread, true);
   assert.equal(book.production.attempt, undefined);

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-INTAKE-001",
+  "title": "已有正文两个入口渐进展开，章节切分交给 AI",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-INTAKE-001"
+  },
+  "sources": [
+    "src/project/material-intake-view.js",
+    "src/workspace/ui/patterns/material-intake.css"
+  ],
+  "tests": [
+    "tests/material.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/manuscript-intake-e2e.mjs"
+  ],
+  "relatedDocs": [],
+  "decisionRef": "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md": "acc966e640599c85f11d10b5736ab5a11f526190f37fb8cff9f291e3108c1cc8",
+    "src/project/material-intake-view.js": "24da6421d41f4faab6f2c217f315e60b73fc72dfc0262dfaa636cabeff5cb734",
+    "src/workspace/ui/patterns/material-intake.css": "889a712795dcaec06aa3e7622b8030724a2d2060ba3efa7039854465b610daa4",
+    "tests/e2e/manuscript-intake-e2e.mjs": "4ea014dc38a43348dfdf9773249bd02087d6d70f2cae29af8a2dd4644ce1e7d3",
+    "tests/material.test.mjs": "edc5a2e15bfc4f30b0d379b337780cf606f16f7d37c03176df58e847576bbe82"
+  },
+  "reviewNote": "tests/material.test.mjs 仅更新旧导入章提取 callLimit 兼容断言，已有正文入口与切分规则未变。"
+}

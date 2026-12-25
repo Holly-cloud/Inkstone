@@ -3,10 +3,10 @@ import { currentMigrationCheck, migrationReadyFor } from '../book-migration/migr
 import { handoffCurrent } from '../project/formal-writing.js';
 
 // 任务运行只锁所属作品的写入与破坏性工作区操作；窗口、导航、设置与只读浏览不受限。
-const writeLocked = new Set(['edit-project','edit-entry','edit-thread','edit-chapter','add-chapter','reorder-up','reorder-down','edit-fact','add-fact','edit-character-state','edit-character-mention','manual-edit','save-manuscript','restore','snapshot','revert-change','originality-ack','rewrite-chapter','technique-source-save','technique-source-delete','technique-card-save','technique-card-delete','technique-card-toggle','technique-switch','technique-extract','technique-chapter-card','technique-chapter-disable','technique-chapter-inherit']);
+const writeLocked = new Set(['edit-project','edit-entry','edit-thread','edit-chapter','add-chapter','reorder-up','reorder-down','edit-fact','add-fact','edit-character-state','edit-character-mention','save-manuscript','restore','snapshot','revert-change','originality-ack','rewrite-chapter','technique-source-save','technique-source-delete','technique-card-save','technique-card-delete','technique-card-toggle','technique-switch','technique-extract','technique-chapter-card','technique-chapter-disable','technique-chapter-inherit']);
 const workspaceLocked = new Set(['import','import-file','migrate','clear-data']);
 const otherTaskRunningText = '另一作品的任务正在运行，请等它结束或先切回暂停。';
-const legacy = new Set(['continue','manual-edit','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','review-ai','apply-plan','apply-proposal','specialist']);
+const legacy = new Set(['continue','save-manuscript','add-chapter','edit-chapter','reorder-up','reorder-down','ai-bootstrap','restore','review-ai','apply-plan','apply-proposal','specialist']);
 const prepEditActions = new Set(['edit-project','edit-entry','edit-thread','prep-edit']);
 
 export const formalPremiseHint = '「编辑作品」或筹备编辑入口可修改作品层与六类筹备；保存后自动应用并更新写作计划。';
@@ -21,7 +21,7 @@ function formalRefusal(name, released) {
     case 'restore': message = '正式档版本历史只供查看。旧稿仅供阅览。'; break;
     case 'review-ai': message = '正式档不使用自由写作的审阅流程。请在「写作台」的正文区查看正本。'; break;
     case 'continue': message = '请在「写作台」生成本章正文。若写作准备尚未完成，请先完成准备。'; break;
-    default: message = '正式档不能用自由写作的手动微调入口。请在「写作台」的正文区直接编辑或重写。';
+    default: message = '请在「写作台」的正文区直接编辑或重写。';
   }
   return message;
 }
@@ -32,7 +32,6 @@ export function capabilityState(book, chapter, flags) {
   const importedPendingCount = book && p?.plan ? importedHandoffPending(book).length : 0;
   const importedIssuesCount = book && p?.plan ? importedHandoffIssues(book).length : 0;
   const importedBlocked = Boolean(importedCount && p?.plan && (importedPendingCount || importedIssuesCount));
-  const batchSpent = Boolean(batch) && (batch.usedCalls + 1 >= batch.callLimit || batch.chapterUsed + 1 >= batch.perChapterLimit);
   const editLocked = flags?.editLocked ?? preparationEditLocked(book, Boolean(flags?.activeTask));
   return {
     formal: isFormal(book), phase: p?.phase, released: Boolean(p?.plan), draftable: formalCanDraft(book), migrationReady: migrationReadyFor(book), migrationBook: Boolean(book?.migration),
@@ -42,7 +41,6 @@ export function capabilityState(book, chapter, flags) {
     hasChapter: Boolean(chapter), finalized: chapter?.state === '已完成',
     hasBody: Boolean(chapter?.body?.trim()),
     resumable: ['paused', 'blocked', 'interrupted'].includes(batch?.state) && batch.cursor < batch.chapterIds.length,
-    budgetSpent: batchSpent,
     generatingChapter: batch?.state === 'running' && batch.chapterIds[batch.cursor] === chapter?.id,
     appendStatus: p?.append?.status, hasAppend: Boolean(p?.append),
     hard: Boolean(chapter?.recheck?.some(row => row.hard) || currentMigrationCheck(chapter)?.hard),
@@ -94,13 +92,12 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       if (action === 'pause') { visible = s.formal && s.activeTask; allowed = visible; }
       else if (action === 'restart') {
         visible = s.formal && !s.activeTask && !s.hasAppend && !s.resumable && (s.hasPlan || s.showRestart || !s.draftable);
-        enabled = !s.budgetSpent || Boolean(s.hasPlan);
         allowed = s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning && !s.hasAppend && !s.resumable;
         if (s.migrationReady === false && !s.activeTask && !s.otherTaskRunning) { allowed = false; message = '请先完成「旧书参考 · 进行中」里的旧书结构、新书设定，再开始准备。'; }
         else if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing) message = otherTaskRunningText;
       } else {
-        visible = s.formal && !s.activeTask && s.hasBatch && !s.draftable && !s.budgetSpent;
-        allowed = s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning && s.hasBatch && !s.draftable && !s.budgetSpent && s.migrationReady !== false;
+        visible = s.formal && !s.activeTask && s.hasBatch && !s.draftable;
+        allowed = s.formal && !s.closing && !s.activeTask && !s.otherTaskRunning && s.hasBatch && !s.draftable && s.migrationReady !== false;
         if (s.migrationReady === false && !s.activeTask && !s.otherTaskRunning) message = '请先完成「旧书参考 · 进行中」里的旧书结构、新书设定，再开始准备。';
         else if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing) message = otherTaskRunningText;
       }
@@ -121,13 +118,13 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
         else if (action === 'append' && !s.draftable) message = '请先等写作准备的新内容应用完成，再追加章节。';
       }
     } else {
-      const fresh = !running && (!s.resumable || s.budgetSpent);
+      const fresh = !running && !s.resumable;
       const done = s.finalized && !s.generatingChapter;
       const writing = s.formal && s.draftable && s.desktop && !s.closing && !s.wrongTarget && !s.otherTaskRunning && (!s.activeTask || action === 'write-pause');
       const importedMessage = '请先完成已导入前 ' + s.importedCount + ' 章的事实与交接提取并处理需核对项，再从第 ' + (s.importedCount + 1) + ' 章续写。';
       switch (action) {
         case 'write-pause': visible = running; allowed = s.activeTask && running; break;
-        case 'resume': visible = !running && s.resumable; enabled = !s.budgetSpent && !s.importedBlocked && !s.handoffConflict; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.budgetSpent && !s.importedBlocked && !s.handoffConflict; if (!allowed && s.handoffConflict && s.batchState === 'paused' && !s.budgetSpent && !s.importedBlocked) message = '发现硬性交接冲突：请先查看详情并裁决，或去上一章处理后再继续。'; break;
+        case 'resume': visible = !running && s.resumable; enabled = !s.importedBlocked && !s.handoffConflict; allowed = s.batchState === 'paused' && s.batchVersionMatches && !s.importedBlocked && !s.handoffConflict; if (!allowed && s.handoffConflict && s.batchState === 'paused' && !s.importedBlocked) message = '发现硬性交接冲突：请先查看详情并裁决，或去上一章处理后再继续。'; break;
         case 'handoff-adopt': visible = s.formal && s.released && !s.activeTask && !s.otherTaskRunning && Boolean(s.handoffConflict); enabled = Boolean(s.handoffConflict?.canAdopt); allowed = s.formal && s.released && !s.closing && !s.activeTask && !s.otherTaskRunning && Boolean(s.handoffConflict?.canAdopt); if (!allowed && s.handoffConflict && !s.handoffConflict.canAdopt) message = '当前不能采信正文实际（缺少实际值或正文原句，或来源章还有硬性重核）；请到上一章处理。'; break;
         case 'single': visible = fresh && s.hasChapter && !s.imported; enabled = s.canStart && !s.importedBlocked; allowed = fresh && !s.importedBlocked; break;
         case 'range': visible = fresh && s.hasChapter; enabled = !s.importedBlocked; allowed = fresh && !s.importedBlocked; break;
@@ -143,7 +140,7 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
       if (!allowed && s.otherTaskRunning && !s.activeTask && s.formal && !s.closing && action !== 'write-pause' && !message) message = otherTaskRunningText;
       if (writing && ['adopt','adopt-all'].includes(action) && s.hasAdoptable === false) {
         allowed = false;
-        message = '没有可采纳的候选。请先处理硬冲突、形态硬项或过期稿。';
+        message = '没有可采纳的候选。请先处理硬冲突或过期稿。';
       }
     }
   }

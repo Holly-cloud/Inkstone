@@ -22,7 +22,7 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   assert.match(runningOverview, /data-kind="story" data-value="story" data-state="done"/u);
   assert.match(runningOverview, /data-kind="timeline" data-value="timeline" data-state="running"/u);
   assert.match(runningOverview, /第 1–20 章[\s\S]*第 21–40 章[\s\S]*第 41–60 章/u, '批次明细按批列出章号范围');
-  assert.match(view(), /生成中 · 第 3\/19 批 · 事件与伏笔 · 检查中.*AI 已用 3 \/ 90 次 · 预计剩余：估算中/u);
+  assert.match(view(), /生成中 · 第 3\/19 批 · 事件与伏笔 · 检查中.*AI 已用 3 次 · 预计剩余：估算中/u);
   const fresh = formalView(b, { task, running: true, resultTab: '', batch: { kind: 'timeline' }, stage: '正在调用模型', batchStartedAt: new Date().toISOString() }).prep.html;
   assert.match(fresh, /data-prep-live data-prep-started="/u);
   assert.match(fresh, /第 3\/19 批 · 事件与伏笔/u);
@@ -40,14 +40,14 @@ test('准备度只显示真实筹备；估算只用至少两个已完成批次',
   assert.match(view(), /预计剩余：约 51 秒/u);
 });
 
-test('停止原因转义、额度耗尽不提供重试，完成后的历史失败只作次要记录', () => {
+test('停止原因转义、旧调用次数用完后仍可重试，完成后的历史失败只作次要记录', () => {
   const b = book(), p = b.production;
   p.preparation = { state: 'paused', kind: 'story', index: 1, reason: '<原因>', at: stamp(2) };
   assert.match(preparationOverview(b, {}), /data-state="paused".*继续准备/u);
   p.preparation.state = 'failed';
   assert.match(formalView(b, { resultTab: '' }).prep.html, /本批未保存[\s\S]*<li>&lt;原因&gt;<\/li>[\s\S]*重试本批/u);
-  p.usedCalls = p.callLimit;
-  assert.doesNotMatch(preparationOverview(b, {}), /继续准备|重试本批/u);
+  p.usedCalls = 99;
+  assert.match(preparationOverview(b, {}), /继续准备|重试本批/u);
   delete p.preparation;
   p.phase = 'ready';
   p.plan = { story: {}, world: {}, timeline: {}, volumes: [{}], segments: Array.from({ length: 3 }, () => ({})), outlines: Array.from({ length: 60 }, () => ({})) };

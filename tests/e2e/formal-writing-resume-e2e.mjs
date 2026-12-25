@@ -1,3 +1,4 @@
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -96,15 +97,15 @@ try {
   assert.equal(failed.production.writingBatch.cursor, 1);
   const failedText = await page.getByRole('complementary', { name: '写作控制台' }).innerText();
   assert.match(failedText, /正文已自动写入，但提取事实与角色状态未完成/u);
-  await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).waitFor();
+  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-failed-1424x921.png'), animations: 'disabled' });
   await stop();
 
   page = await launch();
   await openHomeProject(page, '断点续提取验收');
   await page.locator('.nav [data-value="workbench"]').click();
-  await page.waitForFunction(() => document.querySelector('#manuscript')?.value.includes('他收起账本，转身往外走。'));
-  await page.locator('.paper').getByRole('button', { name: '重新提取事实与角色状态' }).click();
+  await bodyIncludes(page, '他收起账本，转身往外走。');
+  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).click();
   const done = await until('重试提取并写入资料', (book) => book.chapters[0].confirmedHandoff?.revision === book.chapters[0].version && Boolean(book.chapters[0].body));
   assert.equal(done.production.writingBatch.usedCalls, 4, '手动重新提取不再额外消耗批次生成额度');
   assert.equal(done.production.writingBatch.extraction, undefined);
@@ -115,7 +116,7 @@ try {
   assert.doesNotMatch(done.chapters[0].body, /不是来道歉的，是来收账的/u);
   await page.click('[data-action="wb-console-toggle"]');
   await page.locator('.ai-control').waitFor();
-  await page.getByText('本章', { exact: true }).waitFor();
+  await page.locator('.ai-control').getByText('本章', { exact: true }).waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-done-1424x921.png'), animations: 'disabled' });
   console.log('PASS formal resume: 正文自动应用、提取失败保留最新正文与重新提取入口，重启重试只提取（批次调用仍 4 次）');
 } finally {

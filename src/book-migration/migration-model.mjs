@@ -36,14 +36,6 @@ function canonical(value) {
   return JSON.stringify(value ?? null);
 }
 
-export function migrationCallLimitFor(choice, count = 0) {
-  if (choice === 'migration20') return 30;
-  if (choice === 'migration60') return 90;
-  if (choice === 'migration80') return 84;
-  const n = Math.max(1, Math.min(MAX_SOURCE_CHAPTERS, Number.isInteger(count) ? count : 1));
-  const batches = 4 + Math.ceil(n / 20) + Math.ceil(n / 5);
-  return Math.max(30, Math.ceil(batches * 3.5));
-}
 export function formalPreparationEstimateForCount(count) {
   const n = Math.max(1, Number.isInteger(count) ? count : 1);
   const segments = Math.ceil(n / 20), outlines = Math.ceil(n / 5);
@@ -55,10 +47,9 @@ export function migrationProject(details, choice) {
   if (!spec) throw new Error('请选择参考旧书写新书的档位。');
   const count = spec.targetCount;
   const chapters = Array.from({ length: count }, (_, index) => ({ ...makeChapter('第 ' + (index + 1) + ' 章'), goal: details.defaultGoal ?? 2500 }));
-  const callLimit = spec.mode === 'migrationSource' ? 0 : migrationCallLimitFor(choice, count);
   return { ...details, id: id(), chapters, entries: [], relations: [], threads: [],
     migration: { version: MIGRATION_VERSION, source: null, analysis: null, profile: null, confirmedMapping: null, provenance: { models: [], checks: [], analysisBatches: [] }, settingsSeed: null },
-    production: { mode: spec.mode, targetCount: count, defaultGoal: details.defaultGoal ?? 2500, phase: 'setup', planVersion: 0, sessionState: 'idle', callLimit, usedCalls: 0, pendingPlan: null, plan: null } };
+    production: { mode: spec.mode, targetCount: count, defaultGoal: details.defaultGoal ?? 2500, phase: 'setup', planVersion: 0, sessionState: 'idle', usedCalls: 0, pendingPlan: null, plan: null } };
 }
 
 export function migrationStage(book) {
@@ -150,8 +141,6 @@ export function syncMigrationTarget(book, chapters = null) {
   if (!Array.isArray(parsed) || p.plan) return;
   const count = parsed.filter(c => !c.ignored).length;
   p.targetCount = count;
-  p.callLimit = count ? migrationCallLimitFor('migrationSource', count) : 0;
-  if (p.usedCalls > p.callLimit) p.usedCalls = 0;
   if (book.chapters.length !== count) {
     const titles = parsed.filter(c => !c.ignored).map(c => c.title);
     const previous = book.chapters;

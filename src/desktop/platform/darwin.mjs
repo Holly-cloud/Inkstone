@@ -6,7 +6,7 @@ const paths = createPathSemantics('darwin');
 
 export const darwinPlatform = Object.freeze({
   id: 'darwin',
-  update: { supported: false, disabledMessage: '内部版不提供应用内更新，请到下载页获取新版本。' },
+  update: { supported: true },
   trialBinary: (root) => paths.join(root, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron'),
   paths,
   appData: ({ env = process.env, home = '' } = {}) => {

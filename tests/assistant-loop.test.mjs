@@ -121,7 +121,7 @@ test('无法识别的方案类型点名类型，不静默当成 changes', () => 
 
 test('暂停或运行中的正文批次拦下新生成时给出下一步', () => {
   assert.match(pausedWritingText({ state: 'paused' }), /继续正文生成/);
-  assert.match(pausedWritingText({ state: 'paused', usedCalls: 10, callLimit: 10 }), /重新发起新一批生成/u);
+  assert.match(pausedWritingText({ state: 'paused', usedCalls: 10, callLimit: 10 }), /继续正文生成/u);
   assert.match(pausedWritingText({ state: 'running' }), /进行中/);
   assert.equal(pausedWritingText({ state: 'done' }), '');
   assert.equal(pausedWritingText(undefined), '');

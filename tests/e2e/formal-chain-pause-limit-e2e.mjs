@@ -44,7 +44,7 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
     assert.equal(paused.attempt, undefined, '停下后不留半截额度占位');
     assert.ok(paused.pendingPlan.story && paused.pendingPlan.world, '已完成的两批照旧保留');
     assert.equal(paused.pendingPlan.timeline, undefined, '被打断的这批没有写进候选');
-    await checkCard(page, /已暂停/u, /AI 已用 3 \/ 90 次 · 预计剩余：跑完两批再估算/u, '继续准备');
+    await checkCard(page, /已暂停/u, /AI 已用 3 次 · 预计剩余：跑完两批再估算/u, '继续准备');
     const overview = page.getByRole('region', { name: '生成阶段' });
     assert.equal(await overview.getAttribute('data-state'), 'paused');
     await closeWorkbenchDrawer(page);
@@ -61,11 +61,12 @@ test('暂停立刻停在当前批：已完成候选不丢，留得下续跑现�
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
 
-test('调用上限用尽即停：不再发请求，说明卡在哪批且不能继续', { timeout: 120000 }, async () => {
+test('旧数据带 callLimit 不阻塞：超过旧上限继续生成到完成，调用统计照常递增', { timeout: 120000 }, async () => {
   const { dir, cleanup } = trialTemp(root, 'formal-chain-limit-');
   let app;
   try {
-    const seeded = formalProject({ title: '上限筹备', genre: '悬疑', premise: '选择的代价', callLimit: 3 }, 'formal60');
+    const seeded = formalProject({ title: '旧上限筹备', genre: '悬疑', premise: '选择的代价', callLimit: 3 }, 'formal60');
+    seeded.production.callLimit = 3;
     const p = seeded.production;
     p.pendingPlan = { id: 'seeded-limited', status: 'draft', basePlanVersion: 0, basis: formalBasis(seeded) };
     for (const kind of ['story', 'world']) {
@@ -77,30 +78,26 @@ test('调用上限用尽即停：不再发请求，说明卡在哪批且不能�
     const view = await launch(dir);
     ({ app } = view);
     const { page, load, until } = view;
-    await openHomeProject(page, '上限筹备');
+    await openHomeProject(page, '旧上限筹备');
     await openPrepCard(page);
-    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 2 \/ 3 次/u);
-    await page.locator('#formal-preparation-card [data-action="production-chain"]').click();
-    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
-    await until(() => load().production.preparation, '触顶后没有留下现场');
-
-    const stopped = load().production;
-    assert.equal(stopped.phase, 'plan');
-    assert.equal(stopped.usedCalls, 3, '只用了剩下的 1 次，没有越过上限');
-    assert.ok(stopped.pendingPlan.timeline, '在额度内的那一批照旧保存');
-    assert.equal(stopped.pendingPlan.volumes, undefined, '触顶后不再发请求');
-    assert.equal(stopped.preparation.state, 'blocked');
-    assert.equal(stopped.preparation.index, 4);
-    assert.equal(stopped.preparation.kind, 'volumes');
-    assert.match(stopped.preparation.reason, /已达本次调用上限/u);
     const card = page.locator('#formal-preparation-card');
-    await card.locator('.preparation-state').filter({ hasText: '未能完成' }).waitFor();
-    const text = await card.innerText();
-    assert.match(text, /AI 生成次数已用完，不能继续生成/u);
-    assert.match(text, /还不能继续.*目标章数与一章一纲不匹配/su);
-    assert.equal(await card.locator('[data-action="production-chain"]').count(), 0, '额度用尽时不再给连续入口');
-    await card.screenshot({ path: join(shots, '7-limit-card.png') });
-    console.log('✓ 调用上限 3 次：第 3 批后用尽额度即停，第 4 批（分卷）没有请求');
+    assert.match(await card.innerText(), /AI 已用 2 次/u);
+    assert.doesNotMatch(await card.innerText(), /上限|触顶|已用完|额度/u);
+    await card.locator('[data-action="production-chain"]').click();
+    assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
+    await until(() => load().production.phase === 'ready', '超过旧上限后没有继续跑到自动应用');
+
+    const done = load().production;
+    assert.equal(done.phase, 'ready');
+    assert.equal(done.pendingPlan, null);
+    assert.equal(done.usedCalls, 19, '旧上限 3 不拦截，19 批照常调用并统计');
+    assert.equal(Object.hasOwn(done, 'callLimit'), false, '旧 callLimit 字段已清理');
+    assert.equal(done.plan.outlines.length, 60);
+    await card.locator('.preparation-state').filter({ hasText: '准备完成' }).waitFor();
+    assert.match(await card.locator('.preparation-progress').innerText(), /AI 已用 19 次/u);
+    assert.doesNotMatch(await card.innerText(), /上限|触顶|已用完|额度/u);
+    await card.screenshot({ path: join(shots, '7-limit-legacy-ignored.png') });
+    console.log('✓ 旧数据 callLimit=3 不阻塞：继续跑完 19 批并自动应用，调用统计照常');
   } catch (error) { console.error(error.message); throw error; }
   finally { try { await stopApp(app); } finally { cleanup(); } }
 });
@@ -136,7 +133,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     });
     const routeHint = await page.locator('#formal-preparation-card [data-prep-route="prepare"]').innerText();
     assert.match(routeHint, /本批模型：Pa 线路 · DeepSeek · deepseek-flash（大纲规划岗位，可在「模型设置」按岗位切换）/u, '继续准备卡片写明本批线路');
-    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 2 \/ 90 次/u);
+    assert.match(await page.locator('#formal-preparation-card').innerText(), /AI 已用 2 次/u);
     await page.click('[data-action="production-chain"]');
     assert.equal(await page.locator('#dialog[open]').count(), 0, '继续准备不再弹确认框');
     await until(() => load().production.preparation, '失败后没有留下现场');
@@ -155,7 +152,7 @@ test('第 3 批本机超时立刻停下：已完成批次保留，界面写明�
     assert.match(stopped.preparation.reason, /等待模型返回时，本机超时/u);
 
     const card = page.locator('#formal-preparation-card');
-    await checkCard(page, /等待重试/u, /^AI 已用 3 \/ 90 次 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
+    await checkCard(page, /等待重试/u, /^AI 已用 3 次 · 本批未保存$/u, '重试本批', /等待模型返回时，本机超时/u);
     const overview = page.getByRole('region', { name: '生成阶段' });
     await openWorkbenchDrawer(page, 'results');
     const panel = page.locator('#formal-results-card .prep-content');

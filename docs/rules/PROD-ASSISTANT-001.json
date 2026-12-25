@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-ASSISTANT-001",
+  "title": "全局助手常态入口与权限分层",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-ASSISTANT-001"
+  },
+  "sources": [
+    "src/workspace/capability-policy.js",
+    "src/assistant/agent-loop.js",
+    "src/assistant/tools.js"
+  ],
+  "tests": [
+    "tests/capability-policy.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/desktop-smoke.mjs",
+    "tests/e2e/assistant-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "AGENTS.md",
+    "README.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-21-assistant-entry-permissions.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "docs/decisions/DEC-2026-12-21-assistant-entry-permissions.md": "a7e385f715dbbe1fab14bfd21c929060a7de7495bb7f899b45a333536de99abd",
+    "src/assistant/agent-loop.js": "d3f4312783a0bb4da0291c6d9eae76657a3687ba4af32bcec6a2e25b5eb25235",
+    "src/assistant/tools.js": "40130c042221a2d7fc45de36b673a16453087e6de8960c615ba1e0f03222a247",
+    "src/workspace/capability-policy.js": "fe1c3d6e2c0af7b8c25795aef1c59d33a654518a4fd21d6d7487661633fa4010",
+    "tests/capability-policy.test.mjs": "6646a7ccde0842a392130bbd90192b66c55a7398d845ea4fcb7a5c39f5fc2fa5",
+    "tests/e2e/assistant-e2e.mjs": "ea4206eda6bc824ca34c2761b96fa10c3fe08c42543dc1708a6c5bfb5375a7f3",
+    "tests/e2e/desktop-smoke.mjs": "b60427691a3bdcf63f58edc2d8a2e9500e22a8049134c7589beb9e76809383c9"
+  },
+  "reviewNote": "AGENTS.md/README.md 仅同步 0.4.0 版本号与安装包文件名（发布口径），助手入口与权限分层规则未变，仍成立"
+}

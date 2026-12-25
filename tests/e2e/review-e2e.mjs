@@ -2,6 +2,7 @@
 // 载入一章 → 建批注 → 生成修订提案 → 行内与双栏对比 → 接受即写入 → 撤销 → 拒绝并填理由 → 再生成 → 修订记录可查，
 // 并核对「未经接受，正文不变」与「原文改动后批注 stale、旧提案作废」。
 // 修订用离线假实现；真实线路只验证「没有密钥时会打开模型设置对话框、不发请求」。
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import { trialTemp } from '../fixtures/trial-temp.mjs';
@@ -60,7 +61,7 @@ async function run(name, fn) {
 async function launch(title) {
   const app = await electron.launch({ executablePath: ELECTRON, args: [...trialArgs({ root: ROOT, profile: PROFILE, fallback: FALLBACK }), '--inkstone-test-transports'], cwd: ROOT, env: trialEnv(process.env, FALLBACK), timeout: 90000 });
   const page = await app.firstWindow();
-  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  page.on('console', (message) => { if (message.type() === 'error') { const at = message.location?.(); consoleErrors.push(message.text() + (at?.url ? ' @ ' + at.url + ':' + at.lineNumber : '')); } });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   await page.waitForSelector('.home', { timeout: 30000 });
   await openHomeProject(page, title);
@@ -98,7 +99,7 @@ async function frame() {
       dockPosition: dock ? getComputedStyle(dock).position : '',
       close: rect(dock?.querySelector('[data-action="close-dock"]') ?? null),
       consoleOpen: Boolean(q('.wb-console-open')),
-      paneScroll: q('.paper-content')?.scrollTop ?? 0,
+      paneScroll: q('.paper-workspace')?.scrollTop ?? 0,
       mainScroll: q('.main-scroll')?.scrollTop ?? 0,
       dockOverflowX: dock ? dock.scrollWidth - dock.clientWidth : 0
     };
@@ -163,7 +164,7 @@ async function layout(label, { dock = true, split = false, relocate = false, toa
     check(tag + '批注面板作为浮层盖在正文区右侧，不改变正文列宽', base.dockPosition === 'absolute' && inStage && base.dock.right <= base.vw + 0.5, `面板 ${span(base.dock)} / 舞台 ${span(base.stage)}`);
     if (!NARROW) {
       const toggle = await measure('[data-action="review-toggle"]');
-      check(tag + '「我要修改」开关完整可见、不被面板盖住', Boolean(toggle) && toggle.items.every((it) => withinX(it, { left: 0, right: base.vw }) && !hit(it, base.dock)), toggle ? toggle.items.map(span).join(' | ') : '没有入口');
+      check(tag + '「和 AI 改稿」开关完整可见、不被面板盖住', Boolean(toggle) && toggle.items.every((it) => withinX(it, { left: 0, right: base.vw }) && !hit(it, base.dock)), toggle ? toggle.items.map(span).join(' | ') : '没有入口');
     }
     const aiEntry = await measure('[data-action="review-ai"]');
     check(tag + '「AI 辅助审阅」在面板头部可见', Boolean(aiEntry) && aiEntry.items.every((it) => hit(it, base.dock) && withinX(it, { left: 0, right: base.vw })), aiEntry ? aiEntry.items.map(span).join(' | ') : '没有入口');
@@ -214,7 +215,9 @@ const paraMetrics = (page, index) => page.evaluate((i) => {
   const box = el.getBoundingClientRect();
   const style = getComputedStyle(el);
   const range = document.createRange();
-  range.selectNodeContents(el);
+  const text = el.firstChild;
+  range.setStart(text, 0);
+  range.setEnd(text, text.textContent.length);
   return {
     width: Math.round(box.width),
     height: Math.round(box.height),
@@ -262,7 +265,7 @@ async function selectReviewText(page, { index, text, block = 'center' }) {
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      el.closest('[data-review="para"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      el.closest('[data-para-id]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     }, { index, text });
     await waitFor(page, '#review-composer');
   }
@@ -284,7 +287,7 @@ async function selectAcross(page, a, b) {
     const selection = window.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-    els[b].closest('[data-review="para"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    els[b].closest('[data-para-id]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     return true;
   }, { a, b });
   if (!ok) throw new Error('没有可跨段选择的段落');
@@ -293,7 +296,8 @@ async function selectAcross(page, a, b) {
 
 async function openPanel(page) {
   if (await page.locator('#tool-dock[data-dock="review"]').count()) return;
-  await page.locator('.review-count').first().click();
+  // 直接走与纸面批注计数按钮相同的 data-action 点击，避免测试点击自动滚动正文。
+  await page.evaluate(() => document.querySelector('.review-count')?.click());
   await waitFor(page, '#tool-dock[data-dock="review"]');
 }
 
@@ -346,7 +350,7 @@ let baselinePara = null;
 let cardBox = null;
 
 await run('载入一章并进入审阅', async () => {
-  check('启动后看到章节正文', (await page.locator('#manuscript').inputValue()).includes('雾是从海上来的'));
+  check('启动后看到章节正文', (await readBody(page)).includes('雾是从海上来的'));
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '.review-paragraphs .review-para');
   original = await paraTexts(page);
@@ -354,7 +358,8 @@ await run('载入一章并进入审阅', async () => {
   check('批注面板默认收起', (await page.locator('#tool-dock').count()) === 0);
   baselinePara = await paraMetrics(page, 1);
   console.log('  排版基线（无批注） ' + JSON.stringify(baselinePara));
-  await layout('进入审阅（面板收起）', { dock: false, toast: true });
+  await layout('进入审阅（面板收起）', { dock: false });
+  check('进入改稿不再弹出冗余提示条', !(await page.locator('#toast').isVisible()) || !(await page.textContent('#toast')).includes('已进入改稿'));
   await page.screenshot({ path: shotPath('01-review') });
 });
 
@@ -371,8 +376,8 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
     const el = document.getElementById('review-composer');
     const box = el.getBoundingClientRect();
     const style = getComputedStyle(el);
-    const selection = window.getSelection();
-    const range = selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    const highlight = document.getElementById('review-selection-highlight');
+    const range = highlight ? highlight.getBoundingClientRect() : null;
     return {
       radius: style.borderTopLeftRadius,
       padding: style.paddingTop,
@@ -424,12 +429,12 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
     const selection = window.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-    el.closest('[data-review="para"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    el.closest('[data-para-id]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   }, { index, text });
   const composerState = () => page.evaluate(() => ({
     composer: Boolean(document.getElementById('review-composer')),
     bar: document.querySelectorAll('.review-bar').length,
-    text: window.getSelection()?.toString().trim() ?? ''
+    text: document.getElementById('review-selection-highlight')?.dataset.reviewText ?? window.getSelection()?.toString().trim() ?? ''
   }));
 
   const fourthText = (await paragraphText(page, 4)).slice(0, 8);
@@ -446,7 +451,7 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('review-composer'));
   check('Esc 取消：小窗收起，没有留下批注', (await page.locator('.review-card').count()) === 0);
-  check('Esc 后焦点回到正文原处', await page.evaluate(() => Boolean(document.activeElement?.closest?.('[data-review="text"]'))));
+  check('Esc 后焦点回到正文原处', await page.evaluate(() => document.activeElement?.id === 'manuscript' && Boolean(document.activeElement?.closest?.('.paper.is-review'))));
   const afterEsc = await frame();
   check('收起小窗后正文尺寸、滚动位置与面板状态不变', same(afterEsc.dir, after.dir) && same(afterEsc.pane, after.pane) && same(afterEsc.paper, after.paper) && afterEsc.paneScroll === after.paneScroll && afterEsc.mainScroll === after.mainScroll && !afterEsc.dock, `滚动 ${after.paneScroll}→${afterEsc.paneScroll} / 主滚动 ${after.mainScroll}→${afterEsc.mainScroll}`);
 
@@ -456,7 +461,7 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
   await waitToast(page, '批注已保存');
   styleAnn = (await page.textContent('#toast')).replace('批注已保存：', '').trim();
   check('回车即保存为该处批注', Boolean(styleAnn), styleAnn);
-  check('保存后焦点回到正文原处', await page.evaluate(() => Boolean(document.activeElement?.closest?.('[data-review="text"]'))));
+  check('保存后焦点回到正文原处', await page.evaluate(() => document.activeElement?.id === 'manuscript' && Boolean(document.activeElement?.closest?.('.paper.is-review'))));
   await openPanel(page);
   const card = cardOf(page, styleAnn);
   const cardText = await card.textContent();
@@ -491,8 +496,8 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
   const flip = await page.evaluate(() => {
     const el = document.getElementById('review-composer');
     const box = el.getBoundingClientRect();
-    const selection = window.getSelection();
-    const range = selection.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    const highlight = document.getElementById('review-selection-highlight');
+    const range = highlight ? highlight.getBoundingClientRect() : null;
     return { placement: el.dataset.placement, top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, vw: innerWidth, vh: innerHeight, selectionTop: range ? range.top : null, selectionBottom: range ? range.bottom : null };
   });
   // 落位是纯几何：下方放得下就在下方，放不下才翻到上方。这里核对规则本身，
@@ -512,7 +517,7 @@ await run('划词新建：小窗贴着选区，回车保存', async () => {
 
 let crossAnn = '';
 await run('跨段落划词落到首尾段落', async () => {
-  const ids = await page.$$eval('[data-review="para"]', (els) => els.map((el) => el.dataset.paraId));
+  const ids = await page.$$eval('.review-text[data-para-id]', (els) => els.map((el) => el.dataset.paraId));
   await selectAcross(page, 5, 6);
   await page.keyboard.type('这两段接得太硬');
   await page.keyboard.press('Enter');
@@ -527,7 +532,7 @@ await run('批注面板浮在正文上：开关不改正文尺寸与滚动', asy
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('tool-dock'));
   // 先把正文滚到非零位置：打开/关闭批注面板不能挤动正文或重置滚动。
-  await page.evaluate(() => { const el = document.querySelector('.paper-content'); if (el) el.scrollTop = Math.min(160, el.scrollHeight - el.clientHeight); });
+  await page.evaluate(() => { const el = document.querySelector('.paper-workspace'); if (el) el.scrollTop = Math.min(160, el.scrollHeight - el.clientHeight); });
   const before = await frame();
   console.log('  正文与面板状态 ' + JSON.stringify({ 滚动: before.paneScroll, 主滚动: before.mainScroll, 控制台: before.consoleOpen }));
   check('面板收起时正文正常、章节操作抽屉未展开', Boolean(before.paper) && !before.dock && !before.consoleOpen, before.paper ? `正文 ${Math.round(before.paper.left)}–${Math.round(before.paper.right)}` : '没有正文');
@@ -535,7 +540,7 @@ await run('批注面板浮在正文上：开关不改正文尺寸与滚动', asy
   const after = await frame();
   const same = (a, b) => Boolean(a && b) && Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.right - b.right) <= 0.5 && Math.abs(a.top - b.top) <= 0.5 && Math.abs(a.bottom - b.bottom) <= 0.5;
   check('打开面板后正文列宽与尺寸不变', same(before.pane, after.pane) && same(before.paper, after.paper) && same(before.stage, after.stage),
-    `正文 ${Math.round(before.paper.width)}×${Math.round(before.paper.height)}→${Math.round(after.paper.width)}×${Math.round(after.paper.height)} / 舞台 ${Math.round(before.stage.width)}×${Math.round(before.stage.height)}→${Math.round(after.stage.width)}×${Math.round(after.stage.height)}`);
+    `正文 ${Math.round(before.paper.width)}×${Math.round(before.paper.height)}→${Math.round(after.paper.width)}×${Math.round(after.paper.height)} / 舞台 ${Math.round(before.stage.width)}×${Math.round(before.stage.height)}→${Math.round(after.stage.width)}×${Math.round(after.stage.height)} / 面板 ${JSON.stringify([before.pane, after.pane])}`);
   console.log('  面板实测 ' + JSON.stringify({
     收起时: { 正文: [Math.round(before.paper.width), Math.round(before.paper.height)], 舞台: [Math.round(before.stage.width), Math.round(before.stage.height)] },
     打开后: { 正文: [Math.round(after.paper.width), Math.round(after.paper.height)], 面板: [Math.round(after.dock.left), Math.round(after.dock.right)], 舞台: [Math.round(after.stage.width), Math.round(after.stage.height)] },
@@ -573,7 +578,7 @@ await run('真实线路：没有密钥时跳到模型设置页，不生成提案
 await run('焦点句 + 生成修订提案（假实现）', async () => {
   emotionAnn = await createAnnotation(page, 'emotion', '情绪太直白，像在替读者总结', { index: 1, text: '汽笛响了两声，第二声比第一声短得多。' });
   check('批注卡片带着焦点句', (await cardOf(page, emotionAnn).textContent()).includes('焦点句'));
-  check('该段出现两条色条与计数 2', (await page.locator('.review-para >> nth=1 >> .review-mark').count()) === 2 && (await page.textContent('.review-para >> nth=1 >> .review-count')) === '2');
+  check('该段出现两条色条与计数 2', (await page.locator('.review-para >> nth=1 >> .review-mark').count()) === 2 && (await page.locator('.review-para >> nth=1 >> .review-count').getAttribute('data-review-count')) === '2');
   await cardOf(page, emotionAnn).locator('[data-action="review-generate"]').click();
   await waitFor(page, '.review-proposals .review-proposal');
   check('提案进入待审区，正文未变', same(await paraTexts(page), original));
@@ -685,12 +690,11 @@ await run('写作阶段的自由编辑让批注 stale，旧提案作废', async 
 
   await closePanel(page);
   await page.click('[data-action="review-toggle"]');
-  await waitFor(page, '#manuscript');
-  await page.click('[data-action="manual-edit"]');
-  const body = await page.inputValue('#manuscript');
+  await waitFor(page, '#manuscript[contenteditable="true"]');
+  const body = await readBody(page);
   const previousWorkflow = await page.locator('.workflow-card').elementHandle();
   await page.fill('#manuscript', body.replace('她还是回了头。', '她还是回了头。她没有说话。'));
-  check('手动改正文后立即局部刷新工作流', await previousWorkflow.evaluate((card) => !card.isConnected));
+  check('直接改正文后立即局部刷新工作流', await previousWorkflow.evaluate((card) => !card.isConnected));
   await previousWorkflow.dispose();
   await page.click('[data-action="review-toggle"]');
   await waitFor(page, '.review-paragraphs .review-para');
@@ -739,8 +743,8 @@ await run('修订记录可查', async () => {
 await run('显式注入的续写直接自动应用为最新正文', async () => {
   await closePanel(page);
   await page.click('[data-action="review-toggle"]');
-  await waitFor(page, '#manuscript');
-  const before = await page.inputValue('#manuscript');
+  await waitBody(page);
+  const before = await readBody(page);
   await first.app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('model:status');
     ipcMain.handle('model:status', () => ({ ok: true, value: { mode: 'live' } }));
@@ -752,16 +756,16 @@ await run('显式注入的续写直接自动应用为最新正文', async () => 
   await page.reload();
   await openHomeProject(page, '桌面验收 · 潮汐档案');
   await page.locator('.nav [data-value="workbench"]').click();
-  await waitFor(page, '#manuscript');
+  await waitBody(page);
   await page.click('[data-action="wb-console-toggle"]');
   await waitFor(page, '.ai-control');
-  const original = await page.inputValue('#manuscript');
+  const original = await readBody(page);
   await page.click('[data-action="continue"]');
-  await page.waitForFunction((value) => document.querySelector('#manuscript')?.value === value, original + '\n\n她把来信折好，走到门边听了一会儿。街上的脚步声停了，楼上的灯还亮着。');
-  const applied = await page.inputValue('#manuscript');
+  await bodyMatches(page, original + '\n\n她把来信折好，走到门边听了一会儿。街上的脚步声停了，楼上的灯还亮着。');
+  const applied = await readBody(page);
   check('显式注入的续写自动应用为最新正文', applied === original + '\n\n她把来信折好，走到门边听了一会儿。街上的脚步声停了，楼上的灯还亮着。');
   check('不再有待审稿、通过审阅与退回重写入口', (await page.locator('.candidate-preview, [data-action="approve-chapter"], [data-action="tweak-draft"], [data-action="return-draft"]').count()) === 0);
-  check('工作流显示本章已完成', (await page.textContent('.workflow-card')).includes('本章已完成') && (await page.textContent('.chapter-kicker')).includes('已完成'));
+  check('工作流显示本章已完成', (await page.textContent('.workflow-card')).includes('本章已完成') && (await page.textContent('.wb-body-title-row .chapter-state')).includes('已完成'));
   await page.click('[data-action="wb-console-close"]');
   await page.waitForFunction(() => !document.querySelector('.wb-console-open'));
   await layout('续写自动应用后的写作台', { dock: false });

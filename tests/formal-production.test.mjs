@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formalProject, formalBasis, nextFormalRequest, inspectFormalReply, validateSegmentRequest, validateBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft, formalPreparationCalls, formalCallLimits, formalProgress } from '../src/project/formal-production.js';
+import { formalProject, formalBasis, nextFormalRequest, inspectFormalReply, validateSegmentRequest, validateBatch, formalInput, formalTask, validateFormalPlan, releaseFormalPlan, formalCanDraft, formalPreparationCalls, formalProgress } from '../src/project/formal-production.js';
 import { formalTransport } from '../src/model-access/formal-stub.mjs';
 import { runModel } from '../src/model-access/service.mjs';
 
@@ -121,7 +121,7 @@ for (const count of [20,60,80]) test('正式 '+count+' 章：批次候选至自�
   assert.equal(p.usedCalls,4+count/20+count/5);
   // 弹窗里「大约需要几次」必须等于真实批次次数，不是另估。
   assert.equal(formalPreparationCalls('formal'+count),p.usedCalls);
-  assert.ok(formalPreparationCalls('formal'+count) <= formalCallLimits['formal'+count]);
+  assert.equal(Object.hasOwn(p, 'callLimit'), false, '不再设置本地调用上限');
   assert.ok(book.chapters.every(ch=>!ch.beat&&!ch.body));
   assert.deepEqual(book.entries,[]);
   assert.deepEqual(validateFormalPlan(book),[]);

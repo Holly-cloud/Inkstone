@@ -6,7 +6,7 @@ export const roles = Object.freeze({
     summary: '把作品走向整理成每章写作安排',
     detail: '拿到书名、题材、创作意图和前几批候选，产出故事主线、人物与世界设定、事件与伏笔、按剧情分段和每章写作安排。结构不对会在应用前被检查拦下：引用越界、时间先后冲突、伏笔回收早于埋设都不会通过校验。',
     line: 'deepseek',
-    tasks: ['formal-prepare', 'bootstrap', 'outline'],
+    tasks: ['formal-prepare', 'bootstrap', 'outline', 'material-chapter-split'],
   },
   extract: {
     name: '资料提取',
@@ -67,7 +67,7 @@ export const roles = Object.freeze({
   migration: {
     name: 'AI 读书',
     summary: '读旧书、抽取故事结构，辅助确认新书设定',
-    detail: '分段读取你提供的旧书 TXT，逐批留下章节笔记，合并为按剧情分段、每章起伏与悬念、读者期待与回报、角色作用与读者多知道的事，再抽象成不含旧书专名和原句的旧书结构，并辅助填写和生成新书设定。AI 读书使用单独的 AI 读书次数与上限，不占用写作计划的生成次数；原文与中间结果只存在这台电脑的旧书资料里，调用记录不记录提示、原文与回包内容。',
+    detail: '分段读取你提供的旧书 TXT，逐批留下章节笔记，合并为按剧情分段、每章起伏与悬念、读者期待与回报、角色作用与读者多知道的事，再抽象成不含旧书专名和原句的旧书结构，并辅助填写和生成新书设定。AI 读书单独统计调用次数，不占用写作计划的生成次数；原文与中间结果只存在这台电脑的旧书资料里，调用记录不记录提示、原文与回包内容。',
     line: 'deepseek',
     tasks: ['migration-extract', 'migration-merge', 'migration-abstract', 'migration-map', 'migration-settings'],
   },

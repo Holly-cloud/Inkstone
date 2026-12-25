@@ -77,9 +77,14 @@ test('Mac 内部版配置：未签名/ad-hoc、默认仅 dmg、无公证/entitle
   assert.equal(pkg.scripts['dist:mac'], 'node tools/build/check-builtin-key.mjs && install-electron && electron-builder --mac');
 });
 
-test('更新/发布工具保持 Windows 旧客户端兼容，且未新增依赖', () => {
+test('更新/发布工具保持 Windows 旧客户端兼容、支持 Mac DMG，且未新增依赖', () => {
   const makeLatest = readFileSync(join(root, 'tools/release/make-latest.mjs'), 'utf8');
   assert.ok(makeLatest.includes("'Inkstone-Setup-' + version + '-x64.exe'"), '发布清单仍匹配 Windows exe 文件名');
+  assert.ok(makeLatest.includes("'-mac-' + arch + '.dmg'"), 'Mac 清单匹配按架构命名的 DMG');
+  assert.ok(makeLatest.includes("latest-mac.json"), 'Mac 清单写入独立的 update/latest-mac.json');
+  const publish = readFileSync(join(root, 'tools/release/publish-cnb.mjs'), 'utf8');
+  assert.ok(publish.includes("'--mac'"), '发布脚本支持 --mac');
+  assert.ok(publish.includes("update/latest.json"), 'Windows 发布流程保持兼容');
   const latest = JSON.parse(readFileSync(join(root, 'update/latest.json'), 'utf8'));
   assert.match(latest.url, /Inkstone-Setup-[\d.]+-x64\.exe$/u, '旧更新清单仍指向 Windows 安装包');
   assert.equal(Object.hasOwn(pkg, 'dependencies'), false);

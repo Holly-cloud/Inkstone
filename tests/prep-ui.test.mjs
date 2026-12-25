@@ -96,9 +96,9 @@ test('已应用计划的作品进度：准备页与左栏显示 9 / 9，状态�
   assert.deepEqual(formalProgress(book), { done: 9, remaining: 0, total: 9 }, '应用后 pendingPlan 清空也按 plan 计数');
   const view = formalView(book, { resultTab: '' });
   assert.equal(view.prep.badge, '准备完成');
-  assert.match(view.prep.detail, /^9 \/ 9 批完成 · AI 已用 9\/30 次/u);
+  assert.match(view.prep.detail, /^9 \/ 9 批完成 · AI 已用 9 次/u);
   assert.match(view.prep.html, /<strong>9 \/ 9 批已完成<\/strong>/u);
-  assert.match(view.prep.html, /<span class="preparation-progress">AI 已用 9 \/ 30 次/u);
+  assert.match(view.prep.html, /<span class="preparation-progress">AI 已用 9 次/u);
   const stateHead = view.prep.html.match(/完成情况<\/h2>([\s\S]*?)<\/div>/u)?.[1] ?? '';
   assert.equal((stateHead.match(/class="prep-pill/g) ?? []).length, 1, '完成情况只显示一枚状态：' + stateHead);
   assert.equal((stateHead.match(/准备完成/g) ?? []).length, 1, '状态文字不重复：' + stateHead);

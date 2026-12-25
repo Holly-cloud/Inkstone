@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "PLAT-001",
+  "title": "Windows 正式发布 + macOS 内部定制薄适配",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PLAT-001"
+  },
+  "sources": [
+    "src/desktop/platform/index.mjs",
+    "src/desktop/platform/darwin.mjs"
+  ],
+  "tests": [
+    "tests/platform.test.mjs",
+    "tests/build-config.test.mjs",
+    "tests/platform-lifecycle.test.mjs"
+  ],
+  "e2e": [],
+  "relatedDocs": [
+    "README.md",
+    "docs/macOS版本可行性规划.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-22-dual-platform-thin-adaptation.md",
+  "supersededBy": null,
+  "reviewAfterDays": 90,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "docs/decisions/DEC-2026-12-22-dual-platform-thin-adaptation.md": "03fe6a9b8694cc7620397f83cf7c92b710671845722498d0035170057071990a",
+    "docs/macOS版本可行性规划.md": "9023fdb66cffd1f511f4ec02bb9a7d0cfe3ee67ab9443ddf52e295ba23df4eef",
+    "src/desktop/platform/darwin.mjs": "adb72b18cfc19c1bf1fe0e1698d0d78361628f3867641bf603ba53b5d191efaa",
+    "src/desktop/platform/index.mjs": "591e4f93e18932c4d94cc6f6776181f2a9978ac32ac77fa79d7a89d153555e2e",
+    "tests/build-config.test.mjs": "e6ceae1a61babe17389537ffe1442885cf9a79d29b9e3cf03d5a7c070ab2f32d",
+    "tests/platform-lifecycle.test.mjs": "52e801a0548fa062e26bf48d1d03e8197abca1eff5ae87140ee6f3dea86e72be",
+    "tests/platform.test.mjs": "2ce4486bc12bca4e6fe3453e7291bf67c7f7c57f7a34ce1242ae9f3b0fbeba74"
+  },
+  "reviewNote": "版本号升至 0.4.0：产品基线 PLAT-001 与 AGENTS.md 发布口径同步为 0.4.x，README 安装包文件名与 macOS 规划版本表同步；发布约定与平台行为未变，规则仍成立"
+}

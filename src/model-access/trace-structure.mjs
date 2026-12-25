@@ -21,7 +21,7 @@ const fieldSources = {
   totalChapters: '工作台索引',
   projectId: '软件定位标识', chapterId: '软件定位标识', batchId: '软件定位标识', attemptId: '软件定位标识',
   planVersion: '软件定位标识', revision: '软件定位标识', version: '格式版本',
-  targets: '形态校验命中', round: '任务参数',
+  targets: '文笔质控命中段落与规则', round: '任务参数',
   part: '任务参数', parts: '任务参数', kind: '任务参数', count: '任务参数', start: '任务参数', end: '任务参数', ordinal: '任务参数', limits: '任务参数',
   seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '作品素材', sourceExcerpt: '作品素材片段',
 };
@@ -46,7 +46,7 @@ const fieldLabels = {
   totalChapters: '章节总数',
   projectId: '作品 ID', chapterId: '章节 ID', batchId: '批次 ID', attemptId: '尝试 ID',
   planVersion: '计划版本', revision: '章节版本', version: '格式版本',
-  targets: '命中段落与规则', round: '修复轮次',
+  targets: '文笔质控命中段落与规则', round: '修复轮次',
   part: '本章第几段', parts: '本章分段数', kind: '批次类型', count: '数量', start: '起始序号', end: '结束序号', ordinal: '第几章', limits: '范围上限',
   seed: '试用种子', continuity: '试用连贯性规则', authorMaterial: '作品素材（类型、长度与片段数量）', sourceExcerpt: '作品素材对应片段（仅元信息）',
 };
@@ -54,7 +54,7 @@ const fieldLabels = {
 // 各任务回包里，软件认得的字段 -> [结构名, 接下来去哪儿]
 const receiveFields = {
   'formal-chapter': { text: ['正文', '通过检查后自动应用为最新正文'], report: ['需立即汇报', '直接给作者看，本章不写入'] },
-  'formal-prose-repair': { paragraphs: ['段落改写', '只替换命中段落后复验整章'] },
+  'formal-prose-repair': { paragraphs: ['段落改写', '只替换命中段落；文笔质控最多返工一次，返工后仍应用正文'] },
   'formal-handoff': { handoffs: ['交接候选', '按正文原句核验，成功后写入'], facts: ['事实候选', '按正文原句核验后更新事实账本'], characters: ['角色状态候选', '按正文原句核验后更新角色状态'], mentions: ['他人转述候选', '按正文原句核验后更新转述线索'] },
   'formal-prepare': { result: ['计划候选', '保存为工作内容，六类齐备并通过校验后自动应用'] },
   assistant: {
@@ -83,7 +83,7 @@ const receiveFields = {
 // 纯文本回包 -> [结构名, 接下来去哪儿]
 const textDestinations = {
   'formal-chapter': ['正文', '通过检查后自动应用为最新正文'],
-  'formal-prose-repair': ['段落改写', '只替换命中段落后复验整章'],
+  'formal-prose-repair': ['段落改写', '只替换命中段落；文笔质控最多返工一次，返工后仍应用正文'],
   draft: ['正文候选', '通过自动校验后写入正文'],
   review: ['审阅建议', '只给作者看，不通过也不退回'],
   outline: ['每章写作安排候选', '写入前由作者确认'],

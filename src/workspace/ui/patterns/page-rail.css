@@ -6,7 +6,7 @@
 .page-rail-item[aria-current="true"] .rail-name { color: var(--accent-strong); }
 .rail-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .rail-dot[data-todo="true"] { background: var(--color-danger-ink); }
-.rail-note { display: block; margin-top: 1px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+.rail-note { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
 @media (max-width: 620px) {
   .page-rail { position: static; display: flex; flex-wrap: wrap; gap: 6px; height: auto; padding: 8px; }

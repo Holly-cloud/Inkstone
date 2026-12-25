@@ -9,6 +9,7 @@ export const APP_ID = 'com.inkstone.write';
 // 与 electron-builder 的 UUID.v5(appId, ELECTRON_BUILDER_NS_UUID) 一致；变更 appId 会破坏升级。
 export const APP_GUID = '0196917a-5d46-561b-876c-3349bf17f400';
 export const INSTALL_DIR_NAME = 'Inkstone';
+export const CANCELLED_MESSAGE = '已写入的文件可能不完整，可重新安装。';
 const INVALID_SEGMENT = /[<>:"|?*\u0000-\u001f]/u;
 
 export function normalizeInstallDir(raw) {

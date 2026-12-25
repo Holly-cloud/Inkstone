@@ -1,3 +1,4 @@
+import { readBody, waitBody, bodyMatches, bodyIncludes, bodyEndsWith } from './helpers/body-view.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,8 +103,7 @@ try {
   const calls = () => app.evaluate(() => globalThis.__assistantCalls.map(({ request, fed, tool, roles }) => ({ request, fed, tool, roles })));
   // 直接读库核对落盘状态，避免调用 desktop.load 重置 preload 的修订号基线。
   const snapshot = () => { const db = new DatabaseSync(path.join(profile, 'writing.sqlite'), { readOnly: true }); try { return db.prepare('SELECT snapshot FROM workspace WHERE id=1').get()?.snapshot ?? ''; } finally { db.close(); } };
-  const body = page.locator('#manuscript');
-  const original = await body.inputValue();
+  const original = await readBody(page);
   const confirm = page.locator('#dialog[open]');
 
   await send('读');
@@ -119,7 +119,7 @@ try {
   const afterData = (await calls()).filter(({ request }) => request === '查');
   assert.deepEqual(afterData.map(({ fed, tool }) => [fed, tool]), [[0, 'get-chapter'], [1, 'message']], '一次发送内两步：先取数，再按真实资料作答');
   assert.equal(await confirm.count(), 0);
-  assert.equal(await body.inputValue(), original, '只读多步不改正文');
+  assert.equal(await readBody(page), original, '只读多步不改正文');
   console.log('✓ 先查再答：一次发送内两次请求，第二次答复引用第一步取回的作品数据');
 
   const navigate = (view) => openPage(page, view);
@@ -248,7 +248,7 @@ try {
   assert.deepEqual(budgetCalls.map(({ fed, tool }) => [fed, tool]), [[0, 'get-chapter'], [1, 'get-chapter'], [2, 'get-chapter'], [3, 'get-chapter'], [4, 'get-chapter']], 'K=4：四次取数后第五次只收到回包，不再执行');
   assert.deepEqual(budgetCalls.at(-1).roles.slice(-3), ['user', 'assistant', 'user'], '两步之间补助手轮次，user / assistant 交替');
   assert.equal((await calls()).length, beforeBudget + 5, '步数用尽后不自行续跑');
-  assert.equal(await body.inputValue(), original);
+  assert.equal(await readBody(page), original);
   console.log('✓ 步数上限：K=4 用尽给文案，自行停在第五次请求');
 
   // 每次 desktop.load() 都会把 preload 的修订号基线刷成库里的值，其后保存必撞冲突；
@@ -284,7 +284,7 @@ try {
   await outline.getByText('合成章纲新内容。', { exact: true }).waitFor();
   await outline.getByRole('button', { name: '确认使用' }).click();
   await outline.waitFor({ state: 'hidden' });
-  assert.equal(await body.inputValue(), original);
+  assert.equal(await readBody(page), original);
   console.log('✓ 章纲产物：仅确认后采纳，不改正文');
 
   await send('直接确认简介');
@@ -301,8 +301,8 @@ try {
   await send('续写');
   await chat.getByText('续写已生成并自动写入正文。', { exact: true }).waitFor();
   const continued = original + '\n\n合成夹具：预览续写，未写入。';
-  await page.waitForFunction((value) => document.querySelector('#manuscript')?.value === value, continued);
-  assert.equal(await body.inputValue(), continued);
+  await bodyMatches(page, continued);
+  assert.equal(await readBody(page), continued);
   assert.equal(await page.locator('.assistant-artifact').filter({ hasText: '续写草稿' }).count(), 0, '续写直接自动应用，不再出预览产物卡');
   assert.equal(await page.locator('#dialog[open]').count(), 0, '续写不再弹确认框');
   await page.waitForFunction(() => !document.querySelector('[data-saved]')?.textContent.includes('正在保存'));
@@ -321,10 +321,10 @@ try {
   await writeCard.locator('[data-action="view-artifact"]').click();
   await writeView.getByText('影响范围：', { exact: false }).waitFor();
   assert.doesNotMatch(await chat.innerText(), /确认后写入的新稿/);
-  assert.equal(await body.inputValue(), continued);
+  assert.equal(await readBody(page), continued);
   assert.doesNotMatch(await page.locator('.workflow-card').innerText(), /待审稿|通过审阅|请审阅本章稿件/u);
   await writeView.getByRole('button', { name: '关闭', exact: true }).click();
-  assert.equal(await body.inputValue(), continued);
+  assert.equal(await readBody(page), continued);
   await writeCard.locator('[data-action="view-artifact"]').click();
   await writeView.getByText(written, { exact: true }).waitFor();
   assert.equal((await calls()).length, beforeWrite + 1, '写操作不自动连跑第二步');
@@ -337,7 +337,7 @@ try {
   const projectData = data.projects.find(({ id }) => id === data.projectId);
   assert.equal(projectData.intro, '合成夹具：点用直接确认的简介。', '点「用」确认的简介已落库');
   const chapter = projectData.chapters.find(({ id }) => id === data.chapterId);
-  assert.equal(await body.inputValue(), written);
+  assert.equal(await readBody(page), written);
   assert.equal(chapter.body, written);
   assert.equal(chapter.history[0].body, continued, '替换正文前保存旧正文到版本历史');
   assert.equal(chapter.history[0].label, '替换正文前');
@@ -349,9 +349,9 @@ try {
   await send('写');
   await writeCard.last().locator('[data-action="view-artifact"]').click();
   await writeView.getByText('影响范围：', { exact: false }).waitFor();
-  assert.equal(await body.inputValue(), written);
+  assert.equal(await readBody(page), written);
   await writeView.getByRole('button', { name: '取消' }).click();
-  assert.equal(await body.inputValue(), written);
+  assert.equal(await readBody(page), written);
   assert.equal(await snapshot(), JSON.stringify(data));
   console.log('✓ 写：取消后不写入');
 
@@ -364,11 +364,11 @@ try {
   assert.deepEqual(errors, []);
   console.log('✓ destructive：拒绝且不落库');
 
-  const bodyBeforeReject = await body.inputValue();
+  const bodyBeforeReject = await readBody(page);
   await send('越权正式');
   await page.locator('.messages').getByText(/普通（自由档）作品不能调用正式档操作：production-prepare。/u).last().waitFor();
   assert.equal(await page.locator('#dialog[open]').count(), 0, '自由档越权不弹确认框');
-  assert.equal(await body.inputValue(), bodyBeforeReject, '自由档越权不改正文');
+  assert.equal(await readBody(page), bodyBeforeReject, '自由档越权不改正文');
   assert.equal(await snapshot(), JSON.stringify(data), '自由档越权不改作品');
   assert.equal(await page.waitForSelector('#assistant-task[data-task-state="failed"]').then(() => true), true);
   console.log('✓ 自由档：校验层拦住 production-*，对话与任务面板保留具体原因');

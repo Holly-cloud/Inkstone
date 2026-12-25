@@ -80,7 +80,7 @@ test('素材上下文：无素材原样返回，含素材预算预留 8 KiB 且�
   near.material = shortMaterial;
   near.production.pendingPlan = {};
   const problem = formalInputProblem(near, { kind: 'story' });
-  assert.match(problem, /超过发送上限.*未扣调用额度/u);
+  assert.match(problem, /超过发送上限.*未计入调用次数/u);
   // 中文/emoji/换行/引号按 UTF-8 字节计算，不按字符数误判。
   const tricky = formalProject({ title: '预算', genre: '悬疑', premise: '查清旧案。' }, 'formal60');
   tricky.material = materialFromInput({ rawText: '😀"\\\n'.repeat(5000), kind: 'outline' });

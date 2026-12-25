@@ -21,10 +21,15 @@ test('新建作品：方案 A 分步结构、写法卡片、固定规格/辅助�
   assert.equal((form.match(/name="modeFamily"/gu) ?? []).length, 3);
   assert.doesNotMatch(form, /建项方式|特殊规格|准备批次|create-grid|create-ext|扩展项|mode-options|mode-migration"|data-formal/u);
 
-  // 固定规格行：计划总章数 20/60/80 + 参考旧书 4 档（含遵循旧书规模）；辅助行：使用已有内容
+  // 固定规格行：计划总章数 20/60/80 + 参考旧书 4 档（含遵循旧书规模）；辅助行：我有自备内容
   assert.match(form, /<div class="spec-slot" data-spec-slot><span class="spec-label"[^>]*>计划总章数<\/span>.*?data-plan-counts[^>]*>.*?value="formal20".*?value="formal60" checked>.*?value="formal80".*?<\/div><div class="pill-radios" data-migration-counts[^>]*hidden>.*?value="migrationSource"><span>遵循旧书规模<\/span>/su);
   assert.match(form, /data-aux-slot>[\s\S]*name="materialEnabled"[^>]*value="1"/u);
-  assert.match(form, /使用已有内容<span class="opt-tag">可选<\/span>[\s\S]*勾选后，下一步可粘贴已有大纲、正文或剧本。/u);
+  assert.match(form, /我有自备内容<span class="opt-tag">可选<\/span>[\s\S]*我有现成的大纲、正文或剧本，下一步可以直接带进来。/u);
+  assert.match(form, /<h3 id="create-step-material-title"[^>]*>带入已有内容<\/h3><button[^>]*data-material-drop>不带入已有内容<\/button><\/div><\/div>/u);
+  assert.match(form, /data-material-intake-root><\/div>/u);
+  assert.match(form, /name="materialSplit"/u);
+  assert.doesNotMatch(form, /materialUsageAck|materialWarningAck|带入后会识别类型和章节|粘贴/u);
+  assert.doesNotMatch(form, /使用已有内容|填写已有内容|勾选后，下一步可粘贴/u);
   assert.match(form, /data-aux-note hidden><p>创建作品后，再导入旧书 TXT。<\/p><p data-migration-cost-hint hidden>遵循旧书规模：章数随原稿，调用次数、耗时与费用更高/u);
 
   // 三个步骤分区：初始只显示第 1 步；已有内容与作品信息为 hidden
@@ -33,11 +38,9 @@ test('新建作品：方案 A 分步结构、写法卡片、固定规格/辅助�
   assert.match(form, /name="materialKind" value="outline" checked/u);
   assert.match(form, /<fieldset class="usage-box" data-material-usage hidden><legend>已有正文的用法<\/legend>/u);
   assert.match(form, /name="materialUsage" value="continuation" checked/u);
-  assert.match(form, /data-usage-desc="continuation"[^>]*>分章导入作品，接着往下写；已写章节计入计划总章数。<\/span>/u);
+  assert.match(form, /data-usage-desc="continuation"[^>]*>作为作品正文，从下一章接着写<\/span>/u);
   assert.match(form, /name="materialUsage" value="reference"/u);
-  assert.match(form, /data-usage-desc="reference"[^>]*>只作参考，不算已写章节；仍从第一章开始规划。<\/span>/u);
-  assert.match(form, /placeholder="粘贴小说大纲、已有正文或剧本；只保存在这台电脑，作为一份只读素材。"/u);
-  assert.match(form, /data-material-usage-row><input[^>]*name="materialUsageAck"/u);
+  assert.match(form, /data-usage-desc="reference"[^>]*>只作写法参考，不写入正文<\/span>/u);
   assert.doesNotMatch(form, /data-material-panel/u);
   assert.doesNotMatch(form, /<details|<summary/u);
   for (const genre of genreOptions) assert.ok(form.includes('data-genre-option="' + genre + '"'), genre);
@@ -67,7 +70,7 @@ test('新建作品：方案 A 分步结构、写法卡片、固定规格/辅助�
   assert.equal(created.production, undefined);
 
   // 计划写作：使用 formalProject 默认值；只采集作品信息步字段
-  for (const [mode, limit] of [['formal20', 30], ['formal60', 90], ['formal80', 84]]) {
+  for (const mode of ['formal20', 'formal60', 'formal80']) {
     values = new URLSearchParams({ title: '潮门', genre: '悬疑', mode, intro: '不该写入', guide: ' 第三人称限知 ', premise: ' 寻找真相 ', defaultGoal: '2600', callLimit: '3' });
     assert.equal(submit(values), '作品已创建');
     assert.equal(created.title, '潮门');
@@ -77,7 +80,7 @@ test('新建作品：方案 A 分步结构、写法卡片、固定规格/辅助�
     assert.equal(created.guide, '第三人称限知');
     assert.equal(created.production.mode, mode);
     assert.equal(created.production.defaultGoal, 2500);
-    assert.equal(created.production.callLimit, limit);
+    assert.equal(Object.hasOwn(created.production, 'callLimit'), false, '新计划不再设置本地调用上限');
     assert.equal(created.chapters[0].goal, 2500);
   }
 

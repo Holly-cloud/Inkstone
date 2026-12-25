@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-MODEL-001",
+  "title": "模型设置可全部重置为默认；模型线路默认只改源码",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-MODEL-001"
+  },
+  "sources": [
+    "src/model-access/reset.mjs",
+    "tools/model-lines-manager/store.mjs"
+  ],
+  "tests": [
+    "tests/model-reset.test.mjs",
+    "tests/model-lines-manager.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/model-reset-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "README.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-23-model-settings-reset-default.md",
+  "supersededBy": null,
+  "reviewAfterDays": 90,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "docs/decisions/DEC-2026-12-23-model-settings-reset-default.md": "1312c6dcab0026cccd14e4fb1abaf9496d925dfe1e29ad47d0bb80020231ac36",
+    "src/model-access/reset.mjs": "af71197253737611dceb705a31c7a4c3740480a0e9ef628e78ff66eb8d2863eb",
+    "tests/e2e/model-reset-e2e.mjs": "7e4193e78d8ce1819d09849c90a4e19c8798a1b6173822d999652925393ba58f",
+    "tests/model-lines-manager.test.mjs": "42d8332d6047251cf10a027644c3f60d50bc45b086684647ac347a818eff16d7",
+    "tests/model-reset.test.mjs": "1e89b19899585f4233baaf1bcbb06a96b480a4ce619ad8185e341dae98febe10",
+    "tools/model-lines-manager/store.mjs": "63e6b01f93273555b66c2d355236fc2078a94e3270c6825cb17835c1a1cbaaab"
+  },
+  "reviewNote": "README.md 仅同步 0.4.0 安装包文件名，模型重置与线路管理规则未变，仍成立"
+}

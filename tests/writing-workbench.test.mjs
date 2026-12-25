@@ -48,6 +48,43 @@ test('写作台聚合器只读派生六组直接输入：与正式起稿共用�
   assert.ok(snapshot.title);
 });
 
+
+test('写作台三栏与可移动中轴标记：窄摘要无输入框，展开态含 6 组、右侧目录条与 02 真实表单', () => {
+  const { book } = formationTestBook();
+  const wb = writingWorkbench(book, book.chapters[0].id);
+  const body = workbenchPage(book, wb, { bodyHtml: '<article class="paper"></article>' });
+  assert.match(body, /data-wb-mode="body"/);
+  assert.match(body, /class="wb-stage"/);
+  const narrow = body.slice(body.indexOf('wb-prep-narrow'), body.indexOf('wb-prep-wide'));
+  assert.doesNotMatch(narrow, /<(input|textarea|select)\b/u, '窄摘要不显示输入框');
+  assert.equal((narrow.match(/class="wb-rail-item"/g) ?? []).length, 6, '窄摘要列出 6 组');
+  assert.match(narrow, /<div class="wb-rail-entry" role="listitem"><button type="button" class="wb-rail-item"/, '列表项容器保留 button 语义');
+  assert.doesNotMatch(narrow, /class="wb-rail-item" role="listitem"/);
+  const open = (body.match(/class="wb-group is-open" data-wb-group="[^"]+"/g) ?? []).map((row) => row.match(/data-wb-group="([^"]+)"/u)[1]);
+  assert.deepEqual(open, ['outline', 'world'], '默认展开 01、02 两组');
+  assert.equal((body.match(/class="wb-group-head"/g) ?? []).length, 6);
+  assert.equal((body.match(/class="wb-bm-item/g) ?? []).length, 6, '展开态右侧 6 项类别目录');
+  assert.match(body, /aria-current="location"/);
+  assert.match(body, /01 \/ 06 本章怎么写/);
+  assert.match(body, /跳转到 03 人物与关系/);
+  assert.match(body, /data-wb-form="outline"/);
+  assert.match(body, /data-wb-form="world"/);
+  assert.match(body, /name="bookTitle"/);
+  assert.match(body, /name="bookGenre"/);
+  assert.match(body, /name="bookPremise"/);
+  assert.match(body, /name="wbBeat"/);
+  assert.match(body, /name="entryDesc:port"/, '02 组展示真实世界条目');
+  assert.match(body, /class="wb-body-thumb"/);
+  assert.match(body, /wb-body-full/);
+  const prep = workbenchPage(book, wb, { bodyHtml: '', mode: 'prep', openGroups: ['outline', 'world', 'people'], activeGroup: 'people' });
+  assert.match(prep, /data-wb-mode="prep"/);
+  assert.match(prep, /03 \/ 06 人物与关系/);
+  assert.match(prep, /class="wb-group is-open" data-wb-group="people"/);
+  assert.match(prep, /class="wb-bm-item is-current" data-action="wb-bookmark" data-value="people"/);
+  assert.doesNotMatch(body, FORBIDDEN);
+  assert.doesNotMatch(prep, FORBIDDEN);
+});
+
 test('写作台聚合器标明准备锁、待复核事实与迁书归档蓝图约束', () => {
   const { book, migration } = formationTestBook({ migration: true });
   book.chapters[0].state = '已完成';
@@ -86,7 +123,7 @@ test('写作台视图文案只用直白产品用语，迁书进行中走临时�
   const { book, migration, migrationLive } = formationTestBook({ migration: true });
   const wb = writingWorkbench(book, book.chapters[0].id);
   const html = workbenchPage(book, wb, { bodyHtml: '<article class="paper"></article>', activeGroup: 'continuity' });
-  for (const text of ['写作准备', '正文', '我要修改', '章节操作', '上游筹备与生成过程', '自动提取', '本章怎么写', '作品与世界', '人物与关系', '伏笔与承接', '写作规则', '补充参考']) {
+  for (const text of ['写作准备', '正文', '和 AI 改稿', '章节操作', '上游筹备与生成过程', '自动提取', '本章怎么写', '作品与世界', '人物与关系', '伏笔与承接', '写作规则', '补充参考']) {
     assert.ok(html.includes(text), text);
   }
   assert.doesNotMatch(html, FORBIDDEN);

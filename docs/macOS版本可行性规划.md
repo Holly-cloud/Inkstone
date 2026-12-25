@@ -1,7 +1,8 @@
 # Inkstone（纸间）macOS 版本可行性规划（内部/少数人定制使用）
 
-> 文档状态：调研与规划（只读代码审计 + 外部事实核查），**尚未在 macOS 上实际构建、运行或打包**。
-> **前提（2026-12-22 修订）**：Mac 版**只提供给极少数人内部定制使用，不投放到市场、不公开发布**。因此不需要 Apple Developer Program 账号、不需要 Developer ID 签名与公证、不上 Mac App Store、不做应用内自动更新与正式发布通道。
+> 文档状态：薄平台适配已落地（Windows 侧测试通过）；**尚未在 macOS 真机上构建、运行或打包验证**（本文保留 Mac 真机最小验证清单）。
+> 落地进度（2026-12-25）：§3.1 的代码适配已落地——应用菜单与退出生命周期、启用应用内更新（读取 `update/latest-mac.json`、匹配当前架构 DMG、下载校验后打开 DMG 并提示拖入 Applications）、试用启动器路径、清数据跳过 Singleton 锁均在 `src/desktop/platform/`、`src/desktop/update/` 与主进程按平台实现，并由 `tests/platform.test.mjs` / `tests/platform-lifecycle.test.mjs` / `tests/update-mac.test.mjs` 等覆盖；`package.json` 已配置 `build.mac`（默认 dmg、ad-hoc、不公证）与 `dist:mac`，`tools/release` 支持 `--mac` 上传 DMG 与生成 Mac 清单。**待做**：Mac 真机最小验证（§6.2）与 DMG 真机出包/更新验证。
+> **前提（2026-12-25 更新）**：Mac 版**只提供给极少数人内部定制使用，不投放到市场、不公开发布**。因此不需要 Apple Developer Program 账号、不需要 Developer ID 签名与公证、不上 Mac App Store；支持应用内检查更新、下载未签名 DMG 并由用户打开后拖入 Applications 手动替换，不做 electron-updater/Squirrel 静默自动安装与公开分发渠道。
 > 审计基线：仓库 `C:\Users\Holly\Documents\Palace\Inkstone`，`main` 工作区（含既有未提交改动；本次仅修订本规划文档）。审计环境：Windows 10.0.26300 x64、Node v26.15.1、Electron 45.6.1、electron-builder 26.18.1。
 > 验证边界：本机是 Windows，**没有**在 macOS 真机执行过任何构建、运行或打包命令。下文「已兼容 / 待 Mac 验证」只表示静态审计未发现平台硬编码，**不等于**已在 Mac 上验证通过。
 
@@ -9,13 +10,13 @@
 
 ## 1. 执行摘要与可行性结论
 
-**结论：技术可行，且因为不需要签名、公证、上架与自动更新，成本大幅下降；属于「小规模内部移植」。修订后总工作量约 5–8 人日（推荐路径 A 为 4–7 人日）。**
+**结论：技术可行，且因为不需要签名、公证、上架与静默自动更新，成本大幅下降；属于「小规模内部移植」。修订后总工作量约 5–8 人日（推荐路径 A 为 4–7 人日）。**
 
-- **前提决定取舍**：只给极少数人定制使用 → 不走公开发布路线。**不需要**：Apple Developer Program 账号（$99/年）、Developer ID 证书、`notarytool` 公证与装订、Mac App Store（`mas` target / App Sandbox / 审核）、应用内自动更新（electron-updater / Squirrel.Mac / `latest-mac.yml`）、CNB/GitHub 正式发布通道、Windows NSIS/「晨读」安装向导的 Mac 化、签名 CI workflow。
+- **前提决定取舍**：只给极少数人定制使用 → 不走公开发布路线。**不需要**：Apple Developer Program 账号（$99/年）、Developer ID 证书、`notarytool` 公证与装订、Mac App Store（`mas` target / App Sandbox / 审核）、electron-updater / Squirrel.Mac / `latest-mac.yml` 静默自动更新、公开分发渠道、Windows NSIS/「晨读」安装向导的 Mac 化、签名 CI workflow。应用内更新已改用自研 Mac 清单 + DMG 打开流程（`DEC-2026-12-25-mac-in-app-update`）。
 - **技术栈非常友好**：纯 Electron 应用，运行时**零 npm 依赖**、**零应用级原生模块**；SQLite 用 Electron 45 内置 Node 24 的 `node:sqlite`（`DatabaseSync`），不涉及 node-gyp / 原生编译；渲染层是原生 HTML/CSS/JS；界面字体栈已优先列出 PingFang SC / Songti SC（`src/workspace/ui/tokens.css:60-61`）。
 - **仍需做的代码改动集中在 4 处**：
   1. **macOS 应用菜单与退出生命周期**：主进程从未调用 `Menu.setApplicationMenu`，macOS 会露出 Electron 默认菜单（含 Reload / Toggle Developer Tools）；`Cmd+Q` 触发退出时被「关窗保存」流程拦住，保存后窗口关闭但应用不退出。
-  2. **更新入口**：自更新写死 Windows `.exe`（清单文件名、资产 URL、`shell.openPath(exe)`），macOS 上需要关闭更新检查/隐藏更新入口，避免尝试下载或打开 exe。
+  2. **更新入口（已支持）**：原自更新写死 Windows `.exe`；现已改为 Mac 读取独立清单 `update/latest-mac.json`，只匹配 `darwin-<arch>` 的 `Inkstone-<version>-mac-<arch>.dmg`，下载校验后通过 `shell.openPath` 打开 DMG 并提示拖入「应用程序」重新打开；不误下 exe，不做静默自动安装。
   3. **试用启动器**：`trialBinary` 在 macOS 返回错误路径（应为 `Electron.app/Contents/MacOS/Electron`）。
   4. **清数据与测试脚本**：清数据未跳过 macOS `Singleton*` 锁文件；测试脚本里有 PowerShell / taskkill / UI Automation / NSIS 依赖，需要最小平台化或条件跳过。
 - **最小前置条件**：一台目标 Mac（Apple Silicon 或含 Intel）+ 能开终端的人。**无需付费账号**。最低系统 **macOS 13 Ventura**（Electron 45 的下限；若目标 Mac 有 macOS 12 需把 Electron 降到 ≤43，不推荐）。
@@ -23,15 +24,15 @@
   - **路径 A（推荐）**：直接在目标 Mac 上从源码运行开发模式（装 Node 与依赖后 `npm run desktop`）。零打包、零签名、改代码即生效；适合懂技术/需要频繁定制的少数人。**约 4–7 人日**。
   - **路径 B（按需补充）**：在 Mac 上打未签名 / ad-hoc 临时签名包（zip 优先，dmg 可选），首次打开右键「打开」或 `xattr -dr com.apple.quarantine`。适合给不想装 Node/不会开终端的人；每次定制需重新打包分发。**约 5–8 人日**（含与 A 共用的代码适配）。
   - **推荐**：以路径 A 为首选；只有在确实要交给非技术使用者时，再在同一套代码改动之上补路径 B（先 A 后 B）。
-- **可完全跳过**：Developer ID 签名/公证、`hardenedRuntime`/entitlements、Mac App Store、自动更新、正式发布脚本、NSIS 与安装向导 Mac 化、签名 CI、universal 包（除非同时要覆盖 Intel）。
+- **可完全跳过**：Developer ID 签名/公证、`hardenedRuntime`/entitlements、Mac App Store、electron-updater/Squirrel 静默自动更新、NSIS 与安装向导 Mac 化、签名 CI、universal 包（除非同时要覆盖 Intel）；应用内检查更新与 Mac 发布脚本已支持。
 
 **关键风险摘要**
 
 1. 目前没有任何一次 macOS 真机运行/打包验证，所有「已兼容」都只是静态判断（见 §8）。
-2. 未签名/未公证的包在目标 Mac 首次打开会被 Gatekeeper 拦截，需要右键「打开」或去隔离；每次重新打包都要重新放行，且不能自动更新。
+2. 未签名/未公证的包在目标 Mac 首次打开会被 Gatekeeper 拦截，需要右键「打开」或去隔离；每次重新打包/DMG 更新后都要重新放行，应用内更新只负责检查、下载校验与打开 DMG，不做静默自动替换。
 3. 菜单与 `Cmd+Q` 退出链路的改动必须按平台分支，避免影响 Windows 现有行为。
 4. macOS 的字体、标题栏、滚动条、小屏窗口高度、中文输入法需要真机走查。
-5. 若未来改变主意要公开发布，需要补 Developer ID 签名、公证与更新方案（本规划已保留相关事实来源备查）。
+5. 若未来改变主意要公开发布，需要补 Developer ID 签名、公证与公开发布流程（本规划已保留相关事实来源备查）。
 
 ---
 
@@ -42,7 +43,7 @@
 | 项目 | 现状 | 证据 |
 |---|---|---|
 | 应用形态 | Electron 桌面应用，ESM（`"type": "module"`），入口 `src/desktop/main.mjs` | `package.json:5-7` |
-| 版本 | `inkstone-write` 0.3.15，`private: true` | `package.json:2-4` |
+| 版本 | `inkstone-write` 0.4.0，`private: true` | `package.json:2-4` |
 | Electron | **45.6.1**（Chromium 156.0.8078.48 / Node v24.22.0 / V8 15.6） | `package.json:31`、`package-lock.json` |
 | 构建工具 | electron-builder **26.18.1**（仅在路径 B 打包时使用） | `package.json:32` |
 | 测试驱动 | Node 内置 `node --test`；桌面 E2E 用 `playwright-core ^1.65.2` 的 `_electron` | `package.json:16-25,33` |
@@ -54,22 +55,21 @@
 | 内置密钥 | `builtin-key.json`（仓库根、被 `.gitignore` 排除），开发态从 `appPath` 读取；打包态经 `extraResources` 放进 resources | `src/model-access/credentials/builtin-key.mjs:15-18`、`package.json:40-45` |
 | 凭据存储 | 明文存 SQLite（`credentials` / `gateway_keys` 表）与 `account.bin`（0600），**无 safeStorage / keytar / Keychain 依赖** | `store.mjs`、`cloud-session.mjs`、提交 eaf5f6e |
 
-### 2.2 打包与分发（现状，均为 Windows 专属）
+### 2.2 打包与分发（Windows 正式发布 + Mac 内部 DMG/更新）
 
 - **package.json `build` 段（`package.json:35-69`）**：
   - 通用：`appId: com.inkstone.write`、`productName: Inkstone`、`artifactName: Inkstone-Setup-${version}-${arch}.${ext}`、`asar: true`、`extraResources: builtin-key.json`、`files: ["src/**/*", "!src/model-access/*-stub.mjs", "!src/project/example-project.js", "package.json"]`（`design/` 不进包）、输出 `dist`。
   - `win`（`:55-59`）：`target: nsis`、`icon: design/icon/inkstone.ico`、`forceCodeSigning: false`。
   - `nsis`（`:60-68`）：`oneClick: false`、`perMachine: false`、`allowToChangeInstallationDirectory: true`、`runAfterFinish: true`、`shortcutName: 纸间Inkstone`、`uninstallDisplayName`、`include: installer.nsh`。
-  - **没有 `mac`、`linux`、`publish` 配置**；`artifactName` 是全局的 Windows 风格命名。
+  - `mac` 配置已落地（默认 dmg、ad-hoc、不公证，`artifactName: Inkstone-${version}-mac-${arch}.${ext}`），见 §3.2；仍不配置 `publish`、`linux`，Windows 侧 `artifactName` 保持原样。
 - **Windows 构建脚本**：`npm run dist:win`（`package.json:27`）= `check-builtin-key.mjs && install-electron && node tools/build/dist-win.mjs`。`tools/build/dist-win.mjs` 三步：① electron-builder `--win nsis --x64` 产出内层 NSIS；② 组装 `installer/`「晨读」安装向导外壳；③ `--win portable` 打外层单文件，产出 `dist/Inkstone-Setup-<version>-x64.exe`。**这套流程在内部 Mac 版中完全不需要移植。**
 - **Windows 专属安装逻辑**：`build/installer.nsh`（快捷方式保留/更名、Shell 通知、卸载）、`installer/core.mjs`（盘符/UNC 路径、`%LOCALAPPDATA%\Programs\Inkstone`、NSIS `/S /D=`、`reg query` 解析）、`installer/main.mjs`（`reg.exe` 查旧安装目录、按盘符取剩余空间、拉起内层 exe）、`installer/renderer/*`。**全部不适用于 macOS，可跳过。**
 - **签名**：Windows 安装包未签名（`forceCodeSigning: false`，README 明说）。内部 Mac 版沿用「不签名」思路，不需要证书与公证。
-- **更新/发布（自研，不用 electron-updater）**：
-  - 固定清单源 `https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main/update/latest.json`（`src/desktop/update/config.mjs:4-7`）；
-  - 清单文件名写死 `Inkstone-Setup-<version>-x64.exe`（`src/desktop/update/manifest.mjs:38`），资产 URL 精确匹配该文件名（`config.mjs:42`）；
-  - 下载到 `userData/updates`，校验 size + SHA-256，`update:install` 仅 `shell.openPath(exe)`（`main.mjs:424,878`、`update/manager.mjs` 的 `install()`）；
-  - 发布工具 `tools/release/make-latest.mjs`、`publish-cnb.mjs` 同样写死 exe 名；`update/latest.json` 是冻结的旧 GitHub 清单。
-  - **内部 Mac 版不需要做 Mac 发布通道或自动更新，只需在 macOS 上关闭更新入口。**
+- **更新/发布（自研，不用 electron-updater；2026-12-25 已支持 Mac）**：
+  - Windows 继续读取 `https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main/update/latest.json`（旧 Windows 客户端与 `Inkstone-Setup-<version>-x64.exe` 字段不变）；
+  - Mac 读取独立清单 `https://cnb.cool/Holly-Cloud/Inkstone/-/git/raw/main/update/latest-mac.json`，只匹配 `platform=darwin` 与当前架构的 DMG（`Inkstone-<version>-mac-<arch>.dmg`，首批 arm64）；缺 Mac 资产/旧 Windows 清单优雅显示暂无 Mac 更新或已是最新，不误下 exe；
+  - 下载到 `userData/updates`，校验 size + SHA-256；安装前再校验，Windows 用 `shell.openPath(exe)`，Mac 用 `shell.openPath(dmg)` 交给系统挂载并提示拖入「应用程序」覆盖、重新打开（未签名/未公证首次仍需右键「打开」）；不做静默自动安装；
+  - 发布工具 `tools/release/make-latest.mjs`、`publish-cnb.mjs` 保留 Windows 默认流程，新增 `--mac --arch arm64` 上传 DMG 并生成/推送 `update/latest-mac.json`（`--dry-run` 不打印令牌）；`update/latest.json` 是冻结的旧 GitHub 清单。
 - **图标资源**：`design/icon/inkstone.ico`、`inkstone-icon-1024.png`、`inkstone-icon-512.png`；**没有 `.icns`**（路径 B 可用 electron-builder 从 1024 PNG 自动转，见 §4）。
 - **协议 / 单实例 / 托盘**：
   - 无 OS 级深链协议注册；`zhijian://` 只是应用内部自定义 scheme（`main.mjs:44`、`:889-900`），无需 Info.plist URL Types；
@@ -102,7 +102,7 @@
 
 | # | 位置（文件:行） | 现状与影响 |
 |---|---|---|
-| B1 | `src/desktop/update/manifest.mjs:38`、`config.mjs:42`、`main.mjs:424,878`、`update/manager.mjs`（`install()`） | 自更新写死 `.exe`。内部 Mac 版**不做更新**：最小改法是在 macOS 上不创建 `updates` 管理器（或返回 unsupported），并隐藏/替换界面里的更新检查、下载、安装按钮与文案，避免去下载或 `openPath` 一个 exe。Windows 行为保持不变。 |
+| B1（已落地） | `src/desktop/update/manifest.mjs`、`config.mjs`、`main.mjs`、`update/manager.mjs`、`workbench.js`、`tools/release/*` | 已支持 Mac 应用内更新：独立清单 `update/latest-mac.json` 按 `darwin-<arch>` 选 DMG，下载校验后 `shell.openPath(dmg)` 打开并提示拖入「应用程序」；缺 Mac 资产优雅显示暂无 Mac 更新；Windows 旧清单与行为不变。Mac 真机需验证出包、真实下载与挂载。 |
 | B2 | `src/desktop/storage/clear-data.mjs:88`（及 `:85` 大小写折叠） | 只跳过 win32 的 `lockfile`。macOS 在 `requestSingleInstanceLock()` 后会于 userData 生成 `SingletonLock` / `SingletonSocket` / `SingletonCookie`，scope=`all` 时会被当作未知条目删除。应在 darwin 同样跳过 `Singleton*`。 |
 | B3 | `src/desktop/main.mjs:797` | 默认窗口 `1440×960`，未按 `screen.getPrimaryDisplay().workAreaSize` 收敛；13 英寸 MacBook 逻辑高度 800/900，减去菜单栏与 Dock 后可能放不下。建议启动时按工作区收敛或下调默认高度。 |
 | B4 | `src/desktop/trial/paths.mjs:30-33`、`data-location.mjs:23` | `samePath` / `sameName` 只对 win32 做大小写折叠；macOS 默认 APFS 大小写不敏感但保留大小写，理论上可能把仅大小写不同的路径判为不同。需真机验证，必要时 darwin 也折叠或改用 `realpath`。 |
@@ -125,8 +125,8 @@
 
 - Apple Developer Program 账号、Developer ID Application 证书、`notarytool` 公证与 stapler、`spctl` 公证校验；
 - Mac App Store：`mas` target、App Sandbox / entitlements、审核与隐私材料；
-- 应用内自动更新：electron-updater / Squirrel.Mac / `latest-mac.yml`、平台化 manifest；
-- 正式发布通道：CNB/GitHub Release 上传、`tools/release/make-latest.mjs`、`publish-cnb.mjs` 的平台化、发布说明页；
+- electron-updater / Squirrel.Mac / `latest-mac.yml` 静默自动更新（应用内检查更新与 Mac 清单/发布脚本已在 2026-12-25 落地，见 §2.2）；
+- 公开分发渠道与发布页（内部更新使用 CNB Release 与 `update/latest-mac.json`，已支持）；
 - NSIS / `build/installer.nsh` / `installer/*`「晨读」安装向导的 Mac 化；
 - 签名/公证 CI workflow、universal 包（除非目标里同时有 Intel Mac）；
 - Windows 的 `dist:win`、`npm run preview:installer`、`nsis-shortcut` / `installer-wizard` 测试（保持现状即可）。
@@ -172,18 +172,20 @@
 
 ## 3. Mac 版改造清单（内部使用版）
 
-### 3.1 必须（路径 A 就需要）
+> 2026-12-25 状态：§3.1 的代码适配与 §3.2 的 mac 构建配置已在 Windows 侧落地并有测试覆盖；下表原文保留为改造依据，标「已落地」的项仍需 Mac 真机验证，未标项以待做/可选为准。
+
+### 3.1 必须（路径 A 就需要）——代码适配已落地，待 Mac 真机验证
 
 | 域 | 改造点 | 关键位置 | 验收标准 |
 |---|---|---|---|
 | 应用菜单与生命周期 | 新增 macOS Application Menu（App / Edit / View / Window / Help；Edit 含 undo/redo/cut/copy/paste/selectAll roles；生产环境不提供 Reload/DevTools，或仅开发态保留）；退出意图：`before-quit` 标记 + 保存完成后真正 `app.quit()`；`activate` 聚焦已有窗口。**按平台分支，Windows 行为不变。** | `src/desktop/main.mjs`（新增菜单模块、`:803-821`、`:836-908`） | `Cmd+Q` 弹出保存流程，保存后应用真正退出；点红点仅关窗、应用留 Dock，点 Dock 重建窗口；菜单栏无 Reload/DevTools 泄露；`Cmd+C/V/X/Z/A` 正常；Windows 现有测试通过 |
-| 更新入口 | macOS 上不创建 updateManager（或状态返回 unsupported），隐藏/替换更新检查、下载、安装按钮与文案为「内部版不提供应用内更新」 | `main.mjs:874-880`、`workbench.js` 更新 UI、`update/*` | Mac 上不会出现下载 exe / 打开 exe；Windows 更新回归通过 |
+| 更新入口（已支持） | macOS 创建 updateManager，读取 `update/latest-mac.json`、只选当前架构 DMG，下载校验后打开 DMG 并提示拖入 Applications；高级设置底栏显示「检查更新」并复用既有更新面板/状态机；未知平台仍显示不支持 | `src/desktop/platform/darwin.mjs`、`main.mjs`、`update/*`、`workbench.js`、`update-notes.mjs` | Mac 显示「检查更新」与「打开 DMG」，不误下 exe；Mac 真机下载/挂载待验证；Windows 更新回归通过 |
 | 试用启动器 | `trialBinary` 按平台返回正确二进制：darwin 为 `node_modules/electron/dist/Electron.app/Contents/MacOS/Electron` | `tools/trial-launch.mjs:8-9` | Mac 上 `npm run trial` 可启动；`trial-e2e` 能跑 |
 | 清数据 | darwin 跳过 `SingletonLock` / `SingletonSocket` / `SingletonCookie`（与 win32 的 `lockfile` 同等处理） | `src/desktop/storage/clear-data.mjs:85-90` | Mac 上「清除数据」后重启，数据清空且不破坏运行中单实例文件 |
 | 窗口尺寸 | 启动时按 `screen.getPrimaryDisplay().workAreaSize` 收敛（或默认 1280×820） | `main.mjs:797` | 13 英寸 MacBook 上窗口完整可见、按钮不被 Dock/菜单栏遮挡 |
 | 测试最小平台化 | 只处理 Mac 上实际要跑的用例：`trial-e2e` / `formal-production-e2e` 的 `taskkill` 改为跨平台 kill；`migration-evidence` 的 `Expand-Archive` 换 Node/跨平台解压；`data-dir-change-e2e` 的 PowerShell UI Automation 在 Mac 上 skip（改手工验证）；`nsis-shortcut` / `installer-wizard` 在 Mac 上 skip | `tests/e2e/helpers/desktop-session.mjs`、`trial-e2e.mjs`、`formal-production-e2e.mjs`、`migration-evidence.mjs`、`data-dir-change-e2e.mjs`、`tests/nsis-shortcut.test.mjs`、`tests/installer-wizard.test.mjs` | Windows 上 `npm test` 与现有 E2E 不回退；Mac 上关键单测 + 冒烟可跑 |
 
-### 3.2 仅路径 B（未签名 / ad-hoc 包）需要
+### 3.2 仅路径 B（未签名 / ad-hoc 包）需要——配置已落地，真机出包待验证
 
 | 域 | 改造点 | 验收标准 |
 |---|---|---|
@@ -196,7 +198,7 @@
 - Developer ID 证书、`notarytool` 公证、stapler、`spctl` 公证校验、Apple Developer Program 账号；
 - `hardenedRuntime` / entitlements 文件（不公证时不需要）；
 - Mac App Store / `mas` / App Sandbox；
-- 自动更新 / electron-updater / Squirrel.Mac / `latest-mac.yml` / 平台化 manifest / 发布脚本（`make-latest`、`publish-cnb`）；
+- electron-updater / Squirrel.Mac / `latest-mac.yml` 静默自动更新（应用内检查更新、打开 DMG 与 Mac 清单/发布脚本已支持）；
 - NSIS / `installer.nsh` / `installer/*`「晨读」安装向导的 Mac 化；
 - 签名 CI、公证 CI、universal 包（除非目标同时有 Intel 与 Apple Silicon 且只想要一个包）。
 
@@ -205,13 +207,13 @@
 - 数据目录状态文件迁到 appData 下独立子目录（`data-location.mjs:10-15`）；
 - 开发态 Dock 图标 `app.dock.setIcon`（仅非打包，路径 A 下让 Dock 显示纸间图标而不是 Electron 图标）；
 - 深链协议 / 文件关联 / 系统通知 / Dock 角标；
-- 若以后想公开分发，再补 §4.6 保留的签名、公证与自动更新方案。
+- 若以后想公开分发，再补 §4.6 保留的签名、公证与公开分发流程（应用内检查更新已支持）。
 
 ---
 
 ## 4. 两条最省事的可行路径与比较
 
-> 共同前提：内部/少数人定制使用，不公证、不签名（或仅 ad-hoc）、不上架、无自动更新。最低系统 macOS 13 Ventura（Electron 45 下限）。
+> 共同前提：内部/少数人定制使用，不公证、不签名（或仅 ad-hoc）、不上架、无静默自动安装（应用内可检查更新、下载未签名 DMG 并打开后手动替换）。最低系统 macOS 13 Ventura（Electron 45 下限）。
 
 ### 4.1 路径 A：在目标 Mac 上从源码运行（推荐）
 
@@ -266,7 +268,7 @@
 **限制**
 
 - Gatekeeper 首次拦截：必须右键「打开」或去隔离，且每次重新打包都要重新操作；
-- 不能自动更新：每次定制改代码都要重新打包、重新分发、重新放行；
+- 不做静默自动替换：每次更新仍需下载新 DMG、重新放行并拖入 Applications 覆盖运行；
 - 包内要带 `builtin-key.json`（不进 git），分发时注意只发给信任的少数人（内含内置密钥，拿到包的人可解出）；
 - 不做公证/签名校验，无法证明来源；不要投放到公开渠道。
 
@@ -285,7 +287,7 @@
 | 包体 | 无 | zip 约 100–200 MB 级（Electron 应用） |
 | 估算 | **4–7 人日** | **5–8 人日**（含与 A 共用的代码适配） |
 
-**推荐**：**先做路径 A**（先拿到可用的 Mac 内部版，代码改动一次到位）；当确实有非技术使用者要接手时，再在同一套代码改动之上加路径 B（只多出打包配置、图标与一次真机打包验证）。不要一开始就做签名、公证、DMG 美化、自动更新或 App Store。
+**推荐**：**先做路径 A**（先拿到可用的 Mac 内部版，代码改动一次到位）；当确实有非技术使用者要接手时，再在同一套代码改动之上加路径 B（只多出打包配置、图标与一次真机打包验证）。不要一开始就做签名、公证、DMG 美化或 App Store；应用内检查更新已按 DEC-2026-12-25 落地为打开未签名 DMG 后手动替换。
 
 ### 4.4 不照搬对外分发方案（明确不做）
 
@@ -294,10 +296,10 @@
 | Apple Developer Program（$99/年）、Developer ID Application 证书 | **不需要** |
 | `hardenedRuntime: true` + entitlements（allow-jit 等） | **不需要**（不公证时关闭即可） |
 | `notarytool` 公证、stapler 装订、`spctl` 公证校验 | **不需要** |
-| DMG 背景图/Applications 快捷方式/签名校验 | **不需要**（路径 B 的 zip 足够，dmg 可选） |
-| 自动更新（electron-updater / Squirrel.Mac / `latest-mac.yml`） | **不做**，Mac 上关闭更新入口 |
+| DMG 背景图/Applications 快捷方式/签名校验 | **不需要**（内部 DMG 保持默认外观） |
+| 静默自动更新（electron-updater / Squirrel.Mac / `latest-mac.yml`） | **不做**；应用内检查更新、下载校验与打开 DMG 已支持（用户手动拖入 Applications） |
 | Mac App Store（`mas`、App Sandbox、审核） | **不做** |
-| universal 包、发布页、CNB/GitHub 发布清单 | **不需要**（除非同时覆盖 Intel 且想单包） |
+| universal 包、公开分发页 | **不需要**（内部更新用 CNB Release 与 Mac 清单；除非同时覆盖 Intel 且想单包） |
 | macOS 签名 CI / 公证 CI | **不需要** |
 
 ### 4.5 外部事实核查表（保留来源；标注在本前提下是否适用）
@@ -328,21 +330,21 @@
 
 > 工作量为估算，假设 1 名熟悉本仓库的工程师执行，且可随时使用目标 Mac。**不做签名公证、上架与正式发布。**
 
-### 步骤 1：代码适配（必须）——约 3–5 人日
+### 步骤 1：代码适配（已完成，Windows 侧测试通过）——约 3–5 人日
 
 - **目标**：Mac 上功能可用，Windows 行为不变。
-- **任务**：§3.1 全部：应用菜单与 `Cmd+Q` 退出链路（按平台分支）、macOS 关闭更新入口、`trialBinary` 修正、清数据跳过 `Singleton*`、窗口尺寸收敛、测试最小平台化；顺手补少量 darwin 单元测试（`appDataDir`、`samePath`、clear-data 跳过逻辑）。
+- **任务**：§3.1 全部：应用菜单与 `Cmd+Q` 退出链路（按平台分支）、macOS 应用内更新（2026-12-25 改为启用：独立 Mac 清单、DMG 校验与打开）、`trialBinary` 修正、清数据跳过 `Singleton*`、窗口尺寸收敛、测试最小平台化；顺手补少量 darwin 单元测试（`appDataDir`、`samePath`、clear-data 跳过逻辑）。
 - **验收**：Windows 上 `npm test` 与现有 E2E 通过；新增/修改的 darwin 分支单测通过；Mac 上菜单栏无 Reload/DevTools，`Cmd+Q` 保存后真正退出，红点关闭后留 Dock 且可点 Dock 重建窗口。
 - **依赖**：无（可在 Windows 上先写完代码，再到 Mac 验证）。
 
-### 步骤 2：Mac 真机最小验证（必须）——约 0.5–1.5 人日
+### 步骤 2：Mac 真机最小验证（必须，待做）——约 0.5–1.5 人日
 
 - **目标**：在目标 Mac 上确认路径 A 可用，记录真机问题。
 - **任务**：装 Node → `npm ci` → `npm run desktop`；按 §6.2 最小冒烟清单走一遍；运行 Mac 上要跑的关键单测/冒烟；记录字体、滚动条、标题栏、输入法、窗口尺寸问题并修（如超出 0.5 人日，计入步骤 1 的 3–5 人日缓冲）。
 - **验收**：§6.2 清单全部通过；无阻塞性缺陷；数据目录为 `~/Library/Application Support/Inkstone`。
 - **依赖**：步骤 1；一台目标 Mac（arm64 或含 Intel）。
 
-### 步骤 3：可选——未签名 / ad-hoc 包（仅当需要给非技术使用者）——约 0.5–1 人日
+### 步骤 3：可选——未签名 / ad-hoc 包（构建配置已落地，真机出包与首次打开待验证）——约 0.5–1 人日
 
 - **目标**：产出可双击（首次右键打开）的 `Inkstone.app`（zip 或 dmg）。
 - **任务**：§3.2：`mac` 配置（zip 优先，dmg 可选）、图标、`identity: null` 或 `"-"`、`hardenedRuntime: false`、`dist:mac` 脚本；在 Mac 上出包并在一台干净 Mac 上验证右键打开 / 去隔离后可用；写一页分发说明（首次打开方法、每次重打包需重新放行、不要外传）。
@@ -368,7 +370,7 @@
 | `npm test` 单元/集成（700+） | 少量：`nsis-shortcut`、`installer-wizard`、`trial-guard` 的 win32 断言、`trial-launch` 的 `trialBinary` | `nsis-shortcut` / `installer-wizard` 在非 win32 整体 skip；补少量 darwin 断言；其余直接跑 |
 | `trial-e2e` / `formal-production-e2e` / `migration-evidence` | `taskkill` / PowerShell `Expand-Archive` / 进程计数 | 改为跨平台 helper（`process.kill`、Node 解压）；只保证要跑的关键链路 |
 | `data-dir-change-e2e` | PowerShell + UIAutomation（`data-dir-dialog.ps1`） | Mac 上 skip，改为手工验证一次「数据目录变更提示」（非必须） |
-| `update-e2e` / `update-cnb` | 仅 Windows 语义的 manifest | Mac 上 skip 更新下载/安装断言；新增一条「macOS 更新入口不可用/不显示」的轻量断言（可选） |
+| `update-e2e` / `update-cnb` / `update-mac` | `update-e2e` 使用 Windows 清单夹具；`update-cnb` 为抓取/清单语义；`update-mac` 覆盖 Mac 清单、架构匹配、缺资产与打开 DMG 调用桩 | Windows 上全部可跑；Mac 真机再用实际 `latest-mac.json` 验证下载与挂载 DMG；E2E 在 Mac 上可 skip 或改夹具 |
 | `smoke` / `home-e2e` / `review-e2e` 等 | 跨平台（Playwright `_electron`） | 抽跑 smoke + 1–2 条关键链路即可，不要求全量 |
 | `desktop-data-e2e` | 可传打包程序路径 | 路径 B 下传 `Inkstone.app/Contents/MacOS/Inkstone` 跑一次 |
 
@@ -380,7 +382,7 @@
 4. 菜单栏：中文应用菜单存在，无 Reload / Toggle Developer Tools；`Cmd+C/V/X/Z/A` 在输入框生效；
 5. 右键菜单：剪切/复制/粘贴/全选正常；
 6. `Cmd+Q`：弹出保存流程，保存后应用真正退出；点红点只关窗、应用留 Dock，点 Dock 图标重建窗口；
-7. 更新入口：界面上没有可点击的「下载/打开安装包」，不出现打开 exe 的报错；
+7. 更新入口：高级设置底栏显示「检查更新」，能查询 `update/latest-mac.json`；云端缺 Mac 资产/只有 Windows 清单时显示「暂无 Mac 更新」或已是最新；有 arm64 DMG 时可下载校验、显示「打开 DMG」并实际挂载，提示拖入 Applications/重新打开与首次右键打开；不出现下载/打开 exe；
 8. 设置/模型线路页可打开，保存设置后重启仍在（不调用真实模型）；
 9. 清除数据（可选，用隔离数据目录试）：重启后数据清空；
 10. `npm run trial` 可启动（如使用试用入口）；
@@ -403,7 +405,7 @@
 | 2 | 目标 Mac 的系统版本 | ① 都在 macOS 13 Ventura 及以上 ② 有人还在 macOS 12 | **macOS 13+**（跟随 Electron 45）；若真有 macOS 12 再评估是否降 Electron（不推荐） | 决定 Electron 版本与是否要额外兼容工作 |
 | 3 | 由谁在 Mac 上构建/运行 | ① 使用者自己会开终端装 Node（路径 A）② 你/开发者在 Mac 上打包后发过去（路径 B）③ 两者都要 | **先 A，后按需补 B** | 决定是否做 §3.2 打包配置与图标 |
 | 4 | 可接受的使用方式 | ① 源码运行（需要 Node/终端）② 未签名 `.app` 首次右键打开/去隔离 ③ 都可接受 | 若使用者懂技术选 ①；否则选 ② | 决定路径与交接文档内容 |
-| 5 | 定制频率与同步方式 | ① 改一次发一次包/同步一次代码 ② 使用者自己拉代码重启 ③ 很少改动 | 按实际频率；不需要做自动更新 | 影响是否需要简化「更新提示」或分发脚本 |
+| 5 | 定制频率与同步方式 | ① 改一次发一次包/同步一次代码 ② 使用者自己拉代码重启 ③ 很少改动 | 按实际频率；不需要做静默自动安装（应用内检查更新与 DMG 已支持） | 影响是否需要简化「更新提示」或分发脚本 |
 
 ---
 
@@ -430,11 +432,11 @@
 | Apple Silicon 上 `identity: null` 启动异常 | 低-中 | 低 | 改用 `identity: "-"`（ad-hoc）重新打包，或 `codesign --force --deep --sign -` |
 | 每次定制都要重新打包/重新放行 | 中（路径 B） | 低 | 优先路径 A；把 `dist:mac` 脚本化；必要时加一条简单分发说明 |
 | 菜单/Cmd+Q 改造回归 Windows | 中 | 中 | 菜单与退出逻辑按平台分支；Windows 上跑 `npm test` 与关闭保存相关 E2E |
-| 更新入口未关闭导致尝试打开 exe | 中 | 低-中 | 步骤 1 明确加 darwin 分支，Mac 冒烟第 7 条验证 |
+| Mac 误用错误平台资产或旧 Windows 清单 | 低 | 中 | Mac 独立清单只匹配 `darwin-<arch>` DMG，缺资产显示暂无；Windows exe 字段不作为 Mac 候选；单测与 Mac 冒烟第 7 条验证 |
 | 字体/排版差异导致布局溢出或对齐断言失败 | 高 | 低 | 真机走查；布局断言只做最小集或参数化 |
 | macOS 符号链接（/var、/tmp）与大小写影响路径保护 | 低-中 | 中 | 仓库放 `~/Documents` 等真实路径；必要时 realpath 归一化 |
 | 内置密钥随未签名包流出 | 低-中 | 中 | 只发给信任的少数人；不公开发布；包内说明 |
-| 未来改变主意要公开发布 | 低 | 中 | 本规划 §4.5 已保留签名/公证/自动更新事实来源；届时再补 Developer ID、公证与更新方案 |
+| 未来改变主意要公开发布 | 低 | 中 | 本规划 §4.5 已保留签名/公证事实来源；届时再补 Developer ID、公证与公开分发流程（应用内更新与 Mac 清单已支持） |
 | 未来 Electron 46+ 再抬 macOS 下限 | 低 | 低 | 锁定 Electron 版本；升级时复核 |
 
 ### 8.3 本次审计的验证边界
@@ -455,7 +457,7 @@
 - electron-builder 图标与图片：<https://www.electron.build/v26/docs/features/icons-and-images>
 - electron-builder 代码签名（本前提不适用，备查）：<https://www.electron.build/v26/docs/features/code-signing/>
 - electron-builder macOS 公证（本前提不适用，备查）：<https://www.electron.build/v26/docs/notarization/>
-- electron-builder 自动更新（本前提不做，备查）：<https://www.electron.build/v26/docs/features/auto-update/>
+- electron-builder 静默自动更新（本前提不做，备查；应用内更新为自研清单 + 打开 DMG）：<https://www.electron.build/v26/docs/features/auto-update/>
 - electron-builder 多平台构建：<https://www.electron.build/v26/docs/features/multi-platform-build/>
 - Electron Mac App Store 提交指南（本前提不做，备查）：<https://www.electronjs.org/docs/latest/tutorial/mac-app-store-submission-guide>
 - Apple：Notarizing macOS software before distribution（备查）：<https://developer.apple.com/documentation/Security/notarizing-macos-software-before-distribution>
