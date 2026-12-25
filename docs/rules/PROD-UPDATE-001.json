@@ -56,7 +56,7 @@
     "src/workspace/advanced-settings-view.js": "cf8e64cb8be934088e113dae3562728e3b8302949f1a517da13bf812d5c1c3ae",
     "src/workspace/update-notes.mjs": "724c3e2af0e4fe8625340f66090fd090f6ca6e0362cda2f29fa3bcfefa41fad2",
     "src/workspace/workbench.js": "3e5ee19c69bdcd62467ac61b372311bee162f1a3c702ad900ec14fe25fe33386",
-    "tests/build-config.test.mjs": "da9dbc2352b2b4d9088ec9fd4e14a684e9c4bc590485894fc6cb3fc8ea678497",
+    "tests/build-config.test.mjs": "49246ad2797c510537ddb73d55df09dceb357cf12b49a2368b7e4b77b675bce0",
     "tests/e2e/advanced-settings-e2e.mjs": "3995e684fead8150a8db7428913ac7b245650a9492558e69c1c92d12970d6030",
     "tests/e2e/update-e2e.mjs": "a031baa9e803f2c1c430a18818921473c07646b45eff3d3324c65a447e6a0912",
     "tests/platform.test.mjs": "2ce4486bc12bca4e6fe3453e7291bf67c7f7c57f7a34ce1242ae9f3b0fbeba74",
@@ -67,5 +67,5 @@
     "tools/release/make-latest.mjs": "5d7b18444ecc4cd12298fdfa960239c155bf7b9924bc61f76177e121919cbb7f",
     "tools/release/publish-cnb.mjs": "d4b9945fa8d0e3c8b15d3e0757ba882bbf549d8b0a8cd1d360c577ff274b3d2d"
   },
-  "reviewNote": "macOS CI 工作流改用可用的 macos-15 arm64 runner 并同步测试断言；更新清单、下载校验与安装入口未变，规则仍成立"
+  "reviewNote": "macOS CI 工作流改用可用的 macos-15-intel runner 交叉构建 arm64 DMG 并同步测试断言；更新清单、下载校验与安装入口未变，规则仍成立"
 }

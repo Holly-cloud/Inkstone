@@ -83,7 +83,7 @@ test('macOS arm64 CI 工作流：tag/手动触发、密钥只来自 Secret、只
   const workflow = readFileSync(workflowPath, 'utf8');
   assert.match(workflow, /tags:\s*\r?\n\s*- 'v\*'/u, 'tag v* 触发');
   assert.ok(workflow.includes('workflow_dispatch:'), '支持手动触发');
-  assert.match(workflow, /runs-on: macos-15\r?\n/u, '使用可用的 macOS arm64 runner（macos-14 已停用）');
+  assert.match(workflow, /runs-on: macos-15-intel\r?\n/u, '使用可用的 macOS Intel runner 交叉构建 arm64 DMG（arm64 runner 容量受限、macos-14 已停用）');
   assert.ok(workflow.includes('secrets.BUILTIN_KEY_JSON'), '密钥来自仓库 Secret BUILTIN_KEY_JSON');
   assert.ok(workflow.includes('npm ci'), '按 lockfile 安装');
   assert.ok(workflow.includes('npm run dist:mac -- --arm64'), '只构建 arm64 DMG');

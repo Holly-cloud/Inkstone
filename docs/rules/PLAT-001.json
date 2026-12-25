@@ -32,9 +32,9 @@
     "docs/macOS版本可行性规划.md": "9023fdb66cffd1f511f4ec02bb9a7d0cfe3ee67ab9443ddf52e295ba23df4eef",
     "src/desktop/platform/darwin.mjs": "adb72b18cfc19c1bf1fe0e1698d0d78361628f3867641bf603ba53b5d191efaa",
     "src/desktop/platform/index.mjs": "591e4f93e18932c4d94cc6f6776181f2a9978ac32ac77fa79d7a89d153555e2e",
-    "tests/build-config.test.mjs": "da9dbc2352b2b4d9088ec9fd4e14a684e9c4bc590485894fc6cb3fc8ea678497",
+    "tests/build-config.test.mjs": "49246ad2797c510537ddb73d55df09dceb357cf12b49a2368b7e4b77b675bce0",
     "tests/platform-lifecycle.test.mjs": "52e801a0548fa062e26bf48d1d03e8197abca1eff5ae87140ee6f3dea86e72be",
     "tests/platform.test.mjs": "2ce4486bc12bca4e6fe3453e7291bf67c7f7c57f7a34ce1242ae9f3b0fbeba74"
   },
-  "reviewNote": "macOS CI 工作流改用可用的 macos-15 arm64 runner（macos-14 已停用）并同步测试断言；平台行为与发布口径未变，规则仍成立"
+  "reviewNote": "macOS CI 工作流改用可用的 macos-15-intel runner 交叉构建 arm64 DMG（macos-15 arm64 runner 容量受限、macos-14 已停用）并同步测试断言；平台行为与发布口径未变，规则仍成立"
 }
