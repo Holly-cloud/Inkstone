@@ -8,6 +8,7 @@
 | 产品现在应怎样工作 | [docs/product-baseline.md](product-baseline.md) | 每条规则有稳定编号（如 `PROD-WRITING-001`），链接到决定与验证测试 |
 | 视觉/交互规范 | [docs/design-system.md](design-system.md) | 数值只在 `src/workspace/ui/tokens.css` 与共享组件里维护，这里只引令牌名与组件名 |
 | 关键技术决定与理由 | [docs/decisions/](decisions/) | 一决定一文件（`DEC-YYYY-MM-DD-*.md`）；被替代的保留并指向新决定 |
+| 按天开发记录（非权威） | [docs/journal/](journal/README.md) | 每天一个 `YYYY-MM-DD.md`；只记结果与指针，不替代决定、规则或基线 |
 | 规则 ↔ 代码/测试映射与复核 | [docs/rules/](rules/) | 只放机器字段（`<RULE-ID>.json`），不复制规则正文 |
 | 发版操作 | [docs/发布更新说明.md](发布更新说明.md) | 具体版本号以 `package.json` 为准 |
 | 文笔质控当前口径 | [docs/文笔质控对接方案.md](文笔质控对接方案.md) | 三档规则、单次自动返工与当前实现 |

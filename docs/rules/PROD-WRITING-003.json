@@ -33,7 +33,7 @@
   "reviewAfterDays": 60,
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
-    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-25-body-empty-state-outside-paper.md": "59eebc3c793c49d3dd76e0a7adc3e91020b8d7fcdd869c86e8a41751e8ebc4b8",
     "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
     "src/manuscript/manuscript-view.js": "1a546f07c1d0f55e8b136b5cc69d7d8a0f41db311954d08882de0aa7746e0a09",
@@ -47,5 +47,5 @@
     "tests/manual-prep-edit.test.mjs": "5892627691b6982db5cecf916d3aa6310a0ed5c2d413b25e365a092fec1a3b08",
     "tests/workspace-layout.test.mjs": "8c345a2651e4a8481874cee78caf1762db01770e03ea167a404850c3d04d3f10"
   },
-  "reviewNote": "本次仅更新测试断言，纸面纯净与纸外空状态规则未变，规则成立"
+  "reviewNote": "新增按天记录规则，不改变该规则行为"
 }

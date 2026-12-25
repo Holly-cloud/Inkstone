@@ -26,6 +26,7 @@ Inkstone（中文名「纸间」）是本地优先的桌面长篇小说写作工
 
 - 行为、配置、交互或设计规则发生改变时，**同一任务内**更新唯一权威位置（`docs/product-baseline.md` / `docs/design-system.md` / `docs/decisions/`）与对应测试；新规则分配稳定编号并补 `docs/rules/<ID>.json`，不要在其他文档另写一份正文。
 - **用户确认的产品决定必须回写仓库**：新增/更新 `docs/decisions/DEC-YYYY-MM-DD-*.md`（编号、日期、状态、范围/例外、影响规则、实现状态、需同步项、取代关系），并在产品基线落下稳定规则编号；没有仓库落点视为交接未完成。
+- **按天记录**：每个开发任务收尾时，在 `docs/journal/YYYY-MM-DD.md` 追加一条结果记录；日期与时间按本机系统本地时间，记录只写结果和链接，不替代决定、规则或基线。格式见 [`docs/journal/README.md`](docs/journal/README.md)。
 - 开工前可运行 `npm run docs:impact -- --file <准备修改的文件>` 查相关规则；收尾必须运行 `npm run docs:check`；改动触及已登记规则的源码/测试后，逐条判断：仍成立（`npm run docs:review -- --id <ID> --note "理由"`）、需更新规范再复核、或存在分歧（`--status conflict` 并报告，不要机械刷新指纹）。验收/发版前跑 `npm run docs:strict`。
 - 任务交付说明固定加两行：
   - `规则影响：<规则编号，或「无产品行为变化」>`

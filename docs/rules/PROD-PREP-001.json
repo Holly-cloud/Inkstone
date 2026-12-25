@@ -27,7 +27,7 @@
   "reviewAfterDays": 60,
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
-    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md": "1692fd32400527b20f266153c49b9e491ce58d8bbb99a699f8be57e77fba9b8f",
     "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
     "src/project/writing-workbench.js": "83a288e3d6a5366ed01b9c8248ae2f36a1072ca193fe0accb16c93c54637edd0",
@@ -35,5 +35,5 @@
     "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
     "tests/writing-workbench.test.mjs": "6816a3a1ed4831c272ab07940ff296f8a32c4a897c76fc771e1b87b42ce2ae90"
   },
-  "reviewNote": "设计规范同步六组资料手动入口与规则/补充参考直接编辑口径，六组与可移动中轴布局未变，规则成立"
+  "reviewNote": "新增按天记录规则，不改变该规则行为"
 }

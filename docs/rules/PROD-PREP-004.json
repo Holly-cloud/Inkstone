@@ -31,7 +31,7 @@
   "reviewAfterDays": 60,
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
-    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-25-new-project-starts-in-prep.md": "f926949601c9b079965ca6c00f92fee97980e144a3a5a709d8ba815b4875b96d",
     "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
     "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
@@ -43,5 +43,5 @@
     "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
     "tests/manual-prep-edit.test.mjs": "5892627691b6982db5cecf916d3aa6310a0ed5c2d413b25e365a092fec1a3b08"
   },
-  "reviewNote": "本次仅补充补充参考入口打开手工卡与测试断言，首屏准备模式与顶部主按钮行为未变，规则成立"
+  "reviewNote": "新增按天记录规则，不改变该规则行为"
 }

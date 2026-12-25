@@ -29,7 +29,7 @@
   "reviewAfterDays": 60,
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
-    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
     "docs/decisions/DEC-2026-12-21-assistant-entry-permissions.md": "a7e385f715dbbe1fab14bfd21c929060a7de7495bb7f899b45a333536de99abd",
     "src/assistant/agent-loop.js": "d3f4312783a0bb4da0291c6d9eae76657a3687ba4af32bcec6a2e25b5eb25235",
@@ -39,5 +39,5 @@
     "tests/e2e/assistant-e2e.mjs": "ea4206eda6bc824ca34c2761b96fa10c3fe08c42543dc1708a6c5bfb5375a7f3",
     "tests/e2e/desktop-smoke.mjs": "b60427691a3bdcf63f58edc2d8a2e9500e22a8049134c7589beb9e76809383c9"
   },
-  "reviewNote": "README.md 仅同步 0.4.1 安装包文件名（发布口径），规则未变，仍成立"
+  "reviewNote": "新增按天记录规则，不改变该规则行为"
 }

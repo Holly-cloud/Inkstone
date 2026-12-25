@@ -42,7 +42,7 @@
   "reviewAfterDays": 60,
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
-    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-25-prep-manual-edit-all-groups.md": "ac0b2230725fbd59c8dd12eabfffeaa6b5ee96dfdd2ac9cbf93d0cbd26cc379b",
     "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
     "src/project/formal-production.js": "ceeba91274c1bcc417ce0f1a12a74cd1521aac9c9f6c3dc0c8d66faf80057984",
@@ -65,5 +65,5 @@
     "tests/rules-model.test.mjs": "d85319d27aefd2b6cceaf5b869f5e156831e1816f61419242483f2ef8b55b01c",
     "tests/rules-provider.test.mjs": "c6873f3f7bb7cdc7d963c33a846850a7e9a38d9cf6cda58643a01c1be5b5a181"
   },
-  "reviewNote": "已补齐六组手动编辑缺口：写作规则可直接手写新增/编辑/启停/删除并离线保存，补充参考入口直接打开手工技法卡；更新决定、基线、设计规范与规则元数据，单测/E2E 通过"
+  "reviewNote": "新增按天记录规则，不改变该规则行为"
 }
