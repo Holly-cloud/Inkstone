@@ -86,7 +86,7 @@ test('macOS arm64 CI 工作流：tag/手动触发、密钥只来自 Secret、只
   assert.match(workflow, /runs-on: macos-15-intel\r?\n/u, '使用可用的 macOS Intel runner 交叉构建 arm64 DMG（arm64 runner 容量受限、macos-14 已停用）');
   assert.ok(workflow.includes('secrets.BUILTIN_KEY_JSON'), '密钥来自仓库 Secret BUILTIN_KEY_JSON');
   assert.ok(workflow.includes('npm ci'), '按 lockfile 安装');
-  assert.ok(workflow.includes('npm run dist:mac -- --arm64'), '只构建 arm64 DMG');
+  assert.ok(workflow.includes('npm run dist:mac -- --arm64 --publish never'), '只构建 arm64 DMG，并显式禁止 CI 隐式发布（否则 electron-builder 会因缺少 GH_TOKEN 失败）');
   assert.ok(workflow.includes('actions/upload-artifact@v4'), '上传 DMG 为 artifact');
   assert.ok(workflow.includes('dist/Inkstone-*-mac-arm64.dmg'), 'artifact 匹配 DMG 文件名');
   assert.ok(workflow.includes('if [ -z "$BUILTIN_KEY_JSON" ]'), 'Secret 缺失时明确失败');

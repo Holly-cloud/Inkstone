@@ -31,7 +31,7 @@ jobs:
           printf '%s' "$BUILTIN_KEY_JSON" > builtin-key.json
           node -e "JSON.parse(require('node:fs').readFileSync('builtin-key.json','utf8'))" || { echo "::error::BUILTIN_KEY_JSON 不是合法 JSON。"; exit 1; }
       - run: npm ci
-      - run: npm run dist:mac -- --arm64
+      - run: npm run dist:mac -- --arm64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: Inkstone-mac-arm64-dmg
