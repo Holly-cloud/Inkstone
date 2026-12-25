@@ -310,14 +310,16 @@ export function createTechniqueEditor({ dialog, project, saveBook, refreshPage, 
     else if (name.startsWith('card-')) { state.cardDraft ??= blankCardDraft(); state.cardDraft[name.replace(/^card-/, '')] = value; }
   };
   dialog?.addEventListener('input', syncField);
+  dialog?.addEventListener('submit', (event) => { if (event.target.closest?.('.technique-form')) event.preventDefault(); });
   dialog?.addEventListener('change', syncField);
   dialog?.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
 
-  async function show() {
+  async function show(tab) {
     const book = project();
     if (!book) return;
     if (!desktop?.techniqueListSources) { notice('「吸引读者的写法」需要在桌面应用中打开。'); return; }
     if (state.open) return;
+    if (tab === 'cards') state.tab = 'cards';
     state.open = true; state.book = book; state.error = ''; state.confirm = null; state.progress = null;
     state.viewingSource = null; state.editingCard = null; state.cardDraft = null;
     render();

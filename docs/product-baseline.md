@@ -19,6 +19,14 @@
 
 验证：[tests/workspace-layout.test.mjs](../tests/workspace-layout.test.mjs)、[tests/e2e/body-always-editable-e2e.mjs](../tests/e2e/body-always-editable-e2e.mjs)、[tests/e2e/body-paper-e2e.mjs](../tests/e2e/body-paper-e2e.mjs)、[tests/e2e/body-ai-revise-e2e.mjs](../tests/e2e/body-ai-revise-e2e.mjs)
 
+## PROD-WRITING-003 正文纸面只留正文；未生成空状态与入口在纸外
+
+**状态：现行** · 决定：[DEC-2026-12-25-body-empty-state-outside-paper](decisions/DEC-2026-12-25-body-empty-state-outside-paper.md)
+
+正文纸面内只出现正文文字，不出现章号/标题、工具条、按钮、提示、统计或页脚；章节标题只在顶部出现一次，不重复、不贴边。正式档写作准备未完成或更新中、章节未生成时不渲染只有标题/按钮的怪纸，空状态提示与「前往写作准备」入口放在纸外正文工作区并统一内边距与居中留白；点击「前往写作准备」切到写作准备模式。已生成、导入保护、需重读与改稿模式共用同一套可直接编辑的正文纸面（可编辑口径见 PROD-WRITING-002）。
+
+验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/workspace-layout.test.mjs](../tests/workspace-layout.test.mjs)、[tests/e2e/body-paper-e2e.mjs](../tests/e2e/body-paper-e2e.mjs)、[tests/e2e/body-always-editable-e2e.mjs](../tests/e2e/body-always-editable-e2e.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[src/manuscript/manuscript-view.js](../src/manuscript/manuscript-view.js)
+
 ## PROD-PREP-001 写作准备 6 组资料与可移动章节目录中轴
 
 **状态：现行** · 决定：[DEC-2026-12-23-writing-prep-dual-zone](decisions/DEC-2026-12-23-writing-prep-dual-zone.md)
@@ -42,6 +50,22 @@
 迁书（旧书参考）只在新书建立阶段进入主流程；完成后旧书原文、分章索引、旧书分析与蓝图映射只读保留在右上角「旧书参考 / 已归档」抽屉，不占主布局，主结构回归写作准备与正文。旧书原文与分章索引只作只读来源。
 
 验证：[tests/e2e/writing-workbench-e2e.mjs](../tests/e2e/writing-workbench-e2e.mjs)、[src/project/workbench-view.js](../src/project/workbench-view.js)（`migrationArchiveDrawer`）
+
+## PROD-PREP-004 新建作品首屏进入写作准备；准备区主按钮直接开始生成
+
+**状态：现行** · 决定：[DEC-2026-12-25-new-project-starts-in-prep](decisions/DEC-2026-12-25-new-project-starts-in-prep.md)
+
+新建作品进入写作台时默认处于写作准备展开态，首屏展示六组准备资料与顶部生成主按钮，不把正文编辑区作为首屏主导；打开已有作品/重新打开作品仍按既有正文模式进入，用户可随时在写作准备与正文间切换，准备完成后按既有流程回到正文，不永久锁定在准备区。写作准备展开态顶部固定主按钮条在 1424/760 首屏无需滚动即可见，按状态显示「开始生成写作准备 / 继续生成写作准备 / 重试生成写作准备 / 重新生成写作准备」；点击先自动保存未保存的手写修改，再直接调用既有筹备生成流程，不要求先打开准备进度抽屉；生成中显示进度、禁用主按钮并保留既有暂停/任务取消机制，模型不可用时明确提示去模型设置。
+
+验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[tests/e2e/formal-chain-start-e2e.mjs](../tests/e2e/formal-chain-start-e2e.mjs)、[tests/e2e/home-e2e.mjs](../tests/e2e/home-e2e.mjs)、[src/project/workbench-view.js](../src/project/workbench-view.js)（`prepStartBar`）、[src/workspace/workbench.js](../src/workspace/workbench.js)（`wb-prep-start`）
+
+## PROD-PREP-005 六组写作准备资料均可手动写入与修改
+
+**状态：现行** · 决定：[DEC-2026-12-25-prep-manual-edit-all-groups](decisions/DEC-2026-12-25-prep-manual-edit-all-groups.md)
+
+写作准备六组核心资料（本章怎么写/每章写作安排、作品与世界、人物与关系、伏笔与承接、写作规则、补充参考）在空状态与已有内容状态都提供明确的手动新增/编辑/保存入口，不要求先由 AI 生成、理解或从已有正文提取。正式档未生成时可直接手写章节安排、故事主线、世界设定、人物、人物关系与伏笔，保存到本地待应用工作副本；准备视图与资料页读取手写内容，下一次生成读取且 AI 补齐其余内容时不覆盖手写字段，六类齐备并通过校验后照常自动应用。写作规则可直接手写新增、编辑、启用/停用、删除并本地保存，无模型/离线时保存按钮仍可用，沿用本地校验（非空、≤600 字、最多 60 条）；助手理解仅作可选辅助，不是保存必经步骤。补充参考入口直接提供手工技法卡的新建、编辑、启用/停用与删除；只有已保存且启用的规则与总开关开启且可用的手工技法卡进入后续正文生成输入，停用/关闭的不进入。保存状态继续显示「已保存 · 生成时读取」。
+
+验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/preparation-edit.test.mjs](../tests/preparation-edit.test.mjs)、[tests/rules-model.test.mjs](../tests/rules-model.test.mjs)、[tests/rules-provider.test.mjs](../tests/rules-provider.test.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[tests/e2e/rules-e2e.mjs](../tests/e2e/rules-e2e.mjs)、[tests/e2e/trial-e2e.mjs](../tests/e2e/trial-e2e.mjs)、[tests/e2e/writing-workbench-e2e.mjs](../tests/e2e/writing-workbench-e2e.mjs)、[src/project/formal-production.js](../src/project/formal-production.js)（`updatePreparation` / `validateManualPreparationWork`）、[src/project/workbench-view.js](../src/project/workbench-view.js)、[src/writing-rules/rules-editor.js](../src/writing-rules/rules-editor.js)、[src/writing-rules/rules-model.mjs](../src/writing-rules/rules-model.mjs)、[src/techniques/technique-editor.js](../src/techniques/technique-editor.js)
 
 ## PROD-LOCK-001 章节数量/顺序/卷段锁定；改章数走追加续篇
 

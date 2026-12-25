@@ -34,12 +34,12 @@
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
     "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
-    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
     "docs/decisions/DEC-2026-12-24-body-always-editable.md": "5dac917d31718272509ae10cf0248db69d4f8554dc6102e042eb4c22e74be78d",
-    "docs/design-system.md": "e27ce18dec45fa7c24dec6bd9630862c50a1a228f4c59352132606470e84c14c",
-    "src/manuscript/manuscript-view.js": "d1f0e7866a733333be74a22a7fcc8f03139f97ee4f9a227fee44c2143aa276ba",
+    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "src/manuscript/manuscript-view.js": "1a546f07c1d0f55e8b136b5cc69d7d8a0f41db311954d08882de0aa7746e0a09",
     "src/manuscript/review-wave.js": "a9040e1f690af8c1483ecc2395073ae54598d6e695d537eeddef7f8639c1da20",
-    "src/project/workbench-view.js": "a4faf3a12b4e21256e01f66af2a9208194203a459a9919685cff2ed5420911c7",
+    "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
     "src/review/review-view.js": "bd1525af85ff4c96142decc7297f924f67753e71bb230cb1adcbf5c48b39d5b0",
     "src/workspace/ui/patterns/review-mode.css": "055af459bd10d3055f660f62f78ff3b200d83868bec9ca54c30e91ada03e4a7c",
     "tests/e2e/body-ai-revise-e2e.mjs": "35d8b6aece182bd508ab3faafcd567f303462ebab71f74d51b66ccb940f43849",
@@ -47,5 +47,5 @@
     "tests/e2e/body-paper-e2e.mjs": "dcfe8ceb4707cdd850a86017faf041a975853da6bdcf91e3c593b677b1661859",
     "tests/workspace-layout.test.mjs": "8c345a2651e4a8481874cee78caf1762db01770e03ea167a404850c3d04d3f10"
   },
-  "reviewNote": "AGENTS.md/README.md 仅同步 0.4.0 版本号与安装包文件名，正文可编辑与改稿入口规则未变，仍成立"
+  "reviewNote": "README.md 仅同步 0.4.1 安装包文件名（发布口径），规则未变，仍成立"
 }

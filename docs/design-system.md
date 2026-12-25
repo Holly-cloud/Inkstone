@@ -63,9 +63,16 @@
 
 ## 正文纸面与舒适宽纸
 
-- **纸面纯净**：正文纸面内只留正文文字；章号/标题、工具条、按钮、提示条、统计与页脚都在纸外（见 `tests/workspace-layout.test.mjs`、`tests/e2e/body-paper-e2e.mjs`）。
+- **纸面纯净**：正文纸面内只留正文文字；章号/标题、工具条、按钮、提示条、统计与页脚都在纸外（见 `tests/workspace-layout.test.mjs`、`tests/e2e/body-paper-e2e.mjs`、产品基线 `PROD-WRITING-003`）。
+- **未生成空状态在纸外**：写作准备未完成/更新中或章节未生成时不渲染只有标题/按钮的纸面；空状态提示与「前往写作准备」主入口放在纸外正文工作区，统一居中留白，点击切到写作准备模式；章节标题只在顶部出现一次（见 `src/manuscript/manuscript-view.js`、`src/workspace/ui/pages/workbench.css`、`tests/e2e/body-empty-title-e2e.mjs`）。
 - **纸面始终可直接编辑**：不设只读阅读态；纸面像文本编辑器一样可随时点击、删除、打字（见产品基线 `PROD-WRITING-002`）。
 - **舒适宽纸**：纸宽与正文阅读宽度使用 `tokens.css` 的 `--content-width-paper` / `--content-width-reading` 及正文区页面样式（`src/workspace/ui/pages/manuscript.css`）；舒适宽纸/大字号疏朗版面由正文编辑任务按最终规格落地，具体数值以 `tokens.css` 与 `manuscript.css` 当前值为准，本文不复制数值。
+
+## 写作准备首屏与手动编辑
+
+- **新建作品首屏**：新建作品进入写作台默认处于写作准备展开态；准备区顶部固定主按钮条（`.wb-prep-start`，1424/760 首屏无需滚动可见），按状态显示「开始生成写作准备 / 继续生成写作准备 / 重试生成写作准备 / 重新生成写作准备」，生成中显示进度并禁用主按钮、提供暂停快捷按钮（见产品基线 `PROD-PREP-004`、`src/project/workbench-view.js`、`src/workspace/ui/pages/workbench.css`）。
+- **六组资料手动入口**：六组卡片在空状态与已有内容状态都提供直接手动新增/编辑入口（本章写作安排内联表单与完整编辑弹窗、新增世界设定/人物/人物关系/伏笔、故事主线编辑、写作规则编辑器直接手写新增/编辑/启停/删除保存、补充参考入口直接打开手工技法卡新建/编辑/启停/删除），均不依赖 AI 生成、理解或模型可用；沿用共享表单块与按钮样式，不新增一套控件。保存状态沿用「已保存 · 生成时读取」（见产品基线 `PROD-PREP-005`、`tests/e2e/body-empty-title-e2e.mjs`、`tests/e2e/rules-e2e.mjs`、`tests/e2e/trial-e2e.mjs`）。
+- **已有作品与切换**：打开已有作品仍默认正文模式，顶栏「写作准备 / 回到正文」随时可切换；准备完成后按既有流程回到正文。
 
 ## 正文区「和 AI 改稿」入口与改稿模式
 

@@ -23,9 +23,16 @@ function editableParagraphs(text) {
   return normalized.split(/\n[ \t\u3000]*\n+/u).map((line) => line.trim()).filter(Boolean);
 }
 
-export function lockedManuscript(book, current) {
+export function lockedManuscript() {
   return `<div class="writing-stage locked-manuscript">
-    <section class="editor-pane prep-locked"><h1>正文</h1>${current ? '<h2>' + escape(current.title) + '</h2>' : ''}<p>写作准备尚未完成或正在更新，完成后即可生成正文。</p>${button('前往写作准备', 'wb-secondary', { value: 'prep', style: 'console-main' })}</section>
+    <section class="editor-pane prep-locked">
+      <div class="paper-workspace">
+        <div class="wb-body-empty" role="status">
+          <p>写作准备尚未完成或正在更新，完成后即可生成正文。</p>
+          ${button('前往写作准备', 'wb-prep-open', { style: 'primary' })}
+        </div>
+      </div>
+    </section>
   </div>`;
 }
 

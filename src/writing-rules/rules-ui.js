@@ -13,6 +13,7 @@ export function createRulesUi() {
     composing: false,   // 中文输入法组合中：期间不请求、不提示
     pending: null,      // 'complete' | 'polish'：正在进行的请求
     polish: null,       // 润色建议或追问，仅对 forDraft 有效
+    confirmDelete: '',  // 待确认删除的规则 ID
     hint: ''            // 最近一次提示（不打断手写）
   };
 }
@@ -21,12 +22,11 @@ export function canUnderstandRule(ui) {
   return ui.editing && !ui.composing && ui.pending !== 'polish' && validRuleText(ui.draft);
 }
 
+// 手写可直接保存，不要求先经过助手理解；已有规则仅在文本有变化时可保存。
 export function canSaveRule(ui, savedRule) {
-  if (!canUnderstandRule(ui) || ui.polish?.kind !== 'suggestion' || !validRuleText(ui.polish.rule)) return false;
+  if (!canUnderstandRule(ui)) return false;
   const text = ui.draft.trim();
-  return ui.polish.forDraft === ui.draft && ui.polish.revision === ui.revision
-    && text === (ui.polish.adopted ? ui.polish.rule : ui.polish.original)
-    && (!ui.editingId || (savedRule?.id === ui.editingId && savedRule.text !== text));
+  return !ui.editingId || (savedRule?.id === ui.editingId && savedRule.text !== text);
 }
 
 export function resetRulesUi(ui) {

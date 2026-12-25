@@ -251,7 +251,7 @@ function formalUiState(book) {
     routes: { prepare: roleLineLabel('plan'), draft: roleLineLabel('draft'), extract: roleLineLabel('extract') } };
 }
 function showsPreparationProgress(book) {
-  return view === 'workbench' && project() === book && isFormal(book) && prepGroup === 'prep';
+  return view === 'workbench' && project() === book && isFormal(book) && (prepGroup === 'prep' || wbMode === 'prep');
 }
 // 筹备产出与结果抽屉就地换卡：保住抽屉滚动位置与标签焦点，不整页重绘。
 function refreshResultsReader(book) {
@@ -486,31 +486,44 @@ function restoreWbDraft() {
   updateWbDirtyMark();
 }
 async function saveWbPrep() {
-  if (view !== 'workbench') return;
+  if (view !== 'workbench') return false;
   const book = project(), current = chapter();
-  if (!book || !current) return;
-  if (preparationLocked(book)) { notice(preparationLockMessage); return; }
-  if (!wbDirty) { updateWbDirtyMark(); return; }
+  if (!book || !current) return false;
+  if (preparationLocked(book)) { notice(preparationLockMessage); return false; }
+  if (!wbDirty) { updateWbDirtyMark(); return true; }
   collectWbDraft();
   const draft = wbDraft;
-  if (!draft || draft.chapterId !== current.id) return;
+  if (!draft || draft.chapterId !== current.id) return false;
   if (isFormal(book)) {
-    const patch = { outlines: [{ id: current.id, title: draft.title, beat: draft.beat, writingBrief: draft.writingBrief,
+    const p = book.production, plan = p.plan;
+    const pending = p.pendingPlan;
+    const row = pending?.outlines?.find((item) => item.id === current.id) ?? plan?.outlines?.find((item) => item.id === current.id) ?? pending?.outlineEdits?.[current.id] ?? null;
+    const base = { title: row?.title ?? current.title ?? '', beat: row?.beat ?? current.beat ?? '', writingBrief: row?.writingBrief ?? current.writingBrief ?? '',
+      mustDeliver: row?.mustDeliver ?? current.planMeta?.mustDeliver ?? '', hold: row?.hold ?? current.planMeta?.hold ?? '', povId: row?.povId ?? current.povId ?? '', placeId: row?.placeId ?? current.planMeta?.placeId ?? '',
+      referenceIds: row?.referenceIds ?? current.referenceIds ?? [], threadIds: row?.threadIds ?? current.planMeta?.threadIds ?? [], actions: row?.actions ?? current.planMeta?.actions ?? [] };
+    const outlineChanged = ['title', 'beat', 'writingBrief', 'mustDeliver', 'hold', 'povId', 'placeId'].some((key) => String(draft[key] ?? '') !== String(base[key] ?? ''))
+      || JSON.stringify(draft.referenceIds ?? []) !== JSON.stringify(base.referenceIds ?? [])
+      || JSON.stringify(draft.threadIds ?? []) !== JSON.stringify(base.threadIds ?? [])
+      || JSON.stringify(draft.actions ?? []) !== JSON.stringify(base.actions ?? []);
+    const patch = {};
+    if (outlineChanged) patch.outlines = [{ id: current.id, title: draft.title, beat: draft.beat, writingBrief: draft.writingBrief,
       mustDeliver: draft.mustDeliver, hold: draft.hold, povId: draft.povId, placeId: draft.placeId,
-      referenceIds: draft.referenceIds, threadIds: draft.threadIds, actions: draft.actions }] };
+      referenceIds: draft.referenceIds, threadIds: draft.threadIds, actions: draft.actions }];
     if (draft.bookTitle !== book.title || draft.genre !== (book.genre ?? '') || draft.premise !== (book.premise ?? '')) patch.book = { title: draft.bookTitle, genre: draft.genre, premise: draft.premise };
+    const worldEntries = [...(resolvePlanValue(book, 'world')?.entries ?? []), ...book.entries];
     const changedEntries = Object.entries(draft.entryDescs ?? {}).map(([id, description]) => ({ id, description }))
-      .filter((row) => { const entry = book.entries.find((item) => item.id === row.id); return entry && (entry.description ?? '') !== row.description; });
+      .filter((row) => { const entry = worldEntries.find((item) => item.id === row.id); return entry && (entry.description ?? '') !== row.description; });
     if (changedEntries.length) patch.world = { entries: changedEntries };
+    if (!Object.keys(patch).length) { wbDirty = false; wbDraft = null; render(); notice('已保存。'); return true; }
     let summary = null;
-    try { summary = await savePreparationEdit(book, patch); } catch (error) { notice(error.message || '保存失败，请重试。'); return; }
-    if (!summary) return;
+    try { summary = await savePreparationEdit(book, patch); } catch (error) { notice(error.message || '保存失败，请重试。'); return false; }
+    if (!summary) return false;
     wbDirty = false; wbDraft = null; wbSavedJustNow = true;
     render();
     notice(summary.applied ? '已保存并应用：下一次生成或重写本章时读取这些修改，不覆盖已有正文。' : (summary.message || '已保存到工作内容；六类齐备并通过校验后自动应用。'));
-    return;
+    return true;
   }
-  if (draft.bookTitle.trim() === '') { notice('请填写书名。'); return; }
+  if (draft.bookTitle.trim() === '') { notice('请填写书名。'); return false; }
   const rollback = structuredClone(book);
   const goal = draft.goal.trim() && Number(draft.goal) > 0 ? Math.min(1000000, Math.round(Number(draft.goal))) : current.goal;
   Object.assign(current, { title: draft.title, goal, beat: draft.beat, writingBrief: draft.writingBrief, povId: draft.povId, placeId: draft.placeId, day: draft.day, referenceIds: draft.referenceIds, actions: draft.actions });
@@ -523,10 +536,11 @@ async function saveWbPrep() {
     const entry = book.entries.find((item) => item.id === id);
     if (entry) entry.description = description;
   }
-  if (!persist(() => Object.assign(book, rollback)) || (desktop && !await latestSave)) { render(); notice('保存失败，已撤回这次修改。'); return; }
+  if (!persist(() => Object.assign(book, rollback)) || (desktop && !await latestSave)) { render(); notice('保存失败，已撤回这次修改。'); return false; }
   wbDirty = false; wbDraft = null; wbSavedJustNow = true;
   render();
   notice('已保存：下一次生成或重写本章时读取这些修改，不覆盖已有正文。');
+  return true;
 }
 function workbenchMarkup(book, current, flow, reviewPanel = '') {
   const wb = writingWorkbench(book, db.chapterId, { busy: runtimeTaskBusy(book) });
@@ -539,7 +553,7 @@ function workbenchMarkup(book, current, flow, reviewPanel = '') {
   let bodyHtml = '';
   const bodyLocked = !capabilityPolicy('workspace-write', capabilityState(book)).visible || (formal && !formalCanDraft(book));
   if (bodyLocked) {
-    bodyHtml = lockedManuscript(book, current);
+    bodyHtml = lockedManuscript();
   } else if (!current) bodyHtml = page(button('新建章节', 'add-chapter', { graphic: 'plus', style: 'primary' }));
   else bodyHtml = editor(book, current, { reviewPanel, reviewMode, reviewState, reviewUi: flow.reviewUi, dock,
     state: flow.state, review: flow.review, proposals: reviewPanel ? [] : flow.proposals, trialRunning: flow.trialRunning, handoff: flow.handoff, busy: flow.busy, workbench: true });
@@ -555,9 +569,10 @@ function workbenchMarkup(book, current, flow, reviewPanel = '') {
     }
   }
   const archiveVm = wbArchiveOpen && book.migration ? migrationController.buildVm(book) : null;
+  const prepRunning = Boolean(formalJob && formalJob.kind === 'prepare' && ownsFormalJob(book));
   return workbenchPage(book, wb, { bodyHtml, openGroups: [...wbOpenGroups], activeGroup: wbActiveGroup, mode: wbMode, directoryQuery, archiveOpen: wbArchiveOpen, archiveVm,
     secondaryOpen: Boolean(secondaryKey), secondaryHtml, consoleOpen: wbConsoleOpen,
-    headerOpts: { flags: { ...taskFlags(book), desktop: Boolean(desktop), closing }, desktop: Boolean(desktop), closing, reviewMode, dock, handoff: flow.handoff, busy: flow.busy, bodyLocked } });
+    headerOpts: { flags: { ...taskFlags(book), desktop: Boolean(desktop), closing }, desktop: Boolean(desktop), closing, reviewMode, dock, handoff: flow.handoff, busy: flow.busy, bodyLocked, prepRunning } });
 }
 let modalSubmit;
 let editorMemory;
@@ -1484,6 +1499,7 @@ function showProjectEditor(book) {
         throw new Error('作品未能保存，请重试。');
       }
       selectProject(newBook.id);
+      wbMode = 'prep';
       if (target !== trialDb && !isFormal(newBook)) dock = 'assistant';
       dialog.close();
       render();
@@ -2620,7 +2636,10 @@ async function runFormalBatches(book, { chain = false, restart = false } = {}) {
         delete p.pendingPlan.segmentDraft;
       }
       const beforeBatch = structuredClone(book);
-      p.pendingPlan[request.kind] = request.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...result] : result;
+      const batchResult = request.kind === 'outlines' && p.pendingPlan.outlineEdits
+        ? result.map(row => ({ ...row, ...(p.pendingPlan.outlineEdits[row.id] ?? {}) }))
+        : result;
+      p.pendingPlan[request.kind] = request.kind === 'outlines' ? [...(p.pendingPlan.outlines ?? []), ...batchResult] : result;
       delete p.attempt;
       let appliedNow = null;
       if (preparationComplete(book, p.pendingPlan)) {
@@ -3206,20 +3225,30 @@ function openPrepEdit(data) {
     dialogFor('编辑故事主线', html, (values) => ({ story: { ...Object.fromEntries(STORY_FIELDS.map(([, key]) => [key, String(values.get(key) ?? '')])), looseEnds: linesValue(values, 'looseEnds') } }));
     return;
   }
-  if (kind === 'world-entry') {
-    const entry = entries.find((row) => row.id === data.entryId);
-    if (!entry) { notice('找不到要编辑的世界设定条目。'); return; }
-    const isCharacter = entry.group === '人物';
-    const html = field('名称', 'name', entry.name ?? '', 'required maxlength="80"') + field('简短标签', 'label', entry.label ?? '', 'maxlength="60"')
-      + memo('详情', 'description', entry.description ?? '')
-      + (isCharacter ? field('长期人设', 'anchor', entry.character?.anchor ?? '', 'maxlength="300"') + field('台词声线', 'voice', entry.character?.voice ?? '', 'maxlength="240"') + field('允许变化与触发条件', 'arc', entry.character?.arc ?? '', 'maxlength="300"') : '');
-    dialogFor('编辑' + (entry.group || '设定'), html, (values) => ({ world: { entries: [{ id: entry.id,
+  if (kind === 'world-entry' || kind === 'world-entry-new') {
+    const entry = kind === 'world-entry' ? entries.find((row) => row.id === data.entryId) : null;
+    if (kind === 'world-entry' && !entry) { notice('找不到要编辑的世界设定条目。'); return; }
+    const group = entry?.group || (data?.group === '人物' ? '人物' : (data?.group || '世界观'));
+    const isCharacter = group === '人物';
+    const html = field('名称', 'name', entry?.name ?? '', 'required maxlength="80"') + field('简短标签', 'label', entry?.label ?? '', 'maxlength="60"')
+      + memo('详情', 'description', entry?.description ?? '')
+      + (isCharacter ? field('长期人设', 'anchor', entry?.character?.anchor ?? '', 'maxlength="300"') + field('台词声线', 'voice', entry?.character?.voice ?? '', 'maxlength="240"') + field('允许变化与触发条件', 'arc', entry?.character?.arc ?? '', 'maxlength="300"') : '');
+    dialogFor((entry ? '编辑' : '新增') + group, html, (values) => ({ world: { entries: [{ ...(entry ? { id: entry.id } : { create: true, group }),
       name: String(values.get('name') ?? ''), label: String(values.get('label') ?? ''), description: String(values.get('description') ?? ''),
       ...(isCharacter ? { character: { anchor: String(values.get('anchor') ?? ''), voice: String(values.get('voice') ?? ''), arc: String(values.get('arc') ?? '') } } : {}) }] } }));
     return;
   }
-  if (kind === 'world-relation' || kind === 'world-relations') {
+  if (kind === 'world-relation' || kind === 'world-relations' || kind === 'world-relation-new') {
     const relations = (Array.isArray(world.relations) ? world.relations : []).filter((row) => row && typeof row === 'object');
+    if (kind === 'world-relation-new') {
+      const cast = entries.filter((row) => row.group !== '世界观');
+      if (cast.length < 2) { notice('请先添加至少两个人物或组织，再新增人物关系。'); return; }
+      const options = cast.map((item) => [item.id, item.name]);
+      const html = '<div class="form-grid">' + select('起点', 'from', options, options[0][0]) + select('终点', 'to', options, options[1][0]) + '</div>'
+        + field('关系名称', 'label', '', 'required maxlength="60"') + memo('关系详情', 'description', '');
+      dialogFor('新增人物关系', html, (values) => ({ world: { relations: [{ create: true, from: String(values.get('from') ?? ''), to: String(values.get('to') ?? ''), label: String(values.get('label') ?? ''), description: String(values.get('description') ?? '') }] } }));
+      return;
+    }
     const relation = kind === 'world-relation' ? relations.find((row) => row.id === data.id) : (relations.length === 1 ? relations[0] : null);
     if (!relation) { notice(relations.length ? '请在人物关系详情里逐条编辑。' : '还没有人物关系。'); if (relations.length) openPrepDrawer({ type: 'world-relations' }); return; }
     const html = field('关系名称', 'label', relation.label ?? '', 'required maxlength="60"') + memo('关系详情', 'description', relation.description ?? '');
@@ -3237,16 +3266,18 @@ function openPrepEdit(data) {
     dialogFor('编辑时间线事件', html, (values) => ({ timeline: { events: [{ index, event: String(values.get('event') ?? ''), subjectIds: values.getAll('subjectIds') }] } }));
     return;
   }
-  if (kind === 'timeline-thread' || kind === 'timeline-threads') {
-    const thread = kind === 'timeline-thread' ? threads.find((row) => row.id === data.id) : (threads.length === 1 ? threads[0] : null);
-    if (!thread) { notice(threads.length ? '请在伏笔详情里逐条编辑。' : '还没有伏笔。'); if (threads.length) openPrepDrawer({ type: 'timeline-threads' }); return; }
+  if (kind === 'timeline-thread' || kind === 'timeline-threads' || kind === 'timeline-thread-new') {
+    const thread = kind === 'timeline-thread' ? threads.find((row) => row.id === data.id) : (kind === 'timeline-threads' && threads.length === 1 ? threads[0] : null);
+    if (kind !== 'timeline-thread-new' && !thread) { notice(threads.length ? '请在伏笔详情里逐条编辑。' : '还没有伏笔。'); if (threads.length) openPrepDrawer({ type: 'timeline-threads' }); return; }
     const chapterOptions = [['', '留空'], ...book.chapters.map((chapter, index) => [chapter.id, '第 ' + (index + 1) + ' 章 ' + chapter.title])];
-    const html = field('伏笔标题', 'title', thread.title ?? '', 'required maxlength="100"') + memo('可写出的线索', 'clue', thread.clue ?? '') + memo('回收时才能揭晓的真相', 'secret', thread.secret ?? '')
-      + select('收束方式', 'closureIntent', [['close', '本书回收'], ['carry', '留待续篇']], thread.closureIntent ?? 'close')
-      + select('回收章节', 'payoffId', chapterOptions, thread.payoffId ?? '');
-    dialogFor('编辑伏笔', html, (values) => {
+    const defaultSetup = thread?.setupId ?? book.chapters[0]?.id ?? '';
+    const html = field('伏笔标题', 'title', thread?.title ?? '', 'required maxlength="100"') + memo('可写出的线索', 'clue', thread?.clue ?? '') + memo('回收时才能揭晓的真相', 'secret', thread?.secret ?? '')
+      + select('埋设章节', 'setupId', chapterOptions, defaultSetup)
+      + select('收束方式', 'closureIntent', [['close', '本书回收'], ['carry', '留待续篇']], thread?.closureIntent ?? 'close')
+      + select('回收章节', 'payoffId', chapterOptions, thread?.payoffId ?? '');
+    dialogFor(thread ? '编辑伏笔' : '新增伏笔', html, (values) => {
       const closureIntent = String(values.get('closureIntent') ?? 'close');
-      return { timeline: { threads: [{ id: thread.id, title: String(values.get('title') ?? ''), clue: String(values.get('clue') ?? ''), secret: String(values.get('secret') ?? ''), closureIntent, ...(closureIntent === 'close' ? { payoffId: String(values.get('payoffId') ?? '') } : {}) }] } };
+      return { timeline: { threads: [{ ...(thread ? { id: thread.id } : { create: true }), title: String(values.get('title') ?? ''), clue: String(values.get('clue') ?? ''), secret: String(values.get('secret') ?? ''), setupId: String(values.get('setupId') ?? ''), closureIntent, ...(closureIntent === 'close' ? { payoffId: String(values.get('payoffId') ?? '') } : {}) }] } };
     });
     return;
   }
@@ -3294,7 +3325,14 @@ function openPrepEdit(data) {
   }
   if (kind === 'outline') {
     const outlines = Array.isArray(work?.outlines) ? work.outlines : [];
-    const row = outlines.find((item) => item.id === data.outlineId);
+    const chapterIndex = book.chapters.findIndex((chapter) => chapter.id === data.outlineId);
+    const chapterRow = chapterIndex >= 0 ? book.chapters[chapterIndex] : null;
+    const row = outlines.find((item) => item.id === data.outlineId)
+      ?? p.pendingPlan?.outlineEdits?.[data.outlineId]
+      ?? (chapterRow ? { id: chapterRow.id, title: chapterRow.title ?? '', beat: chapterRow.beat ?? '', writingBrief: chapterRow.writingBrief ?? '',
+        mustDeliver: chapterRow.planMeta?.mustDeliver ?? '', hold: chapterRow.planMeta?.hold ?? '', povId: chapterRow.povId ?? '',
+        placeId: chapterRow.planMeta?.placeId ?? '', referenceIds: chapterRow.referenceIds ?? [], threadIds: chapterRow.planMeta?.threadIds ?? [],
+        actions: chapterRow.planMeta?.actions ?? [], day: chapterIndex + 1 } : null);
     if (!row) { notice('找不到要编辑的章节安排。'); return; }
     const entryOptions = entries.map((item) => [item.id, item.name]);
     const actions = [...(Array.isArray(row.actions) ? row.actions : []), { actorId: people[0]?.id ?? '', action: '', cause: '', blank: true }];
@@ -3328,8 +3366,7 @@ const showThreadEditor = (current) => {
   const book = project();
   if (isFormal(book)) {
     if (preparationLocked(book)) { notice(preparationLockMessage); return; }
-    if (!current) { notice('正式档伏笔由筹备生成，可在「写作准备」的生成结果中编辑已有伏笔。'); return; }
-    openPrepEdit({ kind: 'timeline-thread', id: current.id });
+    openPrepEdit(current ? { kind: 'timeline-thread', id: current.id } : { kind: 'timeline-thread-new' });
     return;
   }
   editThread(book, current, showDialog);
@@ -3338,9 +3375,12 @@ const showEntryEditor = (key) => {
   const book = project();
   if (isFormal(book)) {
     if (preparationLocked(book)) { notice(preparationLockMessage); return; }
-    if (!key) { notice('正式档的故事设定由筹备生成；请先生成人物与世界设定，再编辑已有条目。'); return; }
-    if (book.entries.some((item) => item.id === key)) { openPrepEdit({ kind: 'world-entry', entryId: key }); return; }
-    if (book.relations?.some((item) => item.id === key)) { openPrepEdit({ kind: 'world-relation', id: key }); return; }
+    if (!key) { openPrepEdit({ kind: 'world-entry-new', group: '世界观' }); return; }
+    const world = resolvePlanValue(book, 'world') ?? {};
+    const entries = [...(Array.isArray(world.entries) ? world.entries : []), ...(book.entries ?? [])];
+    const relations = [...(Array.isArray(world.relations) ? world.relations : []), ...(book.relations ?? [])];
+    if (entries.some((item) => item.id === key)) { openPrepEdit({ kind: 'world-entry', entryId: key }); return; }
+    if (relations.some((item) => item.id === key)) { openPrepEdit({ kind: 'world-relation', id: key }); return; }
     notice('找不到要编辑的故事设定。');
     return;
   }
@@ -4300,6 +4340,20 @@ const actions = {
   'wb-prep-open': () => setWbMode('prep'),
   'wb-prep-close': () => setWbMode('body'),
   'wb-save-prep': () => { void saveWbPrep(); },
+  'wb-prep-start': async () => {
+    if (view !== 'workbench') return;
+    const book = project();
+    if (!book || !isFormal(book)) return;
+    if (book.production.preparation?.state === 'running') return;
+    if (wbDirty) { const saved = await saveWbPrep(); if (!saved) return; }
+    if (!modelAvailable()) return;
+    const current = project(), p = current.production;
+    if (p.preparation?.state === 'running') return;
+    if (formalCanDraft(current)) { actions['production-restart'](); return; }
+    if (!nextFormalRequest(current)) { actions['production-restart'](); return; }
+    if (p.preparation?.state === 'failed') { actions['production-run'](); return; }
+    actions['production-chain']();
+  },
   'wb-archive': () => { if (!project()?.migration) return; wbArchiveOpen = true; render(); document.querySelector('.wb-archive-drawer [data-action="wb-archive-close"]')?.focus({ preventScroll: true }); },
   'wb-archive-close': () => { if (!wbArchiveOpen) return; wbArchiveOpen = false; render(); document.querySelector('.archive-btn')?.focus({ preventScroll: true }); },
   'wb-archive-to-extras': () => { wbArchiveOpen = false; wbOpenGroups.add('extras'); wbActiveGroup = 'extras'; wbMode = 'prep'; render(); notice('已切到本章「补充参考」，可查看旧书蓝图约束。'); window.setTimeout(() => { if (view === 'workbench' && wbMode === 'prep') wbScrollToGroup('extras'); }, wbReduceMotion() ? 40 : 340); },
@@ -4317,7 +4371,7 @@ const actions = {
     void confirmWriting('single', key);
   },
   'rules-open': () => rulesEditor.show(),
-  'techniques-open': () => techniqueEditor.show(),
+  'techniques-open': (value) => techniqueEditor.show(value === 'cards' ? 'cards' : undefined),
   'rewrite-chapter': () => generateChapter('rewrite'),
   'technique-chapter-disable': () => {
     const book = project(), current = chapter();

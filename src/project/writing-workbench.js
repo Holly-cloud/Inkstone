@@ -4,7 +4,7 @@ import { chapterNumber, countWords } from '../chapters/chapter-model.js';
 import { formalChapterStatus } from '../chapters/chapter-views.js';
 import { isFormal, preparationEditLocked, preparationLockMessage } from './formal-production.js';
 import { writingInputSummary, handoffCurrent } from './formal-writing.js';
-import { libraryEdits } from '../story-library/formal-library.js';
+import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { factStatus } from '../story-library/continuity.js';
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { protectedSecrets } from '../foreshadowing/thread-context.js';
@@ -34,10 +34,14 @@ export function writingWorkbench(book, chapterId, { busy = false } = {}) {
   const index = chapter ? chapters.indexOf(chapter) : -1;
   const plan = book.production?.plan ?? null;
   const released = Boolean(plan);
-  const outline = plan?.outlines?.[index] ?? null;
+  const pendingPlan = book.production?.pendingPlan ?? null;
+  const outline = resolvePlanValue(book, 'outlines')?.[index] ?? null;
+  const outlineOverride = chapter ? pendingPlan?.outlineEdits?.[chapter.id] ?? null : null;
+  const outlineSource = outline ?? outlineOverride;
   const locked = preparationEditLocked(book, { busy });
-  const entries = list(book.entries);
-  const relations = list(book.relations);
+  const worldView = formal ? withLibraryEdits(resolvePlanValue(book, 'world') ?? { entries: [], relations: [] }, libraryEdits(book)) : null;
+  const entries = formal ? list(worldView?.entries) : list(book.entries);
+  const relations = formal ? list(worldView?.relations) : list(book.relations);
   const people = entries.filter((row) => row.group === '人物');
   const places = entries.filter((row) => row.group !== '人物');
   const summary = formal && chapter ? writingInputSummary(book, chapter) : null;
@@ -59,6 +63,10 @@ export function writingWorkbench(book, chapterId, { busy = false } = {}) {
   const confirmedFacts = facts.filter((fact) => factStatus(book, fact) === '已确认');
   const pendingFacts = facts.filter((fact) => factStatus(book, fact) === '待复核');
   const threadRows = chapter ? chapterContext(book, chapter).threads : [];
+  const timelineThreads = formal ? resolveTimeline(book).threads : [];
+  const allThreads = formal && timelineThreads.length
+    ? timelineThreads.map((row) => ({ ...(list(book.threads).find((item) => item.id === row.id) ?? {}), ...row }))
+    : list(book.threads);
   const handoffCurrentFlag = chapter && formal ? handoffCurrent(book, chapter) : true;
   const stale = chapter ? handoffStale(capabilityState(book, chapter)) : false;
   const body = chapter?.body ?? '';
@@ -72,18 +80,18 @@ export function writingWorkbench(book, chapterId, { busy = false } = {}) {
   const migration = { is: migrationIs, stage, ready: migrationReadyFor(book), step: migrationStepOf(stage), stepLabel: MIGRATION_STEP_LABELS[Math.max(0, migrationStepOf(stage) - 1)] ?? '', archived: stage === 'confirmed' };
   const meta = chapter?.planMeta ?? {};
   const outlineFields = {
-    title: outline?.title ?? chapter?.title ?? '',
+    title: outlineSource?.title ?? chapter?.title ?? '',
     goal: chapter?.goal ?? 0,
-    povId: outline?.povId ?? chapter?.povId ?? '',
-    placeId: outline?.placeId ?? meta.placeId ?? '',
-    day: outline?.day ?? meta.relativeTime ?? '',
-    beat: outline?.beat ?? chapter?.beat ?? '',
-    mustDeliver: outline?.mustDeliver ?? meta.mustDeliver ?? '',
-    hold: outline?.hold ?? meta.hold ?? '',
-    writingBrief: outline?.writingBrief ?? chapter?.writingBrief ?? '',
-    referenceIds: list(outline?.referenceIds ?? chapter?.referenceIds),
-    threadIds: list(outline?.threadIds ?? meta.threadIds),
-    actions: list(outline?.actions ?? meta.actions),
+    povId: outlineSource?.povId ?? chapter?.povId ?? '',
+    placeId: outlineSource?.placeId ?? meta.placeId ?? '',
+    day: outlineSource?.day ?? meta.relativeTime ?? '',
+    beat: outlineSource?.beat ?? chapter?.beat ?? '',
+    mustDeliver: outlineSource?.mustDeliver ?? meta.mustDeliver ?? '',
+    hold: outlineSource?.hold ?? meta.hold ?? '',
+    writingBrief: outlineSource?.writingBrief ?? chapter?.writingBrief ?? '',
+    referenceIds: list(outlineSource?.referenceIds ?? chapter?.referenceIds),
+    threadIds: list(outlineSource?.threadIds ?? meta.threadIds),
+    actions: list(outlineSource?.actions ?? meta.actions),
   };
   const presentIds = new Set([outlineFields.povId, ...outlineFields.referenceIds, ...outlineFields.actions.map((row) => row?.actorId)].filter(Boolean));
   const sample = [outlineFields.beat, outlineFields.writingBrief, body.slice(-1600)].join('\n');
@@ -96,16 +104,16 @@ export function writingWorkbench(book, chapterId, { busy = false } = {}) {
     if (group.id === 'outline') brief = [nameOf(people, outlineFields.povId), nameOf(entries, outlineFields.placeId)].filter(Boolean).join(' · ') || '等待每章写作安排';
     else if (group.id === 'world') brief = entries.length ? entries.length + ' 条设定 · ' + places.length + ' 个世界条目' : '还没有设定';
     else if (group.id === 'people') brief = people.length ? people.filter((row) => presentIds.has(row.id)).length + ' 位在场 · ' + relations.length + ' 条关系' : '还没有人物';
-    else if (group.id === 'continuity') brief = threadRows.length + ' 条伏笔 · ' + confirmedFacts.length + ' 条事实' + (pendingFacts.length ? ' · 待复核 ' + pendingFacts.length : '');
+    else if (group.id === 'continuity') brief = (formal ? allThreads.length : threadRows.length) + ' 条伏笔 · ' + confirmedFacts.length + ' 条事实' + (pendingFacts.length ? ' · 待复核 ' + pendingFacts.length : '');
     else if (group.id === 'rules') brief = '启用 ' + enabledRules.length + ' / ' + rules.length + ' 条';
     else brief = [techniqueCards.length ? '技法 ' + usedTechniques.length + '/' + usableCards.length : '无技法', material ? '素材 1 份' : '', migrationSlot ? '旧书蓝图' : ''].filter(Boolean).join(' · ') || '无补充参考';
     return { ...group, brief };
   });
   return {
     formal, released, pendingWork: Boolean(book.production?.pendingPlan), chapter, chapterId: chapter?.id ?? '', chapterIndex: index + 1, chapterCount: chapters.length,
-    locked, lockMessage: preparationLockMessage, hasPlan: released, outlineAvailable: Boolean(outline || !formal), groups,
+    locked, lockMessage: preparationLockMessage, hasPlan: released, outlineAvailable: Boolean(outlineSource || !formal), groups,
     outline: outlineFields, people, places, entries, relations, edits: Boolean(edits), editsCount: (edits?.entries?.length ?? 0) + (edits?.relations?.length ?? 0),
-    threads: threadRows, allThreads: list(book.threads), confirmedFacts, pendingFacts, sceneFacts: list(summary?.scene?.facts), incomingStates: list(summary?.characterStates),
+    threads: threadRows, allThreads, confirmedFacts, pendingFacts, sceneFacts: list(summary?.scene?.facts), incomingStates: list(summary?.characterStates),
     confirmedHandoff, characterStates, characterMentions, handoffCurrent: handoffCurrentFlag, stale, hasBody, bodyWords: countWords(body), status,
     rules, enabledRules: enabledRules.length, techniqueCards, usableCards, usedTechniques, techniquesEnabled: Boolean(techniques.enabled), techniquesPrompt: Boolean(summary?.techniques),
     material, migrationSlot, currentLibrary: summary?.currentLibrary ?? null,

@@ -155,14 +155,16 @@ async function normalTrial() {
     await page.waitForSelector('#rules-dialog[open]');
     check('备份恢复的已存规则无需理解即可显示', (await page.textContent('.rules-card .rules-text')) === '备份中的旧规则');
     await page.click('[data-action="rule-new"]');
-    await page.fill('#rule-draft', '不能从离线模式直接保存');
+    await page.fill('#rule-draft', '离线模式也能直接保存的规则');
+    check('离线/无模型时手写规则保存按钮直接可用', await page.locator('[data-action="rule-save"]').isEnabled());
     await page.click('[data-action="rule-polish"]');
     check('点理解直接发送，不再弹同意框', (await page.locator('#dialog[open]').count()) === 0);
     await page.waitForFunction(() => document.getElementById('rules-hint').textContent.includes('助手未能理解'));
-    check('离线试用不产出建议：草稿逐字保留，没有可采用的建议', (await page.inputValue('#rule-draft')) === '不能从离线模式直接保存' && (await page.locator('.rules-polish').count()) === 0);
-    check('离线模式不能解锁保存', await page.locator('[data-action="rule-save"]').isDisabled());
-    await page.click('[data-action="rule-cancel"]');
-    check('润色失败后作品没有变化：仍只有原来一条规则', (await page.locator('.rules-card').count()) === 1 && (await page.textContent('.rules-card .rules-text')) === '备份中的旧规则');
+    check('离线试用不产出建议：草稿逐字保留，没有可采用的建议', (await page.inputValue('#rule-draft')) === '离线模式也能直接保存的规则' && (await page.locator('.rules-polish').count()) === 0);
+    await page.click('[data-action="rule-save"]');
+    await page.locator('#toast').filter({ hasText: '规则已保存并启用' }).waitFor();
+    const offlineTexts = await page.locator('.rules-card .rules-text').allTextContents();
+    check('离线手写规则直接保存成功', offlineTexts.join('|') === '备份中的旧规则|离线模式也能直接保存的规则', offlineTexts.join(' | '));
     await page.screenshot({ path: path.join(ARTIFACTS, 'trial-01-normal.png') });
     await stopApp(app);
     app = null;
@@ -174,7 +176,7 @@ async function normalTrial() {
     await openRules(page);
     await page.waitForSelector('#rules-dialog[open]', { state: 'visible', timeout: 8000 });
     const texts = await page.locator('.rules-card .rules-text').allTextContents();
-    check('重启后规则仍在（数据确实落在隔离目录）', texts.join('|') === '备份中的旧规则', texts.join(' | '));
+    check('重启后规则仍在（数据确实落在隔离目录）', texts.join('|') === '备份中的旧规则|离线模式也能直接保存的规则', texts.join(' | '));
   } finally {
     if (app) await stopApp(app);
   }

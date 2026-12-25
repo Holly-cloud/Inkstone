@@ -4,6 +4,8 @@ import { escape, fmt, pad, badge, button } from '../shared/ui/dom.js';
 import { icon } from '../shared/ui/icons.js';
 import { textField, textAreaField, selectField, foldSection } from '../shared/ui/fields.js';
 import { capabilityPolicy, capabilityState } from '../workspace/capability-policy.js';
+import { batchLabels, formalCanDraft, formalProgress, nextFormalRequest } from './formal-production.js';
+import { isFirstPreparation } from './formal-view.js';
 import { chapterContext } from '../manuscript/chapter-context.js';
 import { resolveMaterialUsage } from './material.js';
 import { blockPlaceholder, placeholderBody, placeholderNotice, placeholderPlan } from './legacy-placeholder.js';
@@ -30,11 +32,6 @@ function checkGrid(name, items, selected, disabled) {
 
 function outlineBody(book, wb) {
   const locked = wb.locked;
-  if (!wb.outlineAvailable) {
-    return '<div class="wb-group-copy">'
-      + '<p class="wb-lead">每章写作安排还没生成。先完成「上游筹备与生成过程」里的准备，再回来修改这一章。</p>'
-      + '<div class="wb-actions">' + button('打开准备进度', 'wb-secondary', { value: 'prep', style: 'toolbar' }) + '</div></div>';
-  }
   const o = wb.outline;
   const peopleItems = [['', '未指定'], ...wb.people.map((row) => [row.id, row.name])];
   const placeItems = [['', '未指定'], ...wb.places.map((row) => [row.id, row.name])];
@@ -57,7 +54,8 @@ function outlineBody(book, wb) {
   });
   const formal = wb.formal;
   const metaBits = [formal ? '故事日：' + (o.day || '未指定') : '', '目标字数：' + fmt(o.goal) + ' 字'].filter(Boolean);
-  return '<div class="wb-group-copy"><form class="wb-form ui-form" data-wb-form="outline" novalidate>'
+  const manualNote = wb.formal && !wb.outlineAvailable ? '<p class="wb-note">可以直接写本章写作安排；保存后下一次生成读取，不会被覆盖。</p>' : '';
+  return '<div class="wb-group-copy">' + manualNote + '<form class="wb-form ui-form" data-wb-form="outline" novalidate>'
     + '<p class="wb-meta-line">' + escape(metaBits.join(' · ')) + ' · 改动保存后，下一次生成或重写本章时读取。</p>'
     + textField({ id: 'wb-outline-title', name: 'wbTitle', label: '章节标题', value: o.title, maxlength: 100, disabled: locked, span: 'full' })
     + '<div class="wb-field-row">'
@@ -84,7 +82,7 @@ function outlineBody(book, wb) {
 function worldBody(book, wb) {
   const locked = wb.locked;
   const entries = wb.entries.filter((row) => row.group !== '人物');
-  const shown = entries.slice(0, 2);
+  const shown = entries;
   const cards = shown.length
     ? shown.map((row) => '<article class="wb-entry-card">'
       + '<div class="wb-entry-top"><span class="wb-scope">' + escape(row.label || row.group || '设定') + '</span><span class="wb-entry-name">' + escape(row.name) + '</span></div>'
@@ -102,7 +100,11 @@ function worldBody(book, wb) {
     + cards + editsNote
     + '</form>'
     + muted('世界、地点与组织条目按本章引用、视角和出场名字筛选后进入生成；内容简介、故事主线与全书指导属于上游筹备，收在下方折叠里。')
-    + '<div class="wb-actions">' + button('查看全部 ' + entries.length + ' 条设定', 'navigate', { value: 'library', style: 'toolbar' }) + '</div></div>';
+    + '<div class="wb-actions">'
+    + (wb.formal ? button('新增世界设定', 'prep-edit', { style: 'toolbar', disabled: locked, data: { kind: 'world-entry-new', group: '世界观' } }) : '')
+    + (wb.formal || wb.upstream.story ? button('编辑故事主线', 'prep-edit', { style: 'toolbar', disabled: locked, data: { kind: 'story' } }) : '')
+    + button('查看全部 ' + entries.length + ' 条设定', 'navigate', { value: 'library', style: 'toolbar' })
+    + '</div></div>';
 }
 
 function peopleBody(book, wb) {
@@ -126,18 +128,28 @@ function peopleBody(book, wb) {
       + (row.description ? '<span>' + escape(excerpt(row.description, 90)) + '</span>' : '') + '</div>'
       + button('编辑', 'prep-edit', { style: 'ghost subtle', disabled: locked, data: { kind: 'world-relation', id: row.id } }) + '</li>').join('') + '</ul>'
     : emptyLine('还没有人物关系。');
+  const addPeople = wb.formal
+    ? button('新增人物', 'prep-edit', { style: 'toolbar', disabled: locked, data: { kind: 'world-entry-new', group: '人物' } })
+      + button('新增人物关系', 'prep-edit', { style: 'toolbar', disabled: locked || people.length < 2, title: people.length < 2 ? '先添加至少两个人物或组织' : undefined, data: { kind: 'world-relation-new' } })
+    : '';
   return '<div class="wb-group-copy">'
     + people
     + '<p class="wb-mini-label">人物关系</p>' + relations
+    + (addPeople ? '<div class="wb-actions">' + addPeople + '</div>' : '')
     + muted('本章在场人物按视角、引用、人物行动和出场名字筛选；关系只在两端都相关时进入。') + '</div>';
 }
 
 function continuityBody(book, wb) {
-  const threads = wb.threads.length
-    ? '<ul class="wb-line-list">' + wb.threads.map((row) => '<li class="wb-line-row"><span class="wb-line-kind">伏笔</span><div><strong>' + escape(row.title) + '</strong>'
-      + '<span>' + escape(row.position + (row.clue ? ' · ' + excerpt(row.clue, 80) : '')) + '</span></div>'
-      + button('编辑', 'edit-thread', { value: row.id, style: 'ghost subtle', disabled: wb.locked }) + '</li>').join('') + '</ul>'
-    : emptyLine('本章没有活跃伏笔。');
+  const threads = wb.allThreads.length
+    ? '<ul class="wb-line-list">' + wb.allThreads.map((row) => '<li class="wb-line-row"><span class="wb-line-kind">伏笔</span><div><strong>' + escape(row.title) + '</strong>'
+      + '<span>' + escape([row.position, row.clue ? excerpt(row.clue, 80) : ''].filter(Boolean).join(' · ') || '未填写线索') + '</span></div>'
+      + (wb.formal
+        ? button('编辑', 'prep-edit', { style: 'ghost subtle', disabled: wb.locked, data: { kind: 'timeline-thread', id: row.id } })
+        : button('编辑', 'edit-thread', { value: row.id, style: 'ghost subtle', disabled: wb.locked })) + '</li>').join('') + '</ul>'
+    : emptyLine('还没有伏笔。');
+  const addThread = wb.formal
+    ? button('新增伏笔', 'prep-edit', { style: 'toolbar', disabled: wb.locked, data: { kind: 'timeline-thread-new' } })
+    : button('新增伏笔', 'edit-thread', { style: 'toolbar', disabled: wb.locked });
   const facts = wb.sceneFacts.length
     ? '<ul class="wb-line-list">' + wb.sceneFacts.map((row) => '<li class="wb-line-row"><span class="wb-line-kind">事实</span><div><strong>' + escape(row.claim) + '</strong>'
       + '<span>已确认 · ' + escape(row.kind) + ' · 来自第 ' + escape(row.sourceChapter) + ' 章</span></div></li>').join('') + '</ul>'
@@ -156,7 +168,8 @@ function continuityBody(book, wb) {
     ? '<div class="wb-alert" role="status"><span>这章的正文被修改了，建议让AI重读这一章以了解新设定。</span>' + button('安排AI重读', 'review-reextract', { value: wb.chapterId, style: 'toolbar', disabled: wb.locked }) + '</div>'
     : '';
   return '<div class="wb-group-copy">'
-    + '<p class="wb-mini-label">本章活跃伏笔</p>' + threads
+    + '<p class="wb-mini-label">伏笔</p>' + threads
+    + '<div class="wb-actions">' + addThread + '</div>'
     + '<p class="wb-mini-label">进入本章生成的事实</p>' + facts
     + '<p class="wb-note">已确认 ' + wb.confirmedFacts.length + ' 条事实' + (wb.pendingFacts.length ? '，待复核 ' + wb.pendingFacts.length + ' 条' : '') + '；待复核不会进入生成。</p>'
     + (states ? '<p class="wb-mini-label">本章在场角色状态</p>' + states : '')
@@ -191,7 +204,7 @@ function extrasBody(book, wb) {
   }
   parts.push('<article class="wb-extra-card"><div class="wb-extra-head"><strong>吸引读者的写法</strong>' + chip(wb.techniquesEnabled ? '已开启' : '未开启', wb.techniquesEnabled ? 'ok' : '') + chip('可选', 'warn') + '</div>'
     + '<p>' + (wb.techniqueCards.length ? '可用 ' + wb.usableCards.length + ' 张' + (wb.usedTechniques.length ? ' · 本章会带入：' + wb.usedTechniques.map((card) => card.title).join('、') : '') : '还没有技法卡') + '。最多 2 张、合计 1,200 字；超出输入预算时先舍弃。</p>'
-    + '<div class="wb-actions">' + button('管理吸引读者的写法', 'techniques-open', { style: 'toolbar', disabled: locked }) + '</div></article>');
+    + '<div class="wb-actions">' + button('新增/编辑吸引读者的写法', 'techniques-open', { value: 'cards', style: 'toolbar', disabled: locked }) + '</div></article>');
   if (wb.material) {
     const m = wb.material;
     parts.push('<article class="wb-extra-card"><div class="wb-extra-head"><strong>作品素材</strong>' + chip(m.kindLabel) + (m.usageLabel ? chip(m.usageLabel) : '') + chip('可选', 'warn') + '</div>'
@@ -221,7 +234,7 @@ function upstreamFold(book, wb) {
     + '<dl class="wb-kv">' + rows.map(([label, value]) => '<div><dt>' + escape(label) + '</dt><dd>' + escape(excerpt(value, 140)) + '</dd></div>').join('') + '</dl>'
     + '<div class="wb-actions">'
     + button('编辑作品', 'edit-project', { style: 'toolbar', disabled: wb.locked })
-    + (story ? button('编辑故事主线', 'prep-edit', { style: 'toolbar', disabled: wb.locked, data: { kind: 'story' } }) : '')
+    + (wb.formal || story ? button('编辑故事主线', 'prep-edit', { style: 'toolbar', disabled: wb.locked, data: { kind: 'story' } }) : '')
     + button('准备进度', 'wb-secondary', { value: 'prep', style: 'toolbar' })
     + button('生成结果', 'wb-secondary', { value: 'results', style: 'toolbar' })
     + button('故事资料总览', 'wb-secondary', { value: 'library', style: 'toolbar' })
@@ -232,7 +245,72 @@ function upstreamFold(book, wb) {
     + '</div></details>';
 }
 
-export function workbenchPrepPanel(book, wb, { openGroups = WB_DEFAULT_OPEN, activeGroup = 'outline', mode = 'body' } = {}) {
+function prepStartBar(book, wb, { running = false, flags = {} } = {}) {
+  if (!wb.formal) return '';
+  const p = book.production;
+  const state = capabilityState(book, null, { ...flags, activeTask: running || Boolean(flags.activeTask), hasBatch: true });
+  const decide = (name) => capabilityPolicy(name, state, 'formal');
+  const { done, total } = formalProgress(book);
+  const activeKind = p.preparation?.kind ?? nextFormalRequest(book)?.kind ?? '';
+  const activeLabel = batchLabels[activeKind] ?? '';
+  const pct = total ? Math.min(100, Math.round((running ? done : Math.min(done, total)) / total * 100)) : 0;
+  let title = '', detail = '', actions = '';
+  if (running) {
+    title = '正在生成写作准备';
+    detail = '第 ' + Math.min(total, done + 1) + '/' + total + ' 批' + (activeLabel ? ' · ' + activeLabel : '') + ' · 已完成 ' + done + '/' + total + ' 批';
+    const pause = decide('production-pause');
+    actions = '<button class="button primary wb-prep-start-btn" type="button" data-action="wb-prep-start" disabled><span>正在生成…</span></button>'
+      + (pause.visible && pause.clickable ? button('暂停生成写作准备', 'production-pause', { style: 'toolbar' }) : '');
+  } else {
+    const stop = p.preparation;
+    const next = nextFormalRequest(book);
+    let name = 'production-chain', label = '继续生成写作准备', style = 'primary';
+    if (formalCanDraft(book)) {
+      name = 'production-restart'; label = '重新生成写作准备'; style = 'toolbar';
+      title = '写作准备已生成';
+      detail = '写作计划 第 ' + (p.planVersion || 1) + ' 版已应用，可随时修改下面的内容。';
+    } else if (!next) {
+      name = 'production-restart'; label = '重新生成写作准备'; style = 'toolbar';
+      title = '写作准备未通过检查';
+      detail = '可修改下面的内容后重新生成。';
+    } else if (stop?.state === 'failed') {
+      name = 'production-run'; label = '重试生成写作准备';
+      title = '这一批没有完成';
+      detail = '第 ' + (stop.index ?? Math.min(total, done + 1)) + '/' + total + ' 批没有保存，重试就能接着跑。';
+    } else if (isFirstPreparation(p)) {
+      label = '开始生成写作准备';
+      title = '开始写作准备';
+      detail = '生成六类基础内容，通过校验后自动应用写作计划。';
+    } else if (stop?.state === 'paused') {
+      label = '继续生成写作准备';
+      title = '写作准备已暂停';
+      detail = '已完成 ' + done + '/' + total + ' 批，继续生成即可接着跑。';
+    } else if (stop?.state === 'blocked') {
+      label = '继续生成写作准备';
+      title = '写作准备未通过检查';
+      detail = '可修改下面的内容后继续生成。';
+    } else {
+      label = '继续生成写作准备';
+      title = '写作准备尚未完成';
+      detail = '已完成 ' + done + '/' + total + ' 批。';
+    }
+    const decision = decide(name);
+    if (decision.visible) {
+      actions = button(label, 'wb-prep-start', { style, disabled: !decision.clickable, title: decision.clickable ? undefined : (decision.message || undefined) });
+      if (!decision.clickable && decision.message) detail = decision.message;
+    } else {
+      actions = '<button class="button wb-prep-start-btn" type="button" disabled title="' + escape(decision.message || '当前有任务正在运行。') + '"><span>暂时不能生成</span></button>';
+      if (decision.message) detail = decision.message;
+    }
+  }
+  return '<div class="wb-prep-start" role="group" aria-label="生成写作准备">'
+    + '<div class="wb-prep-start-copy"><p class="wb-prep-start-title" role="status">' + escape(title) + '</p>'
+    + '<p class="wb-prep-start-detail">' + escape(detail) + '</p>'
+    + (running ? '<progress class="wb-prep-start-progress" max="100" value="' + pct + '" aria-label="写作准备生成进度"></progress>' : '')
+    + '</div><div class="wb-prep-start-actions">' + actions + '</div></div>';
+}
+
+export function workbenchPrepPanel(book, wb, { openGroups = WB_DEFAULT_OPEN, activeGroup = 'outline', mode = 'body', running = false, flags = {} } = {}) {
   const openSet = new Set(Array.isArray(openGroups) ? openGroups : WB_DEFAULT_OPEN);
   const active = WORKBENCH_GROUPS.some((group) => group.id === activeGroup) ? activeGroup : 'outline';
   const bodies = { outline: outlineBody, world: worldBody, people: peopleBody, continuity: continuityBody, rules: rulesBody, extras: extrasBody };
@@ -281,6 +359,7 @@ export function workbenchPrepPanel(book, wb, { openGroups = WB_DEFAULT_OPEN, act
     + '<p class="wb-wide-sub">只列直接参与正文生成的资料；保存后在下一次生成或重写本章时读取，不覆盖已有正文。</p></div>'
     + '<div class="wb-wide-head-side"><span class="wb-bm-progress" id="wb-bm-progress" aria-live="polite">' + escape(progress) + '</span>'
     + button('‹ 回到正文', 'wb-prep-close', { style: 'ghost wb-back', title: '回到正文' }) + '</div></div>'
+    + prepStartBar(book, wb, { running, flags })
     + '<div class="wb-wide-body"><div class="wb-scroll" id="wbScroll">' + migrationNote + lockNote + groups + upstreamFold(book, wb) + '</div>'
     + '<nav class="wb-bookmarks" aria-label="写作准备类别目录"><span class="wb-bm-caption" aria-hidden="true">目录</span>' + bookmarks + '</nav></div>'
     + '<div class="wb-wide-save"><div class="wb-save-info"><p class="wb-save-line"><span class="wb-dot" aria-hidden="true"></span><span data-wb-save-note role="status">已保存 · 生成时读取</span></p>'
@@ -501,7 +580,7 @@ export function workbenchPage(book, wb, {
     + '<div class="wb-body-editor">' + bodyHtml + '</div></div>';
   return '<div class="wb' + (consoleOpen ? ' wb-console-open' : '') + '" data-wb data-wb-mode="' + escape(mode) + '" tabindex="-1">'
     + '<div class="wb-stage">'
-    + workbenchPrepPanel(book, wb, { openGroups, activeGroup, mode })
+    + workbenchPrepPanel(book, wb, { openGroups, activeGroup, mode, running: Boolean(headerOpts.prepRunning), flags: headerOpts.flags ?? {} })
     + '<nav class="wb-axis panel chapter-directory" aria-label="章节目录">'
     + '<div class="wb-axis-head"><div class="wb-axis-top"><h2 class="wb-axis-title">章节目录</h2><span class="wb-axis-count" id="wb-axis-count">' + escape(countText) + '</span>' + addChapter + '</div>'
     + '<label class="directory-search">' + icon('search') + '<span class="sr-only">搜索章节</span><input id="directory-search" type="search" value="' + escape(directoryQuery) + '" placeholder="搜索章名或章号"></label></div>'

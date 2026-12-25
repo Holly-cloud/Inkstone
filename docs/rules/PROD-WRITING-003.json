@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-WRITING-003",
+  "title": "正文纸面只留正文；未生成空状态与入口在纸外",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-WRITING-003"
+  },
+  "sources": [
+    "src/manuscript/manuscript-view.js",
+    "src/workspace/ui/pages/workbench.css",
+    "src/workspace/ui/pages/manuscript.css",
+    "src/workspace/workbench.js",
+    "src/project/workbench-view.js"
+  ],
+  "tests": [
+    "tests/manual-prep-edit.test.mjs",
+    "tests/workspace-layout.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/body-paper-e2e.mjs",
+    "tests/e2e/body-always-editable-e2e.mjs",
+    "tests/e2e/body-empty-title-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "AGENTS.md",
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-25-body-empty-state-outside-paper.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "docs/decisions/DEC-2026-12-25-body-empty-state-outside-paper.md": "59eebc3c793c49d3dd76e0a7adc3e91020b8d7fcdd869c86e8a41751e8ebc4b8",
+    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "src/manuscript/manuscript-view.js": "1a546f07c1d0f55e8b136b5cc69d7d8a0f41db311954d08882de0aa7746e0a09",
+    "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
+    "src/workspace/ui/pages/manuscript.css": "337629ba57bb8af6806923bb9eaa435c0e6d90035e0a003db065357fdd74377e",
+    "src/workspace/ui/pages/workbench.css": "9924042cf1b0d0fb7134b2a1e04173f8a6ce84afa3e25bb79c8eb63e38934470",
+    "src/workspace/workbench.js": "0e6d84ff0fb154cc64cd226e04396b74ad4e9241fb55508de8fbe13b81527075",
+    "tests/e2e/body-always-editable-e2e.mjs": "a57e27870ffca9d6f020cfd68e7fcdb4233e481ada567440b871996cfe3743ab",
+    "tests/e2e/body-empty-title-e2e.mjs": "b70f904ec42ce4676896360d69c6fb05b9ab84917bd6be1c9a16c4953313315d",
+    "tests/e2e/body-paper-e2e.mjs": "dcfe8ceb4707cdd850a86017faf041a975853da6bdcf91e3c593b677b1661859",
+    "tests/manual-prep-edit.test.mjs": "5892627691b6982db5cecf916d3aa6310a0ed5c2d413b25e365a092fec1a3b08",
+    "tests/workspace-layout.test.mjs": "8c345a2651e4a8481874cee78caf1762db01770e03ea167a404850c3d04d3f10"
+  },
+  "reviewNote": "本次仅更新测试断言，纸面纯净与纸外空状态规则未变，规则成立"
+}

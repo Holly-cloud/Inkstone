@@ -74,7 +74,7 @@ test('规则 provider：注册表沿用审阅的写法，未知接口回落到�
   assert.throws(() => registerRulesProvider('bad', { id: 'bad' }), /注册参数无效/);
 });
 
-test('理解与保存：补全不能超限，保存只接受当前响应覆盖的合法文本', () => {
+test('理解与保存：手写可直接保存，补全不能超限，AI 建议仍须对应当前草稿', () => {
   const ui = createRulesUi();
   const near = '字'.repeat(599);
   const candidate = { text: '补'.repeat(9), forDraft: near };
@@ -83,13 +83,21 @@ test('理解与保存：补全不能超限，保存只接受当前响应覆盖�
   Object.assign(ui, { editing: true, draft: near, polish: { kind: 'suggestion', forDraft: near, original: near, revision: 0, rule: near + '尾' } });
   assert.equal(canUnderstandRule(ui), true);
   assert.equal(canSaveRule(ui), true);
-  ui.polish.rule = near + '超限';
-  assert.equal(canSaveRule(ui), false);
   ui.draft += '超限';
-  ui.polish.forDraft = ui.polish.original = ui.draft;
-  ui.polish.rule = near;
   assert.equal(canUnderstandRule(ui), false);
   assert.equal(canSaveRule(ui), false);
+  // 不经过助手理解也能直接保存手写规则；编辑已有规则仅在内容变化后可保存。
+  const direct = createRulesUi();
+  Object.assign(direct, { editing: true, draft: '  手写规则正文  ' });
+  assert.equal(canSaveRule(direct), true, '新规则无需 AI 理解即可保存');
+  Object.assign(direct, { editingId: 'rule-1' });
+  assert.equal(canSaveRule(direct, { id: 'rule-1', text: '旧内容' }), true, '修改已有规则可直接保存');
+  assert.equal(canSaveRule(direct, { id: 'rule-1', text: '手写规则正文' }), false, '未修改时保存禁用');
+  direct.pending = 'polish';
+  assert.equal(canSaveRule(direct, { id: 'rule-1', text: '旧内容' }), false, '等待助手响应时暂不可保存');
+  direct.pending = null;
+  direct.draft = '   ';
+  assert.equal(canSaveRule(direct, { id: 'rule-1', text: '旧内容' }), false, '空白不能保存');
 });
 
 test('自动补全：输入法组合期间不请求，过期候选不显示也不能采纳', () => {

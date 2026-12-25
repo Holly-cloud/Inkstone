@@ -2,12 +2,16 @@ import { escape, button } from '../shared/ui/dom.js';
 import { MAX_RULES, MAX_RULE_TEXT, ruleTextTooLong } from './rules-model.mjs';
 import { canSaveRule, canUnderstandRule } from './rules-ui.js';
 
-function ruleCard(rule, index) {
+function ruleCard(rule, index, ui) {
+  const confirming = ui.confirmDelete === rule.id;
   return `<article class="rules-card"><span class="rules-card-index" aria-hidden="true">${String(index + 1).padStart(2, '0')}.</span>
     <p class="rules-text">${escape(rule.text)}</p>
     <div class="rules-actions">
-      ${button(rule.enabled ? '已启用' : '已停用', 'rule-toggle', { style: rule.enabled ? 'toolbar' : 'ghost', value: rule.id, pressed: rule.enabled, title: rule.enabled ? '停用这条规则' : '启用这条规则' })}
+      ${confirming
+        ? `<span>删除这条规则？</span>${button('确认删除', 'rule-delete-confirm', { style: 'primary', value: rule.id })}${button('取消', 'rule-delete-cancel', { style: 'ghost' })}`
+        : `${button(rule.enabled ? '已启用' : '已停用', 'rule-toggle', { style: rule.enabled ? 'toolbar' : 'ghost', value: rule.id, pressed: rule.enabled, title: rule.enabled ? '停用这条规则' : '启用这条规则' })}
       ${button('编辑', 'rule-edit', { style: 'ghost', value: rule.id })}
+      ${button('删除', 'rule-delete-ask', { style: 'ghost', value: rule.id })}`}
     </div>
   </article>`;
 }
@@ -22,14 +26,14 @@ export function rulesWorkspace(book, rules, ui, providers) {
   if (!ui.editing) return `${head}<div class="rules-scroll" data-mode="browse">
     <div class="rules-intro"><div><h3>已存规则 <span>${rules.items.length} 条</span></h3><p>本作品保存且启用的规则，会用于续写与段落修订。</p></div>
       ${button('新建规则', 'rule-new', { graphic: 'plus', style: 'primary', disabled: rules.items.length >= MAX_RULES })}</div>
-    <div class="rules-list">${rules.items.length ? rules.items.map(ruleCard).join('') : '<p class="empty">还没有规则。可新建一条，告诉助手本作品该怎么写。</p>'}</div>
+    <div class="rules-list">${rules.items.length ? rules.items.map((rule, index) => ruleCard(rule, index, ui)).join('') : '<p class="empty">还没有规则。可以手动新建一条，写下本作品该怎么写。</p>'}</div>
   </div>`;
 
   const result = ui.polish?.forDraft === ui.draft ? ui.polish : null;
   const suggestion = result?.kind === 'suggestion';
   const settings = rules.settings;
   return `${head}<div class="rules-scroll" data-mode="edit">
-    <div class="rules-intro"><p>先请助手理解当前文字，再选择保留原文或采用建议。保存由你决定。</p>
+    <div class="rules-intro"><p>可以直接手写并保存；也可以先请助手理解当前文字，再选择保留原文或采用建议。</p>
       ${button('返回清单', 'rule-cancel', { style: 'ghost' })}</div>
     <div class="rules-editor">
       <label class="rules-label" for="rule-draft">规则草稿</label>

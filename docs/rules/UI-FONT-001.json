@@ -43,11 +43,11 @@
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-25-min-font-13px.md": "7e05b5f3aaacf21f68afe17cbe5d20f30970e71683c38008dd7dcfc561100380",
-    "docs/design-system.md": "e27ce18dec45fa7c24dec6bd9630862c50a1a228f4c59352132606470e84c14c",
+    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
     "installer/renderer/installer.css": "58dd2527e95994404cabcb0c0196ca4a6399a04303b99fe26c3bad32ee3e0c21",
     "src/workspace/styles.css": "1dab92351825f9b93e28e029c25de7dbef7bfcabb0e39b9b82416d6f2a1e2355",
-    "src/workspace/ui/pages/manuscript.css": "13a93f213f0211190c677ae2434e65684288a0ee2a81d8689ff51ca7db2e8822",
-    "src/workspace/ui/pages/workbench.css": "cba917ce8c06771d22a4c572be8f7cbdba29a4ed318d71fe3d0f7fe791002d21",
+    "src/workspace/ui/pages/manuscript.css": "337629ba57bb8af6806923bb9eaa435c0e6d90035e0a003db065357fdd74377e",
+    "src/workspace/ui/pages/workbench.css": "9924042cf1b0d0fb7134b2a1e04173f8a6ce84afa3e25bb79c8eb63e38934470",
     "src/workspace/ui/patterns/feedback.css": "564f7f671d5784fc4e85c250aa68dce02ed5361955a0a9fe04003cfc7e7ed6e9",
     "src/workspace/ui/patterns/form-controls.css": "8859c8dc907ffcc41fbe89873ad5681291b786d62badbf339126db38aa557c43",
     "src/workspace/ui/patterns/info-rail.css": "e50f00682b08002a546e2630c9dafcd78e04822c82ca6f9b1e9b3d44a09ee8b6",
@@ -65,5 +65,5 @@
     "tests/font-floor.test.mjs": "57269813bd125a17e6902bcc97015f8288aa730a0a9ce73b9504504f97d5dc7d",
     "tests/shared-ui.test.mjs": "4194035bd19476c1c99a4f3c6829d7e985d833652138a537a36c4786ee21d553"
   },
-  "reviewNote": "设计规范补充更新面板说明且 E2E 仅改 skip 说明；新增 Mac 更新文案无新增字号样式，13px 下限仍成立"
+  "reviewNote": "设计规范文字补充六组手动入口说明，未改变字号下限与实现，规则成立"
 }

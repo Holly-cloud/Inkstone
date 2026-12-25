@@ -27,7 +27,7 @@
   "reviewAfterDays": 90,
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
-    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
     "docs/decisions/DEC-2026-12-22-dual-platform-thin-adaptation.md": "03fe6a9b8694cc7620397f83cf7c92b710671845722498d0035170057071990a",
     "docs/macOS版本可行性规划.md": "9023fdb66cffd1f511f4ec02bb9a7d0cfe3ee67ab9443ddf52e295ba23df4eef",
     "src/desktop/platform/darwin.mjs": "adb72b18cfc19c1bf1fe0e1698d0d78361628f3867641bf603ba53b5d191efaa",
@@ -36,5 +36,5 @@
     "tests/platform-lifecycle.test.mjs": "52e801a0548fa062e26bf48d1d03e8197abca1eff5ae87140ee6f3dea86e72be",
     "tests/platform.test.mjs": "2ce4486bc12bca4e6fe3453e7291bf67c7f7c57f7a34ce1242ae9f3b0fbeba74"
   },
-  "reviewNote": "macOS CI 工作流补 --publish never 关闭 electron-builder 在 CI 下的隐式 GitHub 发布（DMG 已构建成功，仅缺 GH_TOKEN 导致失败）；构建配置/平台行为未变，规则仍成立"
+  "reviewNote": "README.md 仅同步 0.4.1 安装包文件名（发布口径），规则未变，仍成立"
 }

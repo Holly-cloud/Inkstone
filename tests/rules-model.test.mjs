@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../src/project/example-project.js';
 import { parseBackup } from '../src/project-transfer/backup.js';
-import { rulesOf, ruleItems, enabledRuleTexts, addRule, updateRule, setRuleEnabled, setAutoSuggest, MAX_RULES, MAX_RULE_TEXT } from '../src/writing-rules/rules-model.mjs';
+import { rulesOf, ruleItems, enabledRuleTexts, addRule, updateRule, removeRule, setRuleEnabled, setAutoSuggest, MAX_RULES, MAX_RULE_TEXT } from '../src/writing-rules/rules-model.mjs';
 import { rulesPromptInput } from '../src/writing-rules/bridge.mjs';
 
 const workspace = () => ({ projects: [structuredClone(seed.projects[0])], projectId: 'fog', chapterId: 'arrive' });
@@ -22,6 +22,9 @@ test('写作规则：手写、保存、编辑、启停都落在当前作品上',
   assert.equal(updateRule(book, 'nope', 'x'), null);
   assert.equal(setRuleEnabled(book, 'nope', true), null);
   assert.deepEqual(ruleItems(book).map((rule) => rule.id), ['rule-1', 'rule-2']);
+  assert.equal(removeRule(book, 'rule-2'), true);
+  assert.equal(removeRule(book, 'nope'), false);
+  assert.deepEqual(ruleItems(book).map((rule) => rule.id), ['rule-1']);
 });
 
 test('写作规则：只有已保存且启用的规则进入模型输入', () => {

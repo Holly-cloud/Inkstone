@@ -27,11 +27,11 @@
   "reviewedAt": "2026-12-25",
   "reviewedHashes": {
     "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
-    "README.md": "6ba561b554b719640cff05b424b4ebd78c5b832bd83f4cfb20ae8b489e44f319",
+    "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
     "docs/decisions/DEC-2026-12-23-auto-apply-no-review.md": "8013ea8ed2866c91169d42435fd57ee6beda01f859456b44f2fafb5cf0330cfb",
     "src/project/formal-writing.js": "d6d7ae23c971ffe302450c716113a9dd9c2dfb4e2fb812dea8eb1364887047e1",
     "tests/e2e/formal-auto-apply-e2e.mjs": "28f1554cabe1875b8102eb8925f904af1067b54e79849827280c0abc9dc4536e",
     "tests/formal-auto-apply.test.mjs": "e4f42258a287dc032f17db722fc5088080dd93e4899e97493c93142983a9aee8"
   },
-  "reviewNote": "AGENTS.md/README.md 仅同步 0.4.0 版本号与安装包文件名，正文自动应用规则未变，仍成立"
+  "reviewNote": "README.md 仅同步 0.4.1 安装包文件名（发布口径），规则未变，仍成立"
 }

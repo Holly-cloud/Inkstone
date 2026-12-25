@@ -1,4 +1,4 @@
-import { rulesOf, addRule, updateRule, setRuleEnabled, setAutoSuggest, enabledRuleTexts, MAX_RULES, MAX_RULE_TEXT, ruleTextTooLong, validRuleText } from './rules-model.mjs';
+import { rulesOf, addRule, updateRule, removeRule, setRuleEnabled, setAutoSuggest, enabledRuleTexts, MAX_RULES, MAX_RULE_TEXT, ruleTextTooLong, validRuleText } from './rules-model.mjs';
 import { createRulesUi, canSuggest, isFreshCandidate, applyCandidate, dropStaleCandidate, canSaveRule, canUnderstandRule, SUGGEST_DELAY } from './rules-ui.js';
 import { rulesWorkspace } from './rules-view.js';
 import { rulesProviders, rulesProviderFor, rulesUnderstandingProvider, setRulesProvider } from './bridge.mjs';
@@ -204,11 +204,27 @@ export function createRulesEditor({ rulesDialog, project, saveAndRender, persist
       if (!rulesOpen || !canSaveRule(rulesUi, currentSavedRule())) return;
       const book = project();
       const editing = rulesUi.editingId;
-      const text = rulesUi.polish.adopted ? rulesUi.polish.rule : rulesUi.polish.original;
+      const text = rulesUi.draft.trim();
       const saved = editing ? updateRule(book, editing, text) : addRule(book, text);
-      if (!saved) { notice(rulesOf(book).items.length >= MAX_RULES ? `规则最多 ${MAX_RULES} 条。` : '规则内容不能为空。'); return; }
+      if (!saved) { notice(rulesOf(book).items.length >= MAX_RULES ? `规则最多 ${MAX_RULES} 条。` : '规则内容不能为空或超过 ' + MAX_RULE_TEXT + ' 字。'); return; }
       resetRuleEditor();
       saveAndRender(editing ? '规则已更新。' : '规则已保存并启用。');
+    },
+    'rule-delete-ask': (id) => {
+      if (!rulesOpen || rulesUi.editing || !rulesOf(project()).items.some((item) => item.id === id)) return;
+      rulesUi.confirmDelete = id;
+      renderRules('[data-action="rule-delete-confirm"][data-value="' + id + '"]');
+    },
+    'rule-delete-cancel': () => {
+      if (!rulesOpen) return;
+      rulesUi.confirmDelete = '';
+      renderRules('[data-action="rule-delete-ask"]');
+    },
+    'rule-delete-confirm': (id) => {
+      if (!rulesOpen || rulesUi.editing || rulesUi.confirmDelete !== id) return;
+      if (!removeRule(project(), id)) return;
+      rulesUi.confirmDelete = '';
+      saveAndRender('规则已删除。');
     },
     'rule-edit': (id) => {
       if (!rulesOpen || rulesUi.editing) return;

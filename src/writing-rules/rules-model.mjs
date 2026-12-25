@@ -83,6 +83,14 @@ export function setRuleEnabled(project, id, enabled, now = new Date().toISOStrin
   return rule;
 }
 
+/** 删除一条规则。 */
+export function removeRule(project, id) {
+  const rules = rulesOf(project);
+  const before = rules.items.length;
+  rules.items = rules.items.filter((item) => item.id !== id);
+  return rules.items.length !== before;
+}
+
 /** 自动建议开关（作品级）。 */
 export function setAutoSuggest(project, value) {
   const rules = rulesOf(project);

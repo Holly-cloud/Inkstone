@@ -27,9 +27,9 @@
   "reviewedHashes": {
     "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
     "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md": "1692fd32400527b20f266153c49b9e491ce58d8bbb99a699f8be57e77fba9b8f",
-    "src/project/formal-production.js": "7906c85719521715be394086b52acd7f22face889157e691f8ccad9eab3ff7e9",
+    "src/project/formal-production.js": "ceeba91274c1bcc417ce0f1a12a74cd1521aac9c9f6c3dc0c8d66faf80057984",
     "tests/e2e/preparation-edit-e2e.mjs": "ec27c487692e8836eb87d9f9857f4a5309f87f3b570acee173553ba2626a9957",
     "tests/preparation-edit.test.mjs": "eadbaecc32cda3436b53612975c39f5bfe3c7f1d62ef331073028b59a100e9b9"
   },
-  "reviewNote": "AGENTS.md 仅同步 0.4.x 发布口径，筹备自动应用规则未变，仍成立"
+  "reviewNote": "formal-production 新增手写草稿校验与自动应用前的手写内容叠加，生成完成自动应用与仅生成中锁定口径未变，规则仍成立"
 }

@@ -80,10 +80,13 @@ export async function formalTransport(_endpoint, { body, signal }) {
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   if (mode === 'slow') await setTimeout(1500, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
-  const lead = { id: 'lead', group: '人物', name: '许灯', description: '港务抄写员，想保住失联船员的交接记录。', character: { anchor: '先验证再作决定', voice: '短句克制', arc: '从守规矩到愿意担责' } };
-  const rival = { id: 'rival', group: '人物', name: '宁舟', description: '值班长，想在闭港前避免事故。' };
-  const place = { id: 'port', group: '世界观', name: '潮门港', description: '开闸须双人签章；越权即停职，紧急救援可事后复核。' };
-  const thread = { id: 'stamp', title: '缺失的第二枚印章', setupId: chapters[0], payoffId: chapters.at(-1), clue: '印痕只剩半边', secret: '航标员保留了另一半', closureIntent: 'close' };
+  const entries = Array.isArray(world?.entries) ? world.entries : [];
+  const people = entries.filter((entry) => entry?.group === '人物');
+  const places = entries.filter((entry) => entry?.group === '世界观');
+  const lead = people[0] ?? { id: 'lead', group: '人物', name: '许灯', description: '港务抄写员，想保住失联船员的交接记录。', character: { anchor: '先验证再作决定', voice: '短句克制', arc: '从守规矩到愿意担责' } };
+  const rival = people[1] ?? { id: 'rival', group: '人物', name: '宁舟', description: '值班长，想在闭港前避免事故。' };
+  const place = places[0] ?? { id: 'port', group: '世界观', name: '潮门港', description: '开闸须双人签章；越权即停职，紧急救援可事后复核。' };
+  const thread = (Array.isArray(timeline?.threads) && timeline.threads[0]) || { id: 'stamp', title: '缺失的第二枚印章', setupId: chapters[0], payoffId: chapters.at(-1), clue: '印痕只剩半边', secret: '航标员保留了另一半', closureIntent: 'close' };
   let result;
   if (kind === 'story') result = { proposition: '许灯必须决定是否为返港交接承担越权代价：' + intent, conflict: '许灯必须说服宁舟延后闭港。', stakes: '错过潮窗，失联船没有返港机会。', opening: '发现档案里的半枚印章。', turningPoint: '值班长拒绝例外签章。', climax: '两人承担越权责任合开潮门。', ending: '失联船返港，交接完成。', closed: true, looseEnds: [{ intent: 'carry', text: '航标员下一站未定，留作续篇。' }] };
   if (kind === 'world') result = { entries: [lead,rival,place], relations: [{ id: 'duty', from: lead.id, to: rival.id, label: '共同值守', description: '前期依规互相监督。' }] };
@@ -124,7 +127,7 @@ export async function formalTransport(_endpoint, { body, signal }) {
       result = [makeSegment(chapters, start, previousExitState ?? (start ? '已核实第' + (start / 20) + '批证据' : '交接未开始'), total, start / 20, Math.ceil(total / 20))];
     }
   }
-  if (kind === 'outlines') result = chapters.map((id,i) => { const day = start+i+1; const last = day===count; return { id, day, title: last ? '潮门重开' : '核验第 ' + day + ' 份港务记录', povId: world.entries[0].id, placeId: world.entries[2].id, referenceIds: world.entries.map(e=>e.id), segmentId: segments[Math.floor((day-1)/20)]?.id ?? '', threadIds: day===1 || last ? [timeline.threads[0].id] : [], beat: last ? '补齐印章并放行；失联船安全返港。' : '复核签章遇阻，许灯换一个证据来源，章尾锁定下一份记录。', actions: [{ actorId: lead.id, action: last ? '打开潮门' : '核验证据', cause: '闭港前必须确认返港手续' }], writingBrief: '跟随许灯在潮门港核查记录，写清阻力、行动和章尾结果。', mustDeliver: last ? '失联船返港' : '确认一个可复查的证据', hold: last ? '不解释航标员下一站' : '不揭晓第二枚印章去向' }; });
+  if (kind === 'outlines') result = chapters.map((id,i) => { const day = start+i+1; const last = day===count; return { id, day, title: last ? '潮门重开' : '核验第 ' + day + ' 份港务记录', povId: lead.id, placeId: place.id, referenceIds: entries.map(e=>e.id), segmentId: segments[Math.floor((day-1)/20)]?.id ?? '', threadIds: day===1 || last ? [thread.id] : [], beat: last ? '补齐印章并放行；失联船安全返港。' : '复核签章遇阻，许灯换一个证据来源，章尾锁定下一份记录。', actions: [{ actorId: lead.id, action: last ? '打开潮门' : '核验证据', cause: '闭港前必须确认返港手续' }], writingBrief: '跟随许灯在潮门港核查记录，写清阻力、行动和章尾结果。', mustDeliver: last ? '失联船返港' : '确认一个可复查的证据', hold: last ? '不解释航标员下一站' : '不揭晓第二枚印章去向' }; });
   if (mode?.startsWith('scoped-repair') && kind === 'segments' && volumeFinal !== undefined) {
     if (chapters.length !== 20 || allChapters || timeline || segments || (start > 0 && !previousExitState) || !threads) return new Response(null, { status: 400 });
     if (start === 0) Object.assign(result[0], { arc: undefined, readerExpectation: undefined, openNow: '原始签章仍在', holdNow: null, setupIds: threads[0]?.id });

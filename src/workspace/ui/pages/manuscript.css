@@ -153,8 +153,6 @@
 #writing-continuation[open] > summary span::before { content: '▾'; }
 #writing-continuation[open] > summary { margin-bottom: 8px; }
 
-.prep-locked { padding: 24px; }
-.prep-locked p { margin: 12px 0; }
 
 .handoff-conflict, .handoff-adopted { margin-top: 8px; padding: 9px 11px; border: 1px solid var(--proof-rule); border-radius: 8px; background: #fbf8f4; overflow-wrap: anywhere; }
 .handoff-conflict { border-color: #e3c9b8; background: #fdf6f0; }
@@ -169,4 +167,3 @@
 .handoff-adopted p { margin: 0; }
 .handoff-adopted ul { margin: 5px 0 0; padding-inline-start: 16px; font-size: 13px; }
 
-@media (min-width: 836px) { .locked-manuscript { grid-template-columns: minmax(165px, 238px) minmax(0, 1fr); } }

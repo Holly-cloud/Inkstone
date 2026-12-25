@@ -183,6 +183,7 @@ export function formalInput(book, batch) {
     volumes: ['segments','outlines'].includes(kind) ? source('volumes') : undefined, segments: kind === 'outlines' ? source('segments') : undefined,
     allowedIds: kind === 'outlines' ? outlineIds({ world: source('world'), segments: source('segments'), timeline: source('timeline') }) : undefined,
     previousOutlines: kind === 'outlines' ? source('outlines')?.slice(Math.max(0, start - outlineBatchSize), start) ?? [] : undefined,
+    manualOutlines: kind === 'outlines' && book.production.pendingPlan?.outlineEdits ? book.production.pendingPlan.outlineEdits : undefined,
     errors: book.production.attempt?.errors };
   return withFormalMaterial(base, book, batch);
 }
@@ -610,8 +611,83 @@ export function validatePreparationWork(book, work, { complete = false } = {}) {
   validatePlanStructure(book, work, ids, errors, complete ? undefined : present, 0, true);
   return [...errors];
 }
+// 手写筹备只校验作者填写的字段与引用；AI 批次仍走 validateBatch / validatePreparationWork 的严格校验。
+export function validateManualPreparationWork(book, work) {
+  const errors = new Set();
+  if (!work) return ['尚未生成候选准备包。'];
+  if (blockPlaceholder(placeholderPlan(work))) return [placeholderNotice + '；候选依据已变化，请重建候选。'];
+  for (const e of formalCopyErrors(work)) errors.add(e);
+  const chapters = book.chapters.map(c => c.id);
+  const entries = list(work.world?.entries);
+  const people = new Set(entries.filter(e => e?.group === '人物').map(e => e?.id));
+  const places = new Set(entries.filter(e => e?.group === '世界观').map(e => e?.id));
+  if (work.story) for (const key of ['proposition', 'conflict', 'stakes', 'opening', 'turningPoint', 'climax', 'ending']) {
+    if (!filled(work.story[key])) errors.add('story.' + key + '：请写明具体命题或行动与结果。');
+  }
+  if (work.world) {
+    const seen = new Set();
+    entries.forEach((e, i) => {
+      const label = '第 ' + (i + 1) + ' 个设定';
+      if (!filled(e?.id)) errors.add(label + '缺少 ID。');
+      else if (seen.has(e.id)) errors.add(label + '的 ID 重复。');
+      seen.add(e?.id);
+      if (!filled(e?.name)) errors.add(label + '的名称不能为空。');
+    });
+    list(work.world.relations).forEach((r, i) => {
+      const label = '第 ' + (i + 1) + ' 条人物关系';
+      if (!filled(r?.label)) errors.add(label + '的名称不能为空。');
+      if (!people.has(r?.from)) errors.add(label + '的起点缺少有效角色（引用越界）。');
+      if (!people.has(r?.to)) errors.add(label + '的终点缺少有效角色（引用越界）。');
+      if (r?.from && r.from === r.to) errors.add(label + '的起点和终点不能相同。');
+    });
+  }
+  if (work.timeline) {
+    list(work.timeline.events).forEach((e, i) => { if (!filled(e?.event)) errors.add('第 ' + (i + 1) + ' 条时间线事件的描述不能为空。'); });
+    const threadSeen = new Set();
+    list(work.timeline.threads).forEach((t, i) => {
+      const label = '第 ' + (i + 1) + ' 条伏笔';
+      if (!filled(t?.id)) errors.add(label + '缺少 ID。');
+      else if (threadSeen.has(t.id)) errors.add(label + '的 ID 重复。');
+      threadSeen.add(t?.id);
+      if (!filled(t?.title)) errors.add(label + '的标题不能为空。');
+      if (t?.setupId && !chapters.includes(t.setupId)) errors.add(label + '的埋设章节不在本书章序内。');
+      if (t?.payoffId && !chapters.includes(t.payoffId)) errors.add(label + '的回收章节不在本书章序内。');
+      if (t?.closureIntent && !['close', 'carry'].includes(t.closureIntent)) errors.add(label + '的收束方式无效。');
+    });
+  }
+  const checkOutline = (row, label) => {
+    if (!filled(row?.id) || !chapters.includes(row.id)) errors.add(label + '的章节不在本书章序内。');
+    if (!filled(row?.title)) errors.add(label + '的标题不能为空。');
+    if (row?.povId && !people.has(row.povId)) errors.add(label + '的主视角缺少有效角色（引用越界）。');
+    if (row?.placeId && !places.has(row.placeId)) errors.add(label + '的发生地点引用越界。');
+    for (const key of ['referenceIds', 'threadIds']) if (row?.[key] !== undefined) {
+      if (!Array.isArray(row[key])) errors.add(label + '的 ' + key + ' 必须是数组。');
+      else {
+        const allowed = key === 'referenceIds' ? new Set([...people, ...places]) : new Set(list(work.timeline?.threads).map(t => t?.id));
+        for (const value of row[key]) if (!allowed.has(value)) errors.add(label + '的 ' + key + ' 引用越界。');
+      }
+    }
+    list(row?.actions).forEach((a, i) => {
+      if (!people.has(a?.actorId)) errors.add(label + '的人物行动[' + i + ']缺少有效角色（引用越界）。');
+      if (!filled(a?.action)) errors.add(label + '的人物行动[' + i + ']缺少行动。');
+    });
+  };
+  list(work.outlines).forEach((row, i) => checkOutline(row, '第 ' + (i + 1) + ' 章'));
+  for (const [chapterId, row] of Object.entries(work.outlineEdits ?? {})) {
+    const at = chapters.indexOf(chapterId);
+    checkOutline({ ...row, id: chapterId }, at >= 0 ? '第 ' + (at + 1) + ' 章' : '本章');
+  }
+  return [...errors];
+}
+
 export function validateFormalPlan(book, p = book.production.pendingPlan) {
   if (!p) return ['尚未生成候选准备包。'];
+  if (p.manual) {
+    const errors = validateManualPreparationWork(book, p);
+    if (!preparationComplete(book, p)) errors.push('六类筹备内容尚未齐备。');
+    if (!(Array.isArray(p.outlines) && p.outlines.length === book.chapters.length && p.outlines.every((row, i) => row?.id === book.chapters[i].id))) errors.push('每章写作安排须覆盖全部章节。');
+    return errors;
+  }
   return validatePreparationWork(book, p, { complete: true });
 }
 
@@ -655,6 +731,10 @@ function firstChangedChapter(book, oldPlan, newPlan) {
 export function applyPreparation(book, { forceAll = false, validated = false } = {}) {
   const p = book.production, candidate = p.pendingPlan;
   if (!candidate) throw new Error('尚未生成候选准备包。');
+  // 手写章节安排按章节 ID 叠加到本轮章纲；AI 只补其余字段，不覆盖作者写的部分。
+  if (candidate.outlineEdits && Array.isArray(candidate.outlines)) {
+    for (const row of candidate.outlines) if (row?.id && candidate.outlineEdits[row.id]) Object.assign(row, candidate.outlineEdits[row.id]);
+  }
   if (!validated) {
     const errors = validateFormalPlan(book, candidate);
     if (errors.length) { const error = new Error(errors.join('；')); error.fieldErrors = errors; throw error; }
@@ -664,7 +744,7 @@ export function applyPreparation(book, { forceAll = false, validated = false } =
   if (oldPlan) (p.previousPlans ??= []).push(oldPlan);
   const planVersion = ++p.planVersion;
   const plan = { ...candidate, planVersion, kind: 'initial', status: 'confirmed', confirmedAt: now };
-  delete plan.basis;
+  delete plan.basis; delete plan.manual; delete plan.outlineEdits;
   if (book.migration?.confirmedMapping?.confirmedAt) plan.mappingVersion = book.migration.confirmedMapping.mappingVersion ?? 1;
   plan.handoffs = buildPlannedHandoffs(book, plan);
   const changedFrom = forceAll || !oldPlan ? 0 : firstChangedChapter(book, oldPlan, plan);
@@ -760,7 +840,7 @@ function workForEdit(book) {
 }
 function patchStory(work, patch) {
   patchObject(patch, '故事主线修改格式无效。');
-  if (!work.story) { const e = new Error('故事主线尚未生成，暂时不能编辑。'); e.fieldErrors = [e.message]; throw e; }
+  work.story ??= { proposition: '', conflict: '', stakes: '', opening: '', turningPoint: '', climax: '', ending: '', closed: true, looseEnds: [] };
   rejectKeys(patch, ['proposition', 'conflict', 'stakes', 'opening', 'turningPoint', 'climax', 'ending', 'looseEnds'], '故事主线');
   for (const key of ['proposition', 'conflict', 'stakes', 'opening', 'turningPoint', 'climax', 'ending']) {
     if (Object.hasOwn(patch, key)) work.story[key] = patchText(patch[key], '故事主线字段', { allowEmpty: true, max: 4000 });
@@ -777,15 +857,32 @@ function patchStory(work, patch) {
 }
 function patchWorld(work, patch) {
   patchObject(patch, '人物与世界设定修改格式无效。');
-  if (!work.world) { const e = new Error('人物与世界设定尚未生成，暂时不能编辑。'); e.fieldErrors = [e.message]; throw e; }
+  work.world ??= { entries: [], relations: [] };
   rejectKeys(patch, ['entries', 'relations'], '人物与世界设定');
   const entries = work.world.entries ??= [], relations = work.world.relations ??= [];
   if (patch.entries !== undefined) {
     if (!Array.isArray(patch.entries)) { const e = new Error('世界设定条目修改须为列表。'); e.fieldErrors = [e.message]; throw e; }
     for (const item of patch.entries) {
       patchObject(item, '世界设定条目修改格式无效。');
-      const entry = entries.find(row => row.id === item.id);
-      if (!entry) { const e = new Error('找不到要修改的世界设定条目。'); e.fieldErrors = [e.message]; throw e; }
+      let entry = entries.find(row => row.id === item.id);
+      if (!entry) {
+        if (item.create !== true) { const e = new Error('找不到要修改的世界设定条目。'); e.fieldErrors = [e.message]; throw e; }
+        rejectKeys(item, ['id', 'group', 'name', 'label', 'description', 'character', 'create'], '世界设定条目');
+        const group = patchText(item.group ?? '世界观', '设定分组', { max: 20 });
+        entry = { id: 'entry-' + id(), group, name: patchText(item.name, '设定条目名称', { max: 80 }), label: patchText(item.label ?? '', '设定条目标签', { allowEmpty: true, max: 60 }), description: patchText(item.description ?? '', '设定条目描述', { allowEmpty: true, max: 2000 }) };
+        if (group === '人物') entry.character = { anchor: '', voice: '', arc: '' };
+        entries.push(entry);
+        if (item.character !== undefined) {
+          patchObject(item.character, '人物细节修改格式无效。');
+          rejectKeys(item.character, ['anchor', 'voice', 'arc'], '人物细节');
+          entry.character = {
+            anchor: Object.hasOwn(item.character, 'anchor') ? patchText(item.character.anchor, '长期人设', { allowEmpty: true, max: 300 }) : '',
+            voice: Object.hasOwn(item.character, 'voice') ? patchText(item.character.voice, '台词声线', { allowEmpty: true, max: 240 }) : '',
+            arc: Object.hasOwn(item.character, 'arc') ? patchText(item.character.arc, '允许变化与触发条件', { allowEmpty: true, max: 300 }) : '',
+          };
+        }
+        continue;
+      }
       rejectKeys(item, ['id', 'name', 'label', 'description', 'character'], '世界设定条目');
       if (Object.hasOwn(item, 'name')) entry.name = patchText(item.name, '设定条目名称', { max: 80 });
       if (Object.hasOwn(item, 'label')) entry.label = patchText(item.label, '设定条目标签', { allowEmpty: true, max: 60 });
@@ -807,7 +904,14 @@ function patchWorld(work, patch) {
     for (const item of patch.relations) {
       patchObject(item, '人物关系修改格式无效。');
       const relation = relations.find(row => row.id === item.id);
-      if (!relation) { const e = new Error('找不到要修改的人物关系。'); e.fieldErrors = [e.message]; throw e; }
+      if (!relation) {
+        if (item.create !== true) { const e = new Error('找不到要修改的人物关系。'); e.fieldErrors = [e.message]; throw e; }
+        rejectKeys(item, ['id', 'from', 'to', 'label', 'description', 'create'], '人物关系');
+        const from = patchText(item.from, '关系起点', { max: 80 }), to = patchText(item.to, '关系终点', { max: 80 });
+        if (from === to) { const e = new Error('关系的两个端点不能相同。'); e.fieldErrors = [e.message]; throw e; }
+        relations.push({ id: 'relation-' + id(), from, to, label: patchText(item.label, '关系名称', { max: 60 }), description: patchText(item.description ?? '', '关系详情', { allowEmpty: true, max: 2000 }) });
+        continue;
+      }
       rejectKeys(item, ['id', 'label', 'description'], '人物关系');
       if (Object.hasOwn(item, 'label')) relation.label = patchText(item.label, '关系名称', { max: 60 });
       if (Object.hasOwn(item, 'description')) relation.description = patchText(item.description, '关系详情', { allowEmpty: true, max: 2000 });
@@ -816,7 +920,7 @@ function patchWorld(work, patch) {
 }
 function patchTimeline(work, patch) {
   patchObject(patch, '事件与伏笔修改格式无效。');
-  if (!work.timeline) { const e = new Error('事件与伏笔尚未生成，暂时不能编辑。'); e.fieldErrors = [e.message]; throw e; }
+  work.timeline ??= { events: [], threads: [] };
   rejectKeys(patch, ['events', 'threads'], '事件与伏笔');
   const events = work.timeline.events ??= [], threads = work.timeline.threads ??= [];
   if (patch.events !== undefined) {
@@ -839,10 +943,15 @@ function patchTimeline(work, patch) {
     if (!Array.isArray(patch.threads)) { const e = new Error('伏笔修改须为列表。'); e.fieldErrors = [e.message]; throw e; }
     for (const item of patch.threads) {
       patchObject(item, '伏笔修改格式无效。');
-      const thread = threads.find(row => row.id === item.id);
-      if (!thread) { const e = new Error('找不到要修改的伏笔。'); e.fieldErrors = [e.message]; throw e; }
-      rejectKeys(item, ['id', 'title', 'clue', 'secret', 'closureIntent', 'payoffId'], '伏笔');
+      let thread = threads.find(row => row.id === item.id);
+      if (!thread) {
+        if (item.create !== true) { const e = new Error('找不到要修改的伏笔。'); e.fieldErrors = [e.message]; throw e; }
+        rejectKeys(item, ['id', 'title', 'clue', 'secret', 'closureIntent', 'setupId', 'payoffId', 'create'], '伏笔');
+        thread = { id: 'thread-' + id(), title: '', clue: '', secret: '', closureIntent: 'carry', setupId: '', payoffId: '' };
+        threads.push(thread);
+      } else rejectKeys(item, ['id', 'title', 'clue', 'secret', 'closureIntent', 'setupId', 'payoffId'], '伏笔');
       if (Object.hasOwn(item, 'title')) thread.title = patchText(item.title, '伏笔标题', { max: 100 });
+      if (Object.hasOwn(item, 'setupId')) thread.setupId = patchText(item.setupId ?? '', '埋设章节', { allowEmpty: true, max: 80 });
       if (Object.hasOwn(item, 'clue')) thread.clue = patchText(item.clue, '伏笔线索', { max: 2000 });
       if (Object.hasOwn(item, 'secret')) thread.secret = patchText(item.secret, '伏笔真相', { max: 2000 });
       if (Object.hasOwn(item, 'closureIntent')) {
@@ -914,13 +1023,19 @@ function patchSegments(work, patch) {
   }
 }
 function patchOutlines(work, patch) {
-  if (!Array.isArray(work.outlines) || !work.outlines.length) { const e = new Error('每章写作安排尚未生成，暂时不能编辑。'); e.fieldErrors = [e.message]; throw e; }
   if (!Array.isArray(patch)) { const e = new Error('每章写作安排修改须为列表。'); e.fieldErrors = [e.message]; throw e; }
+  const chapters = work._chapters ?? [];
   for (const item of patch) {
     patchObject(item, '每章写作安排修改格式无效。');
-    const outline = work.outlines.find(row => row.id === item.id);
-    if (!outline) { const e = new Error('找不到要修改的章节安排。'); e.fieldErrors = [e.message]; throw e; }
-    rejectKeys(item, ['id', 'title', 'beat', 'writingBrief', 'mustDeliver', 'hold', 'actions', 'povId', 'placeId', 'referenceIds', 'threadIds'], '每章写作安排');
+    let outline = list(work.outlines).find(row => row.id === item.id);
+    if (!outline) {
+      const at = chapters.findIndex(chapter => chapter.id === item.id);
+      if (at < 0) { const e = new Error('找不到要修改的章节安排。'); e.fieldErrors = [e.message]; throw e; }
+      work.outlineEdits ??= {};
+      outline = work.outlineEdits[item.id] ??= { id: item.id };
+      if (!Array.isArray(work.outlines)) work.outlines = [];
+    }
+    rejectKeys(item, ['id', 'title', 'beat', 'writingBrief', 'mustDeliver', 'hold', 'actions', 'povId', 'placeId', 'referenceIds', 'threadIds', 'day'], '每章写作安排');
     for (const [key, label, max] of [['title', '章节标题', 100], ['beat', '本章剧情', 2000], ['writingBrief', '写作提示', 2000], ['mustDeliver', '本章重点', 1000], ['hold', '先不揭示', 1000]]) {
       if (Object.hasOwn(item, key)) outline[key] = patchText(item[key], label, { allowEmpty: true, max });
     }
@@ -946,12 +1061,15 @@ function patchOutlines(work, patch) {
   }
 }
 function applyWorkPatch(work, patch, book) {
-  if (patch.story !== undefined) patchStory(work, patch.story);
-  if (patch.world !== undefined) patchWorld(work, patch.world);
-  if (patch.timeline !== undefined) patchTimeline(work, patch.timeline);
-  if (patch.volumes !== undefined) patchVolumes(work, patch.volumes);
-  if (patch.segments !== undefined) patchSegments(work, patch.segments);
-  if (patch.outlines !== undefined) patchOutlines(work, patch.outlines);
+  work._chapters = book.chapters;
+  try {
+    if (patch.story !== undefined) patchStory(work, patch.story);
+    if (patch.world !== undefined) patchWorld(work, patch.world);
+    if (patch.timeline !== undefined) patchTimeline(work, patch.timeline);
+    if (patch.volumes !== undefined) patchVolumes(work, patch.volumes);
+    if (patch.segments !== undefined) patchSegments(work, patch.segments);
+    if (patch.outlines !== undefined) patchOutlines(work, patch.outlines);
+  } finally { delete work._chapters; }
 }
 
 function syncState(current, next) {
@@ -996,11 +1114,12 @@ export function updatePreparation(book, patch) {
   let summary = { applied: false, planVersion: p.planVersion, affected: [] };
   if (!migrationOnly && (workPatch || patch.book !== undefined)) {
     const hadWork = Boolean(p.pendingPlan || p.plan);
-    if (hadWork) {
+    if (hadWork || workPatch) {
       const work = workForEdit(target);
       work.id ??= id();
       work.basePlanVersion = p.planVersion;
       work.status = 'draft';
+      work.manual = true;
       for (const kind of ['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']) {
         if (patch[kind] !== undefined && work[kind] === undefined && p.plan?.[kind] !== undefined) work[kind] = structuredClone(p.plan[kind]);
       }
@@ -1008,7 +1127,8 @@ export function updatePreparation(book, patch) {
       work.basis = formalBasis(target);
       p.pendingPlan = work;
       const complete = preparationComplete(target, work);
-      const errors = validatePreparationWork(target, work, { complete });
+      const errors = validateManualPreparationWork(target, work);
+      if (complete && !(Array.isArray(work.outlines) && work.outlines.length === target.chapters.length && work.outlines.every((row, i) => row?.id === target.chapters[i].id))) errors.push('每章写作安排须覆盖全部章节。');
       // 重新校验未通过时回滚：校验前只改工作副本，不在作品对象上留下半有效状态。
       if (errors.length) { const error = new Error(errors.join('；')); error.fieldErrors = errors; throw error; }
       if (complete) {

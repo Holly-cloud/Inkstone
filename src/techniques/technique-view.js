@@ -57,7 +57,7 @@ export function techniqueCardsWorkspace(tech, vm) {
   }).join('') : '<p class="empty">还没有技法卡。可以从范本提取草稿卡，也可以新建手工卡。</p>';
   const editing = vm.editingCard;
   const d = vm.cardDraft ?? {};
-  const editForm = editing ? `<form class="technique-form" onsubmit="return false">
+  const editForm = editing ? `<form class="technique-form">
     <h3>${editing.id === 'new' ? '新建手工卡' : '编辑技法卡'}</h3>
     <div class="technique-grid">${input('名称（必填，≤40 字）', 'card-title', d.title, 'required maxlength="40"')}${input('类型（必填，≤20 字）', 'card-type', d.type, 'required maxlength="20"')}${input('标签（逗号分隔）', 'card-tags', d.tags, 'maxlength="200"')}<label>粒度<select name="card-scope">${Object.entries(SCOPE_LABELS).map(([value, label]) => `<option value="${value}"${d.scope === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>
     ${area('期待建立 expectation', 'card-expectation', d.expectation)}${area('铺垫 setup', 'card-setup', d.setup)}${area('压力推进 pressure', 'card-pressure', d.pressure)}${input('情绪几拍（逗号分隔）', 'card-emotion', d.emotion)}${area('触发条件 trigger', 'card-trigger', d.trigger)}${area('兑现方式 payoff', 'card-payoff', d.payoff)}${area('可见变化 change', 'card-change', d.change)}${area('后续钩子 hook', 'card-hook', d.hook)}${input('节奏比例（整数逗号分隔）', 'card-rhythm', d.rhythm)}${input('建议篇幅 lengthHint', 'card-lengthHint', d.lengthHint, 'maxlength="60"')}${area('可迁移公式 formula（不含具体专名）', 'card-formula', d.formula)}${area('禁用照搬清单 avoid（逗号分隔，仅本机比对，不发模型）', 'card-avoid', d.avoid)}

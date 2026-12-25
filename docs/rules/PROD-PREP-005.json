@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-PREP-005",
+  "title": "六组写作准备资料均可手动写入与修改",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-PREP-005"
+  },
+  "sources": [
+    "src/project/formal-production.js",
+    "src/project/workbench-view.js",
+    "src/project/writing-workbench.js",
+    "src/workspace/workbench.js",
+    "src/story-library/library-view.js",
+    "src/writing-rules/rules-editor.js",
+    "src/writing-rules/rules-ui.js",
+    "src/writing-rules/rules-model.mjs",
+    "src/writing-rules/rules-view.js",
+    "src/techniques/technique-editor.js",
+    "src/techniques/technique-view.js"
+  ],
+  "tests": [
+    "tests/manual-prep-edit.test.mjs",
+    "tests/preparation-edit.test.mjs",
+    "tests/rules-model.test.mjs",
+    "tests/rules-provider.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/body-empty-title-e2e.mjs",
+    "tests/e2e/writing-workbench-e2e.mjs",
+    "tests/e2e/rules-e2e.mjs",
+    "tests/e2e/trial-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "AGENTS.md",
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-25-prep-manual-edit-all-groups.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-25",
+  "reviewedHashes": {
+    "AGENTS.md": "759af9644eb8053b14fa5eb7d8ca6929039d805765dbc07e0a0311ace15dc451",
+    "docs/decisions/DEC-2026-12-25-prep-manual-edit-all-groups.md": "ac0b2230725fbd59c8dd12eabfffeaa6b5ee96dfdd2ac9cbf93d0cbd26cc379b",
+    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "src/project/formal-production.js": "ceeba91274c1bcc417ce0f1a12a74cd1521aac9c9f6c3dc0c8d66faf80057984",
+    "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
+    "src/project/writing-workbench.js": "83a288e3d6a5366ed01b9c8248ae2f36a1072ca193fe0accb16c93c54637edd0",
+    "src/story-library/library-view.js": "a053fb9ef57f1fc4cd414ed0fde89f4a6fd9d1a2e6955a93ca8a6e48b83ca6d8",
+    "src/techniques/technique-editor.js": "1a5a300be9f746dbd080adda68a80c1da1808d5fadf141538d0628682bf3b866",
+    "src/techniques/technique-view.js": "a96b3cfd9c30ff393d67901f1a20a0e4fa7abb84b50370fad8cc327471fbd7ae",
+    "src/workspace/workbench.js": "0e6d84ff0fb154cc64cd226e04396b74ad4e9241fb55508de8fbe13b81527075",
+    "src/writing-rules/rules-editor.js": "d2016b3998b63a9eb7f47b5b910319d5596080293e273a1ed4502bda7f16e717",
+    "src/writing-rules/rules-model.mjs": "50258703799eddf14ec7e23b161260ae2e9efb5caf0499719085c6beba1d5fdd",
+    "src/writing-rules/rules-ui.js": "51a58d7084558ccf053af6fee41089913a94b40b114be283216d84bd77ada3f4",
+    "src/writing-rules/rules-view.js": "4f43932e14e3445a8c842ce7b5c02a11846b93ceb117c9ba097f344d59103b44",
+    "tests/e2e/body-empty-title-e2e.mjs": "b70f904ec42ce4676896360d69c6fb05b9ab84917bd6be1c9a16c4953313315d",
+    "tests/e2e/rules-e2e.mjs": "c2bd5d8339579450572b20b6812f9c69c2425775fa4c7c9e7e1068655e7a378c",
+    "tests/e2e/trial-e2e.mjs": "df62dfccf37015adfdb2a55289b88f42f9d524546b01ed025bdb07c29fb71973",
+    "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
+    "tests/manual-prep-edit.test.mjs": "5892627691b6982db5cecf916d3aa6310a0ed5c2d413b25e365a092fec1a3b08",
+    "tests/preparation-edit.test.mjs": "eadbaecc32cda3436b53612975c39f5bfe3c7f1d62ef331073028b59a100e9b9",
+    "tests/rules-model.test.mjs": "d85319d27aefd2b6cceaf5b869f5e156831e1816f61419242483f2ef8b55b01c",
+    "tests/rules-provider.test.mjs": "c6873f3f7bb7cdc7d963c33a846850a7e9a38d9cf6cda58643a01c1be5b5a181"
+  },
+  "reviewNote": "已补齐六组手动编辑缺口：写作规则可直接手写新增/编辑/启停/删除并离线保存，补充参考入口直接打开手工技法卡；更新决定、基线、设计规范与规则元数据，单测/E2E 通过"
+}
