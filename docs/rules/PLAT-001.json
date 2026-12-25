@@ -32,9 +32,9 @@
     "docs/macOS版本可行性规划.md": "9023fdb66cffd1f511f4ec02bb9a7d0cfe3ee67ab9443ddf52e295ba23df4eef",
     "src/desktop/platform/darwin.mjs": "adb72b18cfc19c1bf1fe0e1698d0d78361628f3867641bf603ba53b5d191efaa",
     "src/desktop/platform/index.mjs": "591e4f93e18932c4d94cc6f6776181f2a9978ac32ac77fa79d7a89d153555e2e",
-    "tests/build-config.test.mjs": "e6ceae1a61babe17389537ffe1442885cf9a79d29b9e3cf03d5a7c070ab2f32d",
+    "tests/build-config.test.mjs": "4bb7f87358bcff16012563086ea2cc8c19ccd2164d0faf8e333f9f2c7967d66b",
     "tests/platform-lifecycle.test.mjs": "52e801a0548fa062e26bf48d1d03e8197abca1eff5ae87140ee6f3dea86e72be",
     "tests/platform.test.mjs": "2ce4486bc12bca4e6fe3453e7291bf67c7f7c57f7a34ce1242ae9f3b0fbeba74"
   },
-  "reviewNote": "版本号升至 0.4.0：产品基线 PLAT-001 与 AGENTS.md 发布口径同步为 0.4.x，README 安装包文件名与 macOS 规划版本表同步；发布约定与平台行为未变，规则仍成立"
+  "reviewNote": "仅新增 macOS arm64 DMG 的 GitHub Actions 构建工作流（密钥来自仓库 Secret、只上传 artifact 不建 Release）并在发布说明补充 CI 构建段落与构建配置测试；平台行为与发布口径未变，规则仍成立"
 }

@@ -1,0 +1,39 @@
+name: macOS DMG (arm64)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-mac-arm64:
+    runs-on: macos-14
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: 写入内置密钥（来自仓库 Secret BUILTIN_KEY_JSON）
+        env:
+          BUILTIN_KEY_JSON: ${{ secrets.BUILTIN_KEY_JSON }}
+        run: |
+          if [ -z "$BUILTIN_KEY_JSON" ]; then
+            echo "::error::缺少仓库 Secret BUILTIN_KEY_JSON：在仓库 Settings → Secrets and variables → Actions 新建该 Secret，值为本机 builtin-key.json 的完整 JSON 内容。"
+            exit 1
+          fi
+          printf '%s' "$BUILTIN_KEY_JSON" > builtin-key.json
+          node -e "JSON.parse(require('node:fs').readFileSync('builtin-key.json','utf8'))" || { echo "::error::BUILTIN_KEY_JSON 不是合法 JSON。"; exit 1; }
+      - run: npm ci
+      - run: npm run dist:mac -- --arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inkstone-mac-arm64-dmg
+          path: dist/Inkstone-*-mac-arm64.dmg
+          if-no-files-found: error

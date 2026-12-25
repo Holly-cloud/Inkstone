@@ -77,6 +77,24 @@ test('Mac 内部版配置：未签名/ad-hoc、默认仅 dmg、无公证/entitle
   assert.equal(pkg.scripts['dist:mac'], 'node tools/build/check-builtin-key.mjs && install-electron && electron-builder --mac');
 });
 
+test('macOS arm64 CI 工作流：tag/手动触发、密钥只来自 Secret、只上传 artifact 不建 Release', () => {
+  const workflowPath = join(root, '.github/workflows/macos-dmg.yml');
+  assert.equal(existsSync(workflowPath), true, '缺少 macOS 构建工作流');
+  const workflow = readFileSync(workflowPath, 'utf8');
+  assert.match(workflow, /tags:\s*\r?\n\s*- 'v\*'/u, 'tag v* 触发');
+  assert.ok(workflow.includes('workflow_dispatch:'), '支持手动触发');
+  assert.match(workflow, /runs-on: macos-/u, '使用 macOS runner');
+  assert.ok(workflow.includes('secrets.BUILTIN_KEY_JSON'), '密钥来自仓库 Secret BUILTIN_KEY_JSON');
+  assert.ok(workflow.includes('npm ci'), '按 lockfile 安装');
+  assert.ok(workflow.includes('npm run dist:mac -- --arm64'), '只构建 arm64 DMG');
+  assert.ok(workflow.includes('actions/upload-artifact@v4'), '上传 DMG 为 artifact');
+  assert.ok(workflow.includes('dist/Inkstone-*-mac-arm64.dmg'), 'artifact 匹配 DMG 文件名');
+  assert.ok(workflow.includes('if [ -z "$BUILTIN_KEY_JSON" ]'), 'Secret 缺失时明确失败');
+  assert.equal(workflow.includes('gh release'), false, '不创建 GitHub Release');
+  assert.equal(workflow.includes('softprops/action-gh-release'), false, '不创建 GitHub Release');
+  assert.equal(workflow.includes('sk-'), false, '工作流不包含任何密钥值');
+});
+
 test('更新/发布工具保持 Windows 旧客户端兼容、支持 Mac DMG，且未新增依赖', () => {
   const makeLatest = readFileSync(join(root, 'tools/release/make-latest.mjs'), 'utf8');
   assert.ok(makeLatest.includes("'Inkstone-Setup-' + version + '-x64.exe'"), '发布清单仍匹配 Windows exe 文件名');
