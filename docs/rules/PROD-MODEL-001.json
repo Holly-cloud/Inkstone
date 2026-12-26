@@ -25,9 +25,9 @@
   "decisionRef": "docs/decisions/DEC-2026-12-23-model-settings-reset-default.md",
   "supersededBy": null,
   "reviewAfterDays": 90,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
-    "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
+    "README.md": "58d6dba54dc6d165ebfa2c8114116edad6e5c838b1c29613c52edbc2977b94aa",
     "docs/decisions/DEC-2026-12-23-model-settings-reset-default.md": "1312c6dcab0026cccd14e4fb1abaf9496d925dfe1e29ad47d0bb80020231ac36",
     "src/model-access/reset.mjs": "af71197253737611dceb705a31c7a4c3740480a0e9ef628e78ff66eb8d2863eb",
     "tests/e2e/model-reset-e2e.mjs": "7e4193e78d8ce1819d09849c90a4e19c8798a1b6173822d999652925393ba58f",
@@ -35,5 +35,5 @@
     "tests/model-reset.test.mjs": "1e89b19899585f4233baaf1bcbb06a96b480a4ce619ad8185e341dae98febe10",
     "tools/model-lines-manager/store.mjs": "63e6b01f93273555b66c2d355236fc2078a94e3270c6825cb17835c1a1cbaaab"
   },
-  "reviewNote": "README.md 仅同步 0.4.1 安装包文件名（发布口径），规则未变，仍成立"
+  "reviewNote": "README.md 仅同步 0.4.2 安装包文件名（发布口径），规则未变，仍成立"
 }

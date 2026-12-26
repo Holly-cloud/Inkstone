@@ -35,7 +35,7 @@
   "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
-    "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
+    "README.md": "58d6dba54dc6d165ebfa2c8114116edad6e5c838b1c29613c52edbc2977b94aa",
     "docs/decisions/DEC-2026-12-24-body-always-editable.md": "5dac917d31718272509ae10cf0248db69d4f8554dc6102e042eb4c22e74be78d",
     "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
     "src/manuscript/manuscript-view.js": "72393f42b746d55af61fc69b385fbd5bb867b071182fd9d10ace797d5b4c67e3",
@@ -49,5 +49,5 @@
     "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
     "tests/workspace-layout.test.mjs": "c8347207aa6604249156fb7db4f9b67a94f5f0d0a228ed25a3ebc6976ccc0036"
   },
-  "reviewNote": "正文始终可编辑与改稿入口未改，workbench-view/样式仅调整展开态缩略区与文案；body-paper E2E 通过"
+  "reviewNote": "README.md 仅同步 0.4.2 安装包文件名（发布口径），规则未变，仍成立"
 }

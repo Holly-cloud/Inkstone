@@ -43,7 +43,7 @@
   "reviewAfterDays": 60,
   "reviewedAt": "2026-12-26",
   "reviewedHashes": {
-    "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
+    "README.md": "58d6dba54dc6d165ebfa2c8114116edad6e5c838b1c29613c52edbc2977b94aa",
     "docs/decisions/DEC-2026-12-25-mac-in-app-update.md": "a63a31bbb77788f8b8b627051bd39dc4f62d3b3511e97ff3538877b59f0cc712",
     "docs/macOS版本可行性规划.md": "9023fdb66cffd1f511f4ec02bb9a7d0cfe3ee67ab9443ddf52e295ba23df4eef",
     "docs/发布更新说明.md": "0d7ea62e4b67c85904a453d4a0975eaaef4da348d3dc1a24e191b8b6cc706898",
@@ -67,5 +67,5 @@
     "tools/release/make-latest.mjs": "5d7b18444ecc4cd12298fdfa960239c155bf7b9924bc61f76177e121919cbb7f",
     "tools/release/publish-cnb.mjs": "d4b9945fa8d0e3c8b15d3e0757ba882bbf549d8b0a8cd1d360c577ff274b3d2d"
   },
-  "reviewNote": "仅在 workbench.js 增加目录折叠动作，未改更新清单/下载/安装逻辑；规则仍成立"
+  "reviewNote": "README.md 仅同步 0.4.2 安装包文件名（发布口径），规则未变，仍成立"
 }

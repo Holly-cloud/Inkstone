@@ -39,7 +39,7 @@
   function footerConfig() {
     if (!state) return { meta: '', actions: [] };
     const size = state.sizeText || '326 MB';
-    const version = state.version || '0.4.1';
+    const version = state.version || '0.4.2';
     if (state.page === 'welcome') {
       return {
         meta: '版本 ' + version + ' · 约需 ' + size + ' 空间',
