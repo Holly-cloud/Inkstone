@@ -228,10 +228,12 @@ function contentFor(book, drawer, ctx) {
     const entry = entries.find((row) => row.id === drawer.entryId);
     if (!entry) return { eyebrow: '生成结果 · 人物与世界设定', title: '条目详情', html: '<p class="prep-drawer-lead">找不到这个条目。</p>' };
     const extra = [entry.character?.anchor, entry.character?.voice, entry.character?.arc].some(Boolean);
+    const aliases = Array.isArray(entry.aliases) ? entry.aliases.map((item) => display(item)).filter(Boolean) : [];
     return {
       eyebrow: '生成结果 · 人物与世界设定 · ' + (entry.group || '其他'),
       title: display(entry.name || '未命名条目'),
       html: dcard('设定说明', '<p>' + escape(display(entry.description ?? '')) + '</p>')
+        + (aliases.length ? dcard('别名', '<p>' + escape(aliases.join('、')) + '</p>') : '')
         + (extra ? dcard('人物细节', kv([['行事习惯', escape(display(entry.character?.anchor ?? ''))], ['说话方式', escape(display(entry.character?.voice ?? ''))], ['成长变化', escape(display(entry.character?.arc ?? ''))]])) : '')
         + '<div class="prep-footer">' + editBtn('world-entry', { entryId: entry.id }) + '</div>'
     };

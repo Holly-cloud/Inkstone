@@ -248,25 +248,23 @@ try {
   // ── 过期态：琥珀提示条与「安排AI重读」在头部下方、纸外；标题旁徽标 ──
   await openChapter(1, '过期的一章');
   await page.waitForSelector('.wb-alert.is-stale');
-  assert.match(await page.locator('.wb-alert.is-stale').innerText(), /这章的正文被修改了，建议让AI重读这一章以了解新设定。/);
-  assert.equal(await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).isVisible(), true);
+  assert.match(await page.locator('.wb-alert.is-stale').innerText(), /这章的正文被修改了，点这里或顶部「AI 重读」了解新设定。/);
+  assert.equal(await page.locator('.wb-alert.is-stale').getAttribute('data-action'), 'prep-reread');
+  assert.equal(await page.locator('.topbar [data-action="prep-reread"]').isVisible(), true, '顶栏纸外统一 AI 重读按钮');
   assert.match(await page.locator('.wb-body-title-row').innerText(), /需 AI 重读/);
   for (const [width, height] of [[1920, 1080], [1424, 921]]) {
     await setSize(width, height);
     const staleGeo = await page.evaluate(() => {
       const r = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
       const alert = r('.wb-alert.is-stale'), head = r('.wb-body-head'), tools = r('.wb-body-tools'), paper = r('.paper'), ws = r('.paper-workspace');
-      const button = document.querySelector('.wb-alert.is-stale .wb-reextract')?.getBoundingClientRect() ?? null;
       const style = document.querySelector('.wb-alert.is-stale') ? getComputedStyle(document.querySelector('.wb-alert.is-stale')) : null;
-      return { alert: alert && { top: alert.top, bottom: alert.bottom, left: alert.left, right: alert.right }, head, tools, paper, ws, button: button && { top: button.top, bottom: button.bottom, right: button.right }, bg: style?.backgroundColor, color: style?.color, buttonBg: document.querySelector('.wb-alert.is-stale .wb-reextract') ? getComputedStyle(document.querySelector('.wb-alert.is-stale .wb-reextract')).backgroundColor : '' };
+      return { alert: alert && { top: alert.top, bottom: alert.bottom, left: alert.left, right: alert.right }, head, tools, paper, ws, bg: style?.backgroundColor, color: style?.color };
     });
     assert.ok(staleGeo.alert && staleGeo.alert.top >= staleGeo.head.bottom - 1 && staleGeo.alert.bottom <= staleGeo.tools.top + 1, width + ' 过期提示条位于头部正下方、工具条之上 ' + JSON.stringify(staleGeo));
     assert.ok(staleGeo.tools.bottom <= staleGeo.ws.top + 1 && staleGeo.alert.bottom <= staleGeo.paper.top, width + ' 过期提示条在纸外与滚动区外');
-    assert.ok(staleGeo.button && staleGeo.button.right <= staleGeo.alert.right + 1 && staleGeo.button.bottom <= staleGeo.alert.bottom + 1, width + ' 安排AI重读按钮完整可见');
-    assert.equal(staleGeo.bg, 'rgb(251, 241, 226)', width + ' 琥珀色提示条底色');
-    assert.equal(staleGeo.buttonBg, 'rgb(122, 87, 41)', width + ' 安排AI重读深琥珀实心按钮');
-    assert.equal(await page.locator('.paper .wb-alert, .paper [data-action="review-reextract"], .paper .review-notice').count(), 0, width + ' 过期提示与按钮不在纸内');
-    assert.equal(await page.locator('.wb-alert.is-stale .wb-reextract').isDisabled(), false, width + ' 安排AI重读可点');
+    assert.equal(staleGeo.bg, 'rgb(255, 242, 222)', width + ' 语义警告提示条底色');
+    assert.equal(await page.locator('.paper .wb-alert, .paper [data-action="review-reextract"], .paper [data-action="prep-reread"], .paper .review-notice').count(), 0, width + ' 过期提示与按钮不在纸内');
+    assert.equal(await page.locator('.topbar [data-action="prep-reread"]').isEnabled(), true, width + ' 顶栏 AI 重读可点');
     await page.waitForTimeout(100);
     await shot('body-stale-' + width + 'x' + height + '.png');
   }

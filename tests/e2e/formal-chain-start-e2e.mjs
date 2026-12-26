@@ -269,7 +269,7 @@ test('60 章新建先停在准备度，主动启动后自动应用', { timeout: 
     await page.waitForFunction(() => innerWidth === 1424 && innerHeight === 921);
     await closeWorkbenchDrawer(page);
     if ((await page.locator('.wb').getAttribute('data-wb-mode')) === 'prep') {
-      await page.locator('.wb-back').click();
+      await page.locator('.wb-thumb-back').click();
       await page.waitForFunction(() => document.querySelector('.wb')?.dataset.wbMode === 'body');
       await page.waitForTimeout(360);
     }

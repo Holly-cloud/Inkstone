@@ -21,7 +21,8 @@
   "e2e": [
     "tests/e2e/body-always-editable-e2e.mjs",
     "tests/e2e/body-paper-e2e.mjs",
-    "tests/e2e/body-ai-revise-e2e.mjs"
+    "tests/e2e/body-ai-revise-e2e.mjs",
+    "tests/e2e/supplement-prep-e2e.mjs"
   ],
   "relatedDocs": [
     "AGENTS.md",
@@ -31,21 +32,22 @@
   "decisionRef": "docs/decisions/DEC-2026-12-24-body-always-editable.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
     "docs/decisions/DEC-2026-12-24-body-always-editable.md": "5dac917d31718272509ae10cf0248db69d4f8554dc6102e042eb4c22e74be78d",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
-    "src/manuscript/manuscript-view.js": "1a546f07c1d0f55e8b136b5cc69d7d8a0f41db311954d08882de0aa7746e0a09",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/manuscript/manuscript-view.js": "72393f42b746d55af61fc69b385fbd5bb867b071182fd9d10ace797d5b4c67e3",
     "src/manuscript/review-wave.js": "a9040e1f690af8c1483ecc2395073ae54598d6e695d537eeddef7f8639c1da20",
-    "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
+    "src/project/workbench-view.js": "5fb9fddd8e178c37fc66bedb4d170245e347bf8e78a322526bba51d3c1ac9165",
     "src/review/review-view.js": "bd1525af85ff4c96142decc7297f924f67753e71bb230cb1adcbf5c48b39d5b0",
     "src/workspace/ui/patterns/review-mode.css": "055af459bd10d3055f660f62f78ff3b200d83868bec9ca54c30e91ada03e4a7c",
     "tests/e2e/body-ai-revise-e2e.mjs": "35d8b6aece182bd508ab3faafcd567f303462ebab71f74d51b66ccb940f43849",
     "tests/e2e/body-always-editable-e2e.mjs": "a57e27870ffca9d6f020cfd68e7fcdb4233e481ada567440b871996cfe3743ab",
-    "tests/e2e/body-paper-e2e.mjs": "dcfe8ceb4707cdd850a86017faf041a975853da6bdcf91e3c593b677b1661859",
-    "tests/workspace-layout.test.mjs": "8c345a2651e4a8481874cee78caf1762db01770e03ea167a404850c3d04d3f10"
+    "tests/e2e/body-paper-e2e.mjs": "e0bdacbed63744c86ab652395d7168b7911f542d4dc6c1421f91f526025770d5",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
+    "tests/workspace-layout.test.mjs": "c8347207aa6604249156fb7db4f9b67a94f5f0d0a228ed25a3ebc6976ccc0036"
   },
-  "reviewNote": "新增按天记录规则，不改变该规则行为"
+  "reviewNote": "正文始终可编辑与改稿入口未改，workbench-view/样式仅调整展开态缩略区与文案；body-paper E2E 通过"
 }

@@ -97,7 +97,7 @@ try {
   assert.equal(failed.production.writingBatch.cursor, 1);
   const failedText = await page.getByRole('complementary', { name: '写作控制台' }).innerText();
   assert.match(failedText, /正文已自动写入，但提取事实与角色状态未完成/u);
-  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).waitFor();
+  await page.locator('.wb-alert.is-stale').waitFor();
   await page.screenshot({ path: join(artifacts, 'formal-resume-extract-failed-1424x921.png'), animations: 'disabled' });
   await stop();
 
@@ -105,8 +105,11 @@ try {
   await openHomeProject(page, '断点续提取验收');
   await page.locator('.nav [data-value="workbench"]').click();
   await bodyIncludes(page, '他收起账本，转身往外走。');
-  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).click();
+  await page.locator('.topbar [data-action="prep-reread"]').click();
   const done = await until('重试提取并写入资料', (book) => book.chapters[0].confirmedHandoff?.revision === book.chapters[0].version && Boolean(book.chapters[0].body));
+  await page.locator('.prep-upd-overlay').waitFor();
+  await page.locator('.prep-upd-close').click();
+  await page.locator('.prep-upd-overlay').waitFor({ state: 'detached' });
   assert.equal(done.production.writingBatch.usedCalls, 4, '手动重新提取不再额外消耗批次生成额度');
   assert.equal(done.production.writingBatch.extraction, undefined);
   assert.equal(Object.hasOwn(done.chapters[0], 'pendingDraft'), false);

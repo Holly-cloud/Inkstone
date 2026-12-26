@@ -172,7 +172,7 @@ test('已有正文渐进式入口、TXT 导入/编码/错误态、直接输入�
     assert.match(await page.locator('#create-material-text').getAttribute('placeholder'), /输入后点「让 AI 识别章节」/u);
     await page.fill('#create-material-text', manuscript);
     await page.waitForTimeout(80);
-    assert.match(await page.locator('[data-mi-stats]').innerText(), /已带入 \d+ 字 · \d+ 字节.*上限 256 KiB/u);
+    assert.match(await page.locator('[data-mi-stats]').innerText(), /已带入 \d+ 字 · \d+ 字节.*上限 1 MiB/u);
     assert.equal(await page.locator('[data-mi-action="request-clear"]').isVisible(), true);
     await shot(page, '02-input-idle.png');
     // 清空前确认
@@ -209,9 +209,9 @@ test('已有正文渐进式入口、TXT 导入/编码/错误态、直接输入�
     await page.locator('.mi-file-card').filter({ hasText: '旧稿.docx' }).waitFor();
     assert.match(await page.locator('.mi-alert').first().innerText(), /只支持 \.txt 纯文本文件/u);
     assert.match(await page.locator('.mi-file-card').innerText(), /未读取/u);
-    // 超 256 KiB
-    await page.locator('#create-file-input').setInputFiles({ name: '旧稿_全书.txt', mimeType: 'text/plain', buffer: Buffer.alloc(262145, 0x61) });
-    await page.locator('.mi-alert').filter({ hasText: '文件超过 256 KiB 上限' }).waitFor();
+    // 超 1 MiB
+    await page.locator('#create-file-input').setInputFiles({ name: '旧稿_全书.txt', mimeType: 'text/plain', buffer: Buffer.alloc(1048577, 0x61) });
+    await page.locator('.mi-alert').filter({ hasText: '文件超过 1 MiB 上限' }).waitFor();
     // 无 BOM UTF-16LE：自动识别失败，编码下拉重读恢复
     await page.locator('#create-file-input').setInputFiles({ name: '无BOM.txt', mimeType: 'text/plain', buffer: Buffer.from('第一章 来信\n林岚回到雾港。', 'utf16le') });
     await page.locator('[data-mi-encoding]').waitFor();
@@ -557,7 +557,7 @@ const cnNumText = (n) => {
 };
 const chaptersText = (count, body = '林岚继续追查旧案，沿着码头走向仓库。') => Array.from({ length: count }, (_, i) => '第' + cnNumText(i + 1) + '章 标题' + (i + 1) + '\n' + body + (i + 1)).join('\n\n');
 
-test('章号异常阻断与一键处理：重复/跳号/乱序/超出/写满/空章/全部排除/超过 64 KiB', { timeout: 300000 }, async () => {
+test('章号异常阻断与一键处理：重复/跳号/乱序/超出/写满/空章/全部排除/长正文续写', { timeout: 300000 }, async () => {
   const temp = trialTemp(root, 'intake-issues-');
   let launched;
   try {
@@ -638,21 +638,21 @@ test('章号异常阻断与一键处理：重复/跳号/乱序/超出/写满/空
     assert.equal(await page.locator('[data-mi-action="issue-remove-empty"]').count(), 1);
     await page.locator('[data-mi-action="issue-remove-empty"]').click();
     assert.equal(await page.locator('.mi-alert[data-issue]').count(), 0);
-    // 超过 64 KiB → 改用范本参考
+    // 超过 64 KiB 且不超过 1 MiB → 不再阻断，改走长正文续写模式
     const huge = '第一章 大章一\n' + 'a'.repeat(30000) + '\n\n第二章 大章二\n' + 'b'.repeat(40000);
     await page.locator('[data-mi-action="change-intake"]').click();
     await page.locator('[data-mi-intake="input"]').click();
     await page.fill('#create-material-text', huge);
     await page.locator('[data-mi-action="run-ai"]').click();
     await page.locator('[data-mi-result]').waitFor();
-    assert.match(await page.locator('.mi-alert[data-issue="too-big"]').innerText(), /超过正文续写导入上限 64 KiB/u);
-    await shot(page, '16-too-big.png');
-    await page.locator('[data-mi-action="issue-to-reference"]').click();
-    assert.equal(await page.locator('[name="materialUsage"][value="reference"]').isChecked(), true);
-    assert.equal(await page.locator('[data-mi-ai]').count(), 0);
-    await page.getByRole('radio', { name: '正文续写', exact: true }).check();
-    await page.locator('[data-mi-action="run-ai"]').waitFor();
-    assert.equal(await page.locator('[data-mi-result]').count(), 0, '改用范本参考后再切回正文续写需重新识别');
+    assert.equal(await page.locator('.mi-alert[data-issue="too-big"]').count(), 0, '超过 64 KiB 不再拦截');
+    assert.equal(await page.locator('.mi-alert[data-issue]').count(), 0);
+    assert.match(await page.locator('[data-mi-long-body]').innerText(), /已写正文超过 64 KiB，将采用长正文续写模式/u);
+    await shot(page, '16-long-body.png');
+    await page.locator('[data-create-next]').click();
+    await page.locator('.step[data-step="info"]').waitFor();
+    await page.locator('[data-create-back]').click();
+    await page.locator('.step[data-step="material"]').waitFor();
     assert.deepEqual(errors, []);
     await closeDialogIfAny(page);
     await stopApp(app, { force: true });

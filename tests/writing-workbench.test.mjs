@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fs from 'node:fs';
 import { makeChapter } from '../src/chapters/chapter-model.js';
 import { buildPlannedHandoffs, formalWritingInput, writingInputSummary } from '../src/project/formal-writing.js';
 import { writingWorkbench, WORKBENCH_GROUPS } from '../src/project/writing-workbench.js';
@@ -83,6 +84,34 @@ test('写作台三栏与可移动中轴标记：窄摘要无输入框，展开�
   assert.match(prep, /class="wb-bm-item is-current" data-action="wb-bookmark" data-value="people"/);
   assert.doesNotMatch(body, FORBIDDEN);
   assert.doesNotMatch(prep, FORBIDDEN);
+});
+
+
+test('写作准备展开态布局方案 A：弹性主区、缩略卡只留约定项、长字段舒适度与真实令牌', () => {
+  const { book } = formationTestBook();
+  const wb = writingWorkbench(book, book.chapters[0].id);
+  const prep = workbenchPage(book, wb, { bodyHtml: '', mode: 'prep' });
+  assert.match(prep, /class="wb-thumb-card"/);
+  assert.match(prep, /class="wb-thumb-mode">写作准备中</);
+  assert.match(prep, /class="wb-thumb-chapter">第 1 章</);
+  assert.match(prep, /class="wb-thumb-words"/);
+  assert.match(prep, /class="wb-thumb-state"/);
+  assert.match(prep, /class="wb-thumb-progress" role="progressbar"/);
+  assert.match(prep, /class="button primary wb-thumb-back"|wb-thumb-back/);
+  assert.doesNotMatch(prep, /wb-back|wb-thumb-excerpt|wb-thumb-tip|wb-thumb-empty|这一章还没有正文|正在查看写作准备|wb-save-sub/u);
+  assert.doesNotMatch(prep, /保存后在下一次生成或重写本章时读取|修改保存后，下一次生成或重写本章时读取|改动保存后，下一次生成或重写本章时读取/u);
+  assert.match(prep, /只列直接参与正文生成的资料。/);
+  assert.match(prep, /class="wb-axis-fold"[^>]*aria-expanded="false"/);
+  const css = fs.readFileSync(new URL('../src/workspace/ui/pages/workbench.css', import.meta.url), 'utf8');
+  for (const warm of ['#f0eeeb', '#fbfaf7', '#fffdf9', '#f7f4ee', '#fbf9f5', '#f1eee8', '#edeae5', '#ecd9b8', '#7a5729', '#fffdfb', '#faf8f4']) assert.equal(css.includes(warm), false, '不得保留旧暖色 ' + warm);
+  assert.match(css, /--wb-thumb-w: 208px/);
+  assert.match(css, /grid-template-columns: minmax\(0, 1fr\) var\(--wb-axis-w\) var\(--wb-thumb-w\)/);
+  assert.match(css, /\.wb-form \.ui-textarea\[name="wbBeat"\] \{ min-height: 136px; \}/);
+  assert.match(css, /field-sizing: content/);
+  assert.match(css, /max-width: 1279px/);
+  assert.match(css, /max-width: 999px/);
+  assert.match(css, /max-width: 619px/);
+  assert.match(css, /input::placeholder \{ color: var\(--wb-muted\); \}/);
 });
 
 test('写作台聚合器标明准备锁、待复核事实与迁书归档蓝图约束', () => {

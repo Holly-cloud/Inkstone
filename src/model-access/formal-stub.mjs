@@ -47,12 +47,59 @@ export async function formalWritingTransport(_endpoint, { body, signal }) {
   return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
 }
 
+function prepUpdateStubReply(input) {
+  const text = String(input.chunk?.text ?? '');
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  const quote = (lines[0] ?? '').slice(0, 40);
+  const ctx = input.prepContext ?? {};
+  const people = ctx.ids?.people ?? [];
+  const threads = ctx.ids?.threads ?? [];
+  if (input.source?.type === 'reference') {
+    const scope = Array.isArray(input.scope) ? input.scope : [];
+    const proposals = [];
+    if (quote) {
+      if (scope.includes('extras')) proposals.push({ group: 'extras', op: 'set', targetType: 'observation', field: 'text', value: '范文用短句推进节奏', quote, certainty: 'explicit', reason: '范文写法观察', confidence: 0.7 });
+      if (scope.includes('continuity') && threads[0]) proposals.push({ group: 'continuity', op: 'set', targetType: 'thread', targetId: threads[0].id, field: 'clue', value: '范文里的线索写法', quote, certainty: 'explicit', reason: '范文参考', confidence: 0.6 });
+      if (scope.includes('people') && people[0]) proposals.push({ group: 'people', op: 'set', targetType: 'entry', targetId: people[0].id, field: 'character.voice', value: '范文声线', quote, certainty: 'explicit', reason: '范文参考', confidence: 0.6 });
+    }
+    const observations = quote && scope.includes('extras') ? [{ text: '范文的短句节奏', reason: '节奏观察', quote, confidence: 0.7 }] : [];
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ prepProposals: proposals, observations, handoffs: [], facts: [], characters: [], mentions: [] }) }, finish_reason: 'stop' }] });
+  }
+  const proposals = [];
+  if (quote && input.chapterId) {
+    proposals.push({ group: 'outline', op: 'set', targetType: 'outline', targetId: input.chapterId, field: 'beat', value: '重读更新：' + quote, quote, certainty: 'explicit', reason: '正文描写了本章剧情', confidence: 0.9 });
+    if (people[0]) proposals.push({ group: 'people', op: 'set', targetType: 'entry', targetId: people[0].id, field: 'character.voice', value: '低而稳', quote, certainty: 'explicit', reason: '正文台词显示声线', confidence: 0.85 });
+    if (threads[0]) proposals.push({ group: 'continuity', op: 'set', targetType: 'thread', targetId: threads[0].id, field: 'clue', value: '缺页有折角', quote, certainty: 'explicit', reason: '正文线索', confidence: 0.8 });
+    proposals.push({ group: 'story', op: 'set', targetType: 'book', field: 'intro', value: '推断的内容简介草稿', quote, certainty: 'inferred', reason: '根据正文推断', confidence: 0.5 });
+  }
+  const evidence = { 章尾预定结果: '她把两处记号分别抄下来', 前章时间地点: '船铃在这时候响了一下。', 出段状态: '她用细麻线系好凭证，合上登记簿。' };
+  const handoffs = (input.keys ?? []).map(({ key, value, category }) => {
+    const found = [value, evidence[category]].find((item) => item && text.includes(item));
+    return found ? { key, status: 'same', value, quote: found } : { key, status: 'unknown', value: '', quote: '' };
+  });
+  const facts = [
+    { kind: '物品', claim: '许灯用细麻线系好凭证。', quote: evidence.出段状态 },
+    { kind: '时间地点', claim: '许灯收好登记簿时，船铃响了一下。', quote: evidence.出段状态 + evidence.前章时间地点 },
+  ].filter(({ quote: q }) => text.includes(q));
+  const characters = [
+    { name: '许灯', location: '潮门港登记处', goal: '核对签章与旧门牌', state: '疲惫但仍在核对', abilities: '抄写与查档，无权签章', relationships: '与宁舟共同值守，互相监督', knowledge: '印痕只剩半边，旧门牌位置已问到', openThreads: '第二枚印章在谁手里', quote: evidence.出段状态 },
+  ].filter(({ quote: q }) => text.includes(q));
+  const observations = quote ? [{ text: '用短句推进紧张感', reason: '句式观察', quote, confidence: 0.7 }] : [];
+  return Response.json({ choices: [{ message: { content: JSON.stringify({ prepProposals: proposals, observations, handoffs, facts, characters, mentions: [] }) }, finish_reason: 'stop' }] });
+}
+
 export async function formalHandoffTransport(_endpoint, { body, signal }) {
-  const { keys, excerpt } = JSON.parse(JSON.parse(body).messages[1].content);
+  const input = JSON.parse(JSON.parse(body).messages[1].content);
+  const { keys, excerpt } = input;
   const mode = process.env.ZHIJIAN_FORMAL_STUB;
   await setTimeout(mode === 'slow' ? 1500 : 120, undefined, { signal });
   if (mode === '429' || mode === 'timeout') return new Response(null, { status: mode === '429' ? 429 : 504 });
   if (mode === 'provider-400') return Response.json({ error: { message: '请求被拒绝', type: 'invalid_request_error' } }, { status: 400 });
+  if (input.mode === 'prep-update') return prepUpdateStubReply(input);
+  if (input.mode === 'entity-reconcile') {
+    const results = (Array.isArray(input.pairs) ? input.pairs : []).map((pair) => ({ pairId: pair.pairId, verdict: 'different', explicit: false, alias: '', reason: '测试桩默认视为不同实体' }));
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ results }) }, finish_reason: 'stop' }] });
+  }
   // shortcut: 仅识别合成港务正文和计划原词，不推断任意手稿。
   const evidence = {
     章尾预定结果: '她把两处记号分别抄下来',

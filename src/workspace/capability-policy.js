@@ -73,7 +73,8 @@ export function capabilityPolicy(name, s, surface = 'dispatch') {
     allowed = visible;
     message = visible ? '' : '请先写好本章正文。';
   }
-  if (name === 'workspace-write') visible = s.draftable;
+  // 编辑资格与生成资格解耦：写作准备完成前也可编辑/补充正文；生成类动作仍按 draftable。
+  if (name === 'workspace-write') visible = !s.formal || s.hasChapter;
   if (name === 'edit-character-state' || name === 'edit-character-mention') visible = !s.stale;
   if (surface === 'dispatch' || !name.startsWith('production-')) {
     if ((s.activeTask && writeLocked.has(name)) || ((s.activeTask || s.otherTaskRunning) && workspaceLocked.has(name))) {

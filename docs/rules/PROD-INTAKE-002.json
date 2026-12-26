@@ -9,26 +9,35 @@
     "anchor": "PROD-INTAKE-002"
   },
   "sources": [
-    "src/project/material.js"
+    "src/project/material.js",
+    "src/project/references.js"
   ],
   "tests": [
-    "tests/material.test.mjs"
+    "tests/material.test.mjs",
+    "tests/supplement-references.test.mjs"
   ],
   "e2e": [
     "tests/e2e/manuscript-intake-e2e.mjs",
-    "tests/e2e/material-opening-e2e.mjs"
+    "tests/e2e/material-opening-e2e.mjs",
+    "tests/e2e/supplement-prep-e2e.mjs"
   ],
-  "relatedDocs": [],
+  "relatedDocs": [
+    "docs/decisions/DEC-2026-12-26-material-supplement-1mib.md"
+  ],
   "decisionRef": "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md": "acc966e640599c85f11d10b5736ab5a11f526190f37fb8cff9f291e3108c1cc8",
-    "src/project/material.js": "6a1eabf34b74c56bc0ad1e7f18a4aa3be28dfeff699f4490608de3afaa624d7b",
-    "tests/e2e/manuscript-intake-e2e.mjs": "4ea014dc38a43348dfdf9773249bd02087d6d70f2cae29af8a2dd4644ce1e7d3",
-    "tests/e2e/material-opening-e2e.mjs": "4d91dae3d38ff9b1140db993a194e8c946c91ed1b1147e7ac7ea4a1b3b1b3e9a",
-    "tests/material.test.mjs": "edc5a2e15bfc4f30b0d379b337780cf606f16f7d37c03176df58e847576bbe82"
+    "docs/decisions/DEC-2026-12-26-material-supplement-1mib.md": "dea600d4588b875955153ea7843439e375d90e4834e54f032914de0118ebdd4b",
+    "src/project/material.js": "228ed5cfe18875431b83b07565e2f5397ddb494daa6c3508613a830a2cd0da38",
+    "src/project/references.js": "52d50656aa3bc9161a5c51c31f90479931389057d8c70398a2de62a519ae0011",
+    "tests/e2e/manuscript-intake-e2e.mjs": "0374c435a6ca57488da9ea4544705b894fc9edb6e516dea1fbbe46312f1a6364",
+    "tests/e2e/material-opening-e2e.mjs": "05696b50934fe9b3931199d4b2a5ce1a4dcc72f03c85b926d10678ff0babdc7d",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
+    "tests/material.test.mjs": "d870718135105263d599c1f9e0ce5535695cdb5e7f9cf2b5889fbb930f2dd68c",
+    "tests/supplement-references.test.mjs": "39d2b67dae4e8b51b4779a98e4078e2e8e8658850106c1694c42dee329fb94f7"
   },
-  "reviewNote": "tests/material.test.mjs 仅更新旧导入章提取 callLimit 兼容断言，范本参考规则未变。"
+  "reviewNote": "本轮未改范本参考入口与保存口径；既有测试通过，规则仍成立"
 }

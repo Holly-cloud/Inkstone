@@ -53,6 +53,16 @@ export function normalizeTechniqueCard(raw, { now = nowIso(), allowNewId = false
   };
   const sourceId = cleanText(raw.sourceId, 80);
   if (sourceId && card.provenance === 'extracted') card.sourceId = sourceId;
+  // 类型化出处（章节/范文/观察候选），与本机范本 sourceId 分开保存。
+  if (raw.origin && typeof raw.origin === 'object' && !Array.isArray(raw.origin) && ['chapter', 'reference', 'observation'].includes(raw.origin.type)) {
+    const originId = cleanText(raw.origin.id, 80);
+    if (originId) {
+      const origin = { type: raw.origin.type, id: originId, revision: cleanText(raw.origin.revision, 80), chunkIndex: Number.isSafeInteger(raw.origin.chunkIndex) ? raw.origin.chunkIndex : 0 };
+      const quote = cleanText(raw.origin.quote, 400);
+      if (quote) origin.quote = quote;
+      card.origin = origin;
+    }
+  }
   return card;
 }
 

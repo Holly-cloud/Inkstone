@@ -22,7 +22,15 @@ export const writingFingerprint = input => fingerprint(JSON.stringify(input));
 const canonical = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
 const protectedChapter = c => c.state === '已完成';
 const handoffs = book => book.production.plan.handoffs ?? buildPlannedHandoffs(book, book.production.plan);
-const activeHandoff = (chapter, key) => chapter.confirmedHandoff?.revision === chapter.version ? chapter.confirmedHandoff.rows.find(item => item.key === key && item.status !== 'unknown' && chapter.body.includes(item.quote)) : null;
+// 生效交接必须同时匹配当前正文版本与当前交接定义（计划/章纲变化后旧交接失效）。
+const activeHandoff = (book, chapter, key) => {
+  const stored = chapter?.confirmedHandoff;
+  if (!stored || stored.revision !== chapter.version) return null;
+  if (!book?.production?.plan) return null;
+  // 旧数据可能没有 definition：有则必须匹配当前交接定义；无则按旧行为兼容。
+  if (stored.definition !== undefined && stored.definition !== handoffDefinition(book, chapter)) return null;
+  return stored.rows?.find(item => item.key === key && item.status !== 'unknown' && chapter.body.includes(item.quote)) ?? null;
+};
 const storedDecision = (source, key) => (Array.isArray(source?.handoffDecisions) ? source.handoffDecisions : []).find(item => item?.key === key && item?.chapterId === source.id) ?? null;
 // 作者裁决只认「当前版本、当前确认交接、同一实际值与正文原句」；任何一项变化都不再生效。
 const adoptionValid = (source, key, actual, planValue) => {
@@ -187,7 +195,7 @@ export function formalWritingInput(book, chapter, batch, { allowProtected = fals
   const inputs = [];
   for (const row of handoffs(book).filter(item => item.consumerId === chapter.id)) {
     const from = book.chapters.find(item => item.id === row.chapterId);
-    const actual = activeHandoff(from, row.key);
+    const actual = activeHandoff(book, from, row.key);
     if (row.reveal > index + 1 || !row.povIds.includes(outline.povId) || row.day > outline.day || secrets.some(secret => row.value.includes(secret))) continue;
     const stored = from?.confirmedHandoff?.revision === from?.version ? from.confirmedHandoff.rows?.find(item => item.key === row.key) : null;
     if (row.hard && from?.imported?.locked === true && from.confirmedHandoff?.revision === from.version && (!stored || stored.status === 'unknown')) throw handoffConflictError(book, from, row, actual, 'evidence', secrets);
@@ -255,7 +263,7 @@ export function pruneHandoffDecisions(book) {
     const kept = list.filter(decision => {
       if (!decision || decision.decision !== 'adopt-actual') return false;
       if (decision.chapterId !== chapter.id || decision.revision !== chapter.version || chapter.confirmedHandoff?.revision !== chapter.version || decision.handoffRevision !== chapter.confirmedHandoff.revision) return false;
-      const actual = activeHandoff(chapter, decision.key);
+      const actual = activeHandoff(book, chapter, decision.key);
       if (!actual || actual.status !== 'different' || actual.quote !== decision.quote || actual.value !== decision.value) return false;
       const plan = rows.find(row => row.key === decision.key && row.chapterId === chapter.id);
       return Boolean(plan && actual.value.trim() && canonical(actual.value) !== canonical(plan.value));
@@ -274,7 +282,7 @@ export function refreshWritingChecks(book) {
     for (const ref of generated) {
       const source = book.chapters.find(c => c.id === ref.chapterId);
       const plan = handoffs(book).find(row => row.key === ref.key && row.consumerId === chapter.id);
-      const actual = source && activeHandoff(source, ref.key);
+      const actual = source && activeHandoff(book, source, ref.key);
       let reason = '', hard = false;
       if (ref.source === 'tail') {
         // 按实际章尾内容比较，不只看版本号。
@@ -375,7 +383,7 @@ export function adoptHandoffActual(book, sourceId, key, expected = {}) {
   if (!source) throw new Error('来源章已不存在，请重新查看冲突后再裁决。');
   if (!book.production?.plan) throw new Error('写作计划尚未应用，不能记录交接裁决。');
   const plan = handoffs(book).find(row => row.key === key && row.chapterId === source.id);
-  const actual = activeHandoff(source, key);
+  const actual = activeHandoff(book, source, key);
   if (!plan || !actual) throw new Error('正文实际交接已变化，请重新查看冲突后再裁决。');
   if (expected.revision !== undefined && (source.version !== expected.revision || source.confirmedHandoff?.revision !== expected.handoffRevision)) throw new Error('来源章或确认交接已变化，请重新查看冲突后再裁决。');
   if (source.recheck?.some(item => item.hard)) throw new Error('来源章还有未处理的硬性重核，请先到上一章处理。');
@@ -392,7 +400,7 @@ export function adoptedHandoffs(book, chapter) {
   if (!book.production?.plan || !Array.isArray(book.production.plan.outlines)) return [];
   return handoffs(book).filter(row => row.consumerId === chapter.id).flatMap(row => {
     const source = book.chapters.find(item => item.id === row.chapterId);
-    const decision = adoptionValid(source, row.key, activeHandoff(source, row.key), row.value);
+    const decision = adoptionValid(source, row.key, activeHandoff(book, source, row.key), row.value);
     return decision ? [{ ...decision, category: row.category, sourceChapterLabel: chapterLabel(book, source.id) }] : [];
   });
 }

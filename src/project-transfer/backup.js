@@ -7,6 +7,9 @@ import { buildPlannedHandoffs, characterStateFields } from '../project/formal-wr
 import { PROFILE_LIMITS, normalizeMappingDraft, normalizeProfile, normalizeSettings, normalizeSettingsAnnotations, profileHash } from '../book-migration/migration-model.mjs';
 import { normalizeOriginalityReport, normalizeTechniqueUsage, normalizeTechniques } from '../techniques/model.mjs';
 import { MATERIAL_KIND_VALUES, MATERIAL_USAGE_VALUES, MAX_MATERIAL_BYTES, MAX_MATERIAL_SECTIONS, MAX_MATERIAL_SUMMARY_BYTES, materialTextIssue, utf8Bytes } from '../project/material.js';
+import { MAX_REFERENCES, MAX_REFERENCES_TOTAL_BYTES, normalizeReferenceScope } from '../project/references.js';
+import { PREP_GROUPS } from '../project/prep-proposals.js';
+import { PREP_PROVENANCE_ORIGINS } from '../project/prep-provenance.js';
 
 export const maxBackup = 32 * 1024 * 1024;
 export const legacyStorageKey = 'zhijian-workbench-v1';
@@ -65,7 +68,7 @@ function normalizePlan(raw, count, confirmed = false) {
   } else plan.basis = text(value.basis, path, maxBackup);
   const batches = {
     story: row => fields(row, 'proposition conflict stakes opening turningPoint climax ending', { closed: v => pick(v, [true, false], path), looseEnds: v => array(v, path).map(item => fields(item, 'text', { intent })) }),
-    world: row => ({ entries: records(object(row, path).entries, path, item => fields(item, 'group name description', { label: v => text(v, path), character: v => fields(v, 'anchor voice arc') })), relations: records(row.relations, path, item => fields(item, 'from to label', { description: v => text(v, path) })) }),
+    world: row => ({ entries: records(object(row, path).entries, path, item => fields(item, 'group name description', { label: v => text(v, path), character: v => fields(v, 'anchor voice arc'), aliases: v => array(v, path, 20).map(x => text(x, path, 80, true)) })), relations: records(row.relations, path, item => fields(item, 'from to label', { description: v => text(v, path) })) }),
     timeline: row => ({ events: array(object(row, path).events, path).map(item => fields(item, 'chapterId event', { day, subjectIds: ids })), threads: records(row.threads, path, item => fields(item, 'title setupId payoffId clue secret', { closureIntent: intent })) }),
     volumes: rows => records(rows, path, row => fields(row, 'title firstChapterId lastChapterId function coreEvent entryState exitState payoff', {
       wordRange: value => { const range = object(value, path); return { min: integer(range.min, path, 1), max: integer(range.max, path, 1) }; } }), count),
@@ -125,6 +128,7 @@ function normalizeProduction(value, book) {
   const planVersion = integer(value.planVersion, '计划版本');
   const plan = value.plan == null ? null : normalizePlan(value.plan, targetCount, true);
   const pendingPlan = value.pendingPlan == null ? null : normalizePlan(value.pendingPlan, targetCount);
+  if (value.pendingPlan != null && pendingPlan) normalizePendingPlanExtras(object(value.pendingPlan, '候选准备包'), pendingPlan, new Set(book.chapters.map((chapter) => chapter.id)));
   const phase = pick(value.phase, ['setup', 'plan', 'ready', 'writing'], '生产阶段');
   // 旧数据里的 callLimit 不再迁移也不再参与拦截；只保留实际调用统计。
   const production = book.production = { mode, targetCount, defaultGoal: integer(value.defaultGoal, '默认目标字数', 1, 1000000),
@@ -154,6 +158,10 @@ function normalizeProduction(value, book) {
     checkConfirmed(plan);
     const pendingAppend = new Set(production.append?.chapterIds ?? []);
     if (book.chapters.some((chapter, i) => !pendingAppend.has(chapter.id) && (chapter.planVersion !== planVersion || (chapter.segmentId ?? '') !== (plan.outlines[i]?.segmentId ?? '') || !chapter.planMeta))) invalid('章节计划版本');
+  }
+  if (value.longBodySummary !== undefined) {
+    const summary = object(value.longBodySummary, '长正文临时摘要');
+    production.longBodySummary = Object.fromEntries(Object.entries(summary).filter(([key, val]) => book.chapters.some((chapter) => chapter.id === key) && typeof val === 'string').map(([key, val]) => [key, text(val, '长正文临时摘要', 2000)]));
   }
   if (value.previousPlans !== undefined) production.previousPlans = array(value.previousPlans, '历史计划').map(item => {
     const snapshot = normalizePlan(item, targetCount, true);
@@ -187,7 +195,7 @@ function normalizeWriting(value, book) {
     const facts = row.facts === undefined ? {} : { facts: unique(array(row.facts, path).map(item => {
       const { kind, claim, quote } = object(item, path);
       return { kind: text(kind, path, 40, true), claim: text(claim, path, 400, true), quote: text(quote, path, 400, true) };
-    }), path, item => JSON.stringify([item.kind, item.claim])) };
+    }), path, item => JSON.stringify([item.kind, item.claim, item.quote])) };
     return { revision: integer(row.revision, path, 0, chapter.version), ...(row.definition !== undefined ? { definition: text(row.definition, path, 500, true) } : {}), rows: unique(array(row.rows, path).map(item => {
       const { key, value, quote, status } = object(item, path);
       return { key: text(key, path, 1000, true), value: text(value, path), quote: text(quote, path), status: pick(status, ['same', 'different', 'missing', 'unknown'], path) };
@@ -447,6 +455,202 @@ function normalizeMaterial(raw) {
   return material;
 }
 
+// 补充范文、写作准备来源/提案/历史/观察/待提交重读：白名单与容量检查；写作规则（rules）永不进入提案。
+function normalizeReferences(raw) {
+  const path = '补充范文';
+  const rows = array(raw, path, MAX_REFERENCES);
+  let total = 0;
+  const out = rows.map((item) => {
+    const value = object(item, path);
+    const id = identifier(value.id);
+    const rawText = text(value.rawText, path + '原文', MAX_MATERIAL_BYTES, true);
+    if (utf8Bytes(rawText) > MAX_MATERIAL_BYTES) invalid(path + '原文长度');
+    const issue = materialTextIssue(rawText);
+    if (issue.blocking) invalid(path + '原文格式');
+    total += utf8Bytes(rawText);
+    if (total > MAX_REFERENCES_TOTAL_BYTES) invalid(path + '合计容量');
+    const createdAt = text(value.createdAt, path + '创建时间', 80, true);
+    const updatedAt = text(value.updatedAt, path + '更新时间', 80, true);
+    if (!Number.isFinite(Date.parse(createdAt)) || !Number.isFinite(Date.parse(updatedAt))) invalid(path + '时间');
+    if (value.scope !== undefined && (!Array.isArray(value.scope) || value.scope.some((group) => typeof group !== 'string'))) invalid(path + '影响范围');
+    const reference = { id, title: text(value.title ?? '', path + '标题', 100), rawText, enabled: value.enabled !== false, scope: normalizeReferenceScope(value.scope), createdAt, updatedAt };
+    if (value.summary !== undefined) {
+      const summary = text(value.summary, path + '摘要', MAX_MATERIAL_SUMMARY_BYTES);
+      if (utf8Bytes(summary) > MAX_MATERIAL_SUMMARY_BYTES) invalid(path + '摘要长度');
+      reference.summary = summary;
+    }
+    return reference;
+  });
+  if (new Set(out.map((row) => row.id)).size !== out.length) invalid(path + '：重复标识');
+  return out;
+}
+function normalizeProvenanceEntry(row, path) {
+  const value = object(row, path);
+  if (!PREP_PROVENANCE_ORIGINS.includes(value.origin)) invalid(path + '来源');
+  const entry = { origin: value.origin, updatedAt: text(value.updatedAt ?? '', path + '时间', 80) };
+  for (const field of ['sourceId', 'chapterId', 'referenceId', 'revision']) if (value[field] !== undefined) entry[field] = text(value[field], path + field, 200);
+  if (value.quote !== undefined) entry.quote = text(value.quote, path + '原句', 400);
+  if (value.cleared === true) entry.cleared = true;
+  if (value.reviewNeeded === true) entry.reviewNeeded = true;
+  if (value.reviewNeededAt !== undefined) entry.reviewNeededAt = text(value.reviewNeededAt, path + '复核时间', 80);
+  return entry;
+}
+function normalizePrepProvenance(raw) {
+  const path = '写作准备来源';
+  const value = object(raw, path);
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof key !== 'string' || key.length > 300) invalid(path);
+    out[key] = normalizeProvenanceEntry(item, path);
+  }
+  if (Object.keys(out).length > 4000) invalid(path);
+  return out;
+}
+function normalizeStoredProposal(raw, path, chapters, referenceIds) {
+  const row = object(raw, path);
+  const group = pick(row.group, PREP_GROUPS, path + '分组');
+  const op = pick(row.op, ['set', 'add'], path + '操作');
+  const source = object(row.source, path + '来源');
+  const type = pick(source.type, ['chapter', 'reference'], path + '来源类型');
+  const sourceOut = { type, revision: text(String(source.revision ?? ''), path + '来源版本', 120), chunkIndex: integer(source.chunkIndex ?? 0, path + '分块', 0, 10000), chunkCount: integer(source.chunkCount ?? 1, path + '分块总数', 1, 10000) };
+  if (type === 'chapter') {
+    const chapterId = text(source.chapterId, path + '章节', 128, true);
+    if (chapters && !chapters.has(chapterId)) invalid(path + '章节');
+    sourceOut.chapterId = chapterId;
+  } else {
+    const referenceId = text(source.referenceId, path + '范文', 128, true);
+    if (referenceIds && !referenceIds.has(referenceId)) invalid(path + '范文');
+    sourceOut.referenceId = referenceId;
+  }
+  if (source.title !== undefined) sourceOut.title = text(source.title, path + '范文标题', 100);
+  const out = {
+    id: text(row.id, path + '标识', 200, true), batchId: text(row.batchId ?? '', path + '批次', 120), group, op,
+    targetType: text(row.targetType, path + '目标类型', 40, true), targetId: text(row.targetId ?? '', path + '目标', 128),
+    ...(row.tempId !== undefined ? { tempId: text(row.tempId, path + '临时标识', 120) } : {}),
+    field: text(row.field, path + '字段', 60, true), value: smallJson(row.value, path + '值', 20000),
+    quote: text(row.quote ?? '', path + '原句', 400), certainty: pick(row.certainty, ['explicit', 'inferred'], path + '确定性'),
+    reason: text(row.reason ?? '', path + '理由', 400), confidence: typeof row.confidence === 'number' && row.confidence >= 0 && row.confidence <= 1 ? row.confidence : 0.5,
+    source: sourceOut, planVersion: integer(row.planVersion ?? 0, path + '计划版本', 0, 100000),
+    status: pick(row.status, ['pending', 'applied', 'rejected', 'stale'], path + '状态'), createdAt: text(row.createdAt ?? '', path + '时间', 80),
+  };
+  for (const key of ['conflict', 'inferred', 'crossChapter', 'major']) if (row[key] === true) out[key] = true;
+  if (row.applicable === false) out.applicable = false;
+  for (const [key, limit] of [['issue', 500], ['baseOrigin', 20], ['conflictOrigin', 20], ['appliedBy', 30], ['resolution', 500], ['resolvedAt', 80], ['resolvedId', 120]]) if (row[key] !== undefined) out[key] = text(row[key], path + key, limit);
+  if (row.baseValue !== undefined) out.baseValue = smallJson(row.baseValue, path + '基准值', 20000);
+  if (row.reconcile && typeof row.reconcile === 'object') {
+    const r = row.reconcile, rp = path + '实体核对';
+    const rec = { pairId: text(r.pairId ?? '', rp, 120), kind: pick(r.kind ?? 'existing', ['existing', 'batch'], rp), verdict: pick(r.verdict ?? 'uncertain', ['same', 'different', 'uncertain'], rp), explicit: r.explicit === true, action: pick(r.action ?? 'different', ['merge', 'pending', 'different'], rp), alias: text(r.alias ?? '', rp, 80), reason: text(r.reason ?? '', rp, 300), evidence: text(r.evidence ?? '', rp, 300) };
+    for (const [key, limit] of [['targetId', 128], ['targetProposalId', 200], ['targetTempId', 120], ['targetName', 100], ['targetLabel', 60], ['targetDescription', 2000], ['targetQuote', 400], ['targetChapterId', 128], ['newName', 100], ['newLabel', 60], ['newDescription', 2000], ['newQuote', 400], ['newChapterId', 128]]) if (r[key] !== undefined) rec[key] = text(r[key], rp + key, limit);
+    if (Array.isArray(r.reasons)) rec.reasons = r.reasons.slice(0, 6).map((item) => text(item, rp + '原因', 40));
+    if (Array.isArray(r.candidates)) rec.candidates = r.candidates.slice(0, 6).map((item) => ({ kind: pick(item?.kind ?? 'existing', ['existing', 'batch'], rp), targetId: text(item?.targetId ?? '', rp, 128), targetProposalId: text(item?.targetProposalId ?? '', rp, 200), targetName: text(item?.targetName ?? '', rp, 100), verdict: pick(item?.verdict ?? 'uncertain', ['same', 'different', 'uncertain'], rp), reason: text(item?.reason ?? '', rp, 300) }));
+    if (Array.isArray(r.related)) rec.related = r.related.slice(0, 6).map((item) => ({ pairId: text(item?.pairId ?? '', rp, 120), kind: pick(item?.kind ?? 'existing', ['existing', 'batch'], rp), newName: text(item?.newName ?? '', rp, 100), targetName: text(item?.targetName ?? '', rp, 100), targetId: text(item?.targetId ?? '', rp, 128), targetProposalId: text(item?.targetProposalId ?? '', rp, 200), verdict: pick(item?.verdict ?? 'uncertain', ['same', 'different', 'uncertain'], rp), action: pick(item?.action ?? 'different', ['merge', 'pending', 'different'], rp), explicit: item?.explicit === true, alias: text(item?.alias ?? '', rp, 80), reason: text(item?.reason ?? '', rp, 300) }));
+    out.reconcile = rec;
+  }
+  return out;
+}
+function normalizePrepProposals(raw, chapters, referenceIds) {
+  const path = '写作准备提案';
+  const rows = array(raw, path, 400).map((item) => normalizeStoredProposal(item, path, chapters, referenceIds));
+  if (new Set(rows.map((row) => row.id)).size !== rows.length) invalid(path + '：重复标识');
+  if (utf8Bytes(JSON.stringify(rows)) > 512 * 1024) invalid(path + '容量');
+  return rows;
+}
+function normalizePrepHistory(raw, chapters, referenceIds) {
+  const path = '写作准备历史';
+  const rows = array(raw, path, 20).map((item) => {
+    const row = object(item, path);
+    const at = text(row.at, path + '时间', 80, true);
+    if (!Number.isFinite(Date.parse(at))) invalid(path + '时间');
+    const entries = array(row.entries, path + '条目', 2000).map((entryRaw) => {
+      const entry = object(entryRaw, path + '条目');
+      const out = {
+        key: text(entry.key ?? '', path + '键', 300), group: pick(entry.group, PREP_GROUPS, path + '分组'),
+        targetType: text(entry.targetType, path + '目标类型', 40, true), targetId: text(entry.targetId ?? '', path + '目标', 128),
+        field: text(entry.field, path + '字段', 60, true),
+        before: entry.before === undefined || entry.before === null ? null : smallJson(entry.before, path + '旧值', 20000),
+        after: entry.after === undefined || entry.after === null ? null : smallJson(entry.after, path + '新值', 20000),
+        ...(entry.created === true ? { created: true } : {}),
+        appliedBy: pick(entry.appliedBy ?? 'auto', ['auto', 'manual', 'merge', 'batch-override', 'reconcile-merge', 'reconcile-keep'], path + '方式'),
+        ...(entry.proposalId !== undefined ? { proposalId: text(entry.proposalId, path + '提案', 200) } : {}),
+      };
+      if (entry.beforeProvenance && typeof entry.beforeProvenance === 'object') out.beforeProvenance = normalizeProvenanceEntry(entry.beforeProvenance, path + '旧来源');
+      if (entry.source && typeof entry.source === 'object') {
+        const source = object(entry.source, path + '来源');
+        const type = pick(source.type, ['chapter', 'reference'], path + '来源类型');
+        out.source = { type, revision: text(String(source.revision ?? ''), path + '来源版本', 120) };
+        if (type === 'chapter' && source.chapterId !== undefined) out.source.chapterId = text(source.chapterId, path + '章节', 128, true);
+        if (type === 'reference' && source.referenceId !== undefined) out.source.referenceId = text(source.referenceId, path + '范文', 128, true);
+      }
+      return out;
+    });
+    return { id: text(row.id, path + '标识', 200, true), at, batchId: text(row.batchId ?? '', path + '批次', 120), source: row.source && typeof row.source === 'object' ? { type: pick(row.source.type, ['chapter', 'reference'], path + '来源类型') } : { type: 'chapter' }, planVersionBefore: integer(row.planVersionBefore ?? 0, path + '旧版本', 0, 100000), planVersionAfter: integer(row.planVersionAfter ?? 0, path + '新版本', 0, 100000), entries, ...(row.undoneAt ? { undoneAt: text(row.undoneAt, path + '撤销时间', 80) } : {}) };
+  });
+  if (utf8Bytes(JSON.stringify(rows)) > 512 * 1024) invalid(path + '容量');
+  return rows;
+}
+function normalizePrepObservations(raw, chapters, referenceIds) {
+  const path = '写法观察';
+  return array(raw, path, 200).map((item) => {
+    const row = object(item, path);
+    const source = object(row.source, path + '来源');
+    const type = pick(source.type, ['chapter', 'reference'], path + '来源类型');
+    const sourceOut = { type, id: type === 'chapter' ? text(source.id, path + '章节', 128, true) : text(source.id, path + '范文', 128, true), revision: text(String(source.revision ?? ''), path + '来源版本', 120), chunkIndex: integer(source.chunkIndex ?? 0, path + '分块', 0, 10000), quote: text(source.quote ?? '', path + '原句', 400, true) };
+    if (type === 'chapter' && chapters && !chapters.has(sourceOut.id)) invalid(path + '章节');
+    if (type === 'reference' && referenceIds && !referenceIds.has(sourceOut.id)) invalid(path + '范文');
+    return { id: text(row.id, path + '标识', 200, true), source: sourceOut, text: text(row.text, path + '文本', 600, true), reason: text(row.reason ?? '', path + '理由', 400), confidence: typeof row.confidence === 'number' && row.confidence >= 0 && row.confidence <= 1 ? row.confidence : 0.5, createdAt: text(row.createdAt ?? '', path + '时间', 80), status: pick(row.status, ['candidate', 'saved', 'ignored'], path + '状态') };
+  });
+}
+function normalizePrepPendingReread(raw, chapters, referenceIds) {
+  const path = '待提交重读';
+  const rows = array(raw, path, 60).map((item) => {
+    const row = object(item, path);
+    const merged = object(row.merged, path + '结果');
+    const proposals = normalizePrepProposals(merged.proposals ?? [], chapters, referenceIds);
+    const observations = normalizePrepObservations(merged.observations ?? [], chapters, referenceIds);
+    const continuity = merged.continuity && typeof merged.continuity === 'object' ? merged.continuity : {};
+    const out = { id: text(row.id, path + '标识', 200, true), batchId: text(row.batchId, path + '批次', 120, true), at: text(row.at ?? '', path + '时间', 80), merged: { proposals, observations, continuity: { handoffs: smallJson(Array.isArray(continuity.handoffs) ? continuity.handoffs : [], path + '交接', 100000), facts: smallJson(Array.isArray(continuity.facts) ? continuity.facts : [], path + '事实', 200000), characters: smallJson(Array.isArray(continuity.characters) ? continuity.characters : [], path + '角色', 200000), mentions: smallJson(Array.isArray(continuity.mentions) ? continuity.mentions : [], path + '转述', 100000) }, chunks: smallJson(Array.isArray(merged.chunks) ? merged.chunks : [], path + '分块', 100000) } };
+    if (row.chapterId) {
+      const chapterId = text(row.chapterId, path + '章节', 128, true);
+      if (chapters && !chapters.has(chapterId)) invalid(path + '章节');
+      out.chapterId = chapterId;
+      out.version = integer(row.version ?? 0, path + '版本', 0);
+      out.revision = integer(row.revision ?? out.version, path + '修订', 0);
+    } else {
+      const referenceId = text(row.referenceId, path + '范文', 128, true);
+      if (referenceIds && !referenceIds.has(referenceId)) invalid(path + '范文');
+      out.referenceId = referenceId;
+      out.revision = text(row.revision ?? '', path + '修订', 120);
+    }
+    return out;
+  });
+  if (utf8Bytes(JSON.stringify(rows)) > 512 * 1024) invalid(path + '容量');
+  return rows;
+}
+function normalizePendingPlanExtras(raw, plan, chapterIds) {
+  const path = '候选准备包';
+  if (raw.outlineEdits !== undefined) {
+    const edits = object(raw.outlineEdits, path + '手写章节安排');
+    const out = {};
+    for (const [chapterId, item] of Object.entries(edits)) {
+      if (!chapterIds.has(chapterId)) invalid(path + '手写章节安排章节');
+      const row = object(item, path + '手写章节安排');
+      const edit = { id: chapterId };
+      for (const [key, limit] of [['title', 100], ['beat', 2000], ['writingBrief', 2000], ['mustDeliver', 1000], ['hold', 1000], ['povId', 80], ['placeId', 80]]) if (row[key] !== undefined) edit[key] = text(row[key], path + key, limit);
+      if (row.day !== undefined) edit.day = integer(row.day, path + '日序', 0);
+      for (const key of ['referenceIds', 'threadIds']) if (row[key] !== undefined) edit[key] = array(row[key], path + key, 1000).map((keyId) => text(keyId, path + key, 128, true));
+      if (row.actions !== undefined) edit.actions = array(row.actions, path + '行动', 100).map((action) => { const rowAction = object(action, path + '行动'); return { actorId: text(rowAction.actorId, path + '行动', 128, true), action: text(rowAction.action ?? '', path + '行动', 1000), cause: text(rowAction.cause ?? '', path + '原因', 1000) }; });
+      out[chapterId] = edit;
+    }
+    plan.outlineEdits = out;
+  }
+  if (raw.partial !== undefined) {
+    const partial = object(raw.partial, path + '半成品分区');
+    const out = {};
+    for (const kind of ['story', 'world', 'timeline', 'volumes', 'segments', 'outlines']) if (partial[kind] === true) out[kind] = true;
+    if (Object.keys(out).length) plan.partial = out;
+  }
+}
+
 function normalizeProject(raw) {
   const value = object(raw, '作品');
   const book = { id: identifier(value.id), title: text(value.title, '书名', 1000, true), genre: text(value.genre ?? '', '题材', 1000),
@@ -460,6 +664,7 @@ function normalizeProject(raw) {
   if (value.material !== undefined) book.material = normalizeMaterial(value.material);
   book.entries = records(value.entries, '故事资料', (row) => ({ group: pick(row.group, entryGroups.slice(0, 3), '资料分类'),
     name: text(row.name, '资料名称', 1000, true), label: text(row.label ?? '', '资料标签', 1000), description: text(row.description ?? '', '资料详情'),
+    ...(Array.isArray(row.aliases) && row.aliases.length ? { aliases: array(row.aliases, '资料别名', 20).map((item) => text(item, '资料别名', 80, true)) } : {}),
     ...(row.character && row.group === '人物' ? { character: { anchor: text(row.character.anchor ?? '', '长期人设', 300), voice: text(row.character.voice ?? '', '台词声线', 240), arc: text(row.character.arc ?? '', '人设变化', 300) } } : {}) }));
   const entries = new Set(book.entries.map((item) => item.id));
   const characters = new Set(book.entries.filter((item) => item.group === '人物').map((item) => item.id));
@@ -559,6 +764,18 @@ function normalizeProject(raw) {
         }) };
     }
     if (row.paragraphsBodyHash !== undefined) chapter.paragraphsBodyHash = text(row.paragraphsBodyHash, '段落指纹', 80, true);
+    if (row.prepReread !== undefined) {
+      const rr = object(row.prepReread, '重读记录');
+      chapter.prepReread = { bodyFingerprint: text(rr.bodyFingerprint, '重读指纹', 64, true), version: integer(rr.version, '重读版本', 0, chapter.version), planVersion: integer(rr.planVersion ?? 0, '重读计划版本', 0, 100000), at: text(rr.at ?? '', '重读时间', 80), ...(rr.proposalBatchId !== undefined ? { proposalBatchId: text(rr.proposalBatchId, '重读批次', 120) } : {}) };
+    }
+    if (row.prepRereadInvalid !== undefined) {
+      const inv = object(row.prepRereadInvalid, '重读失效');
+      chapter.prepRereadInvalid = { at: text(inv.at ?? '', '失效时间', 80), reason: text(inv.reason ?? '', '失效原因', 500) };
+    }
+    if (row.supplement !== undefined) {
+      const sup = object(row.supplement, '补充正文记录');
+      chapter.supplement = { at: text(sup.at ?? '', '补充时间', 80), source: text(sup.source ?? 'supplement', '补充来源', 40), mode: pick(sup.mode ?? 'append', ['append', 'fill', 'new'], '补充方式'), chars: integer(sup.chars ?? 0, '补充字数', 0, 10000000) };
+    }
     if (row.imported !== undefined) {
       const imported = object(row.imported, '导入章节');
       const sourceId = text(imported.sourceId, '导入章节来源', 256, true);
@@ -593,6 +810,14 @@ function normalizeProject(raw) {
         chapterId: chapterRef(row.chapterId, '事实出处'), revision: integer(row.revision, '事实版本'), subjectIds, scope, knownBy, threadId };
     });
   }
+  const chapterIdSet = new Set(book.chapters.map((item) => item.id));
+  if (value.references !== undefined) book.references = normalizeReferences(value.references);
+  const referenceIdSet = new Set((book.references ?? []).map((item) => item.id));
+  if (value.prepProvenance !== undefined) book.prepProvenance = normalizePrepProvenance(value.prepProvenance);
+  if (value.prepProposals !== undefined) book.prepProposals = normalizePrepProposals(value.prepProposals, chapterIdSet, referenceIdSet);
+  if (value.prepHistory !== undefined) book.prepHistory = normalizePrepHistory(value.prepHistory, chapterIdSet, referenceIdSet);
+  if (value.prepObservations !== undefined) book.prepObservations = normalizePrepObservations(value.prepObservations, chapterIdSet, referenceIdSet);
+  if (value.prepPendingReread !== undefined) book.prepPendingReread = normalizePrepPendingReread(value.prepPendingReread, chapterIdSet, referenceIdSet);
   if (value.review !== undefined) book.review = normalizeReview(value.review);
   if (value.rules !== undefined) book.rules = normalizeRules(value.rules);
   if (value.techniques !== undefined) book.techniques = normalizeTechniques(value.techniques, { chapterIds: new Set(book.chapters.map((item) => item.id)) });

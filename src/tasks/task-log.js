@@ -205,7 +205,7 @@ export function deriveStartupTasks(book, { recoveredBatchIds = [], at = new Date
     const attemptId = chapter.handoffAttempt.id || chapter.id;
     delete chapter.handoffAttempt;
     tasks.push(createTask({
-      kind: 'handoff', action: '安排AI重读',
+      kind: 'handoff', action: 'AI 重读',
       projectId: book.id, projectTitle: book.title, chapterId: chapter.id,
       chapterLabel: chapterLabel(book, chapter.id),
       status: 'interrupted', phase: '上次重读中断',

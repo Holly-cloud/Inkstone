@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-PREP-010",
+  "title": "写作准备展开态弹性三栏、精简缩略区与表单舒适度",
+  "status": "active",
+  "risk": "medium",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-PREP-010"
+  },
+  "sources": [
+    "src/workspace/ui/pages/workbench.css",
+    "src/project/workbench-view.js",
+    "src/workspace/workbench.js"
+  ],
+  "tests": [
+    "tests/writing-workbench.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/writing-workbench-e2e.mjs",
+    "tests/e2e/formal-chain-start-e2e.mjs",
+    "tests/e2e/body-paper-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-26-prep-expanded-layout.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-26",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-26-prep-expanded-layout.md": "48b7a1da5b10216a1a4473bcec2646e249a66701b84eecd511d21a676667f3d0",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/project/workbench-view.js": "5fb9fddd8e178c37fc66bedb4d170245e347bf8e78a322526bba51d3c1ac9165",
+    "src/workspace/ui/pages/workbench.css": "6ac0fce7449a0928efdf9c3391abad8a5a05ad519530685496d5d71bc66e1bdf",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
+    "tests/e2e/body-paper-e2e.mjs": "e0bdacbed63744c86ab652395d7168b7911f542d4dc6c1421f91f526025770d5",
+    "tests/e2e/formal-chain-start-e2e.mjs": "18b6dbfc51b6acbd67a18c74ee67181171b58e9646a0cb9a0673bd31c213cb6c",
+    "tests/e2e/writing-workbench-e2e.mjs": "4e645dbc9e2e0a6ce3fb985494c991ae460c3c557a41b9cf16bd949a776f96af",
+    "tests/writing-workbench.test.mjs": "dca8066e7071547a30a6b8fc3cfffa5a1526cbdfbd3702a861e578bfc90afa71"
+  },
+  "reviewNote": "新规则已写入产品基线与 DEC-2026-12-26-prep-expanded-layout；单测与 writing-workbench/formal-chain-start/body-paper E2E 通过，1424/1200/760/360 截图核对"
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-INTAKE-004",
+  "title": "大文本分块 AI 切分与合并全文校验",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-INTAKE-004"
+  },
+  "sources": [
+    "src/project/material.js",
+    "src/project/material-intake-view.js",
+    "src/model-access/service.mjs",
+    "src/workspace/workbench.js"
+  ],
+  "tests": [
+    "tests/material.test.mjs",
+    "tests/material-chunk.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/manuscript-intake-e2e.mjs",
+    "tests/e2e/material-chunk-e2e.mjs",
+    "tests/e2e/material-split-plan-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md",
+    "docs/decisions/DEC-2026-12-26-chapter-split-structure-only.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-26-material-supplement-1mib.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-26",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-26-chapter-split-structure-only.md": "debc690199612d374a24aa81e1d3fea2eaa3a3b0cd83710bcac25f32d70a1e43",
+    "docs/decisions/DEC-2026-12-26-material-supplement-1mib.md": "dea600d4588b875955153ea7843439e375d90e4834e54f032914de0118ebdd4b",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/model-access/service.mjs": "957b26a85e3a1685683e9623d6627415c0050adf2ac8ab63ee2d59d4b770e18a",
+    "src/project/material-intake-view.js": "d8b17082ab498525cc7b2f3fe59c6b5ea16cfd5cacb3218e3a4ffffe63708596",
+    "src/project/material.js": "228ed5cfe18875431b83b07565e2f5397ddb494daa6c3508613a830a2cd0da38",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
+    "tests/e2e/manuscript-intake-e2e.mjs": "0374c435a6ca57488da9ea4544705b894fc9edb6e516dea1fbbe46312f1a6364",
+    "tests/e2e/material-chunk-e2e.mjs": "f5c239b12d41c65380058c30198486aada6f383049e3dbe1b4c594839dbcb38a",
+    "tests/e2e/material-split-plan-e2e.mjs": "629db5509905b471f9ddffdaa0de246f246e5e429304471f8bfe0ae63a959840",
+    "tests/material-chunk.test.mjs": "16dc5469f93cc751ba0a880c2024c42765ae5a3b13089972c9b448468b38b08f",
+    "tests/material.test.mjs": "d870718135105263d599c1f9e0ce5535695cdb5e7f9cf2b5889fbb930f2dd68c"
+  },
+  "reviewNote": "仅在 workbench.js 增加窄屏写作准备目录折叠动作，未改大文本切分/合并校验；规则仍成立"
+}

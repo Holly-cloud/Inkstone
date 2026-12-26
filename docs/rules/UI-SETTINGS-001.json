@@ -30,20 +30,20 @@
   "decisionRef": "docs/decisions/DEC-2026-12-25-advanced-settings-redesign.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-25-advanced-settings-redesign.md": "f41fdaaf47084468714a9a522f27dd741d3ae9859231c15ae462c9b40025921e",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
     "src/workspace/advanced-settings-view.js": "cf8e64cb8be934088e113dae3562728e3b8302949f1a517da13bf812d5c1c3ae",
-    "src/workspace/assets.mjs": "862a52ffcd31bd2395d69a4cdc25920fc076d4e6b1457b0a7b56b73ec5d2fcc1",
-    "src/workspace/styles.css": "1dab92351825f9b93e28e029c25de7dbef7bfcabb0e39b9b82416d6f2a1e2355",
+    "src/workspace/assets.mjs": "0092c67e1e75c3f893b856f1b0dd522464d5939c92a632580c7b65c17213bbb7",
+    "src/workspace/styles.css": "c2ac6f767acec56c2ac4d25aa615d793f8be05a48ace81e7f7454dffacd489f2",
     "src/workspace/ui/patterns/settings-panel.css": "ae35f0e853cd7bbae415c3996867de8ff29349d7d115101b9bf9deecfe73c5ad",
-    "src/workspace/workbench.js": "0e6d84ff0fb154cc64cd226e04396b74ad4e9241fb55508de8fbe13b81527075",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
     "tests/advanced-settings-view.test.mjs": "d17ebc29b9bbce8b046c606813e38df9d98feadc366c74191ed5e5ad1e30a33b",
     "tests/e2e/advanced-settings-e2e.mjs": "3995e684fead8150a8db7428913ac7b245650a9492558e69c1c92d12970d6030",
     "tests/e2e/desktop-data-e2e.mjs": "066735c80272222e22c9d04560a5d3f8094b2fadf1a0a384766982f3756588b1",
     "tests/e2e/desktop-smoke.mjs": "b60427691a3bdcf63f58edc2d8a2e9500e22a8049134c7589beb9e76809383c9",
     "tests/e2e/update-e2e.mjs": "a031baa9e803f2c1c430a18818921473c07646b45eff3d3324c65a447e6a0912"
   },
-  "reviewNote": "workbench.js 改动仅涉及补充参考入口参数，高级设置面板与危险确认未变，规则成立"
+  "reviewNote": "仅在 workbench.js 增加目录折叠动作及设计规范追加段落，高级设置与危险确认未改；规则仍成立"
 }

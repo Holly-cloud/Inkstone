@@ -66,7 +66,8 @@ export function computeMaterialSplitModel(state, ctx) {
   let bodyBytes = 0;
   for (const seg of rows) bodyBytes += utf8Bytes(seg.body) + (seg.owner === 1 && state.prefaceMode === 'merge' ? utf8Bytes(base.prefaceText) : 0);
   base.bodyBytes = bodyBytes;
-  if (bodyBytes > FORMAL_IMPORT_HISTORY_BYTES) issues.push({ code: 'too-big', title: '超过正文续写上限', text: '已写章节正文共 ' + formatKiB(bodyBytes) + '，超过正文续写导入上限 64 KiB；请删减原稿，或改用范本参考。', actions: [{ id: 'to-reference', label: '改用范本参考', primary: true }] });
+  // 有效正文超过 64 KiB 不再拦截：改走长正文续写模式（计划前节选/摘要 + 计划后分块完整重读）。
+  base.longBody = bodyBytes > FORMAL_IMPORT_HISTORY_BYTES;
   base.lowConf = rows.filter((seg) => seg.confidence < SPLIT_CONFIDENCE_LOW);
   const counts = new Map();
   for (const seg of rows) counts.set(seg.owner, (counts.get(seg.owner) || 0) + 1);
@@ -92,7 +93,7 @@ function statsHtml(state) {
   const bytes = utf8Bytes(text);
   const tooLong = bytes > MAX_MATERIAL_BYTES;
   const chars = materialChars(text);
-  const textLine = !text.trim() ? '' : '已带入 ' + chars + ' 字 · ' + bytes + ' 字节（' + formatKiB(bytes) + '，上限 256 KiB）' + (tooLong ? ' · 超出上限，无法继续' : '');
+  const textLine = !text.trim() ? '' : '已带入 ' + chars + ' 字 · ' + bytes + ' 字节（' + formatKiB(bytes) + '，上限 1 MiB）' + (tooLong ? ' · 超出上限，无法继续' : '');
   return '<div class="mi-stats" data-mi-stats data-state="' + (tooLong ? 'error' : 'ok') + '" aria-live="polite"><span class="mi-stats-text">' + escape(textLine) + '</span>' + (text.trim() ? '<button type="button" class="text-btn mi-danger" data-mi-action="request-clear">清空</button>' : '') + '</div>';
 }
 
@@ -172,7 +173,7 @@ function fileSectionHtml(state, ctx) {
 }
 
 function dropzoneHtml(state, error) {
-  return '<label class="mi-dropzone' + (error ? ' has-error' : '') + '" data-mi-dropzone for="create-file-input"><span class="mi-dropzone-icon">TXT</span><span class="mi-dropzone-copy"><strong>选择 TXT 文件</strong><span>或把 .txt 文件拖到这里；自动识别 UTF-8 / UTF-16 / GB18030 编码，上限 256 KiB</span></span></label>';
+  return '<label class="mi-dropzone' + (error ? ' has-error' : '') + '" data-mi-dropzone for="create-file-input"><span class="mi-dropzone-icon">TXT</span><span class="mi-dropzone-copy"><strong>选择 TXT 文件</strong><span>或把 .txt 文件拖到这里；自动识别 UTF-8 / UTF-16 / GB18030 编码，上限 1 MiB</span></span></label>';
 }
 
 function inputSectionHtml(state, ctx) {
@@ -260,12 +261,18 @@ function segmentCardHtml(seg, index, segs, model, state) {
     + editor + '</li>';
 }
 
+export const RAW_PREVIEW_PAGE_LINES = 200;
 function rawPreviewHtml(result, model, state) {
   const segs = result.segments;
   const lines = result.lines;
   const firstStart = segs.length ? segs[0].startLine : result.totalLines + 1;
+  const pageSize = RAW_PREVIEW_PAGE_LINES;
+  const pages = Math.max(1, Math.ceil(result.totalLines / pageSize));
+  const page = Math.max(0, Math.min(pages - 1, Number.isInteger(state.rawPage) ? state.rawPage : 0));
+  const startLine = page * pageSize + 1;
+  const endLine = Math.min(result.totalLines, startLine + pageSize - 1);
   const rows = [];
-  for (let n = 1; n <= result.totalLines; n++) {
+  for (let n = startLine; n <= endLine; n++) {
     const text = lines[n - 1] || '';
     let tag = '未归属';
     let cls = '';
@@ -286,7 +293,10 @@ function rawPreviewHtml(result, model, state) {
   const targetOpts = activeSegs.map((seg) => '<option value="' + seg.id + '"' + (seg.id === targetId ? ' selected' : '') + '>第 ' + (segs.indexOf(seg) + 1) + ' 章（' + escape(seg.title) + '）</option>').join('');
   const selected = state.selectedLine ? '已选第 ' + state.selectedLine + ' 行「' + escape(previewOf(lines[state.selectedLine - 1] || '', 28)) + '」' : '点选任意一行可设为某章起点';
   const toolbar = '<div class="mi-raw-toolbar" data-mi-raw-toolbar>' + (state.selectedLine ? '<strong>' + selected + '</strong> → 设为 <select class="mi-select" data-mi-line-target aria-label="目标章节">' + targetOpts + '</select> 起点 <button type="button" class="button small" data-mi-action="apply-selected-start"' + (activeSegs.length ? '' : ' disabled') + '>应用为起点</button>' : '<span>' + selected + '</span>') + '</div>';
-  return '<div class="mi-raw" data-mi-raw><div class="mi-raw-head"><h4>原文切分预览</h4></div>' + toolbar + '<ol class="mi-raw-lines">' + rows.join('') + '</ol></div>';
+  const pager = pages > 1
+    ? '<div class="mi-raw-pager" data-mi-raw-pager><button type="button" class="button small" data-mi-action="raw-page" data-id="' + Math.max(0, page - 1) + '"' + (page === 0 ? ' disabled' : '') + '>上一页</button><span>第 ' + (page + 1) + '/' + pages + ' 页 · 第 ' + startLine + '–' + endLine + ' 行（共 ' + result.totalLines + ' 行）</span><button type="button" class="button small" data-mi-action="raw-page" data-id="' + Math.min(pages - 1, page + 1) + '"' + (page >= pages - 1 ? ' disabled' : '') + '>下一页</button></div>'
+    : '';
+  return '<div class="mi-raw" data-mi-raw><div class="mi-raw-head"><h4>原文切分预览</h4></div>' + toolbar + pager + '<ol class="mi-raw-lines">' + rows.join('') + '</ol>' + pager + '</div>';
 }
 
 function resultHtml(state, ctx, model) {
@@ -303,9 +313,11 @@ function resultHtml(state, ctx, model) {
   html += '<div class="mi-overview"><div class="mi-overview-cell"><span class="mi-overview-label">计划总章数</span><strong class="mi-overview-value">' + escape(planText) + '</strong></div>'
     + '<div class="mi-overview-cell"><span class="mi-overview-label">AI 识别结果</span><strong class="mi-overview-value">识别到 ' + result.segments.length + ' 章 · 共 ' + result.totalChars + ' 字</strong></div>'
     + '<div class="mi-overview-cell"><span class="mi-overview-label">章节归属</span><strong class="mi-overview-value ' + (model.issues.length ? 'danger' : 'ok') + '">' + escape(ownerText) + '</strong></div></div>';
+  if (model.longBody) html += '<div class="mi-alert info" data-mi-long-body role="status"><span class="mi-alert-icon">i</span><div class="mi-alert-body"><p>已写正文超过 64 KiB，将采用长正文续写模式：计划前按批次发送带出处的节选（不是全文），计划应用后逐章/分块完整重读再续写。</p></div></div>';
   if (model.noHeadingSplit) {
-    const single = result.segments.length === 1 && result.splitSource === 'semantic' && result.totalLines <= 1;
-    html += '<div class="mi-alert info" data-mi-no-title role="status"><span class="mi-alert-icon">i</span><div class="mi-alert-body"><p>' + escape(single ? '未发现明确章标题，内容只有 1 行，整段作为一章，请核对。' : SPLIT_NO_TITLE_NOTE) + '</p></div></div>';
+    const single = result.segments.length === 1 && result.splitSource === 'semantic';
+    const note = single ? (result.totalLines <= 1 ? '未发现明确章标题，内容只有 1 行，整段作为一章，请核对。' : '未发现明确章标题，正文按完整一章处理，请核对。') : SPLIT_NO_TITLE_NOTE;
+    html += '<div class="mi-alert info" data-mi-no-title role="status"><span class="mi-alert-icon">i</span><div class="mi-alert-body"><p>' + escape(note) + '</p></div></div>';
   }
   for (const issue of model.issues) html += issueHtml(issue);
   if (model.lowConf.length && !model.noHeadingSplit) html += '<div class="mi-alert warn" data-mi-low-conf role="status"><span class="mi-alert-icon">!</span><div class="mi-alert-body"><p>有 ' + model.lowConf.length + ' 章置信度较低，请核对标题与切分；可调整切分、改标题，或让 AI 重新判断。</p></div></div>';

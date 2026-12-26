@@ -29,19 +29,19 @@
   "decisionRef": "docs/decisions/DEC-2026-12-25-new-project-starts-in-prep.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-25-new-project-starts-in-prep.md": "f926949601c9b079965ca6c00f92fee97980e144a3a5a709d8ba815b4875b96d",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
-    "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
-    "src/workspace/ui/pages/workbench.css": "9924042cf1b0d0fb7134b2a1e04173f8a6ce84afa3e25bb79c8eb63e38934470",
-    "src/workspace/workbench.js": "0e6d84ff0fb154cc64cd226e04396b74ad4e9241fb55508de8fbe13b81527075",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/project/workbench-view.js": "5fb9fddd8e178c37fc66bedb4d170245e347bf8e78a322526bba51d3c1ac9165",
+    "src/workspace/ui/pages/workbench.css": "6ac0fce7449a0928efdf9c3391abad8a5a05ad519530685496d5d71bc66e1bdf",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
     "tests/e2e/body-empty-title-e2e.mjs": "b70f904ec42ce4676896360d69c6fb05b9ab84917bd6be1c9a16c4953313315d",
-    "tests/e2e/formal-chain-start-e2e.mjs": "841c8fb766b5224af1d511247976d5dab0d193ba4e3c87a0179182a452a33d14",
+    "tests/e2e/formal-chain-start-e2e.mjs": "18b6dbfc51b6acbd67a18c74ee67181171b58e9646a0cb9a0673bd31c213cb6c",
     "tests/e2e/home-e2e.mjs": "3bc925c22b56c9e64367754eaea7d5de754cb3cf445ee1b81cf2b6cbb090987d",
-    "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
+    "tests/e2e/writing-workbench-e2e.mjs": "4e645dbc9e2e0a6ce3fb985494c991ae460c3c557a41b9cf16bd949a776f96af",
     "tests/manual-prep-edit.test.mjs": "5892627691b6982db5cecf916d3aa6310a0ed5c2d413b25e365a092fec1a3b08"
   },
-  "reviewNote": "新增按天记录规则，不改变该规则行为"
+  "reviewNote": "首屏准备主按钮条与 1424/760 首屏可见性保持不变，已随新布局在 writing-workbench/formal-chain-start E2E 复核"
 }

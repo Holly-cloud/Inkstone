@@ -39,10 +39,20 @@ function materialSplitReply(input) {
   const mid = Math.ceil(nonEmpty.length / 2);
   return { splitSource: 'semantic', layoutFeature: null, segments: [nonEmpty[0], nonEmpty[mid]].map((line, index) => ({ title: (lines[line - 1] || '').trim().slice(0, 12), titleLine: null, startLine: line, suggestedOwner: index + 1, confidence: 0.5, basis: '未发现明确章标题；按内容转折与篇幅理解切分' })), preface: null, notes };
 }
+function materialSplitChunkReply(input) {
+  const rows = Array.isArray(input.lines) ? input.lines : [];
+  const headingRe = /^第\s*([0-9０-９]+|[零〇一二两三四五六七八九十百]+)\s*[章回]/u;
+  const chunk = input.chunk ?? {};
+  const headings = rows.filter((row) => row.part === undefined && row.line >= chunk.coreStartLine && row.line <= chunk.coreEndLine && row.text.trim().length <= 60 && headingRe.test(row.text.trim()));
+  const segments = headings.map((row, index) => ({ title: row.text.trim(), titleLine: row.line, startLine: row.line, suggestedOwner: materialCn(row.text.trim().match(headingRe)[1]) ?? index + 1, confidence: 0.92, basis: '独立成行，行首为章节编号' }));
+  const preface = chunk.index === 0 && segments.length && segments[0].startLine > 1 ? { startLine: 1, endLine: segments[0].startLine - 1 } : null;
+  return { splitSource: 'headings', layoutFeature: null, segments, preface, notes: '' };
+}
 async function materialTransport(_endpoint, options) {
   const body = JSON.parse(options.body);
   const input = JSON.parse(body.messages.at(-1).content);
   if (globalThis.__materialSplitDelay) await new Promise((resolve) => setTimeout(resolve, globalThis.__materialSplitDelay));
+  if (input?.protocol === 2) return Response.json({ choices: [{ message: { content: JSON.stringify(materialSplitChunkReply(input)) }, finish_reason: 'stop' }] });
   if (String(input?.text || '').includes('FAIL_SPLIT')) return Response.json({ choices: [{ message: { content: '不是 JSON 的回包' }, finish_reason: 'stop' }] });
   return Response.json({ choices: [{ message: { content: JSON.stringify(materialSplitReply(input)) }, finish_reason: 'stop' }] });
 }

@@ -320,11 +320,11 @@ try {
   await stale.getByText('已失效', { exact: true }).waitFor();
   const changedText = await paragraph.first().innerText();
   assert.equal(reviewed.chapters[0].body, first.body.replace(changedText.replace('［已采纳拒绝反馈］', ''), () => changedText));
-  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).waitFor();
+  await page.locator('.wb-alert.is-stale').waitFor();
   await staleFlag(0).waitFor();
   assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需 AI 重读/u);
   assert.equal(await directoryRow(0).getAttribute('aria-current'), 'page');
-  assert.match(await staleFlag(0).getAttribute('title'), /这章的正文被修改了，建议让AI重读这一章以了解新设定/u);
+  assert.match(await staleFlag(0).getAttribute('title'), /这章的正文被修改了，可点顶部「AI 重读」了解新设定/u);
   assert.equal(await staleFlag(1).count(), 0, '普通章节不显示重新提取标记');
   await changes.nth(1).locator('[data-action="review-accept"]').waitFor();
   for (const width of [1280, 850]) {
@@ -369,7 +369,7 @@ try {
     const saved = await until('手改已保存', book => book.chapters[0].body.endsWith(suffix));
     assert.equal(saved.chapters[0].previousBody, previous);
     assert.deepEqual(saved.chapters[1], other);
-    await panel.getByText('这章的正文被修改了，建议让AI重读这一章以了解新设定。').waitFor();
+    await panel.getByText('这章的正文被修改了，可点顶部「AI 重读」了解新设定。').waitFor();
     await staleFlag(0).waitFor();
     assert.match(await directoryRow(0).innerText(), /已完成[\s\S]*需 AI 重读/u);
     assert.equal(await staleFlag(1).count(), 0);
@@ -383,8 +383,11 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await readBody(page), saved.chapters[0].body);
   }
-  await confirmAction('review-reextract');
-  await until('手改后重新提取', book => book.chapters[0].characterStates.revision === book.chapters[0].version);
+  await page.locator('.topbar [data-action="prep-reread"]').click();
+  await until('手改后重新提取', book => book.chapters[0].characterStates.revision === book.chapters[0].version && Boolean(book.chapters[0].prepReread));
+  await page.locator('.prep-upd-overlay').waitFor();
+  await page.locator('.prep-upd-close').click();
+  await page.locator('.prep-upd-overlay').waitFor({ state: 'detached' });
   await staleFlag(0).waitFor({ state: 'detached' });
   assert.equal(await page.locator('.chapter-nav .chapter-row-flag').count(), 0);
   const beforeEdit = load();

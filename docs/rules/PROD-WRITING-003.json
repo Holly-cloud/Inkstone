@@ -22,7 +22,8 @@
   "e2e": [
     "tests/e2e/body-paper-e2e.mjs",
     "tests/e2e/body-always-editable-e2e.mjs",
-    "tests/e2e/body-empty-title-e2e.mjs"
+    "tests/e2e/body-empty-title-e2e.mjs",
+    "tests/e2e/supplement-prep-e2e.mjs"
   ],
   "relatedDocs": [
     "AGENTS.md",
@@ -31,21 +32,22 @@
   "decisionRef": "docs/decisions/DEC-2026-12-25-body-empty-state-outside-paper.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-25-body-empty-state-outside-paper.md": "59eebc3c793c49d3dd76e0a7adc3e91020b8d7fcdd869c86e8a41751e8ebc4b8",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
-    "src/manuscript/manuscript-view.js": "1a546f07c1d0f55e8b136b5cc69d7d8a0f41db311954d08882de0aa7746e0a09",
-    "src/project/workbench-view.js": "2248ac239b839f5efe0f29f68ffb606ee1d9be39ed864ae2dc808c400638b966",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/manuscript/manuscript-view.js": "72393f42b746d55af61fc69b385fbd5bb867b071182fd9d10ace797d5b4c67e3",
+    "src/project/workbench-view.js": "5fb9fddd8e178c37fc66bedb4d170245e347bf8e78a322526bba51d3c1ac9165",
     "src/workspace/ui/pages/manuscript.css": "337629ba57bb8af6806923bb9eaa435c0e6d90035e0a003db065357fdd74377e",
-    "src/workspace/ui/pages/workbench.css": "9924042cf1b0d0fb7134b2a1e04173f8a6ce84afa3e25bb79c8eb63e38934470",
-    "src/workspace/workbench.js": "0e6d84ff0fb154cc64cd226e04396b74ad4e9241fb55508de8fbe13b81527075",
+    "src/workspace/ui/pages/workbench.css": "6ac0fce7449a0928efdf9c3391abad8a5a05ad519530685496d5d71bc66e1bdf",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
     "tests/e2e/body-always-editable-e2e.mjs": "a57e27870ffca9d6f020cfd68e7fcdb4233e481ada567440b871996cfe3743ab",
     "tests/e2e/body-empty-title-e2e.mjs": "b70f904ec42ce4676896360d69c6fb05b9ab84917bd6be1c9a16c4953313315d",
-    "tests/e2e/body-paper-e2e.mjs": "dcfe8ceb4707cdd850a86017faf041a975853da6bdcf91e3c593b677b1661859",
+    "tests/e2e/body-paper-e2e.mjs": "e0bdacbed63744c86ab652395d7168b7911f542d4dc6c1421f91f526025770d5",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
     "tests/manual-prep-edit.test.mjs": "5892627691b6982db5cecf916d3aa6310a0ed5c2d413b25e365a092fec1a3b08",
-    "tests/workspace-layout.test.mjs": "8c345a2651e4a8481874cee78caf1762db01770e03ea167a404850c3d04d3f10"
+    "tests/workspace-layout.test.mjs": "c8347207aa6604249156fb7db4f9b67a94f5f0d0a228ed25a3ebc6976ccc0036"
   },
-  "reviewNote": "新增按天记录规则，不改变该规则行为"
+  "reviewNote": "纸面纯净与空状态口径未改，仅清理展开态暖色并把正文工作区/警告条映射真实令牌；body-paper E2E 按语义警告色更新通过"
 }

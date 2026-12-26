@@ -5,7 +5,7 @@
 ## 视觉与交互原则
 
 - 克制、清晰、纸面感：全站浅色彩纸背景由 `src/workspace/ui/reset.css` 提供；不堆叠装饰与无意义动效。
-- 信息结构规整：写作台使用三栏常驻网格（写作准备 / 章节目录中轴 / 正文），模式切换只改列宽；布局变换来源与列宽令牌在 `src/workspace/ui/pages/workbench.css`。
+- 信息结构规整：写作台使用三栏常驻网格（写作准备 / 章节目录中轴 / 正文），模式切换只改列宽；写作准备展开态按方案 A 允许窄屏例外（≥1000 三栏、写作准备弹性主区与有上限缩略栏；620–999 两栏 + 52px 底部条；<620 单列且目录折为顶部 44px 可展开条），正文模式列宽保持 192/200/1fr。布局变换来源与列宽令牌在 `src/workspace/ui/pages/workbench.css`（见 DEC-2026-12-26-prep-expanded-layout、PROD-PREP-010）。
 - 章节目录保持克制的竖向可搜索目录，不改横栏。
 - 文案遵循「极简、直白、不重复解释」（见产品基线 `PROD-COPY-001`）。
 - 键盘可达：交互元素有可见 `:focus-visible`（`src/workspace/ui/primitives/focus.css`），目录项为可聚焦链接并支持方向键，尊重 `prefers-reduced-motion`。
@@ -74,6 +74,15 @@
 - **六组资料手动入口**：六组卡片在空状态与已有内容状态都提供直接手动新增/编辑入口（本章写作安排内联表单与完整编辑弹窗、新增世界设定/人物/人物关系/伏笔、故事主线编辑、写作规则编辑器直接手写新增/编辑/启停/删除保存、补充参考入口直接打开手工技法卡新建/编辑/启停/删除），均不依赖 AI 生成、理解或模型可用；沿用共享表单块与按钮样式，不新增一套控件。保存状态沿用「已保存 · 生成时读取」（见产品基线 `PROD-PREP-005`、`tests/e2e/body-empty-title-e2e.mjs`、`tests/e2e/rules-e2e.mjs`、`tests/e2e/trial-e2e.mjs`）。
 - **已有作品与切换**：打开已有作品仍默认正文模式，顶栏「写作准备 / 回到正文」随时可切换；准备完成后按既有流程回到正文。
 
+
+## 写作准备展开态三栏与缩略区（方案 A · PROD-PREP-010）
+
+- **宽度与断点（`data-wb-mode="prep"`）**：写作准备为弹性主区 `minmax(0,1fr)`，缩略为有上限窄栏 `--wb-thumb-w`，展开态覆盖 `.wb-stage` 列为 `minmax(0,1fr) var(--wb-axis-w) var(--wb-thumb-w)`；旧断点固定 `--wb-prep-w` 与隐藏缩略逻辑已移除。≥1280：外边距 14 / 栏距 10，写作准备 = 视口 − 440（1424 → 984）/ 目录 184 / 缩略 208；1000–1279：12 / 8，写作准备 = 视口 − 392（1200 → 808）/ 172 / 180；620–999：8 / 8，两栏（760 → 584 / 152）+ 52px 底部条横跨两栏；<620：6 / 6，真正单列、目录折叠为顶部 44px 可展开条（`.wb-axis-fold` + `.is-expanded`，`aria-expanded`），底部条允许两行并优先隐藏模式 chip。正文模式列宽（192/200/1fr）与窄屏递减保持不变。
+- **右侧缩略卡只留约定项**：眉题「正文」+ 淡紫 chip「写作准备中」、章号「第 N 章」+ 章名（17px 衬线，1200 16px）、已保存字数/目标字数、状态 chip（复用 `wb.status`；已完成成功绿、生成中淡紫、已暂停警告）、4px 进度条（只表达已保存字数/目标字数，`goal <= 0` 隐藏，不承诺实时生成进度；使用原生 `<progress role="progressbar">` 并带 `aria-valuenow` / `aria-label`）、整行 38px 紫色主按钮「回到正文」。移除 3 行摘要、「这一章还没有正文。」空状态句、底部「正在查看写作准备 · 点『回到正文』继续编辑。」与准备头部重复的「‹ 回到正文」。620–999 由同一节点重排为 52px 底部条（模式 chip、章号+章名、字数+状态、34px 按钮）；DOM 顺序为写作准备 → 目录 → 缩略/底部条，保留 `inert` / `aria-hidden`、书签 44px 点击区与 `aria-current="location"`。
+- **写作准备表单舒适度**：长字段保持单列全宽（1424 可用宽约 842，含边框与滚动条实测内容宽约 828）；本章剧情 `min-height:136px`，其他长字段（必须落地、先不揭示、写作提示、人物行动/原因、世界设定说明等）`min-height:92px`；16px 字号、行高 1.7、内边距 11px 13px；`@supports (field-sizing: content)` 渐进增高并 `max-height:340px; overflow:auto`，不支持时保留 `resize: vertical`；短字段（主视角/发生地点）仍两列。保存栏固定在写作准备面板底部，只留一行「已保存 · 生成时读取」+「保存修改」；头部说明精简为「只列直接参与正文生成的资料。」；组内 meta 精简为「故事日 · 目标字数」。
+- **令牌与可访问性**：展开态颜色全部映射 `tokens.css` 真实值（`--canvas #eeecec`、`--ink #262a3b`、`--muted #565e70`、`--accent #50428b` / `--accent-strong #412f7e` / `--accent-fill #eadffb`、白/半透明卡、语义色），不保留旧暖纸/米棕硬编码；搜索框占位文字用 `--muted`（≥4.5:1）；保留 `:focus-visible` 焦点环与输入框聚焦光晕（3px rgba(80,66,139,.14)）；可见文字 ≥13px；1424/1200/760/360 无横向溢出；保留 `prefers-reduced-motion`。
+- **验收**：`tests/writing-workbench.test.mjs`、`tests/e2e/writing-workbench-e2e.mjs`（含 1424/1200/760/360 几何、缩略区只留项、底部条、目录折叠与旧暖色断言）、`tests/e2e/formal-chain-start-e2e.mjs`、`tests/e2e/body-paper-e2e.mjs`；截图在 `tests/artifacts/prep-expanded-layout-impl/`。
+
 ## 正文区「和 AI 改稿」入口与改稿模式
 
 - **操作层级**：正文已有内容时，右上操作区的主入口为「和 AI 改稿」——44px 高、紫色渐变底 + 白字、笔/星光图标（`penSpark`）的主按钮，悬停有上移与阴影反馈；「继续正文生成 / 下一章」降为 tonal 次级按钮（`.wb-continue`），「章节操作」保持 ghost 轻量按钮，不抢主入口。样式以 `src/workspace/ui/patterns/review-mode.css` 为准，按钮结构见 `src/project/workbench-view.js`。
@@ -93,3 +102,13 @@
 ## 像素小人
 
 共享像素小人加载动画位于 `src/shared/ui/pixel-reader.js` 与 `patterns/pixel-reader.css`；现行口径为 16 帧、150ms/帧，主区 48px / 任务面板 24px，作为最终版本不再改形象（见产品基线 `UI-READER-001`、决定 `DEC-2026-12-25-pixel-reader-16-frames`）。
+
+## 写作准备更新宽面板、AI 重读按钮与补充材料弹窗（PROD-PREP-006/008/009、PROD-WRITING-004）
+
+- **令牌与配色**：全部复用 `src/workspace/ui/tokens.css` 与 `reset.css`：冷灰画布 `--canvas #eeecec`、半透明白卡 `#ffffff72/#ffffffb2/#fffffff2`、深墨 `--ink #262a3b`、muted `#565e70`、紫色主色 `--accent #50428b` / `--accent-strong #412f7e` / 淡紫 `--accent-fill #eadffb`、成功/警告/危险语义色、`--shadow-surface`/`--shadow-floating`、`--radius-dialog`/`--radius-card`/`--radius-control`；不使用米棕/暖纸色变量。样式集中在 `src/workspace/ui/patterns/prep-update.css`，共享控件沿用 `button`/`dialog`/`fields` 与既有圆角、边框、焦点环（`2px solid var(--color-running)`）。
+- **顶栏「AI 重读」**：放在顶栏纸外操作区（与写作准备/旧书参考同层），正文与写作准备模式都可见；显示待重读章数/字数/预计调用次数；有改动时旁注一句计费与取消提示；运行中禁用并显示进度；760 宽隐藏长提示只保留按钮。
+- **写作准备更新宽面板**：居中模态 `min(1080px, calc(100vw - 48px)) × min(820px, calc(100vh - 48px))`，固定头部（标题/摘要 chips/来源/关闭）、筛选栏（状态与五组筛选，无写作规则组）、独立滚动中部、粘性底部操作栏（撤销本次更新 / 以新正文为准 / 关闭）；条目卡左右对照当前值（带手写/正文/范文/AI/未填写标签）与提议值，附逐字引用出处与理由；单条「编辑合并」在卡片内联展开；疑似同一实体卡使用淡紫提示框与「疑似同一实体 · 待确认」徽标，左右展示已有条目（含出处）与新条目，提供「合并到「…」」「保持两条（新建）」「保留」；已合并条目标注「已合并到已有条目」并说明合并对象与别名；760 宽差异改单列堆叠、操作栏换行、无横向溢出；可见文字 ≥13px；`role="dialog" aria-modal="true"`、背景遮罩、Tab 焦点循环、Esc 逐层关闭（先关批量确认层）。
+- **批量「以新正文为准」二次确认**：居中紧凑 `role="alertdialog"`（`min(600px, calc(100vw - 32px))`），标题、影响说明、可勾选冲突清单与取消/确认覆盖；仅列出正文明确证据的手写/未知来源冲突，排除推断、范文、跨章矛盾与写作规则。
+- **补充材料弹窗**：约 `min(860px, calc(100vw - 32px))` 居中宽弹窗，tabs「补充正文 / 补充范文」；补充正文含渐进入口、1 MiB 统计、分块映射卡（标题/写入方式/目标章/重复提示）；补充范文含标题、原文、可选摘要、影响范围复选组（默认仅 ⑥，可选 ①–④、⑥，⑤ 写作规则置灰不可选）与「保存并分析 / 仅保存」按钮。
+- **原文切分预览**：分页窗口化（每页 200 行），仅渲染当前页；撤销只保存分段边界记录；输入统计防抖更新不全量重渲染。
+- **动效**：尊重 `prefers-reduced-motion`，关闭面板/弹窗过渡与动画。

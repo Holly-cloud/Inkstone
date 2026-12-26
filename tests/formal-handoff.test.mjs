@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeChapter } from '../src/chapters/chapter-model.js';
-import { applyFormalHandoff, formalHandoffInput, formalWritingInput, refreshWritingChecks, stageHandoff, writingFingerprint } from '../src/project/formal-writing.js';
+import { applyFormalHandoff, formalHandoffInput, formalWritingInput, handoffDefinition, refreshWritingChecks, stageHandoff, writingFingerprint } from '../src/project/formal-writing.js';
 
 function fixture() {
   const chapters = ['c0', 'c1', 'c2'].map((id, i) => ({ ...makeChapter('章节'), id, goal: 1250, planVersion: 1 }));
@@ -63,10 +63,10 @@ test('级联到第二跳：上游交接变了，中游与下游都标重核，�
   const { book, chapters: [a, b, c] } = fixture();
   a.body = '她把两处记号分别抄下来。';
   a.state = '已完成';
-  a.confirmedHandoff = { revision: a.version, rows: [{ key: 'c0:章尾预定结果', status: 'same', value: '找到证据', quote: '她把两处记号分别抄下来。' }] };
+  a.confirmedHandoff = { revision: a.version, definition: handoffDefinition(book, a), rows: [{ key: 'c0:章尾预定结果', status: 'same', value: '找到证据', quote: '她把两处记号分别抄下来。' }] };
   b.body = '本节正文。';
   b.state = '已完成';
-  b.confirmedHandoff = { revision: b.version, rows: [{ key: 'c1:章尾预定结果', status: 'same', value: '找到证据', quote: '本节正文。' }] };
+  b.confirmedHandoff = { revision: b.version, definition: handoffDefinition(book, b), rows: [{ key: 'c1:章尾预定结果', status: 'same', value: '找到证据', quote: '本节正文。' }] };
   b.writingInputs = [{ key: 'c0:章尾预定结果', chapterId: 'c0', hard: true, day: 1, povIds: ['lead'], value: '找到证据', source: 'confirmed', revision: 1 }];
   c.writingInputs = [{ key: 'c1:章尾预定结果', chapterId: 'c1', hard: true, day: 2, povIds: ['lead'], value: '找到证据', source: 'confirmed', revision: 1 }];
   refreshWritingChecks(book);

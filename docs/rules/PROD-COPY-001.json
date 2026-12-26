@@ -9,14 +9,16 @@
     "anchor": "PROD-COPY-001"
   },
   "sources": [
-    "src/project/material.js"
+    "src/project/material.js",
+    "src/project/workbench-view.js"
   ],
   "tests": [
     "tests/material.test.mjs",
     "tests/writing-workbench.test.mjs"
   ],
   "e2e": [
-    "tests/e2e/manuscript-intake-e2e.mjs"
+    "tests/e2e/manuscript-intake-e2e.mjs",
+    "tests/e2e/writing-workbench-e2e.mjs"
   ],
   "relatedDocs": [
     "docs/design-system.md"
@@ -24,14 +26,16 @@
   "decisionRef": "docs/decisions/DEC-2026-12-23-copy-minimal.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-23-copy-minimal.md": "3d29f754fb759f64b38ad1f21b9913605286f26abefed46b428a4e8b65e6aa6a",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
-    "src/project/material.js": "6a1eabf34b74c56bc0ad1e7f18a4aa3be28dfeff699f4490608de3afaa624d7b",
-    "tests/e2e/manuscript-intake-e2e.mjs": "4ea014dc38a43348dfdf9773249bd02087d6d70f2cae29af8a2dd4644ce1e7d3",
-    "tests/material.test.mjs": "edc5a2e15bfc4f30b0d379b337780cf606f16f7d37c03176df58e847576bbe82",
-    "tests/writing-workbench.test.mjs": "6816a3a1ed4831c272ab07940ff296f8a32c4a897c76fc771e1b87b42ce2ae90"
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/project/material.js": "228ed5cfe18875431b83b07565e2f5397ddb494daa6c3508613a830a2cd0da38",
+    "src/project/workbench-view.js": "5fb9fddd8e178c37fc66bedb4d170245e347bf8e78a322526bba51d3c1ac9165",
+    "tests/e2e/manuscript-intake-e2e.mjs": "0374c435a6ca57488da9ea4544705b894fc9edb6e516dea1fbbe46312f1a6364",
+    "tests/e2e/writing-workbench-e2e.mjs": "4e645dbc9e2e0a6ce3fb985494c991ae460c3c557a41b9cf16bd949a776f96af",
+    "tests/material.test.mjs": "d870718135105263d599c1f9e0ce5535695cdb5e7f9cf2b5889fbb930f2dd68c",
+    "tests/writing-workbench.test.mjs": "dca8066e7071547a30a6b8fc3cfffa5a1526cbdfbd3702a861e578bfc90afa71"
   },
-  "reviewNote": "设计规范更新写作准备手动入口文案说明（直接手写保存、不依赖 AI），仍保持简洁直白与禁用比喻词口径，规则成立"
+  "reviewNote": "写作准备展开态文案去重并把缩略区精简为必要操作，符合文案克制；补充 writing-workbench 单测/E2E"
 }

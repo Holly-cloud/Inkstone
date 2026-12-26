@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-INTAKE-003",
+  "title": "素材与补充正文/范文 1 MiB 容量、双校验与不截断",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-INTAKE-003"
+  },
+  "sources": [
+    "src/project/material.js",
+    "src/project/material-intake-view.js",
+    "src/project/project-view.js",
+    "src/workspace/workbench.js",
+    "src/project/supplement.js",
+    "src/project/references.js",
+    "src/project-transfer/backup.js"
+  ],
+  "tests": [
+    "tests/material.test.mjs",
+    "tests/material-chunk.test.mjs",
+    "tests/supplement-references.test.mjs",
+    "tests/prep-ui-supplement.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/manuscript-intake-e2e.mjs",
+    "tests/e2e/material-opening-e2e.mjs",
+    "tests/e2e/supplement-prep-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-26-material-supplement-1mib.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-26",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-26-material-supplement-1mib.md": "dea600d4588b875955153ea7843439e375d90e4834e54f032914de0118ebdd4b",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/project-transfer/backup.js": "963ae048c64ad0491a2b1ec94d8ad4af805a8d48be67ceb038bfd7b27a0e5767",
+    "src/project/material-intake-view.js": "d8b17082ab498525cc7b2f3fe59c6b5ea16cfd5cacb3218e3a4ffffe63708596",
+    "src/project/material.js": "228ed5cfe18875431b83b07565e2f5397ddb494daa6c3508613a830a2cd0da38",
+    "src/project/project-view.js": "d67d8309574e73a4199e0dde53f20289c2d14f4cbd15ea3b510c0a0a22bc205a",
+    "src/project/references.js": "52d50656aa3bc9161a5c51c31f90479931389057d8c70398a2de62a519ae0011",
+    "src/project/supplement.js": "1f1ec742fb709f4d273fd8ab1f26feb5b310762e0d67ddef18d63825ee8fed7b",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
+    "tests/e2e/manuscript-intake-e2e.mjs": "0374c435a6ca57488da9ea4544705b894fc9edb6e516dea1fbbe46312f1a6364",
+    "tests/e2e/material-opening-e2e.mjs": "05696b50934fe9b3931199d4b2a5ce1a4dcc72f03c85b926d10678ff0babdc7d",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
+    "tests/material-chunk.test.mjs": "16dc5469f93cc751ba0a880c2024c42765ae5a3b13089972c9b448468b38b08f",
+    "tests/material.test.mjs": "d870718135105263d599c1f9e0ce5535695cdb5e7f9cf2b5889fbb930f2dd68c",
+    "tests/prep-ui-supplement.test.mjs": "1bf4d88eb1a6234b542b17cb1c928124543c47196136b6d5675b34019f6626d8",
+    "tests/supplement-references.test.mjs": "39d2b67dae4e8b51b4779a98e4078e2e8e8658850106c1694c42dee329fb94f7"
+  },
+  "reviewNote": "仅在 workbench.js 增加窄屏写作准备目录折叠动作，未改素材容量/分块流程；规则仍成立"
+}

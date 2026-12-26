@@ -24,14 +24,14 @@
   "decisionRef": "docs/decisions/DEC-2026-12-23-auto-apply-no-review.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "README.md": "e1d84ce535f728fab6cbb6244db0a61b1d6ead2d0c76b609044b97cbd38a0458",
     "docs/decisions/DEC-2026-12-23-auto-apply-no-review.md": "8013ea8ed2866c91169d42435fd57ee6beda01f859456b44f2fafb5cf0330cfb",
-    "src/project/formal-writing.js": "d6d7ae23c971ffe302450c716113a9dd9c2dfb4e2fb812dea8eb1364887047e1",
-    "tests/e2e/formal-auto-apply-e2e.mjs": "28f1554cabe1875b8102eb8925f904af1067b54e79849827280c0abc9dc4536e",
+    "src/project/formal-writing.js": "6d9141394ea1f8f5bd2f01eaf693d1556e35ab5f0215128163940af96c02e7f1",
+    "tests/e2e/formal-auto-apply-e2e.mjs": "667aafe953dc64279fe797f6ea48bbad379aeb029ed6a25f434d5dde35e04d8e",
     "tests/formal-auto-apply.test.mjs": "e4f42258a287dc032f17db722fc5088080dd93e4899e97493c93142983a9aee8"
   },
-  "reviewNote": "新增按天记录规则，不改变该规则行为"
+  "reviewNote": "正文生成通过校验自动应用未变；continuity 自动提取保持原样，并补充 activeHandoff 检查交接定义。"
 }

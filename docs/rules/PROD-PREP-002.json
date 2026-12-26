@@ -23,13 +23,13 @@
   "decisionRef": "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md": "1692fd32400527b20f266153c49b9e491ce58d8bbb99a699f8be57e77fba9b8f",
-    "src/project/formal-production.js": "ceeba91274c1bcc417ce0f1a12a74cd1521aac9c9f6c3dc0c8d66faf80057984",
+    "src/project/formal-production.js": "a0faf520e945c60c00c75c0fa6f7ad1badfb8f9d84bdc487b99e9bfe0cf5a74a",
     "tests/e2e/preparation-edit-e2e.mjs": "ec27c487692e8836eb87d9f9857f4a5309f87f3b570acee173553ba2626a9957",
     "tests/preparation-edit.test.mjs": "eadbaecc32cda3436b53612975c39f5bfe3c7f1d62ef331073028b59a100e9b9"
   },
-  "reviewNote": "新增按天记录规则，不改变该规则行为"
+  "reviewNote": "筹备生成完成自动应用与运行锁未变；新增 AI 重读提案严格合并层与 partial 分区判定，不绕过手写。"
 }

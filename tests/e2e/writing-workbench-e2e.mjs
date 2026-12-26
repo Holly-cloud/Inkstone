@@ -18,6 +18,9 @@ const profile = path.join(dir, 'profile');
 const fallback = path.join(dir, 'fallback');
 const shots = path.join(root, 'tests', 'artifacts', 'writing-workbench');
 fs.mkdirSync(shots, { recursive: true });
+const implShots = path.join(root, 'tests', 'artifacts', 'prep-expanded-layout-impl');
+fs.mkdirSync(implShots, { recursive: true });
+const implShot = (page, name) => page.screenshot({ path: path.join(implShots, name), animations: 'disabled' });
 const globalShots = path.join(root, 'tests', 'artifacts', 'settings-global');
 fs.mkdirSync(globalShots, { recursive: true });
 const consoleErrors = [];
@@ -190,18 +193,46 @@ try {
   await waitMode(page, 'prep');
   await waitStable(page);
   const prepLayout = await assertNoOverflow(page, '1424 写作准备模式');
-  assert.ok(Math.abs(prepLayout.prep.w - 674) <= 3, '准备模式准备区展开 674：' + JSON.stringify(prepLayout.prep));
-  assert.ok(prepLayout.axis.x >= 690 && prepLayout.axis.x <= 710, '中轴右移到约 700：' + JSON.stringify(prepLayout.axis));
-  assert.ok(Math.abs(prepLayout.body.w - 498) <= 4, '正文退为 498 缩略：' + JSON.stringify(prepLayout.body));
+  assert.ok(Math.abs(prepLayout.prep.w - 984) <= 3, '准备模式准备区弹性 984：' + JSON.stringify(prepLayout.prep));
+  assert.ok(Math.abs(prepLayout.axis.w - 184) <= 2, '准备模式目录 184：' + JSON.stringify(prepLayout.axis));
+  assert.ok(prepLayout.axis.x >= 1004 && prepLayout.axis.x <= 1012, '中轴右移到约 1008：' + JSON.stringify(prepLayout.axis));
+  assert.ok(Math.abs(prepLayout.body.w - 208) <= 3, '正文退为 208 缩略卡：' + JSON.stringify(prepLayout.body));
   assert.ok(prepLayout.axis.x - bodyLayout.axis.x > 400, '中轴真实移动');
   assert.equal(await page.locator('.wb-prep-wide').isVisible(), true);
   assert.equal(await page.locator('.wb-prep-narrow').isVisible(), false);
   assert.equal(await page.locator('.wb-body-thumb').isVisible(), true);
   assert.equal(await page.locator('.wb-body-full').isVisible(), false);
   assert.equal(await page.locator('.wb-body-full').evaluate((node) => node.inert), true, '准备模式正文完整视图不可交互');
-  assert.match(await page.locator('.wb-thumb-title').innerText(), /第 1 章 · 雾抵达之前/u);
-  assert.match(await page.locator('.wb-thumb-meta').innerText(), /字 · /u);
+  assert.equal(await page.locator('.wb-thumb-chapter').innerText(), '第 1 章');
+  assert.equal(await page.locator('.wb-thumb-title').innerText(), '雾抵达之前');
+  assert.match(await page.locator('.wb-thumb-words').innerText(), /\d[\d,]* \/ 2,500 字/u);
+  assert.match(await page.locator('.wb-thumb-state').innerText(), /未生成|已完成|写作中|生成中/u);
+  assert.equal(await page.locator('.wb-thumb-progress').evaluate((node) => node.getAttribute('role') === 'progressbar' && getComputedStyle(node).display !== 'none'), true, '进度条表达已保存字数占比');
+  assert.equal(await page.locator('.wb-thumb-mode').innerText(), '写作准备中');
   assert.ok(await page.locator('.wb-thumb-back').isVisible());
+  const thumbBack = await page.locator('.wb-thumb-back').evaluate((node) => { const s = getComputedStyle(node); const r = node.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), bg: s.backgroundColor, color: s.color }; });
+  assert.ok(thumbBack.h >= 36 && thumbBack.w >= 150, '缩略主按钮整行可点：' + JSON.stringify(thumbBack));
+  assert.equal(await page.locator('.wb-thumb-excerpt, .wb-thumb-tip, .wb-thumb-empty, .wb-back').count(), 0, '旧缩略摘要/空状态句/底部说明/头部重复返回均移除');
+  assert.doesNotMatch(await page.locator('.wb-body-thumb').innerText(), /这一章还没有正文|正在查看写作准备|正文 · 缩略/u);
+  assert.equal(await page.locator('.wb-body-thumb').evaluate((node) => node.querySelectorAll('button').length), 1, '缩略区只留一个回到正文操作');
+  const prepHeadText = await page.locator('.wb-prep-wide').innerText();
+  assert.match(prepHeadText, /只列直接参与正文生成的资料。/u);
+  assert.doesNotMatch(prepHeadText, /保存后在下一次生成或重写本章时读取|修改保存后，下一次生成或重写本章时读取/u, '准备区说明去重');
+  assert.doesNotMatch(await page.locator('.wb-wide-save').innerText(), /修改保存后/u, '保存栏只留一行状态与按钮');
+  assert.equal(await page.locator('.wb-wide-save .wb-save-sub').count(), 0);
+  assert.doesNotMatch(await page.locator('[data-wb-form="outline"] .wb-meta-line').innerText(), /改动保存后/u, '组内 meta 精简');
+  const formMetrics = await page.evaluate(() => {
+    const beat = document.querySelector('#wb-outline-beat');
+    const brief = document.querySelector('#wb-outline-brief');
+    const areas = [...document.querySelectorAll('.wb-prep-wide .wb-form textarea')];
+    const field = document.querySelector('.wb-prep-wide [data-wb-form="outline"]').getBoundingClientRect();
+    return { beat: parseFloat(getComputedStyle(beat).minHeight), brief: parseFloat(getComputedStyle(brief).minHeight), lh: getComputedStyle(beat).lineHeight, fs: parseFloat(getComputedStyle(beat).fontSize), pad: getComputedStyle(beat).padding, width: Math.round(field.width), minAll: Math.min(...areas.map((n) => parseFloat(getComputedStyle(n).minHeight))) };
+  });
+  assert.ok(formMetrics.beat >= 136 && formMetrics.brief >= 92 && formMetrics.minAll >= 92, '长字段最小高度：' + JSON.stringify(formMetrics));
+  assert.ok(formMetrics.width >= 824 && formMetrics.width <= 850, '1424 表单可用宽约 842（扣边框/滚动条约 828）：' + JSON.stringify(formMetrics));
+  assert.equal(formMetrics.fs, 16);
+  assert.ok(Math.abs(parseFloat(formMetrics.lh) - 27.2) <= 0.5, '表单行高 1.7：' + JSON.stringify(formMetrics));
+  assert.equal(formMetrics.pad, '11px 13px');
   assert.ok(Math.abs(prepLayout.bookmarks.w - 54) <= 1, '目录条宽 54：' + JSON.stringify(prepLayout.bookmarks));
   const bmBoxes = await page.locator('.wb-bookmarks .wb-bm-item').evaluateAll((nodes) => nodes.map((node) => { const b = node.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; }));
   assert.ok(bmBoxes.every(([w, h]) => w >= 43 && h >= 43), '目录项点击区约 44×44：' + JSON.stringify(bmBoxes));
@@ -230,7 +261,7 @@ try {
   // 滚动位置与未保存草稿在切换模式后保留
   await page.locator('.wb-scroll').evaluate((node) => { node.scrollTop = 260; });
   const scrollBefore = await page.locator('.wb-scroll').evaluate((node) => node.scrollTop);
-  await page.locator('.wb-back').click();
+  await page.locator('.wb-thumb-back').click();
   await waitMode(page, 'body');
   await waitStable(page);
   assert.equal(await page.locator('.wb-body-full').isVisible(), true);
@@ -248,7 +279,7 @@ try {
 
   // 窄摘要任意一组进入准备模式并展开该组
   console.log('STEP free bookmark & group');
-  await page.locator('.wb-back').click();
+  await page.locator('.wb-thumb-back').click();
   await waitMode(page, 'body');
   await waitStable(page);
   await page.locator('.wb-rail-item[data-value="rules"]').click();
@@ -335,7 +366,7 @@ try {
 
   // 切章、搜索与两态标题
   console.log('STEP free chapter switch & search');
-  await page.locator('.wb-back').click();
+  await page.locator('.wb-thumb-back').click();
   await waitMode(page, 'body');
   await waitStable(page);
   await page.locator('.wb-axis .chapter-tab').nth(2).click();
@@ -355,7 +386,7 @@ try {
   assert.match(await page.locator('.wb-axis .directory-empty').innerText(), /未找到匹配章节/u);
   await page.locator('#directory-search').fill('');
   await page.waitForFunction(() => document.querySelector('#wb-axis-count')?.textContent.includes('共 4 章'));
-  await page.locator('.wb-back').click();
+  await page.locator('.wb-thumb-back').click();
   await waitMode(page, 'body');
   await waitStable(page);
   await page.locator('.wb-axis .chapter-tab').first().click();
@@ -438,8 +469,8 @@ try {
   assert.equal(await page.locator('[data-wb-form="outline"] [name="wbBeat"]').inputValue(), '林晚在旧灯塔发现潮汐表背面的刻痕。', '切回本章读取已保存的写作准备');
   assert.equal(await page.locator('[data-wb-form="world"] [name="bookGenre"]').inputValue(), '悬疑推理', '全书共用字段切章读取');
   assert.equal(await page.locator('[data-wb-form="world"] textarea[name="entryDesc:' + entryId + '"]').inputValue(), '旧灯塔与潮汐表共同记录了失落的航线。');
-  assert.match(await page.locator('.wb-group[data-wb-group="continuity"]').innerText(), /这章的正文被修改了，建议让AI重读这一章以了解新设定/u);
-  assert.ok(await page.locator('.wb-group[data-wb-group="continuity"] [data-action="review-reextract"]').count() >= 1, '重新提取入口可达');
+  assert.match(await page.locator('.wb-group[data-wb-group="continuity"]').innerText(), /本章正文已变化，可点顶部「AI 重读」整理写作准备/u);
+  assert.equal(await page.locator('.topbar [data-action="prep-reread"]').count(), 1, '顶栏纸外全局 AI 重读入口可达');
 
   // 自动提取、章节操作与次级抽屉
   await page.locator('.wb-upstream > summary').first().click();
@@ -454,7 +485,7 @@ try {
   assert.match(await page.locator('.wb-secondary-drawer').innerText(), /生成结果/u);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('.wb-secondary-drawer'));
-  await page.locator('.wb-back').click();
+  await page.locator('.wb-thumb-back').click();
   await waitMode(page, 'body');
   await waitStable(page);
   await page.locator('[data-action="wb-console-toggle"]').click();
@@ -500,34 +531,38 @@ try {
       assert.ok(state.sw <= state.cw + 1, width + ' 状态不横向溢出：' + JSON.stringify(state));
     }
     if (width === 1100) {
-      assert.ok(Math.abs(prep.prep.w - 588) <= 3, '1100 准备 588：' + JSON.stringify(prep));
-      assert.ok(Math.abs(prep.axis.w - 184) <= 2);
-      assert.ok(Math.abs(prep.body.w - 284) <= 4);
+      assert.ok(Math.abs(prep.prep.w - 708) <= 3, '1100 准备弹性 708：' + JSON.stringify(prep));
+      assert.ok(Math.abs(prep.axis.w - 172) <= 2, '1100 目录 172：' + JSON.stringify(prep.axis));
+      assert.ok(Math.abs(prep.body.w - 180) <= 3, '1100 缩略卡 180：' + JSON.stringify(prep.body));
       assert.ok(Math.abs(prep.bookmarks.w - 50) <= 1, '1100 目录条 50：' + JSON.stringify(prep.bookmarks));
-      assert.equal(await page.locator('.wb-thumb-excerpt').isVisible(), true, '1100 保留缩略段落');
+      assert.equal(await page.locator('.wb-thumb-excerpt').count(), 0, '1100 不再渲染旧缩略摘要');
+      assert.equal(await page.locator('.wb-thumb-card').evaluate((node) => getComputedStyle(node).flexDirection), 'column', '1100 缩略为竖向卡片');
+      assert.equal(await page.locator('.wb-thumb-progress').isVisible(), true, '1100 缩略卡保留进度条');
     }
-    if (width === 960) {
-      assert.ok(Math.abs(prep.prep.w - 536) <= 3, '960 准备 536：' + JSON.stringify(prep));
-      assert.ok(Math.abs(prep.axis.w - 168) <= 2);
-      assert.ok(Math.abs(prep.body.w - 220) <= 4);
+    if (width === 960 || width === 760) {
+      const expectPrep = width - 16 - 8 - 152;
+      assert.ok(Math.abs(prep.prep.w - expectPrep) <= 3, width + ' 两栏准备 ' + expectPrep + '：' + JSON.stringify(prep));
+      assert.ok(Math.abs(prep.axis.w - 152) <= 2, width + ' 目录 152：' + JSON.stringify(prep.axis));
+      assert.ok(Math.abs(prep.body.w - (width - 16)) <= 3, width + ' 底部条横跨两栏：' + JSON.stringify(prep.body));
+      assert.ok(Math.abs(prep.body.h - 52) <= 2, width + ' 底部条 52px：' + JSON.stringify(prep.body));
+      assert.ok(prep.body.y >= prep.prep.bottom + 4 && prep.body.x <= prep.prep.x + 1, width + ' 底部条位于两栏下方：' + JSON.stringify(prep.body));
+      assert.equal(await page.locator('.wb-body').isVisible(), true, width + ' 底部条可见');
+      assert.equal(await page.locator('.wb-body-full').isVisible(), false, width + ' 正文完整视图仍隐藏');
+      assert.equal(await page.locator('.wb-body-thumb').isVisible(), true, width + ' 缩略底部条可见');
+      assert.equal(await page.locator('.wb-thumb-card').evaluate((node) => getComputedStyle(node).flexDirection), 'row', width + ' 底部条横向排列');
       assert.ok(Math.abs(prep.bookmarks.w - 50) <= 1);
-      assert.equal(await page.locator('.wb-body-thumb').isVisible(), true, '960 保留正文缩略');
-      assert.equal(await page.locator('.wb-thumb-excerpt').isVisible(), false, '960 收起缩略段落');
+      assert.equal(await page.locator('.wb-bookmarks .wb-bm-item').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)), true, width + ' 目录条不换行溢出');
+      const barOverflow = await page.locator('.wb-body-thumb').evaluate((node) => ({ sw: node.scrollWidth, cw: node.clientWidth, overflowY: getComputedStyle(node).overflowY }));
+      assert.ok(barOverflow.sw <= barOverflow.cw + 1, width + ' 底部条不横向溢出：' + JSON.stringify(barOverflow));
     }
     if (width === 760) {
-      assert.ok(Math.abs(prep.prep.w - 576) <= 3, '760 准备 576：' + JSON.stringify(prep));
-      assert.ok(Math.abs(prep.axis.w - 152) <= 2);
-      assert.ok(prep.body.w === 0 || prep.body.x === 0, '760 准备模式正文收为 0：' + JSON.stringify(prep.body));
-      assert.equal(await page.locator('.wb-body').isVisible(), false, '≤900 正文隐藏');
-      assert.ok(Math.abs(prep.bookmarks.w - 50) <= 1);
-      assert.equal(await page.locator('.wb-bookmarks .wb-bm-item').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)), true, '760 目录条不换行溢出');
       await page.locator('.wb-axis .chapter-tab').nth(1).click();
       await page.waitForFunction(() => document.querySelector('.wb-wide-title')?.textContent.includes('第 2 章的写作准备'));
       await page.locator('.wb-axis .chapter-tab').first().click();
       await page.waitForFunction(() => document.querySelector('.wb-wide-title')?.textContent.includes('第 1 章的写作准备'));
     }
     await shot(page, 'axis-prep-' + width + 'x' + height + '.png');
-    await page.locator('.wb-back').click();
+    await page.locator('.wb-thumb-back').click();
     await waitMode(page, 'body');
     await waitStable(page);
     const body = await assertNoOverflow(page, width + ' 正文模式');
@@ -566,6 +601,72 @@ try {
   }
   await page.setViewportSize({ width: 1424, height: 921 });
   await page.waitForTimeout(300);
+
+  // ── 写作准备展开态实现截图与窄屏核对：1424 / 1200 / 760 / 360 ──
+  console.log('STEP prep expanded layout shots');
+  await page.locator('[data-action="wb-prep-open"]').click();
+  await waitMode(page, 'prep');
+  await waitStable(page);
+  const longBeat = '林晚在旧灯塔里翻到父亲留下的潮汐表，表页背面写着一串名字。'.repeat(14);
+  await page.locator('[data-wb-form="outline"] [name="wbBeat"]').fill(longBeat);
+  await page.locator('.wb-save').click();
+  await page.locator('#toast').filter({ hasText: /已保存并应用/u }).waitFor();
+  await settle(page);
+  await page.waitForFunction(() => { const t = document.getElementById('toast'); return !t || !t.textContent.trim() || t.hidden || getComputedStyle(t).opacity === '0' || t.getBoundingClientRect().height <= 1; }, null, { timeout: 9000 }).catch(() => {});
+  await page.evaluate(() => { const s = document.querySelector('.wb-scroll'); if (s) s.scrollTop = 0; });
+  await waitStable(page);
+  const beatGrow = await page.locator('#wb-outline-beat').evaluate((node) => { const s = getComputedStyle(node); return { h: Math.round(node.getBoundingClientRect().height), maxH: s.maxHeight, fs: s.fieldSizing || s.getPropertyValue('field-sizing') || '', sw: node.scrollWidth, cw: node.clientWidth }; });
+  assert.ok(beatGrow.h >= 136 && beatGrow.h <= 340, '长文本字段渐进增高且不超过上限：' + JSON.stringify(beatGrow));
+  await implShot(page, 'prep-1424.png');
+  const warmCheck = async (label) => {
+    const found = await page.evaluate(() => {
+      const banned = new Set(['rgb(240, 238, 235)', 'rgb(251, 250, 247)', 'rgb(255, 253, 249)', 'rgb(247, 244, 238)', 'rgb(251, 249, 245)', 'rgb(241, 238, 232)', 'rgb(237, 234, 229)', 'rgb(236, 217, 184)', 'rgb(122, 87, 41)', 'rgb(255, 253, 251)', 'rgb(250, 248, 244)', 'rgb(244, 242, 238)', 'rgb(250, 248, 243)', 'rgb(245, 241, 232)', 'rgb(251, 246, 236)']);
+      const bad = [];
+      for (const el of document.querySelectorAll('.wb, .wb *')) {
+        const s = getComputedStyle(el);
+        for (const key of ['backgroundColor', 'color', 'borderTopColor', 'borderBottomColor', 'borderLeftColor', 'borderRightColor']) if (banned.has(s[key])) { bad.push({ cls: typeof el.className === 'string' ? el.className : el.tagName, key, value: s[key] }); break; }
+      }
+      return bad.slice(0, 10);
+    });
+    assert.equal(found.length, 0, label + ' 不残留旧暖色：' + JSON.stringify(found));
+  };
+  await warmCheck('1424 写作准备');
+  const phColor = await page.evaluate(() => getComputedStyle(document.querySelector('#directory-search'), '::placeholder').color);
+  assert.equal(phColor, 'rgb(86, 94, 112)', '搜索框占位文字使用 muted 提高对比度：' + phColor);
+  for (const width of [1200, 760, 360]) {
+    await page.setViewportSize({ width, height: width === 1200 ? 900 : width === 760 ? 900 : 720 });
+    await page.waitForTimeout(460);
+    await page.evaluate(() => { const s = document.querySelector('.wb-scroll'); if (s) s.scrollTop = 0; });
+    const m = await assertNoOverflow(page, width + ' 写作准备展开');
+    await assertReadable(page, width + ' 写作准备展开');
+    await warmCheck(width + ' 写作准备');
+    if (width === 1200) {
+      assert.ok(Math.abs(m.prep.w - 808) <= 3, '1200 准备 808：' + JSON.stringify(m));
+      assert.ok(Math.abs(m.axis.w - 172) <= 2 && Math.abs(m.body.w - 180) <= 3, '1200 目录 172 / 缩略 180：' + JSON.stringify(m));
+      await implShot(page, 'prep-1200.png');
+    } else if (width === 760) {
+      assert.ok(Math.abs(m.prep.w - 584) <= 3 && Math.abs(m.axis.w - 152) <= 2 && Math.abs(m.body.w - 744) <= 3 && Math.abs(m.body.h - 52) <= 2, '760 两栏 584/152 + 52 底部条：' + JSON.stringify(m));
+      await implShot(page, 'prep-760.png');
+    } else {
+      const narrow = await page.evaluate(() => {
+        const box = (sel) => { const n = document.querySelector(sel); if (!n) return null; const b = n.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }; };
+        return { prep: box('.wb-prep'), axis: box('.wb-axis'), body: box('.wb-body'), fold: box('.wb-axis-fold'), head: box('.wb-axis-head'), modeVisible: getComputedStyle(document.querySelector('.wb-thumb-head')).display !== 'none' };
+      });
+      assert.ok(narrow.axis.h === 44 && narrow.fold && narrow.modeVisible === false, '360 目录折叠为 44px 顶部条并优先隐藏模式 chip：' + JSON.stringify(narrow));
+      assert.ok(narrow.prep.w >= 340 && narrow.body.w >= 340 && narrow.body.y >= narrow.prep.y + narrow.prep.h + 4, '360 真正单列：' + JSON.stringify(narrow));
+      await implShot(page, 'prep-360-collapsed.png');
+      await page.locator('.wb-axis-fold').click();
+      await page.waitForTimeout(120);
+      const expanded = await page.evaluate(() => { const a = document.querySelector('.wb-axis').getBoundingClientRect(); const btn = document.querySelector('.wb-axis-fold'); return { h: Math.round(a.height), expanded: btn.getAttribute('aria-expanded'), label: btn.textContent }; });
+      assert.ok(expanded.h > 44 && expanded.expanded === 'true' && expanded.label === '收起目录', '360 顶部条可展开目录：' + JSON.stringify(expanded));
+      await assertNoOverflow(page, '360 目录展开');
+      await implShot(page, 'prep-360.png');
+      await page.locator('.wb-axis-fold').click();
+      await page.waitForTimeout(100);
+    }
+  }
+  await page.setViewportSize({ width: 1424, height: 921 });
+  await page.waitForTimeout(460);
 
   console.log('STEP responsive done');
   // ── 迁书归档：主结构回归写作准备 + 正文，旧书参考只读收进右上角抽屉 ──

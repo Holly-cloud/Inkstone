@@ -15,6 +15,7 @@ import { WORKBENCH_GROUPS } from './writing-workbench.js';
 import { directoryRows } from '../chapters/chapter-views.js';
 import { chapterMatches, isLegacyReviewReason } from '../chapters/chapter-model.js';
 import { REVIEW_HINT_TEXT } from '../manuscript/review-wave.js';
+import { extrasReferencesHtml } from './prep-update-view.js';
 
 const BM_SHORT = { outline: '本章', world: '世界', people: '人物', continuity: '伏笔', rules: '规则', extras: '补充' };
 const WB_DEFAULT_OPEN = ['outline', 'world'];
@@ -56,7 +57,7 @@ function outlineBody(book, wb) {
   const metaBits = [formal ? '故事日：' + (o.day || '未指定') : '', '目标字数：' + fmt(o.goal) + ' 字'].filter(Boolean);
   const manualNote = wb.formal && !wb.outlineAvailable ? '<p class="wb-note">可以直接写本章写作安排；保存后下一次生成读取，不会被覆盖。</p>' : '';
   return '<div class="wb-group-copy">' + manualNote + '<form class="wb-form ui-form" data-wb-form="outline" novalidate>'
-    + '<p class="wb-meta-line">' + escape(metaBits.join(' · ')) + ' · 改动保存后，下一次生成或重写本章时读取。</p>'
+    + '<p class="wb-meta-line">' + escape(metaBits.join(' · ')) + '</p>'
     + textField({ id: 'wb-outline-title', name: 'wbTitle', label: '章节标题', value: o.title, maxlength: 100, disabled: locked, span: 'full' })
     + '<div class="wb-field-row">'
     + selectField({ id: 'wb-outline-pov', name: 'wbPovId', label: '主视角', items: peopleItems, value: o.povId, disabled: locked })
@@ -165,7 +166,7 @@ function continuityBody(book, wb) {
     ? '<p class="wb-note">本章已提取 ' + wb.characterStates.length + ' 条角色状态' + (wb.characterMentions.length ? '、' + wb.characterMentions.length + ' 条他人转述' : '') + '；可在章节资料里核对。</p>'
     : '';
   const stale = wb.stale
-    ? '<div class="wb-alert" role="status"><span>这章的正文被修改了，建议让AI重读这一章以了解新设定。</span>' + button('安排AI重读', 'review-reextract', { value: wb.chapterId, style: 'toolbar', disabled: wb.locked }) + '</div>'
+    ? '<div class="wb-alert" role="status"><span>这章的正文被修改了，可点顶部「AI 重读」了解新设定。</span></div>'
     : '';
   return '<div class="wb-group-copy">'
     + '<p class="wb-mini-label">伏笔</p>' + threads
@@ -178,7 +179,7 @@ function continuityBody(book, wb) {
     + '<div class="wb-actions">'
     + button('核对事实账本', 'ledger', { style: 'toolbar' })
     + button('章节资料', 'chapter-context', { style: 'toolbar' })
-    + (wb.formal && wb.hasBody && !wb.handoffCurrent ? button('安排AI重读', 'review-reextract', { value: wb.chapterId, style: 'toolbar', disabled: wb.locked }) : '')
+    + (wb.formal && wb.hasBody && !wb.handoffCurrent ? '<span class="wb-note">本章正文已变化，可点顶部「AI 重读」整理写作准备。</span>' : '')
     + '</div></div>';
 }
 
@@ -205,12 +206,7 @@ function extrasBody(book, wb) {
   parts.push('<article class="wb-extra-card"><div class="wb-extra-head"><strong>吸引读者的写法</strong>' + chip(wb.techniquesEnabled ? '已开启' : '未开启', wb.techniquesEnabled ? 'ok' : '') + chip('可选', 'warn') + '</div>'
     + '<p>' + (wb.techniqueCards.length ? '可用 ' + wb.usableCards.length + ' 张' + (wb.usedTechniques.length ? ' · 本章会带入：' + wb.usedTechniques.map((card) => card.title).join('、') : '') : '还没有技法卡') + '。最多 2 张、合计 1,200 字；超出输入预算时先舍弃。</p>'
     + '<div class="wb-actions">' + button('新增/编辑吸引读者的写法', 'techniques-open', { value: 'cards', style: 'toolbar', disabled: locked }) + '</div></article>');
-  if (wb.material) {
-    const m = wb.material;
-    parts.push('<article class="wb-extra-card"><div class="wb-extra-head"><strong>作品素材</strong>' + chip(m.kindLabel) + (m.usageLabel ? chip(m.usageLabel) : '') + chip('可选', 'warn') + '</div>'
-      + '<p>' + escape(m.chars + ' 字 · ' + m.sectionCount + ' ' + m.unit + (m.summaryChars ? ' · 摘要 ' + m.summaryChars + ' 字' : '')) + '。只取对应本章的片段；超出输入预算时可整体舍弃。</p>'
-      + '<div class="wb-actions">' + button('查看原文', 'view-material', { style: 'toolbar' }) + '</div></article>');
-  }
+  parts.push(extrasReferencesHtml(book, wb));
   if (wb.migration.is && wb.migration.archived) {
     parts.push('<div class="wb-actions">' + button('打开旧书参考 · 已归档', 'wb-archive', { style: 'toolbar' }) + '</div>');
   }
@@ -356,14 +352,12 @@ export function workbenchPrepPanel(book, wb, { openGroups = WB_DEFAULT_OPEN, act
     + '<div class="wb-prep-wide"' + wideHidden + '>'
     + '<div class="wb-wide-head"><div class="wb-wide-head-main"><p class="wb-eyebrow">写作准备 · 直接进入正文</p>'
     + '<h2 class="wb-wide-title">' + escape(titleWide) + '</h2>'
-    + '<p class="wb-wide-sub">只列直接参与正文生成的资料；保存后在下一次生成或重写本章时读取，不覆盖已有正文。</p></div>'
-    + '<div class="wb-wide-head-side"><span class="wb-bm-progress" id="wb-bm-progress" aria-live="polite">' + escape(progress) + '</span>'
-    + button('‹ 回到正文', 'wb-prep-close', { style: 'ghost wb-back', title: '回到正文' }) + '</div></div>'
+    + '<p class="wb-wide-sub">只列直接参与正文生成的资料。</p></div>'
+    + '<div class="wb-wide-head-side"><span class="wb-bm-progress" id="wb-bm-progress" aria-live="polite">' + escape(progress) + '</span></div></div>'
     + prepStartBar(book, wb, { running, flags })
     + '<div class="wb-wide-body"><div class="wb-scroll" id="wbScroll">' + migrationNote + lockNote + groups + upstreamFold(book, wb) + '</div>'
     + '<nav class="wb-bookmarks" aria-label="写作准备类别目录"><span class="wb-bm-caption" aria-hidden="true">目录</span>' + bookmarks + '</nav></div>'
-    + '<div class="wb-wide-save"><div class="wb-save-info"><p class="wb-save-line"><span class="wb-dot" aria-hidden="true"></span><span data-wb-save-note role="status">已保存 · 生成时读取</span></p>'
-    + '<p class="wb-save-sub">修改保存后，下一次生成或重写本章时读取。</p></div>'
+    + '<div class="wb-wide-save"><div class="wb-save-info"><p class="wb-save-line"><span class="wb-dot" aria-hidden="true"></span><span data-wb-save-note role="status">已保存 · 生成时读取</span></p></div>'
     + button('保存修改', 'wb-save-prep', { style: 'primary wb-save', disabled: true }) + '</div></div></aside>';
 }
 
@@ -439,7 +433,7 @@ function workbenchAlerts(book, wb, opts = {}) {
     bars.push('<div class="wb-alert is-running wb-top-alert" role="status"><span class="task-dot" aria-hidden="true"></span><span>AI 正在重读本章…</span><span class="notice-meta">最近活动：<time data-task-clock="' + escape(handoff.lastAt) + '">' + escape(relativeTime(handoff.lastAt, Date.now())) + '</time></span><span class="review-notice-actions">' + button('取消', 'task-cancel', { value: handoff.taskId, style: 'ghost subtle' }) + '</span></div>');
   } else if (!bodyLocked && wb.stale) {
     const decision = capabilityPolicy('production-handoff', capabilityState(book, current), 'formal');
-    bars.push('<div class="wb-alert is-stale wb-top-alert" role="status">' + icon('warning') + '<span class="wb-alert-text">这章的正文被修改了，建议让AI重读这一章以了解新设定。</span>' + button('安排AI重读', 'review-reextract', { value: current.id, style: 'wb-reextract', disabled: busy || !decision.clickable }) + '</div>');
+    bars.push('<button type="button" class="wb-alert is-stale wb-top-alert" data-action="prep-reread" title="点这里或顶部「AI 重读」">' + icon('warning') + '<span class="wb-alert-text">这章的正文被修改了，点这里或顶部「AI 重读」了解新设定。</span></button>');
   }
   if (batch?.state === 'running') {
     const onChapter = batch.chapterIds?.[batch.cursor] === wb.chapterId;
@@ -560,19 +554,25 @@ export function workbenchPage(book, wb, {
   archiveOpen = false, archiveVm = null, secondaryOpen = false, secondaryHtml = '', consoleOpen = false, headerOpts = {},
 } = {}) {
   const current = wb.chapter;
-  const bodyTitle = current ? '第 ' + wb.chapterIndex + ' 章 · ' + current.title : '正文';
-  const thumbBody = String(current?.body ?? '').split(/\r?\n+/u).map((row) => row.trim()).filter(Boolean).slice(0, 3).map((row) => '<p>' + escape(excerpt(row, 130)) + '</p>').join('');
   const rowHtml = directoryRows(book, current, directoryQuery);
   const matched = directoryQuery ? book.chapters.filter((item, index) => chapterMatches(item, index, directoryQuery)).length : wb.chapterCount;
   const countText = directoryQuery ? '匹配 ' + matched + ' / ' + wb.chapterCount + ' 章' : '共 ' + wb.chapterCount + ' 章';
   const addChapter = capabilityPolicy('add-chapter', capabilityState(book), 'directory').visible ? button('', 'add-chapter', { graphic: 'plus', style: 'icon-button wb-axis-add', title: '新建章节' }) : '';
+  const words = Number(wb.body.words) || 0;
+  const goal = Number(wb.body.goal) || 0;
+  const pct = goal > 0 ? Math.max(0, Math.min(100, Math.round((words / goal) * 100))) : 0;
+  const statusTone = wb.status === '已完成' ? 'ok' : wb.status === '生成中' ? 'run' : wb.status === '已暂停' ? 'warn' : '';
+  const chapterLabel = current ? '第 ' + wb.chapterIndex + ' 章' : '正文';
   const thumb = '<div class="wb-body-thumb"' + (mode === 'prep' ? ' aria-hidden="false"' : ' inert aria-hidden="true"') + '>'
-    + '<p class="wb-eyebrow">正文 · 缩略</p>'
-    + '<h2 class="wb-thumb-title">' + escape(bodyTitle) + '</h2>'
-    + '<p class="wb-thumb-meta">' + escape(fmt(wb.body.words) + ' / ' + fmt(wb.body.goal) + ' 字 · ' + wb.status) + '</p>'
-    + '<div class="wb-thumb-actions">' + button('回到正文', 'wb-prep-close', { style: 'toolbar wb-thumb-back' }) + '</div>'
-    + '<div class="wb-thumb-excerpt" aria-hidden="true">' + (thumbBody || '<p class="wb-thumb-empty">这一章还没有正文。</p>') + '</div>'
-    + '<p class="wb-thumb-tip">正在查看写作准备 · 点「回到正文」继续编辑。</p></div>';
+    + '<div class="wb-thumb-card">'
+    + '<div class="wb-thumb-head"><span class="wb-thumb-eyebrow">正文</span><span class="wb-thumb-mode">写作准备中</span></div>'
+    + '<p class="wb-thumb-chapter">' + escape(chapterLabel) + '</p>'
+    + '<h2 class="wb-thumb-title" title="' + escape(current?.title ?? '正文') + '">' + escape(current?.title ?? '正文') + '</h2>'
+    + '<p class="wb-thumb-words">' + escape(fmt(words) + ' / ' + fmt(goal) + ' 字') + '</p>'
+    + '<p class="wb-thumb-state-row"><span class="wb-thumb-state"' + (statusTone ? ' data-tone="' + statusTone + '"' : '') + '>' + escape(wb.status || '未生成') + '</span></p>'
+    + '<progress class="wb-thumb-progress" role="progressbar" aria-label="已保存字数占目标字数" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" max="100" value="' + pct + '"' + (goal > 0 ? '' : ' hidden') + '></progress>'
+    + '<div class="wb-thumb-actions">' + button('回到正文', 'wb-prep-close', { style: 'primary wb-thumb-back', title: '回到正文编辑' }) + '</div>'
+    + '</div></div>';
   const bodyFull = '<div class="wb-body-full"' + (mode === 'prep' ? ' inert aria-hidden="true"' : ' aria-hidden="false"') + '>'
     + workbenchBodyHeader(book, wb, { ...headerOpts, consoleOpen })
     + workbenchAlerts(book, wb, headerOpts)
@@ -582,7 +582,8 @@ export function workbenchPage(book, wb, {
     + '<div class="wb-stage">'
     + workbenchPrepPanel(book, wb, { openGroups, activeGroup, mode, running: Boolean(headerOpts.prepRunning), flags: headerOpts.flags ?? {} })
     + '<nav class="wb-axis panel chapter-directory" aria-label="章节目录">'
-    + '<div class="wb-axis-head"><div class="wb-axis-top"><h2 class="wb-axis-title">章节目录</h2><span class="wb-axis-count" id="wb-axis-count">' + escape(countText) + '</span>' + addChapter + '</div>'
+    + '<div class="wb-axis-head"><div class="wb-axis-top"><h2 class="wb-axis-title">章节目录</h2><span class="wb-axis-count" id="wb-axis-count">' + escape(countText) + '</span>' + addChapter
+    + '<button type="button" class="wb-axis-fold" data-action="wb-axis-fold" aria-expanded="false" aria-controls="wb-axis-list" title="展开或收起章节目录">展开目录</button></div>'
     + '<label class="directory-search">' + icon('search') + '<span class="sr-only">搜索章节</span><input id="directory-search" type="search" value="' + escape(directoryQuery) + '" placeholder="搜索章名或章号"></label></div>'
     + '<div class="chapter-nav" id="wb-axis-list">' + rowHtml + '</div></nav>'
     + '<section class="wb-body panel" aria-label="正文"><div class="wb-body-stage">' + bodyFull + thumb + '</div>'

@@ -24,14 +24,14 @@
   "decisionRef": "docs/decisions/DEC-2026-12-25-pixel-reader-16-frames.md",
   "supersededBy": null,
   "reviewAfterDays": 90,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-25-pixel-reader-16-frames.md": "7b526af77d1f5db4cfbb1ac799cc54ba27616ac6d7454774a13074d9fb7fbf6b",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
     "src/shared/ui/pixel-reader.js": "47baa54193faff99e7595ea4c2267361696b164e71945f3542e31a9964633359",
     "src/workspace/ui/patterns/pixel-reader.css": "ad84923c85dea16290c2bd3d51234224be0c272c7bfcc072ab0b863a4cb85281",
     "tests/e2e/migration-e2e.mjs": "66777ef32c189c317acd266c36d86bdffd308da32e6de708335dc3bdba8267a2",
     "tests/shared-ui.test.mjs": "4194035bd19476c1c99a4f3c6829d7e985d833652138a537a36c4786ee21d553"
   },
-  "reviewNote": "设计规范新增手动入口说明不涉及像素小人动画口径，规则成立"
+  "reviewNote": "仅设计规范追加写作准备展开态段落，像素小人规范未改；规则仍成立"
 }

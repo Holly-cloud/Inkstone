@@ -10,7 +10,9 @@
   },
   "sources": [
     "src/project/writing-workbench.js",
-    "src/workspace/ui/pages/workbench.css"
+    "src/workspace/ui/pages/workbench.css",
+    "src/project/workbench-view.js",
+    "src/workspace/workbench.js"
   ],
   "tests": [
     "tests/writing-workbench.test.mjs"
@@ -25,15 +27,17 @@
   "decisionRef": "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "AGENTS.md": "6ce0b8a484fcbdf5182c09434f106adf8c8876f04483f8643b79f9258b6824f7",
     "docs/decisions/DEC-2026-12-23-writing-prep-dual-zone.md": "1692fd32400527b20f266153c49b9e491ce58d8bbb99a699f8be57e77fba9b8f",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/project/workbench-view.js": "5fb9fddd8e178c37fc66bedb4d170245e347bf8e78a322526bba51d3c1ac9165",
     "src/project/writing-workbench.js": "83a288e3d6a5366ed01b9c8248ae2f36a1072ca193fe0accb16c93c54637edd0",
-    "src/workspace/ui/pages/workbench.css": "9924042cf1b0d0fb7134b2a1e04173f8a6ce84afa3e25bb79c8eb63e38934470",
-    "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
-    "tests/writing-workbench.test.mjs": "6816a3a1ed4831c272ab07940ff296f8a32c4a897c76fc771e1b87b42ce2ae90"
+    "src/workspace/ui/pages/workbench.css": "6ac0fce7449a0928efdf9c3391abad8a5a05ad519530685496d5d71bc66e1bdf",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
+    "tests/e2e/writing-workbench-e2e.mjs": "4e645dbc9e2e0a6ce3fb985494c991ae460c3c557a41b9cf16bd949a776f96af",
+    "tests/writing-workbench.test.mjs": "dca8066e7071547a30a6b8fc3cfffa5a1526cbdfbd3702a861e578bfc90afa71"
   },
-  "reviewNote": "新增按天记录规则，不改变该规则行为"
+  "reviewNote": "展开态改为弹性三栏/窄屏底部条，六组结构、可移动中轴与双区口径不变，已更新基线与设计规范"
 }

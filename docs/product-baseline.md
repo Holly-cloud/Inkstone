@@ -11,6 +11,8 @@
 
 验证：[tests/formal-auto-apply.test.mjs](../tests/formal-auto-apply.test.mjs)、[tests/e2e/formal-auto-apply-e2e.mjs](../tests/e2e/formal-auto-apply-e2e.mjs)、[src/project/formal-writing.js](../src/project/formal-writing.js)（`applyFormalDraft` / `formalDraftProblem`）
 
+AI 生成正文后的 continuity 自动提取保持原样（只更新事实/交接/角色状态，不更新五组重读记录、不改写作准备）；手动「AI 重读」见 PROD-PREP-006。
+
 ## PROD-WRITING-002 正文始终直接可编辑；改稿入口定名「和 AI 改稿 / 结束改稿」
 
 **状态：现行** · 决定：[DEC-2026-12-24-body-always-editable](decisions/DEC-2026-12-24-body-always-editable.md)
@@ -23,15 +25,25 @@
 
 **状态：现行** · 决定：[DEC-2026-12-25-body-empty-state-outside-paper](decisions/DEC-2026-12-25-body-empty-state-outside-paper.md)
 
-正文纸面内只出现正文文字，不出现章号/标题、工具条、按钮、提示、统计或页脚；章节标题只在顶部出现一次，不重复、不贴边。正式档写作准备未完成或更新中、章节未生成时不渲染只有标题/按钮的怪纸，空状态提示与「前往写作准备」入口放在纸外正文工作区并统一内边距与居中留白；点击「前往写作准备」切到写作准备模式。已生成、导入保护、需重读与改稿模式共用同一套可直接编辑的正文纸面（可编辑口径见 PROD-WRITING-002）。
+正文纸面内只出现正文文字，不出现章号/标题、工具条、按钮、提示、统计或页脚；章节标题只在顶部出现一次，不重复、不贴边。正式档写作准备未完成或更新中、章节未生成时不渲染只有标题/按钮的怪纸，空状态提示与「前往写作准备」入口放在纸外正文工作区并统一内边距与居中留白；点击「前往写作准备」切到写作准备模式。已生成、导入保护、需重读与改稿模式共用同一套可直接编辑的正文纸面（可编辑口径见 PROD-WRITING-002）。**写作准备完成前也开放正文编辑与补充**：编辑资格与生成资格解耦，有章节即可直接编辑/补充正文；生成仍要求写作准备完成并应用计划。
 
-验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/workspace-layout.test.mjs](../tests/workspace-layout.test.mjs)、[tests/e2e/body-paper-e2e.mjs](../tests/e2e/body-paper-e2e.mjs)、[tests/e2e/body-always-editable-e2e.mjs](../tests/e2e/body-always-editable-e2e.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[src/manuscript/manuscript-view.js](../src/manuscript/manuscript-view.js)
+验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/workspace-layout.test.mjs](../tests/workspace-layout.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/e2e/body-paper-e2e.mjs](../tests/e2e/body-paper-e2e.mjs)、[tests/e2e/body-always-editable-e2e.mjs](../tests/e2e/body-always-editable-e2e.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[src/manuscript/manuscript-view.js](../src/manuscript/manuscript-view.js)
+
+## PROD-WRITING-004 补充正文入口与全局手动 AI 重读单按钮；首版长正文续写
+
+**状态：现行** · 决定：[DEC-2026-12-26-author-body-drives-prep](decisions/DEC-2026-12-26-author-body-drives-prep.md)、[DEC-2026-12-26-material-supplement-1mib](decisions/DEC-2026-12-26-material-supplement-1mib.md)
+
+补充正文入口位于写作准备 06 补充参考「作品素材」卡与正文模式纸外「章节操作」（不放正文纸面），支持导入 TXT、弹窗粘贴与正文纸面直接粘贴；映射、重复/冲突、满章追加续篇、原子保存与不标 `imported.locked` 见 PROD-INTAKE-003。保存后不自动重读，只标记正文已变化，由全局「AI 重读」统一扫描。
+
+「AI 重读」是顶栏纸外常驻的全局唯一手动入口（不再每章分别点；各章「需 AI 重读」只作状态提示）：常态显示待重读章数/字数/预计调用次数与「将调用模型，可随时取消；已发出的请求仍可能计费」提示；无改动点击提示没有需要重读的改动且不发请求；点击一次直接开始，按书序逐章串行、长章分块读取当前完整正文，全部块成功才标记完成，失败可重试不标记完成；取消保留已完成章并可提交，说明已发请求可能计费；多章提案暂存后一次提交。首版包含 >64 KiB 至 1 MiB 长正文续写模式：有效正文 ≤64 KiB 保持完整历史路径（预检 ≤184 KiB 否则报错不截断）；>64 KiB 至 1 MiB 计划前按批次预算发送带出处节选或可选临时摘要并明示不是全文与覆盖范围，计划应用后逐章（长章分块）完整重读再放行续写，全文核对发现正文与计划矛盾允许先修计划再放行；sendingScope/提示词同步注明不是全文与覆盖范围。
+
+验证：[tests/reread-queue.test.mjs](../tests/reread-queue.test.mjs)、[tests/supplement-references.test.mjs](../tests/supplement-references.test.mjs)、[tests/material-chunk.test.mjs](../tests/material-chunk.test.mjs)、[tests/formal-handoff.test.mjs](../tests/formal-handoff.test.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[tests/e2e/formal-auto-apply-e2e.mjs](../tests/e2e/formal-auto-apply-e2e.mjs)、[tests/e2e/task-center-e2e.mjs](../tests/e2e/task-center-e2e.mjs)、[src/project/prep-reread.js](../src/project/prep-reread.js)、[src/project/material-context.js](../src/project/material-context.js)
 
 ## PROD-PREP-001 写作准备 6 组资料与可移动章节目录中轴
 
 **状态：现行** · 决定：[DEC-2026-12-23-writing-prep-dual-zone](decisions/DEC-2026-12-23-writing-prep-dual-zone.md)
 
-写作准备页采用「写作准备 + 正文」双区工作台，核心只显示直接参与正文生成的 6 组资料：本章怎么写、作品与世界、人物与关系、伏笔与承接、写作规则、补充参考。章节目录为可移动中轴：正文模式写作准备收成窄摘要、正文最大；写作准备模式中轴右移、准备区展开疏朗编辑、正文退为缩略或隐藏。产品界面统一用「写作准备」「正文」「批阅修改」「旧书参考」等直白说法。
+写作准备页采用「写作准备 + 正文」双区工作台，核心只显示直接参与正文生成的 6 组资料：本章怎么写、作品与世界、人物与关系、伏笔与承接、写作规则、补充参考。章节目录为可移动中轴：正文模式写作准备收成窄摘要、正文最大；写作准备模式中轴右移、准备区展开疏朗编辑、正文退为有上限的缩略卡（620–999 为底部条，<620 单列且目录折为顶部条），详见 PROD-PREP-010。产品界面统一用「写作准备」「正文」「批阅修改」「旧书参考」等直白说法。
 
 验证：[tests/writing-workbench.test.mjs](../tests/writing-workbench.test.mjs)、[tests/e2e/writing-workbench-e2e.mjs](../tests/e2e/writing-workbench-e2e.mjs)、[src/project/writing-workbench.js](../src/project/writing-workbench.js)
 
@@ -65,31 +77,95 @@
 
 写作准备六组核心资料（本章怎么写/每章写作安排、作品与世界、人物与关系、伏笔与承接、写作规则、补充参考）在空状态与已有内容状态都提供明确的手动新增/编辑/保存入口，不要求先由 AI 生成、理解或从已有正文提取。正式档未生成时可直接手写章节安排、故事主线、世界设定、人物、人物关系与伏笔，保存到本地待应用工作副本；准备视图与资料页读取手写内容，下一次生成读取且 AI 补齐其余内容时不覆盖手写字段，六类齐备并通过校验后照常自动应用。写作规则可直接手写新增、编辑、启用/停用、删除并本地保存，无模型/离线时保存按钮仍可用，沿用本地校验（非空、≤600 字、最多 60 条）；助手理解仅作可选辅助，不是保存必经步骤。补充参考入口直接提供手工技法卡的新建、编辑、启用/停用与删除；只有已保存且启用的规则与总开关开启且可用的手工技法卡进入后续正文生成输入，停用/关闭的不进入。保存状态继续显示「已保存 · 生成时读取」。
 
-验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/preparation-edit.test.mjs](../tests/preparation-edit.test.mjs)、[tests/rules-model.test.mjs](../tests/rules-model.test.mjs)、[tests/rules-provider.test.mjs](../tests/rules-provider.test.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[tests/e2e/rules-e2e.mjs](../tests/e2e/rules-e2e.mjs)、[tests/e2e/trial-e2e.mjs](../tests/e2e/trial-e2e.mjs)、[tests/e2e/writing-workbench-e2e.mjs](../tests/e2e/writing-workbench-e2e.mjs)、[src/project/formal-production.js](../src/project/formal-production.js)（`updatePreparation` / `validateManualPreparationWork`）、[src/project/workbench-view.js](../src/project/workbench-view.js)、[src/writing-rules/rules-editor.js](../src/writing-rules/rules-editor.js)、[src/writing-rules/rules-model.mjs](../src/writing-rules/rules-model.mjs)、[src/techniques/technique-editor.js](../src/techniques/technique-editor.js)
+AI 重读产生的五组提案走独立严格校验合并层（见 PROD-PREP-006），不绕过手写校验、不静默覆盖手写字段；写作规则仍只由作者主动编辑（见 PROD-PREP-007）。
+
+验证：[tests/manual-prep-edit.test.mjs](../tests/manual-prep-edit.test.mjs)、[tests/preparation-edit.test.mjs](../tests/preparation-edit.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/rules-model.test.mjs](../tests/rules-model.test.mjs)、[tests/rules-provider.test.mjs](../tests/rules-provider.test.mjs)、[tests/e2e/body-empty-title-e2e.mjs](../tests/e2e/body-empty-title-e2e.mjs)、[tests/e2e/rules-e2e.mjs](../tests/e2e/rules-e2e.mjs)、[tests/e2e/trial-e2e.mjs](../tests/e2e/trial-e2e.mjs)、[tests/e2e/writing-workbench-e2e.mjs](../tests/e2e/writing-workbench-e2e.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[src/project/formal-production.js](../src/project/formal-production.js)（`updatePreparation` / `validateManualPreparationWork`）、[src/project/workbench-view.js](../src/project/workbench-view.js)、[src/writing-rules/rules-editor.js](../src/writing-rules/rules-editor.js)、[src/writing-rules/rules-model.mjs](../src/writing-rules/rules-model.mjs)、[src/techniques/technique-editor.js](../src/techniques/technique-editor.js)
+
+## PROD-PREP-006 作者正文主导五组写作准备更新、字段级来源与手写冲突
+
+**状态：现行** · 决定：[DEC-2026-12-26-author-body-drives-prep](decisions/DEC-2026-12-26-author-body-drives-prep.md)
+
+AI 重读覆盖 ① 本章怎么写/每章写作安排、② 作品与世界、③ 人物与关系、④ 伏笔与承接、⑥ 补充参考，不触碰 ⑤ 写作规则。触发为顶栏纸外全局「AI 重读」单按钮：显示待重读章数/字数/预计调用次数与计费取消提示，点击一次扫描所有正文相对上次五组重读已变化且非空的章节（正文指纹为主，版本用于并发校验，planVersion 不参与改动判定；恢复相同正文跳过；清空使旧证据失效），按书序逐章串行、长章按约 30k 字分块读取当前完整正文（不是 diff、不是末尾片段），每章全部块成功才标记完成，失败可重试不标记完成；多章提案先暂存、队列结束/取消/部分失败后一次提交，planVersion 至多增一次；有运行中任务、暂停正文批次或待确认提案时阻断启动；取消说明已发请求可能计费。AI 生成正文后的 continuity 自动提取保持原样（只更新事实/交接/角色状态，不改写作准备、不标记五组重读）。
+
+每条提案带逐字 quote、来源章节/版本/分块、explicit/inferred 与理由；rules 组/嵌套规则字段直接拒收；跨组新增先分配本地稳定 ID 再解析引用，禁止同名合并；字段级来源标记记录 manual/body/reference/ai/unknown。应用矩阵：空/AI/计划字段明确证据自动应用；同章旧正文新版本替换；手写/主动清空/已删除/来源不明进差异预览逐条应用/保留/编辑合并；不同章节正文矛盾展示双方出处由用户裁定、不按书序覆盖；推断一律先确认；范文提案默认预览、不覆盖正文与手写。确认后「以新正文为准」批量覆盖仅针对正文明确证据的手写/未知来源冲突，弹可勾选清单 alertdialog 二次确认，可撤销且撤销保护后续手改；有界差异历史/提案/观察存储；拒绝决定按来源版本记录。已应用计划 planVersion 仅实际变更增一次、重建 handoffs、受影响已有正文章节标 preparationStale、不自动改已有正文；`activeHandoff` 校验当前交接定义；未应用计划写 pendingPlan 工作副本并标 partial，不把半成品分区当完成；`outlineEdits` 入备份白名单。
+
+真实模型回包容错（2026-12-26 真实模型试跑修复）：模型常见写法归一但不放宽内容校验——`op` 同义动词（modify/change/edit/create 等）归一为 set/add；新增条目 `value` 为对象时忽略多余 `field`、人物新增附带 `group:"人物"` 与嵌套 `character` 归一为白名单字段；新增伏笔必须含 `secret`（正文未揭示写「尚未揭示」），缺则单条拒收；同批先应用新增条目再应用引用它们的字段更新；单条自动应用新引入计划校验错误（如依赖同批未确认的新增人物）时只把该条退回待确认并说明原因，不让整批回滚；单条引用无法解析记拒收，同名歧义仍拒绝整批；同批同名新增与跨章异名同指走 PROD-PREP-009 的实体核对（明确同一自动合并加别名，推断/不确定转疑似同一实体确认）；写法观察只进 observations 候选（不重复作为 extras:observation 提案、不误标 chunk-conflict）。
+
+验证：[tests/prep-proposals.test.mjs](../tests/prep-proposals.test.mjs)、[tests/reread-queue.test.mjs](../tests/reread-queue.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/formal-handoff.test.mjs](../tests/formal-handoff.test.mjs)、[tests/preparation-edit.test.mjs](../tests/preparation-edit.test.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[src/project/prep-proposals.js](../src/project/prep-proposals.js)、[src/project/prep-provenance.js](../src/project/prep-provenance.js)、[src/project/prep-reread.js](../src/project/prep-reread.js)、[src/project/prep-update-view.js](../src/project/prep-update-view.js)
+
+## PROD-PREP-007 写作规则由作者主动设定，AI 重读不写入规则
+
+**状态：现行** · 决定：[DEC-2026-12-26-writing-rules-author-only](decisions/DEC-2026-12-26-writing-rules-author-only.md)
+
+写作规则是作者主动偏好而非正文可验证事实：AI 重读（含范文分析）不生成、修改、启停或删除 `book.rules`，不提供 rules 组提案，本地拒收 rules 组与嵌套规则/风格指令字段，重读前后 `book.rules` 完全不变。写法观察只进入 ⑥ 补充参考候选（`book.prepObservations[]`）或技法卡草稿（`status:'draft', enabled:false`），带原文 quote 与来源版本，原文变化后失效，不自动升格或覆盖已编辑卡；AI 重读自动应用的技法卡候选同样固定为停用草稿，不写入规则。写作规则编辑器仍是唯一写入入口；「填入写作规则」只打开规则编辑器编辑态预填，不触发自动补全、不直接保存，取消零写入，保存明确提示并启用。
+
+验证：[tests/prep-proposals.test.mjs](../tests/prep-proposals.test.mjs)、[tests/rules-model.test.mjs](../tests/rules-model.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[tests/e2e/rules-e2e.mjs](../tests/e2e/rules-e2e.mjs)、[src/project/prep-proposals.js](../src/project/prep-proposals.js)、[src/writing-rules/rules-editor.js](../src/writing-rules/rules-editor.js)
+
+## PROD-PREP-008 补充范文独立列表、保存选范围与预览应用
+
+**状态：现行** · 决定：[DEC-2026-12-26-author-body-drives-prep](decisions/DEC-2026-12-26-author-body-drives-prep.md)
+
+补充范文保存到独立 `book.references[]`（id/title/rawText/summary/enabled/scope/createdAt/updatedAt），每份 ≤1 MiB；旧 `book.material` 保持原样；备份白名单、指纹与容量同步。保存弹窗内选择影响范围：默认仅 ⑥ 补充参考，可选 ①–④ 与 ⑥，⑤ 写作规则置灰不可选且永不写入；主按钮「保存并分析」、次按钮「仅保存」；保存本身不切章、不调用 AI、可离线。分析走同一 prep-update 分块完整覆盖管线，scope 由本地强制（超出范围组整块拒收）；来源标「范文 · 篇名」并带原文引用；范文提案默认全部预览后应用，与正文/手写冲突保留当前值（正文/手写优先），仅空/AI 字段可勾选应用；范文不写 `book.facts/confirmedHandoff/characterStates/actualId/status` 与写作规则。①–④ 若允许影响故事设定，所有提案必须预览确认、不自动应用。新建作品第 2 步范本参考保持直接保存（见 PROD-INTAKE-002）。
+
+验证：[tests/supplement-references.test.mjs](../tests/supplement-references.test.mjs)、[tests/reread-queue.test.mjs](../tests/reread-queue.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/material-context.test.mjs](../tests/material-context.test.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[tests/e2e/material-opening-e2e.mjs](../tests/e2e/material-opening-e2e.mjs)、[src/project/references.js](../src/project/references.js)、[src/project/prep-reread.js](../src/project/prep-reread.js)、[src/project/prep-update-view.js](../src/project/prep-update-view.js)
+
+## PROD-PREP-009 新增条目跨章异名同指去重：候选筛选、模型分辨与疑似同一实体确认
+
+**状态：现行** · 决定：[DEC-2026-12-26-entity-reconcile](decisions/DEC-2026-12-26-entity-reconcile.md)
+
+只在 AI 准备新建地点/人物/组织/设定条目时检查同组已有条目，不扫描正文普通词，不跨类别合并（人物只比人物；世界观条目按标签分地点/组织，具体类别不同不比较）。先做便宜本地候选筛选：名称归一后相同/包含、去掉方位或修饰词后相同、已知别名、描述明显重合（共享至少 4 个二元组且占较短描述 ≥35%）；每个新增条目最多 3 个候选，不命中不调用模型。命中后把候选对（新条目 vs 已有条目或同批另一新条目）双方原文引用/上下文与条目信息交给模型，只判断同一个（same）/不是同一个（different）/不确定（uncertain）并给理由；多对合并为少量批量调用，跨章分块在本轮新条目提案收齐后统一核对，进度与完成提示如实反映追加的核对调用。
+
+同一个：不新建重复条目，给已有条目加别名（`aliases[]`）并补空描述；只有原文直接写明别名/同一（如「当地人也叫它灯塔」「灯塔就是北坡那座」，或同类完全同名）才自动合并，仅凭上下文/描述推断或模型不确定的只进入待确认「疑似同一实体」卡片，由作者选合并到已有条目或保持两条（新建），不静默合并。不是同一个：正常新建，不误合并（如「南湾灯塔」与「北坡灯塔」保持两条）。合并后已有条目的引用（章纲 placeId、关系、事件、伏笔等）指向同一稳定 ID；同批引用被合并条目的临时 ID/名称映射到目标稳定 ID，保持两条时映射到新稳定 ID，不留悬空引用或重复条目。沿用五组提案、逐字 quote/来源、待确认、逐条应用/保留/编辑合并与撤销机制；合并/待确认卡展示两条原文出处与「疑似同一实体」提示；不写入写作规则，不写 facts/confirmedHandoff/characterStates/actualId/status。
+
+验证：[tests/entity-reconcile.test.mjs](../tests/entity-reconcile.test.mjs)、[tests/prep-proposals.test.mjs](../tests/prep-proposals.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[src/project/entity-reconcile.js](../src/project/entity-reconcile.js)、[src/project/prep-proposals.js](../src/project/prep-proposals.js)、[src/project/prep-update-view.js](../src/project/prep-update-view.js)
+
+## PROD-PREP-010 写作准备展开态弹性三栏、精简缩略区与表单舒适度
+
+**状态：现行** · 决定：[DEC-2026-12-26-prep-expanded-layout](decisions/DEC-2026-12-26-prep-expanded-layout.md)
+
+写作准备展开态（`data-wb-mode="prep"`）中，写作准备为弹性主区、正文缩略为有上限窄栏：≥1280 为写作准备 1fr（1424 → 984，视口 − 440）/ 目录 184 / 缩略 208；1000–1279 为 808 / 172 / 180（1200 实测，视口 − 392）；620–999 为两栏（760 → 584 / 152）+ 52px 底部条横跨两栏；<620 为真正单列、目录折叠为顶部 44px 可展开条。正文模式列宽（192/200/1fr）不变。右侧缩略区只保留「写作准备中」chip、当前章号+章名、已保存字数/目标字数、状态 chip、只表达已保存字数占比的进度条（`goal <= 0` 隐藏，原生 `<progress>` 无内联样式）与整行 38px 紫色主按钮「回到正文」；移除摘要、空状态句、底部长说明与准备头部重复的返回入口；620–999 同一节点重排为底部条，<620 允许两行并优先隐藏模式 chip；保留 `inert`/`aria-hidden`、书签 44px 与 `aria-current="location"`。写作准备表单长字段单列全宽（1424 可用宽约 842，实测内容宽约 828），本章剧情 `min-height:136px`、其他长字段 92px、16px/1.7/11px 13px，`@supports (field-sizing: content)` 渐进增高至 `max-height:340px` 并保留 `resize: vertical`；保存栏固定底部只留「已保存 · 生成时读取」+「保存修改」，头部说明「只列直接参与正文生成的资料。」，组内 meta 只留「故事日 · 目标字数」。展开态颜色全部映射 `tokens.css` 真实令牌并清理旧暖色；占位文字用 `--muted`；保留焦点环/聚焦光晕、可见文字 ≥13px、无横向溢出与 `prefers-reduced-motion`；不改字段、六组结构、数据口径与保存/校验逻辑。
+
+验证：[tests/writing-workbench.test.mjs](../tests/writing-workbench.test.mjs)、[tests/e2e/writing-workbench-e2e.mjs](../tests/e2e/writing-workbench-e2e.mjs)、[tests/e2e/formal-chain-start-e2e.mjs](../tests/e2e/formal-chain-start-e2e.mjs)、[tests/e2e/body-paper-e2e.mjs](../tests/e2e/body-paper-e2e.mjs)、[src/workspace/ui/pages/workbench.css](../src/workspace/ui/pages/workbench.css)、[src/project/workbench-view.js](../src/project/workbench-view.js)、[src/workspace/workbench.js](../src/workspace/workbench.js)
 
 ## PROD-LOCK-001 章节数量/顺序/卷段锁定；改章数走追加续篇
 
-**状态：现行** · 决定：[DEC-2026-12-20-chapter-boundaries-locked](decisions/DEC-2026-12-20-chapter-boundaries-locked.md)
+**状态：现行** · 决定：[DEC-2026-12-20-chapter-boundaries-locked](decisions/DEC-2026-12-20-chapter-boundaries-locked.md)、[DEC-2026-12-26-material-supplement-1mib](decisions/DEC-2026-12-26-material-supplement-1mib.md)
 
-章节数量、顺序与卷/段边界在建项或计划确认后锁定；要改章数走「追加续篇」。调整计划不自动重写历史正文；章纲与正文共用章节实体，关联用稳定 ID，不用展示顺序标识章节。
+章节数量、顺序与卷/段边界在建项或计划确认后锁定；要改章数走「追加续篇」。调整计划不自动重写历史正文；章纲与正文共用章节实体，关联用稳定 ID，不用展示顺序标识章节。补充正文同样不隐式增删章节：正式档只允许追加已有章末尾或填入空白计划章，写满时引导「追加续篇」。
 
-验证：[tests/formal-append.test.mjs](../tests/formal-append.test.mjs)、[tests/e2e/formal-append-e2e.mjs](../tests/e2e/formal-append-e2e.mjs)、[tests/preparation-edit.test.mjs](../tests/preparation-edit.test.mjs)
+验证：[tests/formal-append.test.mjs](../tests/formal-append.test.mjs)、[tests/supplement-references.test.mjs](../tests/supplement-references.test.mjs)、[tests/e2e/formal-append-e2e.mjs](../tests/e2e/formal-append-e2e.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[tests/preparation-edit.test.mjs](../tests/preparation-edit.test.mjs)
 
 ## PROD-INTAKE-001 已有正文两个入口渐进展开，章节切分交给 AI
 
-**状态：现行** · 决定：[DEC-2026-12-24-existing-body-progressive-intake](decisions/DEC-2026-12-24-existing-body-progressive-intake.md)
+**状态：现行** · 决定：[DEC-2026-12-24-existing-body-progressive-intake](decisions/DEC-2026-12-24-existing-body-progressive-intake.md)、[DEC-2026-12-26-chapter-split-structure-only](decisions/DEC-2026-12-26-chapter-split-structure-only.md)
 
-新建作品选择已有正文时，先只显示「导入 TXT 文件 / 直接输入文本」两个入口，选中后才展开对应区域。章节标题与切分点交给大模型判断，不靠程序固定格式死切；无明确标题时，AI 先看用户版式特征（分隔线、连续空行、短行等），合理则按特征切，否则按内容理解继续切分并提示核对；切分结果可人工调整。
+新建作品选择已有正文时，先只显示「导入 TXT 文件 / 直接输入文本」两个入口，选中后才展开对应区域。章节标题与切分点交给大模型判断，不靠程序固定格式死切；**AI 只依据原文自身结构（明确章标题、分隔线/连续空行等版式特征、可确认的章节级内容转折）切分，不把计划总章数传给模型，也不按计划章数均分、凑数或强行拆章**；无明确标题时先看用户版式特征，合理则按特征切，否则仅在确有多个完整章节级部分时按内容切分并提示核对，普通连续一章必须整段作为 1 章；切分结果可人工调整。切分结果与计划章数不一致时如实显示（如识别到 1 章 / 计划 20 章，可从第 2 章续写），不产生误导性的「已写满计划总章数」警告；真正超出/写满计划章数仍按原规则提示。
 
-验证：[tests/e2e/manuscript-intake-e2e.mjs](../tests/e2e/manuscript-intake-e2e.mjs)、[tests/material.test.mjs](../tests/material.test.mjs)、[src/project/material-intake-view.js](../src/project/material-intake-view.js)
+验证：[tests/e2e/manuscript-intake-e2e.mjs](../tests/e2e/manuscript-intake-e2e.mjs)、[tests/e2e/material-split-plan-e2e.mjs](../tests/e2e/material-split-plan-e2e.mjs)、[tests/material.test.mjs](../tests/material.test.mjs)、[src/project/material-intake-view.js](../src/project/material-intake-view.js)
 
-## PROD-INTAKE-002 范本参考只作写法参考
+## PROD-INTAKE-002 范本参考只作写法参考（新建第 2 步）
 
-**状态：现行** · 决定：[DEC-2026-12-24-existing-body-progressive-intake](decisions/DEC-2026-12-24-existing-body-progressive-intake.md)
+**状态：现行** · 决定：[DEC-2026-12-24-existing-body-progressive-intake](decisions/DEC-2026-12-24-existing-body-progressive-intake.md)、[DEC-2026-12-26-material-supplement-1mib](decisions/DEC-2026-12-26-material-supplement-1mib.md)
 
-范本参考只作写法参考：不切分章节、不调用 AI、不进章节正文，整份直接保存；页面只留用法选择、输入框与字数/清空、可选摘要和底部按钮，不弹确认框。
+新建作品第 2 步「范本参考」保持直接保存口径：不切分章节、不调用 AI、不进章节正文，整份直接保存；页面只留用法选择、输入框与字数/清空、可选摘要和底部按钮，不弹确认框。作品内后续补充范文走独立 `book.references[]`，由作者在保存时选择影响范围并按需分析（见 PROD-PREP-008）；新建第 2 步范本参考仍不自动分析。
 
-验证：[tests/material.test.mjs](../tests/material.test.mjs)、[tests/e2e/manuscript-intake-e2e.mjs](../tests/e2e/manuscript-intake-e2e.mjs)、[tests/e2e/material-opening-e2e.mjs](../tests/e2e/material-opening-e2e.mjs)
+验证：[tests/material.test.mjs](../tests/material.test.mjs)、[tests/supplement-references.test.mjs](../tests/supplement-references.test.mjs)、[tests/e2e/manuscript-intake-e2e.mjs](../tests/e2e/manuscript-intake-e2e.mjs)、[tests/e2e/material-opening-e2e.mjs](../tests/e2e/material-opening-e2e.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)
+
+## PROD-INTAKE-003 素材与补充正文/范文 1 MiB 容量、双校验与不截断
+
+**状态：现行** · 决定：[DEC-2026-12-26-material-supplement-1mib](decisions/DEC-2026-12-26-material-supplement-1mib.md)
+
+1 MiB = 1,048,576 字节，适用于新建作品导入 TXT/直接输入（正文续写、范本参考、大纲、剧本）与后续补充正文/范文。文件选择先按原始字节预检，解码并规范化后按 UTF-8 字节再次校验；超限显示实际字节并拒绝、不截断、不静默丢字。补充范文独立 `book.references[]`：每份 ≤1 MiB、建议最多 20 份、合计 ≤8 MiB，每份带保存时选择的影响范围 `scope`（默认仅 ⑥ 补充参考，可选 ①–④、⑥，永不包含 ⑤ 写作规则）；旧 `book.material` 保持原样。补充正文单次提交 ≤1 MiB，支持导入 TXT、弹窗粘贴与正文纸面直接粘贴；映射追加已有章末尾、填入空白计划章、自由写作新建章；正式档章数已满引导「追加续篇」，不隐式增章；重复默认跳过、高相似/同名不同内容先预览、多章一次提交失败整体回滚；不把补章标为 `imported.locked`，作品素材原文不追加正文。清理全部「256 KiB」文案与硬编码；输入统计防抖、原文预览分页（200 行/页）、撤销只保存边界记录不深拷贝全文；备份白名单同步 1 MiB 素材与 references 等新字段。
+
+验证：[tests/material.test.mjs](../tests/material.test.mjs)、[tests/material-chunk.test.mjs](../tests/material-chunk.test.mjs)、[tests/supplement-references.test.mjs](../tests/supplement-references.test.mjs)、[tests/prep-ui-supplement.test.mjs](../tests/prep-ui-supplement.test.mjs)、[tests/e2e/manuscript-intake-e2e.mjs](../tests/e2e/manuscript-intake-e2e.mjs)、[tests/e2e/material-opening-e2e.mjs](../tests/e2e/material-opening-e2e.mjs)、[tests/e2e/supplement-prep-e2e.mjs](../tests/e2e/supplement-prep-e2e.mjs)、[src/project/material.js](../src/project/material.js)、[src/project/references.js](../src/project/references.js)、[src/project/supplement.js](../src/project/supplement.js)
+
+## PROD-INTAKE-004 大文本分块 AI 切分与合并全文校验
+
+**状态：现行** · 决定：[DEC-2026-12-26-material-supplement-1mib](decisions/DEC-2026-12-26-material-supplement-1mib.md)
+
+单次切分请求 JSON ≤130 KiB；整份输入超限时按行分块：精确计算 JSON 字节、全局行号、核心范围与重叠上下文、超长单行按字符分片传输且不制造章节边界、允许空块（跨块长章不强行造章）、前言全局计算；模型只为核心范围返回新起点，headings 时标题行必须等于起点；**单块与分块请求都不携带计划总章数/作品档位，分块按原文结构与核心范围判断、不按计划章数补章或凑章**；合并后调用全文 `validateChapterSplit` 重算偏移、前言与正文并支持混合来源（无标题连续一章允许单章，不强制拆成多章）；超过 500 段显式拒绝（不静默 slice）；修复排除中间段时其正文并入前章的区间缺陷；分块进度与取消在任务中呈现。
+
+验证：[tests/material.test.mjs](../tests/material.test.mjs)、[tests/material-chunk.test.mjs](../tests/material-chunk.test.mjs)、[tests/e2e/manuscript-intake-e2e.mjs](../tests/e2e/manuscript-intake-e2e.mjs)、[tests/e2e/material-chunk-e2e.mjs](../tests/e2e/material-chunk-e2e.mjs)、[tests/e2e/material-split-plan-e2e.mjs](../tests/e2e/material-split-plan-e2e.mjs)、[src/project/material.js](../src/project/material.js)、[src/model-access/service.mjs](../src/model-access/service.mjs)
 
 ## PROD-COPY-001 文案与交互克制
 

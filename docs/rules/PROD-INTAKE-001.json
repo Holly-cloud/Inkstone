@@ -10,25 +10,36 @@
   },
   "sources": [
     "src/project/material-intake-view.js",
+    "src/project/material.js",
+    "src/model-access/service.mjs",
     "src/workspace/ui/patterns/material-intake.css"
   ],
   "tests": [
-    "tests/material.test.mjs"
+    "tests/material.test.mjs",
+    "tests/material-chunk.test.mjs"
   ],
   "e2e": [
-    "tests/e2e/manuscript-intake-e2e.mjs"
+    "tests/e2e/manuscript-intake-e2e.mjs",
+    "tests/e2e/material-split-plan-e2e.mjs"
   ],
-  "relatedDocs": [],
+  "relatedDocs": [
+    "docs/decisions/DEC-2026-12-26-chapter-split-structure-only.md"
+  ],
   "decisionRef": "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-24-existing-body-progressive-intake.md": "acc966e640599c85f11d10b5736ab5a11f526190f37fb8cff9f291e3108c1cc8",
-    "src/project/material-intake-view.js": "24da6421d41f4faab6f2c217f315e60b73fc72dfc0262dfaa636cabeff5cb734",
+    "docs/decisions/DEC-2026-12-26-chapter-split-structure-only.md": "debc690199612d374a24aa81e1d3fea2eaa3a3b0cd83710bcac25f32d70a1e43",
+    "src/model-access/service.mjs": "957b26a85e3a1685683e9623d6627415c0050adf2ac8ab63ee2d59d4b770e18a",
+    "src/project/material-intake-view.js": "d8b17082ab498525cc7b2f3fe59c6b5ea16cfd5cacb3218e3a4ffffe63708596",
+    "src/project/material.js": "228ed5cfe18875431b83b07565e2f5397ddb494daa6c3508613a830a2cd0da38",
     "src/workspace/ui/patterns/material-intake.css": "889a712795dcaec06aa3e7622b8030724a2d2060ba3efa7039854465b610daa4",
-    "tests/e2e/manuscript-intake-e2e.mjs": "4ea014dc38a43348dfdf9773249bd02087d6d70f2cae29af8a2dd4644ce1e7d3",
-    "tests/material.test.mjs": "edc5a2e15bfc4f30b0d379b337780cf606f16f7d37c03176df58e847576bbe82"
+    "tests/e2e/manuscript-intake-e2e.mjs": "0374c435a6ca57488da9ea4544705b894fc9edb6e516dea1fbbe46312f1a6364",
+    "tests/e2e/material-split-plan-e2e.mjs": "629db5509905b471f9ddffdaa0de246f246e5e429304471f8bfe0ae63a959840",
+    "tests/material-chunk.test.mjs": "16dc5469f93cc751ba0a880c2024c42765ae5a3b13089972c9b448468b38b08f",
+    "tests/material.test.mjs": "d870718135105263d599c1f9e0ce5535695cdb5e7f9cf2b5889fbb930f2dd68c"
   },
-  "reviewNote": "tests/material.test.mjs 仅更新旧导入章提取 callLimit 兼容断言，已有正文入口与切分规则未变。"
+  "reviewNote": "已修订：章节识别只依据原文结构，切分请求不再传计划总章数/档位；提示词禁止按计划章数均分/凑章，无标题连续一章允许整段作为 1 章；material.test/material-chunk/material-split-plan-e2e 通过"
 }

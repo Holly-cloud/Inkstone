@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-PREP-009",
+  "title": "新增条目跨章异名同指去重：候选筛选、模型分辨与疑似同一实体确认",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-PREP-009"
+  },
+  "sources": [
+    "src/project/entity-reconcile.js",
+    "src/project/prep-proposals.js",
+    "src/project/prep-update-view.js",
+    "src/project/prep-drawer.js",
+    "src/workspace/workbench.js",
+    "src/desktop/main.mjs",
+    "src/model-access/service.mjs",
+    "src/model-access/formal-stub.mjs",
+    "src/project-transfer/backup.js",
+    "src/workspace/ui/patterns/prep-update.css",
+    "src/workspace/assets.mjs"
+  ],
+  "tests": [
+    "tests/entity-reconcile.test.mjs",
+    "tests/prep-proposals.test.mjs",
+    "tests/prep-ui-supplement.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/supplement-prep-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-26-entity-reconcile.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-26",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-26-entity-reconcile.md": "13719243d60f32160e7bffcf7d9ac15b34b593f7d5c2c68db2ba0531ad4138d4",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/desktop/main.mjs": "4cf30f1183dbb827c7d403d45f8b5c64baf270b6ff10b12ba5dfa9afb816f441",
+    "src/model-access/formal-stub.mjs": "b30de3197a0f8812b393a0a4e8756216b592ddf2e72db7a72ebcf178d833cd25",
+    "src/model-access/service.mjs": "957b26a85e3a1685683e9623d6627415c0050adf2ac8ab63ee2d59d4b770e18a",
+    "src/project-transfer/backup.js": "963ae048c64ad0491a2b1ec94d8ad4af805a8d48be67ceb038bfd7b27a0e5767",
+    "src/project/entity-reconcile.js": "e244577f8544f18f4a30ccda854873b12c998530cce57bf9bc26e21969a07e18",
+    "src/project/prep-drawer.js": "df43308643e5cc13ff8dcd95b3d10b5cfc473b3625d8eec5adc0dfe39d0ca663",
+    "src/project/prep-proposals.js": "4902498e2604877ac353e368040571fab7bd1fbe231b0b1a0806d270e4935ce8",
+    "src/project/prep-update-view.js": "984940899d5620713b94d215018473b8ee57e57b2c025fa778b6ff5a40f71387",
+    "src/workspace/assets.mjs": "0092c67e1e75c3f893b856f1b0dd522464d5939c92a632580c7b65c17213bbb7",
+    "src/workspace/ui/patterns/prep-update.css": "3b2dd5345f40c5f546d6305958748fdee7464ddecbd4822141af6b6d25e1a362",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
+    "tests/entity-reconcile.test.mjs": "1cd10413e2a7d9e45d7c38e50cd83292e15954b9bf86573fbf1c657caa2cb5da",
+    "tests/prep-proposals.test.mjs": "1a64efef4c2eb88ba6e43def25422479a089ee6292fe2da53bd1c00be09da994",
+    "tests/prep-ui-supplement.test.mjs": "1bf4d88eb1a6234b542b17cb1c928124543c47196136b6d5675b34019f6626d8"
+  },
+  "reviewNote": "仅在 workbench.js 增加目录折叠动作，跨章实体核对口径未改；规则仍成立"
+}

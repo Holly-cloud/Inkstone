@@ -28,6 +28,7 @@ import { trialDirectory, trialInput, trialTask } from '../project/trial-producti
 import { formalBasis, formalInput, formalTask, inspectFormalReply, isFormal, nextFormalRequest } from '../project/formal-production.js';
 import { preparationSaveViolation } from './preparation-guard.mjs';
 import { applyProseRepair, formalHandoffInput, formalWritingInput, handoffCurrent as formalHandoffCurrent, proseRepairInput, writingFingerprint, PROSE_REPAIR_ROUNDS } from '../project/formal-writing.js';
+import { prepRereadInput, prepReferenceInput } from '../project/prep-reread.js';
 import { appendInput, nextAppendBatch } from '../project/formal-append.js';
 import { inspectTrialPath } from './trial/files.mjs';
 import { applyTrialGuard, verifyTrialStorage } from './trial/guard.mjs';
@@ -627,27 +628,76 @@ function registerHandlers() {
       markAttempt(usedFormalAttempts, baseFormalAttempts, attempt.id, baseFallback);
     }
     if (formalHandoff) {
-      const fields = ['projectId', 'chapterId', 'attemptId'];
-      if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式交接输入格式无效。');
-      const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
-      const p = book?.production, plan = p?.plan;
-      const chapter = book?.chapters.find(item => item.id === input.chapterId);
-      const batch = p?.writingBatch;
-      const generating = batch?.state === 'running';
-      const attempt = chapter?.handoffAttempt;
-      if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== p.planVersion || !chapter) fail('正式交接未到已保存的检查点。');
-      if (!attempt || attempt.id !== input.attemptId || !attemptAvailable(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接调用无效或已使用。');
-      if (generating) {
-        if (!['ready', 'writing'].includes(p.phase) || batch.planVersion !== plan.planVersion || batch.chapterIds?.[batch.cursor] !== chapter.id ||
-            chapter.planVersion !== batch.planVersion || chapter.state !== '已完成' || chapter.version !== attempt.revision) fail('正式交接正文尚未自动应用。');
-        const { usedCalls, chapterUsed } = batch;
-        if (![usedCalls, chapterUsed].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls) fail('正式交接未到已保存的调用检查点。');
-      } else if (formalHandoffCurrent(book, chapter) || chapter.recheck?.some(row => row.hard) || !chapter.body.trim()) {
-        fail('正式交接未到已保存的检查点，或本次调用已使用。');
+      const prepUpdate = input?.mode === 'prep-update';
+      const entityReconcile = input?.mode === 'entity-reconcile';
+      if (entityReconcile) {
+        const allowed = ['projectId', 'attemptId', 'mode'];
+        if (trial || !input || Object.keys(input).some(key => !allowed.includes(key)) || typeof input.projectId !== 'string' || !input.projectId
+            || typeof input.attemptId !== 'string' || !input.attemptId) fail('实体核对输入格式无效。');
+        const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+        if (!book) fail('作品不存在。');
+        const p = book.production;
+        const attempt = book.prepAttempts?.[input.attemptId];
+        if (!attempt || attempt.id !== input.attemptId || attempt.mode !== 'entity-reconcile' || !attempt.input
+            || !attemptAvailable(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback)
+            || [...requests.values()].some(r => r.formalBook === book.id)) fail('实体核对调用无效或已使用。');
+        if (p?.writingBatch?.state === 'paused') fail('有暂停的正文批次，请先继续或取消批次。');
+        if (p?.writingBatch?.state === 'running' || p?.preparation?.state === 'running' || p?.importedHandoff?.state === 'running' || p?.append?.running === true) fail('AI 正在运行其他任务，请稍后再试。');
+        if ((book.prepProposals ?? []).some(row => row?.status === 'pending')) fail('还有待确认的写作准备更新，请先处理后再开始新的重读。');
+        input = attempt.input;
+        if (writingFingerprint(input) !== attempt.fingerprint || (attempt.planVersion ?? 0) !== (book.production?.planVersion ?? 0)) fail('实体核对输入已变化，请重新确认后再试。', 'stale');
+        markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
+      } else if (prepUpdate) {
+        const allowed = ['projectId', 'attemptId', 'mode', 'chunkIndex', 'chapterId', 'referenceId'];
+        const hasChapter = typeof input?.chapterId === 'string' && input.chapterId;
+        const hasReference = typeof input?.referenceId === 'string' && input.referenceId;
+        if (trial || !input || Object.keys(input).some(key => !allowed.includes(key)) || typeof input.projectId !== 'string' || !input.projectId
+            || typeof input.attemptId !== 'string' || !input.attemptId || !Number.isSafeInteger(input.chunkIndex) || input.chunkIndex < 0 || hasChapter === hasReference) fail('写作准备重读输入格式无效。');
+        const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+        if (!book) fail('作品不存在。');
+        const p = book.production;
+        const attempt = book.prepAttempts?.[input.attemptId];
+        if (!attempt || attempt.id !== input.attemptId || attempt.mode !== 'prep-update' || attempt.chunkIndex !== input.chunkIndex
+            || !attemptAvailable(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback)
+            || [...requests.values()].some(r => r.formalBook === book.id)) fail('写作准备重读调用无效或已使用。');
+        if (p?.writingBatch?.state === 'paused') fail('有暂停的正文批次，请先继续或取消批次，再开始 AI 重读。');
+        if (p?.writingBatch?.state === 'running' || p?.preparation?.state === 'running' || p?.importedHandoff?.state === 'running' || p?.append?.running === true) fail('AI 正在运行其他任务，请稍后再试。');
+        if ((book.prepProposals ?? []).some(row => row?.status === 'pending')) fail('还有待确认的写作准备更新，请先处理后再开始新的重读。');
+        if (hasChapter) {
+          const chapter = book.chapters?.find(item => item.id === input.chapterId);
+          if (!chapter || !String(chapter.body ?? '').trim() || chapter.version !== attempt.revision || attempt.sourceType !== 'chapter' || attempt.sourceId !== chapter.id) fail('写作准备重读未到已保存的检查点。');
+          if (chapter.recheck?.some(row => row.hard)) fail('本章还有未处理的硬性重核，请先处理后再重读。');
+          try { input = prepRereadInput(book, chapter, input.chunkIndex); } catch (error) { fail(error.message, error.failureCode); }
+        } else {
+          const reference = (book.references ?? []).find(row => row.id === input.referenceId);
+          if (!reference || reference.updatedAt !== attempt.revision || attempt.sourceType !== 'reference' || attempt.sourceId !== reference.id) fail('范文分析未到已保存的检查点。');
+          try { input = prepReferenceInput(book, reference.id, input.chunkIndex); } catch (error) { fail(error.message, error.failureCode); }
+        }
+        if (writingFingerprint(input) !== attempt.fingerprint || (attempt.planVersion ?? 0) !== (book.production?.planVersion ?? 0)) fail('写作准备重读输入已变化，请重新确认后再试。', 'stale');
+        markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
+      } else {
+        const fields = ['projectId', 'chapterId', 'attemptId'];
+        if (trial || !input || Object.keys(input).length !== fields.length || fields.some(key => !Object.hasOwn(input, key) || typeof input[key] !== 'string' || !input[key])) fail('正式交接输入格式无效。');
+        const book = JSON.parse(store.getSnapshot() ?? 'null')?.projects.find(item => item.id === input.projectId);
+        const p = book?.production, plan = p?.plan;
+        const chapter = book?.chapters.find(item => item.id === input.chapterId);
+        const batch = p?.writingBatch;
+        const generating = batch?.state === 'running';
+        const attempt = chapter?.handoffAttempt;
+        if (!isFormal(book) || plan?.status !== 'confirmed' || plan.planVersion !== p.planVersion || !chapter) fail('正式交接未到已保存的检查点。');
+        if (!attempt || attempt.id !== input.attemptId || !attemptAvailable(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback) || [...requests.values()].some(r => r.formalBook === book.id)) fail('正式交接调用无效或已使用。');
+        if (generating) {
+          if (!['ready', 'writing'].includes(p.phase) || batch.planVersion !== plan.planVersion || batch.chapterIds?.[batch.cursor] !== chapter.id ||
+              chapter.planVersion !== batch.planVersion || chapter.state !== '已完成' || chapter.version !== attempt.revision) fail('正式交接正文尚未自动应用。');
+          const { usedCalls, chapterUsed } = batch;
+          if (![usedCalls, chapterUsed].every(Number.isSafeInteger) || chapterUsed < 1 || chapterUsed > usedCalls) fail('正式交接未到已保存的调用检查点。');
+        } else if (formalHandoffCurrent(book, chapter) || chapter.recheck?.some(row => row.hard) || !chapter.body.trim()) {
+          fail('正式交接未到已保存的检查点，或本次调用已使用。');
+        }
+        try { input = formalHandoffInput(book, chapter, chapter.body); } catch (error) { fail(error.message, error.failureCode); }
+        if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。', 'stale');
+        markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
       }
-      try { input = formalHandoffInput(book, chapter, chapter.body); } catch (error) { fail(error.message, error.failureCode); }
-      if (attempt.revision !== chapter.version || writingFingerprint(input) !== attempt.fingerprint) fail('正式交接输入已变化，请重新确认后再试。', 'stale');
-      markAttempt(usedHandoffAttempts, baseHandoffAttempts, attempt.id, baseFallback);
     }
     const techniqueTask = task === 'technique-extract';
     if (techniqueTask) {

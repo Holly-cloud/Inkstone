@@ -18,6 +18,7 @@
 @import url("./ui/pages/manuscript.css");
 @import url("./ui/pages/workbench.css");
 @import url("./ui/patterns/review-mode.css");
+@import url("./ui/patterns/prep-update.css");
 
 .eyebrow { display: flex; align-items: center; gap: 7px; font-size: var(--size-small); font-weight: 700; letter-spacing: .09em; color: var(--accent); margin-bottom: 5px; }
 

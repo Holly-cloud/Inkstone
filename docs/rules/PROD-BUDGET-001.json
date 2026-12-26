@@ -28,18 +28,18 @@
   "decisionRef": "docs/decisions/DEC-2026-12-25-remove-formal-call-limit.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-22-remove-local-call-limit.md": "7e4309ca820a2b221cc4ef3067919aeeb3677cb101a2c07a9a21c3056a39643c",
     "docs/decisions/DEC-2026-12-25-remove-formal-call-limit.md": "2ef54189c32adad67d999e8b9a71c6ac37805a4d68c6ad960bcebcbbe1ca3a2e",
     "src/assistant/agent-loop.js": "d3f4312783a0bb4da0291c6d9eae76657a3687ba4af32bcec6a2e25b5eb25235",
     "src/chapters/chapter-model.js": "4469f8ecb96abd4ec51fac3e81c67642245f1ea34ed17fc685ef5c915dea675c",
     "src/project/formal-writing-queue.js": "1bbe6a4e7f1646a7b7e971a1b23f76e63a5a588f3ba7f594309448f0b48a6558",
-    "src/workspace/capability-policy.js": "fe1c3d6e2c0af7b8c25795aef1c59d33a654518a4fd21d6d7487661633fa4010",
+    "src/workspace/capability-policy.js": "42e1b9dc7a86f5731e52e1918cd32ec4edef70eeae2a96eb4a244dd2ff9e5578",
     "tests/capability-policy.test.mjs": "6646a7ccde0842a392130bbd90192b66c55a7398d845ea4fcb7a5c39f5fc2fa5",
     "tests/e2e/formal-chain-pause-limit-e2e.mjs": "b75e508a4886de3c9027a71e74a356eb6ec442e6a03422eb419ee37372a5b50a",
     "tests/e2e/formal-production-e2e.mjs": "961383577629a9b043d12b5d6116073bf0cb5fbf923c305fc85d703a8f76cf15",
     "tests/formal-writing-queue.test.mjs": "53de3a8c6175cbf17565298f334d5ae446bc152bb06d4c6af20f1068696ba593"
   },
-  "reviewNote": "2026-12-25 按 DEC-2026-12-25-remove-formal-call-limit 彻底移除正式档本地调用上限与拦截，仅保留调用统计；旧 callLimit 清理且不阻塞；单测与 E2E 已同步。"
+  "reviewNote": "capability-policy 解耦编辑/生成资格，不涉及调用次数统计或上限。"
 }

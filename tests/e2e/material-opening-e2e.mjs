@@ -152,15 +152,15 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     assert.ok(splitBook.chapters.slice(0, 2).every((chapter) => chapter.imported?.locked === true && chapter.state === '已完成'));
     assert.equal(splitBook.chapters[2].body, '');
 
-    // 4) 超过 256 KiB UI 阻止提交并显示当前字节数，不新增作品。
+    // 4) 超过 1 MiB UI 阻止提交并显示当前字节数，不新增作品。
     await openCreate();
     const beforeCount = readSnapshot(profile).projects.length;
-    await page.locator('[name="materialText"]').fill('a'.repeat(262145));
-    await page.waitForTimeout(120);
-    assert.match(await page.locator('[data-mi-stats]').innerText(), /262145 字节.*超出上限/u);
+    await page.locator('[name="materialText"]').fill('a'.repeat(1048577));
+    await page.waitForTimeout(400);
+    assert.match(await page.locator('[data-mi-stats]').innerText(), /1048577 字节.*超出上限/u);
     await page.locator('[data-create-next]').click();
     await page.locator('[data-mi-error]').waitFor();
-    assert.match(await page.locator('[data-mi-error]').innerText(), /256 KiB 上限（当前 262145 字节）/u);
+    assert.match(await page.locator('[data-mi-error]').innerText(), /1 MiB 上限（当前 1048577 字节/u);
     assert.equal(await page.locator('.step[data-step="material"]').isVisible(), true, '超限留在已有内容步就地提示');
     assert.equal(readSnapshot(profile).projects.length, beforeCount, '超限阻止创建');
     await closeDialogIfAny(page);
@@ -382,7 +382,7 @@ test('自定义开书 P1：自由写作导入、无简介起步、正式档素�
     const handoffPanel = page.locator('#formal-preparation-card .imported-handoff-panel');
     await handoffPanel.waitFor();
     assert.match(await handoffPanel.innerText(), /已导入正文事实与交接/u);
-    assert.match(await handoffPanel.innerText(), /待提取 3 章 · 本次最多 6 次/u);
+    assert.match(await handoffPanel.innerText(), /已提取 0\/3 章 · 待提取 3 章/u);
     await handoffPanel.locator('[data-action="production-import-handoff"]').click();
     assert.equal(await page.locator('#dialog[open]').count(), 0, '提取已导入正文事实不再弹确认框');
     await poll(() => load().production.importedHandoff?.state === 'done', '已导入正文提取未完成', 30000);

@@ -5,10 +5,12 @@ import { buildPlannedHandoffs, handoffDefinition, refreshWritingChecks } from '.
 import { libraryEdits, withLibraryEdits } from '../story-library/formal-library.js';
 import { parseReplyJson } from '../model-access/reply-json.js';
 import { buildMigrationBrief, formalBasisSuffix, isMigrationProject, normalizeMappingDraft, normalizeSettings } from '../book-migration/migration-model.mjs';
-import { materialFingerprint, materialKindLabel, resolveMaterialUsage, utf8Bytes } from './material.js';
+import { FORMAL_IMPORT_HISTORY_BYTES, materialFingerprint, materialKindLabel, resolveMaterialUsage, utf8Bytes } from './material.js';
 import { MODEL_INPUT_LIMIT, MODEL_INPUT_RESERVE, formalContinuationSummary, hasImportedChapters, withFormalMaterial } from './material-context.js';
 import { fingerprint } from '../review/core/ids.mjs';
 import { factStatus } from '../story-library/continuity.js';
+import { referencesFingerprint } from './references.js';
+import { markManualProvenance } from './prep-provenance.js';
 export { hasImportedChapters };
 
 export const formalModes = Object.freeze({ formal20: 20, formal60: 60, formal80: 80, migrationSource: 0 });
@@ -50,8 +52,14 @@ export function sendingScope(book, context = 'prepare') {
   if (usage === 'continuation') {
     const summary = formalContinuationSummary(book);
     const base = baseSendingScope.replace('不含正文、其他作品或密钥。', '');
-    return context === 'writing'
-      ? base + '已导入的前 ' + summary.count + ' 章已有正文作为前情（仅带入相关前章章尾、计划交接与确认事实）；不含旧稿、其他作品或密钥。'
+    const longBody = summary.bytes > FORMAL_IMPORT_HISTORY_BYTES;
+    if (context === 'writing') {
+      return longBody
+        ? base + '已导入的前 ' + summary.count + ' 章已有正文（共 ' + summary.bytes + ' 字节，长正文续写模式）作为前情：计划应用后已逐章/分块完整重读并确认事实与交接，写作时仅带入相关前章章尾、计划交接与确认事实；不含旧稿、其他作品或密钥。'
+        : base + '已导入的前 ' + summary.count + ' 章已有正文作为前情（仅带入相关前章章尾、计划交接与确认事实）；不含旧稿、其他作品或密钥。';
+    }
+    return longBody
+      ? base + '本作新建作品时已导入前 ' + summary.count + ' 章已有正文（共 ' + summary.bytes + ' 字节，超过 64 KiB，采用长正文续写模式）：故事主线、人物与世界设定、事件与伏笔，以及覆盖其范围的按剧情分段和每章写作安排会收到按批次预算选出的带出处节选或临时摘要，不是全文，每次发送都带 continuation 覆盖说明；计划应用后会逐章（长章分块）完整重读已导入正文再续写；其余 ' + Math.max(0, summary.total - summary.count) + ' 章为后续规划；不含未导入原稿的摘要片段、其他作品或密钥。'
       : base + '本作新建作品时已导入前 ' + summary.count + ' 章已有正文：故事主线、人物与世界设定、事件与伏笔，以及覆盖其范围的按剧情分段和每章写作安排会收到这些章节的当前完整正文（共 ' + summary.bytes + ' 字节，不截断）；其余 ' + Math.max(0, summary.total - summary.count) + ' 章为后续规划；不含未导入原稿的摘要片段、其他作品或密钥。';
   }
   const extra = context === 'writing'
@@ -67,6 +75,8 @@ function batchAfter(count, p) {
   for (const kind of formalPreparationKinds.slice(0, 5)) {
     // 卷是可选的上一层：旧候选已经出过段就不再回头补卷，避免把老作品拦在计划应用前。
     if (kind === 'volumes' && p?.segments) continue;
+    // 半成品分区（如提案只写入部分字段）不算完成，避免整组生成被跳过。
+    if (p?.partial?.[kind]) return { kind };
     if (!p?.[kind]) return { kind };
   }
   const start = p.outlines?.length ?? 0;
@@ -107,6 +117,7 @@ function batchSatisfied(pending, batch) {
   if (batch.kind === 'segments') return Boolean(pending.segments) || (pending.segmentDraft?.length ?? 0) * segmentSize >= batch.end;
   // 旧候选已经出过段就不再补卷：分卷按已过算，第 n/总数 在整条链上保持稳定。
   if (batch.kind === 'volumes' && pending.segments && !pending.volumes) return true;
+  if (pending.partial?.[batch.kind]) return false;
   return Boolean(pending[batch.kind]);
 }
 // 筹备进度：数出已完成的批次数、剩余与总数。
@@ -157,7 +168,7 @@ export function formalBasis(book) {
   };
   const base = [book.id, book.title, book.genre, book.premise, book.production.defaultGoal, book.production.planVersion, book.chapters.map(chapterRow), book.entries, book.relations, book.threads];
   const suffix = formalBasisSuffix(book);
-  const extra = [...suffix, ...(book.material ? [{ material: materialFingerprint(book.material) }] : [])];
+  const extra = [...suffix, ...(book.material ? [{ material: materialFingerprint(book.material) }] : []), ...(referencesFingerprint(book) ? [{ references: referencesFingerprint(book) }] : [])];
   return JSON.stringify(extra.length ? [...base, ...extra] : base);
 }
 export function formalInput(book, batch) {
@@ -918,7 +929,7 @@ function patchWorld(work, patch) {
     }
   }
 }
-function patchTimeline(work, patch) {
+function patchTimeline(work, patch, book = null) {
   patchObject(patch, '事件与伏笔修改格式无效。');
   work.timeline ??= { events: [], threads: [] };
   rejectKeys(patch, ['events', 'threads'], '事件与伏笔');
@@ -927,11 +938,21 @@ function patchTimeline(work, patch) {
     if (!Array.isArray(patch.events)) { const e = new Error('时间线事件修改须为列表。'); e.fieldErrors = [e.message]; throw e; }
     for (const item of patch.events) {
       patchObject(item, '时间线事件修改格式无效。');
-      rejectKeys(item, ['index', 'chapterId', 'event', 'subjectIds'], '时间线事件');
+      rejectKeys(item, ['index', 'chapterId', 'event', 'subjectIds', 'create'], '时间线事件');
       const byIndex = Number.isSafeInteger(item.index) ? events[item.index] : null;
       const matched = byIndex ?? (typeof item.chapterId === 'string' ? events.filter(row => row.chapterId === item.chapterId) : []);
       const event = Array.isArray(matched) ? (matched.length === 1 ? matched[0] : null) : matched;
-      if (!event) { const e = new Error('找不到要修改的时间线事件。'); e.fieldErrors = [e.message]; throw e; }
+      if (!event) {
+        if (item.create !== true) { const e = new Error('找不到要修改的时间线事件。'); e.fieldErrors = [e.message]; throw e; }
+        rejectKeys(item, ['chapterId', 'event', 'subjectIds', 'create', 'day'], '时间线事件');
+        if (typeof item.chapterId !== 'string' || !item.chapterId) { const e = new Error('新增时间线事件须提供章节 ID。'); e.fieldErrors = [e.message]; throw e; }
+        if (!Object.hasOwn(item, 'event')) { const e = new Error('新增时间线事件须填写事件描述。'); e.fieldErrors = [e.message]; throw e; }
+        const at = book?.chapters?.findIndex((row) => row.id === item.chapterId) ?? -1;
+        const outline = list(work.outlines).find((row) => row?.id === item.chapterId);
+        const day = Number.isSafeInteger(item.day) ? item.day : Number.isSafeInteger(outline?.day) ? outline.day : (at >= 0 ? at + 1 : 1);
+        event = { chapterId: item.chapterId, day, event: '', subjectIds: [] };
+        events.push(event);
+      }
       if (Object.hasOwn(item, 'event')) event.event = patchText(item.event, '时间线事件描述', { max: 1000 });
       if (Object.hasOwn(item, 'subjectIds')) {
         if (!Array.isArray(item.subjectIds) || item.subjectIds.some(key => typeof key !== 'string')) { const e = new Error('涉及人物须为人物 ID 列表。'); e.fieldErrors = [e.message]; throw e; }
@@ -1052,6 +1073,10 @@ function patchOutlines(work, patch) {
           cause: patchText(Object.hasOwn(row, 'cause') ? row.cause : old.cause ?? '', '第 ' + (index + 1) + ' 条行动原因', { allowEmpty: true, max: 1000 }) };
       });
     }
+    if (Object.hasOwn(item, 'day')) {
+      if (!Number.isSafeInteger(item.day) || item.day < 0) { const e = new Error('相对日序须为非负整数。'); e.fieldErrors = [e.message]; throw e; }
+      outline.day = item.day;
+    }
     if (Object.hasOwn(item, 'povId')) { if (typeof item.povId !== 'string') { const e = new Error('主视角须为人物 ID。'); e.fieldErrors = [e.message]; throw e; } outline.povId = item.povId; }
     if (Object.hasOwn(item, 'placeId')) { if (typeof item.placeId !== 'string') { const e = new Error('发生地点须为世界设定 ID。'); e.fieldErrors = [e.message]; throw e; } outline.placeId = item.placeId; }
     for (const key of ['referenceIds', 'threadIds']) if (Object.hasOwn(item, key)) {
@@ -1065,7 +1090,7 @@ function applyWorkPatch(work, patch, book) {
   try {
     if (patch.story !== undefined) patchStory(work, patch.story);
     if (patch.world !== undefined) patchWorld(work, patch.world);
-    if (patch.timeline !== undefined) patchTimeline(work, patch.timeline);
+    if (patch.timeline !== undefined) patchTimeline(work, patch.timeline, book);
     if (patch.volumes !== undefined) patchVolumes(work, patch.volumes);
     if (patch.segments !== undefined) patchSegments(work, patch.segments);
     if (patch.outlines !== undefined) patchOutlines(work, patch.outlines);
@@ -1124,6 +1149,7 @@ export function updatePreparation(book, patch) {
         if (patch[kind] !== undefined && work[kind] === undefined && p.plan?.[kind] !== undefined) work[kind] = structuredClone(p.plan[kind]);
       }
       if (workPatch) applyWorkPatch(work, patch, target);
+      markManualProvenance(target, patch, work);
       work.basis = formalBasis(target);
       p.pendingPlan = work;
       const complete = preparationComplete(target, work);
@@ -1139,6 +1165,8 @@ export function updatePreparation(book, patch) {
         }
         delete p.attempt;
       }
+    } else if (patch.book !== undefined) {
+      markManualProvenance(target, { book: patch.book }, null);
     }
   }
   // 成功：把完整结果写回原对象，保留 book/production/章节等引用与模型调用统计记录。

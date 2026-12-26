@@ -184,6 +184,24 @@ export function createRulesEditor({ rulesDialog, project, saveAndRender, persist
 
   const rulesActions = {
     'rules-close': closeRules,
+    // 写法观察「填入写作规则」：只打开编辑态预填，不保存、不自动补全；取消零写入。
+    'rule-prefill': (_id, data) => {
+      const text = String(data?.text ?? '').trim().slice(0, MAX_RULE_TEXT);
+      if (!text) return;
+      if (!rulesOpen) {
+        rulesOpen = true;
+        rulesDialog?.showModal();
+        document.querySelector('.rules-button')?.setAttribute('aria-pressed', 'true');
+      }
+      resetRuleEditor();
+      rulesUi.editing = true;
+      rulesUi.draft = text;
+      rulesUi.editingId = '';
+      rulesUi.hint = '保存后会启用这条规则。';
+      renderRules('#rule-draft');
+      const area = document.getElementById('rule-draft');
+      if (area) { area.focus({ preventScroll: true }); area.setSelectionRange(area.value.length, area.value.length); }
+    },
     'rule-new': (_id, data) => {
       if (data?.text !== undefined) {
         if (!addRule(project(), data.text)) throw new Error('无法保存新规则。');

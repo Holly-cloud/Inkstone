@@ -154,7 +154,7 @@ function materialFromValues(values, { mode, targetCount = 0, free = false } = {}
   const rawText = normalizeMaterialText(values.get('materialText') ?? '');
   if (!rawText) throw new Error('请先输入要使用的内容，或点「不带入已有内容」。');
   const bytes = utf8Bytes(rawText);
-  if (bytes > MAX_MATERIAL_BYTES) throw new Error('内容超过 256 KiB 上限（当前 ' + bytes + ' 字节），请删减后再创建。');
+  if (bytes > MAX_MATERIAL_BYTES) throw new Error('内容超过 1 MiB 上限（当前 ' + bytes + ' 字节，约 ' + (bytes / (1024 * 1024)).toFixed(2) + ' MiB），未保存；请删减或拆分后再试。');
   const issue = materialTextIssue(rawText);
   if (issue.blocking) throw new Error(issue.blocking);
   const summary = String(values.get('materialSummary') ?? '').trim();

@@ -82,7 +82,7 @@ test('素材：分章预览含前言、边界与异常检测，分场预览统�
   assert.match(scenes.sections[0].head, /这封信/u);
 });
 
-test('素材：256 KiB 上限与摘要 6 KiB 上限阻止创建并显示当前字节数，不静默截断', () => {
+test('素材：1 MiB 上限与摘要 6 KiB 上限阻止创建并显示当前字节数，不静默截断', () => {
   const tooLong = 'a'.repeat(MAX_MATERIAL_BYTES + 1);
   assert.throws(() => materialFromInput({ rawText: tooLong, kind: 'outline' }), new RegExp('当前 ' + (MAX_MATERIAL_BYTES + 1) + ' 字节', 'u'));
   const summary = '摘'.repeat(Math.floor(MAX_MATERIAL_SUMMARY_BYTES / 3) + 1);
@@ -321,7 +321,7 @@ test('正文续写：正式档导入 K/N 边界、连续覆盖与完整历史 64
   assert.match(formalImportIssue(analyzeMaterial('第一章 重复\n内容。\n\n第一章 重复\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*重复章号/u);
   assert.match(formalImportIssue(analyzeMaterial('第一章 空章\n\n第二章 有内容\n内容。', { kind: 'manuscript' }), 20), /无法结构化导入.*空章/u);
   const tooBig = '第一章 长章\n' + '字'.repeat(Math.ceil(FORMAL_IMPORT_HISTORY_BYTES / 3) + 16);
-  assert.match(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), new RegExp('超过正文续写导入上限 ' + FORMAL_IMPORT_HISTORY_BYTES + ' 字节', 'u'));
+  assert.equal(formalImportIssue(analyzeMaterial(tooBig, { kind: 'manuscript' }), 20), '', '有效正文超过 64 KiB 走长正文续写模式，不再拦截');
 });
 
 test('正文用法：指纹覆盖用法，旧素材默认规则与备份白名单/畸形拒绝', () => {
@@ -408,9 +408,10 @@ test('AI 章节切分：schema 与行号校验，按原文重算字符偏移/字
   assert.equal(result.splitSource, 'headings');
   assert.equal(result.notes, '');
   assert.equal(CHAPTER_SPLIT_TASK, 'material-chapter-split');
-  const input = chapterSplitInput(manuscript, { targetCount: 20, instruction: ' 第 1 行不是标题 ' });
+  const input = chapterSplitInput(manuscript, { targetCount: 20, free: false, instruction: ' 第 1 行不是标题 ' });
   assert.match(input.text, /^1\|旧稿序言\n2\|\n3\|第一章 来信/u);
-  assert.equal(input.targetCount, 20);
+  assert.equal('targetCount' in input, false, '不把计划总章数传给模型');
+  assert.equal('free' in input, false, '不把作品档位传给模型');
   assert.equal(input.instruction, '第 1 行不是标题');
 
   const bad = (mutate, pattern) => {
@@ -470,10 +471,29 @@ test('无明确章标题：优先版式特征（块数≥2、每块≥20 字、�
   assert.equal(semantic.notes, SPLIT_NO_TITLE_NOTE);
   const single = structuredClone(semanticReply);
   single.segments = [single.segments[0]];
-  assert.throws(() => validateChapterSplit('林岚回到雾港。\n\n她发现一封旧信。', single), /不能只给整段一章/u);
+  const oneChapter = validateChapterSplit('林岚回到雾港。\n\n她发现一封旧信。', single);
+  assert.equal(oneChapter.segments.length, 1, '无明确章标题的连续一章可整段作为一章');
+  assert.equal(oneChapter.segments[0].body, '林岚回到雾港。\n\n她发现一封旧信。');
   const oneLine = validateChapterSplit('林岚回到雾港，发现父亲留下的旧信。', single);
   assert.equal(oneLine.segments.length, 1);
   assert.equal(oneLine.segments[0].body, '林岚回到雾港，发现父亲留下的旧信。');
+});
+
+test('计划章数不参与 AI 切分：单章不提示写满，超计划仍按原规则提示', () => {
+  const singleChapter = Array.from({ length: 20 }, (_, i) => '第 ' + (i + 1) + ' 段：潮声穿过长廊，许灯在灯下核对旧记录，纸页沙沙作响，走廊尽头的钟敲了一下。').join('\n');
+  const singleReply = { splitSource: 'semantic', layoutFeature: null, segments: [{ title: '长廊', titleLine: null, startLine: 1, suggestedOwner: 1, confidence: 0.5, basis: '连续一章正文' }], preface: null, notes: SPLIT_NO_TITLE_NOTE };
+  const validated = validateChapterSplit(singleChapter, singleReply);
+  assert.equal(validated.segments.length, 1);
+  const model = computeMaterialSplitModel({ aiResult: validated, prefaceMode: 'exclude', content: singleChapter }, { free: false, planTotal: 20 });
+  assert.equal(model.rows.length, 1);
+  assert.equal(model.issues.some((issue) => ['full', 'missing', 'over'].includes(issue.code)), false, '单章在 20 章计划下不显示写满/缺章/超出');
+  const three = validateChapterSplit(manuscript, headingsReply(true));
+  const model3 = computeMaterialSplitModel({ aiResult: three, prefaceMode: 'exclude', content: manuscript }, { free: false, planTotal: 20 });
+  assert.equal(model3.rows.length, 3);
+  assert.deepEqual(model3.issues, []);
+  const over = { splitSource: 'headings', text: 'x', totalLines: 21, preface: null, segments: Array.from({ length: 21 }, (_, i) => ({ id: 'x' + i, title: '第 ' + (i + 1) + ' 章', startLine: i + 1, endLine: i + 1, body: '正文。', owner: i + 1, confidence: 0.9, basis: '标题', removed: false, titleLine: null })) };
+  const modelOver = computeMaterialSplitModel({ aiResult: over, prefaceMode: 'exclude', content: 'x' }, { free: false, planTotal: 20 });
+  assert.equal(modelOver.issues.some((issue) => issue.code === 'over'), true, '计划章数小于识别章数仍提示超出');
 });
 
 test('正文续写校验：连续前缀 1..K、K<计划总章数、64 KiB 与章号异常', () => {
@@ -484,7 +504,7 @@ test('正文续写校验：连续前缀 1..K、K<计划总章数、64 KiB 与章
   assert.equal(formalImportIssues({ ...base, totalBytes, targetCount: 3 }).some((issue) => issue.code === 'full'), true, '写满计划总章数');
   assert.equal(formalImportIssues({ ...base, totalBytes, targetCount: 2 }).some((issue) => issue.code === 'over'), true, '超出计划总章数');
   assert.equal(formalImportIssues({ ...base, totalBytes, free: true, targetCount: 0 }).length, 0, '自由写作不设总章数上限');
-  assert.equal(formalImportIssues({ ...base, totalBytes: FORMAL_IMPORT_HISTORY_BYTES + 1 }).some((issue) => issue.code === 'too-big'), true);
+  assert.equal(formalImportIssues({ ...base, totalBytes: FORMAL_IMPORT_HISTORY_BYTES + 1 }).some((issue) => issue.code === 'too-big'), false, '超过 64 KiB 不再拦截，改走长正文续写模式');
   const skipped = structuredClone(base);
   skipped.sections[1].owner = 3; skipped.sections[2].owner = 4;
   assert.equal(formalImportIssues({ ...skipped, totalBytes }).some((issue) => issue.code === 'missing'), true, '跳号');

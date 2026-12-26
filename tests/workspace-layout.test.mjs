@@ -90,7 +90,7 @@ test('章节目录只在事实与角色状态过期的正式档章节标出需 A
   Object.assign(stale, { title: '一锅汤', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 1, definition: handoffDefinition(book, stale) } });
   Object.assign(current, { title: '已提取', state: '写作中', body: '正文', version: 2, confirmedHandoff: { revision: 2, definition: handoffDefinition(book, current) } });
   Object.assign(empty, { title: '未生成', state: '未生成', body: '' });
-  const flag = /chapter-row-flag[^>]*title="这章的正文被修改了，建议让AI重读这一章以了解新设定。"[^>]*> · 需 AI 重读/;
+  const flag = /chapter-row-flag[^>]*title="这章的正文被修改了，可点顶部「AI 重读」了解新设定。"[^>]*> · 需 AI 重读/;
   const rows = directoryRows(book, stale, '').split('</button>');
   assert.match(rows[0], /aria-current="page"/);
   assert.match(rows[0], /data-state="写作中"[^>]*>写作中<span class="chapter-row-flag"/);
@@ -107,7 +107,7 @@ test('章节目录只在事实与角色状态过期的正式档章节标出需 A
   const state = { chapterFeedback: new Map() };
   const options = { directoryQuery: '', state, proposals: [] };
   const pageOf = (chapter) => workbenchPage(book, writingWorkbench(book, chapter.id), { bodyHtml: editor(book, chapter, options) });
-  const banner = /class="wb-alert is-stale wb-top-alert" role="status">[\s\S]*这章的正文被修改了，建议让AI重读这一章以了解新设定。[\s\S]*安排AI重读[\s\S]*<\/div>/u;
+  const banner = /class="wb-alert is-stale wb-top-alert"[\s\S]*这章的正文被修改了，点这里或顶部「AI 重读」了解新设定。[\s\S]*<\/button>/u;
   assert.match(pageOf(stale), banner);
   assert.match(pageOf(stale), /需 AI 重读/);
   assert.doesNotMatch(pageOf(current), banner);
@@ -155,7 +155,7 @@ test('正文纸面只留正文文字：标题、工具条、按钮、提示条�
   const head = html.slice(0, paperAt);
   assert.match(head, /id="chapter-heading"/);
   assert.match(head, /wb-alert is-stale/);
-  assert.match(head, /安排AI重读/);
+  assert.match(head, /AI 重读/);
   assert.ok(html.indexOf('wb-alert is-stale') < toolsAt, '过期提示条在工具条上方、纸外');
   const emptyHtml = workbenchPage(book, writingWorkbench(book, empty.id), { bodyHtml: editor(book, empty, options) });
   assert.match(emptyHtml, /章节资料[\s\S]*尚无引用资料与伏笔/);

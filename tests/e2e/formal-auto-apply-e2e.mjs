@@ -108,10 +108,13 @@ try {
   assert.equal(legacy.body, '雨停了，她把登记簿放回柜中。');
   assert.equal(Object.hasOwn(legacy, 'pendingDraft'), false);
   await page.waitForFunction(() => document.querySelector('.chapter-state')?.textContent.includes('已完成'));
-  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).waitFor();
-  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).click();
-  const reextracted = await until('旧章重新提取', (b) => b.chapters[2].confirmedHandoff?.revision === b.chapters[2].version);
+  await page.locator('.wb-alert.is-stale').waitFor();
+  await page.locator('.topbar [data-action="prep-reread"]').click();
+  const reextracted = await until('旧章重新提取', (b) => b.chapters[2].confirmedHandoff?.revision === b.chapters[2].version && Boolean(b.chapters[2].prepReread));
   assert.equal(reextracted.chapters[2].body, '雨停了，她把登记簿放回柜中。');
+  await page.locator('.prep-upd-overlay').waitFor();
+  await page.locator('.prep-upd-close').click();
+  await page.locator('.prep-upd-overlay').waitFor({ state: 'detached' });
 
   // 4) 已应用章节直接手改：保持已完成，旧正文进查看旧稿与版本历史，事实与交接标需重新提取
   await action('production-body').click();
@@ -121,7 +124,7 @@ try {
   assert.equal(edited.chapters[2].previousBody, '雨停了，她把登记簿放回柜中。');
   assert.equal(edited.chapters[2].confirmedHandoff.revision === edited.chapters[2].version, false, '改版后事实与交接需重新提取');
   assert.equal(Object.hasOwn(edited.chapters[2], 'pendingDraft'), false);
-  await page.locator('.wb-alert.is-stale').getByRole('button', { name: '安排AI重读' }).waitFor();
+  await page.locator('.wb-alert.is-stale').waitFor();
   assert.equal(await action('approve-chapter').count(), 0);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: join(root, 'tests', 'artifacts', 'formal-auto-apply-manual-edit.png'), animations: 'disabled' });

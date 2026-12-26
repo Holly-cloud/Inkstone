@@ -21,7 +21,8 @@
     "src/workspace/ui/pages/workbench.css",
     "src/workspace/styles.css",
     "installer/renderer/installer.css",
-    "src/workspace/ui/patterns/settings-panel.css"
+    "src/workspace/ui/patterns/settings-panel.css",
+    "src/workspace/ui/patterns/prep-update.css"
   ],
   "tests": [
     "tests/font-floor.test.mjs",
@@ -32,7 +33,8 @@
     "tests/e2e/writing-workbench-e2e.mjs",
     "tests/e2e/body-paper-e2e.mjs",
     "tests/e2e/update-e2e.mjs",
-    "tests/e2e/advanced-settings-e2e.mjs"
+    "tests/e2e/advanced-settings-e2e.mjs",
+    "tests/e2e/supplement-prep-e2e.mjs"
   ],
   "relatedDocs": [
     "docs/design-system.md"
@@ -40,30 +42,32 @@
   "decisionRef": "docs/decisions/DEC-2026-12-25-min-font-13px.md",
   "supersededBy": null,
   "reviewAfterDays": 60,
-  "reviewedAt": "2026-12-25",
+  "reviewedAt": "2026-12-26",
   "reviewedHashes": {
     "docs/decisions/DEC-2026-12-25-min-font-13px.md": "7e05b5f3aaacf21f68afe17cbe5d20f30970e71683c38008dd7dcfc561100380",
-    "docs/design-system.md": "643276fcd4ef174d1ce81f36c47f1bafc500258e978e34d0628d1941d008db24",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
     "installer/renderer/installer.css": "58dd2527e95994404cabcb0c0196ca4a6399a04303b99fe26c3bad32ee3e0c21",
-    "src/workspace/styles.css": "1dab92351825f9b93e28e029c25de7dbef7bfcabb0e39b9b82416d6f2a1e2355",
+    "src/workspace/styles.css": "c2ac6f767acec56c2ac4d25aa615d793f8be05a48ace81e7f7454dffacd489f2",
     "src/workspace/ui/pages/manuscript.css": "337629ba57bb8af6806923bb9eaa435c0e6d90035e0a003db065357fdd74377e",
-    "src/workspace/ui/pages/workbench.css": "9924042cf1b0d0fb7134b2a1e04173f8a6ce84afa3e25bb79c8eb63e38934470",
+    "src/workspace/ui/pages/workbench.css": "6ac0fce7449a0928efdf9c3391abad8a5a05ad519530685496d5d71bc66e1bdf",
     "src/workspace/ui/patterns/feedback.css": "564f7f671d5784fc4e85c250aa68dce02ed5361955a0a9fe04003cfc7e7ed6e9",
     "src/workspace/ui/patterns/form-controls.css": "8859c8dc907ffcc41fbe89873ad5681291b786d62badbf339126db38aa557c43",
     "src/workspace/ui/patterns/info-rail.css": "e50f00682b08002a546e2630c9dafcd78e04822c82ca6f9b1e9b3d44a09ee8b6",
     "src/workspace/ui/patterns/page-rail.css": "fa178386aee5d0304a1f0ae6653a39202c2785d933690f636c8154ee405526df",
     "src/workspace/ui/patterns/page-shell.css": "b92def2763dfa7aad28e37038f2a44d182f14860793a4c2981ffecee2d497207",
     "src/workspace/ui/patterns/prep-page.css": "6be95ca5d85850b99afaea8ae8b93c72c6596850ba3f8d64681e23a14ecff6e3",
+    "src/workspace/ui/patterns/prep-update.css": "3b2dd5345f40c5f546d6305958748fdee7464ddecbd4822141af6b6d25e1a362",
     "src/workspace/ui/patterns/reading-cards.css": "b3d75cac0b8ffa5f9dc1d223b9964ff7a543bebec8a4a9b56725d69ca319da43",
     "src/workspace/ui/patterns/settings-panel.css": "ae35f0e853cd7bbae415c3996867de8ff29349d7d115101b9bf9deecfe73c5ad",
     "src/workspace/ui/tokens.css": "a52c26b71457c859c9ac8668d71bb78d281df37c6aa40a6dabe9977fb5ede03e",
     "tests/e2e/advanced-settings-e2e.mjs": "3995e684fead8150a8db7428913ac7b245650a9492558e69c1c92d12970d6030",
-    "tests/e2e/body-paper-e2e.mjs": "dcfe8ceb4707cdd850a86017faf041a975853da6bdcf91e3c593b677b1661859",
+    "tests/e2e/body-paper-e2e.mjs": "e0bdacbed63744c86ab652395d7168b7911f542d4dc6c1421f91f526025770d5",
     "tests/e2e/font-floor-e2e.mjs": "f0dab7fc5f197a7fa788f928827639fbbb7f24ad3c24bdaac596a5e23f5fbace",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
     "tests/e2e/update-e2e.mjs": "a031baa9e803f2c1c430a18818921473c07646b45eff3d3324c65a447e6a0912",
-    "tests/e2e/writing-workbench-e2e.mjs": "87d0a862a3ddfa875c57da8f494b71efa25ccb52487bb22d14368fb9d9aec4c1",
+    "tests/e2e/writing-workbench-e2e.mjs": "4e645dbc9e2e0a6ce3fb985494c991ae460c3c557a41b9cf16bd949a776f96af",
     "tests/font-floor.test.mjs": "57269813bd125a17e6902bcc97015f8288aa730a0a9ce73b9504504f97d5dc7d",
     "tests/shared-ui.test.mjs": "4194035bd19476c1c99a4f3c6829d7e985d833652138a537a36c4786ee21d553"
   },
-  "reviewNote": "设计规范文字补充六组手动入口说明，未改变字号下限与实现，规则成立"
+  "reviewNote": "展开态全部文字≥13px，清理暖色后真实令牌与 E2E 逐宽度断言通过；font-floor/writing-workbench/body-paper E2E 通过"
 }

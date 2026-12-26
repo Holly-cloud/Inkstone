@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "PROD-WRITING-004",
+  "title": "补充正文入口与全局手动 AI 重读单按钮；首版长正文续写",
+  "status": "active",
+  "risk": "high",
+  "canonical": {
+    "file": "docs/product-baseline.md",
+    "anchor": "PROD-WRITING-004"
+  },
+  "sources": [
+    "src/project/formal-writing.js",
+    "src/project/prep-reread.js",
+    "src/project/prep-update-view.js",
+    "src/project/supplement.js",
+    "src/project/material-context.js",
+    "src/project/formal-production.js",
+    "src/desktop/main.mjs",
+    "src/model-access/service.mjs",
+    "src/workspace/workbench.js",
+    "src/workspace/capability-policy.js",
+    "src/manuscript/manuscript-view.js"
+  ],
+  "tests": [
+    "tests/reread-queue.test.mjs",
+    "tests/supplement-references.test.mjs",
+    "tests/material-chunk.test.mjs",
+    "tests/formal-handoff.test.mjs",
+    "tests/formal-production.test.mjs",
+    "tests/prep-ui-supplement.test.mjs"
+  ],
+  "e2e": [
+    "tests/e2e/supplement-prep-e2e.mjs",
+    "tests/e2e/formal-auto-apply-e2e.mjs",
+    "tests/e2e/body-paper-e2e.mjs",
+    "tests/e2e/task-center-e2e.mjs",
+    "tests/e2e/formal-writing-e2e.mjs"
+  ],
+  "relatedDocs": [
+    "docs/design-system.md"
+  ],
+  "decisionRef": "docs/decisions/DEC-2026-12-26-author-body-drives-prep.md",
+  "supersededBy": null,
+  "reviewAfterDays": 60,
+  "reviewedAt": "2026-12-26",
+  "reviewedHashes": {
+    "docs/decisions/DEC-2026-12-26-author-body-drives-prep.md": "7174973713f45d45879fc12a1848b78c02d04890ca4bd846ed93fbc32e082b16",
+    "docs/design-system.md": "a410d42121df819aad322b6709a1875ee393d39739a274b0072852c080726e49",
+    "src/desktop/main.mjs": "4cf30f1183dbb827c7d403d45f8b5c64baf270b6ff10b12ba5dfa9afb816f441",
+    "src/manuscript/manuscript-view.js": "72393f42b746d55af61fc69b385fbd5bb867b071182fd9d10ace797d5b4c67e3",
+    "src/model-access/service.mjs": "957b26a85e3a1685683e9623d6627415c0050adf2ac8ab63ee2d59d4b770e18a",
+    "src/project/formal-production.js": "a0faf520e945c60c00c75c0fa6f7ad1badfb8f9d84bdc487b99e9bfe0cf5a74a",
+    "src/project/formal-writing.js": "6d9141394ea1f8f5bd2f01eaf693d1556e35ab5f0215128163940af96c02e7f1",
+    "src/project/material-context.js": "acfd3e1628e7e7ec5325d6f32ee8a97755786d9e281217093ba57893d18a92ae",
+    "src/project/prep-reread.js": "a8010243286ae905d021ad29bb50d1361bc5c63da68d529a4d3ddb4e917a0b7b",
+    "src/project/prep-update-view.js": "984940899d5620713b94d215018473b8ee57e57b2c025fa778b6ff5a40f71387",
+    "src/project/supplement.js": "1f1ec742fb709f4d273fd8ab1f26feb5b310762e0d67ddef18d63825ee8fed7b",
+    "src/workspace/capability-policy.js": "42e1b9dc7a86f5731e52e1918cd32ec4edef70eeae2a96eb4a244dd2ff9e5578",
+    "src/workspace/workbench.js": "3f6a84add4aeeaebd2a34504e2d8a7901cf913e7542ed6346e8603c66578c783",
+    "tests/e2e/body-paper-e2e.mjs": "e0bdacbed63744c86ab652395d7168b7911f542d4dc6c1421f91f526025770d5",
+    "tests/e2e/formal-auto-apply-e2e.mjs": "667aafe953dc64279fe797f6ea48bbad379aeb029ed6a25f434d5dde35e04d8e",
+    "tests/e2e/formal-writing-e2e.mjs": "7a071ce17af6118eddc593c6909283762ddd79955e855e0d7806c4e98e9688e5",
+    "tests/e2e/supplement-prep-e2e.mjs": "e1d5619777ab184fbcd899fea1b1297c65fb598e92a5367c7314c5720d657ed4",
+    "tests/e2e/task-center-e2e.mjs": "0dd6ba04d4a53de470d0951d1fc5c369d8c5dc845c4c4a3d60a75dbd974b6b33",
+    "tests/formal-handoff.test.mjs": "a95a57a839393bd9459260d7960671b405dfde09c5a773521be221bfe3f3cbee",
+    "tests/formal-production.test.mjs": "686c77e0f752318a160521a61bb1ef21b5efc307749148371c7563320041cee5",
+    "tests/material-chunk.test.mjs": "16dc5469f93cc751ba0a880c2024c42765ae5a3b13089972c9b448468b38b08f",
+    "tests/prep-ui-supplement.test.mjs": "1bf4d88eb1a6234b542b17cb1c928124543c47196136b6d5675b34019f6626d8",
+    "tests/reread-queue.test.mjs": "cb9e6250f2c2ef6653ffc1f4209ead6086c69c26726bcf28cfc3916d53f403c1",
+    "tests/supplement-references.test.mjs": "39d2b67dae4e8b51b4779a98e4078e2e8e8658850106c1694c42dee329fb94f7"
+  },
+  "reviewNote": "仅在 workbench.js 增加目录折叠动作与展开态样式清理，补充正文/全局 AI 重读口径未改；规则仍成立"
+}

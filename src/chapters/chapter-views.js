@@ -36,7 +36,7 @@ export function directoryRows(book, current, directoryQuery) {
   return rows.map(({ item, index }) => {
     const status = formal ? formalStatusText(book, item) : book.production?.mode === 'trial20' ? item.body ? chapterStatus(item) : item.beat ? '已准备' : '待准备' : chapterStatus(item);
     const stale = formal && handoffStale(capabilityState(book, item));
-    const hint = '这章的正文被修改了，建议让AI重读这一章以了解新设定。';
+    const hint = '这章的正文被修改了，可点顶部「AI 重读」了解新设定。';
     const title = [item.title, ...(formal && item.recheck?.length ? item.recheck.map(check => `${check.key}：${check.reason}`) : []), ...(stale ? [hint] : [])].join('\n');
     return `<button class="chapter-tab" data-action="write" data-value="${escape(item.id)}" ${item.id === current?.id ? 'aria-current="page"' : ''} title="${escape(title)}"><span class="chapter-index">${pad(index + 1)}</span><span class="chapter-row-text"><strong class="chapter-name">${escape(item.title)}</strong><span class="chapter-row-state" data-state="${escape(status)}">${escape(status)}${stale ? `<span class="chapter-row-flag" title="${escape(hint)}"> · 需 AI 重读</span>` : ''}</span></span></button>`;
   }).join('') || '<p class="directory-empty">未找到匹配章节</p>';
